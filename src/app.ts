@@ -854,6 +854,7 @@ void (async (): Promise<void> => {
 
   const authManagerForRoles = engine.getManager('AuthManager') as {
     rolesAtSignIn?(roles: readonly string[], signInAal: number, cap?: number): { kept: string[]; steppedDown: string[] };
+    subjectRoles?(roles: readonly string[], signInAal: number, cap?: number): { roles: string[]; stepUpRoles?: string[] };
     aalCapFor?(username: string): Promise<1 | 2 | 3 | 0>;
     aalReachFor?(username: string): Promise<{ now: 1 | 2 | 3 | 0; ifEnrolled: 1 | 2 | 3 | 0 }>;
     rolesAwaitingEnrolment?(roles: readonly string[], reach: { now: number; ifEnrolled: number }): string[];
@@ -976,10 +977,9 @@ void (async (): Promise<void> => {
           if (stepDown && stepDown.steppedDown.length > 0) res.locals.aalStepDown = { roles: stepDown.steppedDown, ways };
           const self = {
             ...sessionContext,
-            ...(stepDown ? { roles: stepDown.kept } : {}),
+            // #2237: `stepUpRoles` carries every role when some stepped down, for step-up.
+            ...(authManagerForRoles?.subjectRoles?.(sessionContext.roles ?? [], req.session.signIn?.aal ?? 1, aalCap) ?? {}),
             ...(aalCap !== undefined ? { aalCap } : {}),
-            // #2237: step-up reads the level from every role, not only those that stayed.
-            ...(stepDown && stepDown.steppedDown.length > 0 ? { stepUpRoles: sessionContext.roles ?? [] } : {}),
             ipAddress: req.ip,
             ...(typeof privateStoreHandle === 'string' && privateStoreHandle ? { privateStoreHandle } : {}),
             // #1635: how and when this session signed in, so the PDP decides step-up at the door.
