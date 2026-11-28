@@ -6,8 +6,10 @@
  * asks for the password and a code, as a fresh sign-in does (#2236).
  *
  * The real AuthManager (with FileCredentialsProvider, in a temp directory that
- * is all that is removed) and the real PDP; the subject is built as the session
- * middleware in `app.ts` builds it. No seed or password hash is printed.
+ * is all that is removed) and the real PDP. The subject's roles come from
+ * `AuthManager.subjectRoles`, the function `app.ts` calls to build the session's
+ * subject; the middleware itself is not run here, so that `app.ts` calls it is
+ * not covered. No seed or password hash is printed.
  */
 vi.unmock('../../providers/FileCredentialsProvider');
 
@@ -64,7 +66,7 @@ describe('#2237 step-up re-reads what the account can reach', () => {
       PolicyDecisionPoint: { permits: () => Promise.resolve(true), holds: () => Promise.resolve(true) },
       PolicyEvaluator: { evaluateAccess: () => Promise.resolve({ allowed: true, hasDecision: true, policyName: 'grant' }) },
       RoleManager: { roleRequiredAal: () => ({ admin: 2, 'vault-owner': 0 }), operatorRequiredAal: () => ({}) },
-      UserManager: { getUser: (u: string) => Promise.resolve({ username: u }) },
+      UserManager: { getUser: (u: string) => Promise.resolve({ username: u }), hasPassword: () => Promise.resolve(true) },
       AuditManager: { logAuditEvent: () => Promise.resolve('evt'), logAuthentication: () => Promise.resolve('evt') }
     };
     const engine = { getManager: (n: string) => managers[n] ?? null };
@@ -74,12 +76,10 @@ describe('#2237 step-up re-reads what the account can reach', () => {
     return { am, pdp: new PolicyDecisionPoint(engine) };
   }
 
-  /** The request subject as the session middleware builds it, for a session signed in with `signIn`. */
+  /** The request subject for a session signed in with `signIn`, its roles from `AuthManager.subjectRoles` as `app.ts` sets them. */
   async function sessionSubject(am: AuthManager, signIn: ReturnType<typeof signInAt>) {
-    const roles = ['admin', 'vault-owner'];
     const { now: aalCap } = await am.aalReachFor('jim');
-    const stepDown = am.rolesAtSignIn(roles, signIn.aal, aalCap);
-    return { username: 'jim', isAuthenticated: true, roles: stepDown.kept, stepUpRoles: roles, aalCap, signIn } as never;
+    return { username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin', 'vault-owner'], signIn.aal, aalCap), aalCap, signIn } as never;
   }
 
   test('adding an app, then removing it in the same session, asks for the code', async () => {
@@ -87,13 +87,16 @@ describe('#2237 step-up re-reads what the account can reach', () => {
     const signIn = signInAt(1);
 
     // Nothing can reach AAL2 yet: the session is held at AAL1 and the password is enough.
-    expect(await pdp.permits(await sessionSubject(am, signIn), 'account-security')).toBe(true);
+    const before = await sessionSubject(am, signIn);
+    expect(await pdp.permits(before, 'account-security')).toBe(true);
+    expect(before).not.toHaveProperty('stepUpRoles');
 
     const owner = { username: 'jim', roles: ['admin'], isAuthenticated: true, signIn } as never;
     const { seed, pending } = await am.totpEnrolmentStart(owner, 'jim');
     expect(await am.totpEnrolmentConfirm(owner, 'jim', pending, codeFor(seed, Date.now()), 'Phone')).toEqual(expect.any(String));
 
     // The account can now reach AAL2, so the same session is asked for the code.
+    expect(await sessionSubject(am, signIn)).toMatchObject({ roles: ['vault-owner'], stepUpRoles: ['admin', 'vault-owner'] });
     expect(await pdp.permits(await sessionSubject(am, signIn), 'account-security')).toBe(false);
     expect(await pdp.decide(await sessionSubject(am, signIn), { action: 'account-security' })).toMatchObject({ permit: false, reason: 'step-up' });
   });
@@ -103,6 +106,8 @@ describe('#2237 step-up re-reads what the account can reach', () => {
     const owner = { username: 'jim', roles: ['admin'], isAuthenticated: true, signIn: signInAt(1) } as never;
     const { seed, pending } = await am.totpEnrolmentStart(owner, 'jim');
     await am.totpEnrolmentConfirm(owner, 'jim', pending, codeFor(seed, Date.now()), 'Phone');
-    expect(await pdp.permits(await sessionSubject(am, signInAt(2)), 'account-security')).toBe(true);
+    const subject = await sessionSubject(am, signInAt(2));
+    expect(subject).not.toHaveProperty('stepUpRoles');
+    expect(await pdp.permits(subject, 'account-security')).toBe(true);
   });
 });

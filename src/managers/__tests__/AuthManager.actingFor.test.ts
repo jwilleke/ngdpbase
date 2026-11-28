@@ -62,11 +62,13 @@ describe('AuthManager — acting for someone, slice 4 (#1762)', () => {
   let enabled: boolean;
   let audited: Array<Record<string, unknown>>;
   let am: AuthManager;
+  let roleLevels: Record<string, number>;
 
   beforeEach(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'actingfor-'));
     process.env[CREDENTIALS_KEY_ENV] = credentialsKey;
     enabled = true;
+    roleLevels = {};
     audited = [];
     const holds = (s: PermissionSubject, action: string): boolean => (HOLDS[s.username] ?? []).includes(action);
     const managers: Record<string, unknown> = {
@@ -85,6 +87,7 @@ describe('AuthManager — acting for someone, slice 4 (#1762)', () => {
       PolicyInformationPoint: {
         subjectFor: (u: string) => Promise.resolve(HOLDS[u] ? subject(u, { ipAddress: undefined }) : null)
       },
+      RoleManager: { roleRequiredAal: () => roleLevels, operatorRequiredAal: () => roleLevels },
       UserManager: {
         // #1882: a sign-in completes only for a stored account; the record names it.
         getUser: (u: string) => Promise.resolve(HOLDS[u] ? { username: u } : undefined),
@@ -131,6 +134,20 @@ describe('AuthManager — acting for someone, slice 4 (#1762)', () => {
     expect(req.session.actingFor).toBeUndefined();
     expect(await am.subjectActingFor(req, selfOf('jim'))).toEqual(selfOf('jim'));
     expect(switches()[1]).toEqual(expect.objectContaining({ user: 'mom', actor: 'jim', reason: 'switched-back' }));
+  });
+
+  test('a role of the person represented that steps down is still read by step-up (#2237)', async () => {
+    const grant = await grantMomToJim();
+    const req = requestFor('jim', { actingFor: grant.id });
+    roleLevels = { 'role-of-mom': 2 };
+    // The actor can reach AAL2 but signed in at AAL1: mom's role at AAL2 steps down.
+    const stepped = await am.subjectActingFor(req, { ...selfOf('jim'), aalCap: 2 });
+    expect(stepped.roles).toEqual([]);
+    expect(stepped.stepUpRoles).toEqual(['role-of-mom']);
+    // An actor that cannot reach AAL2 holds the role, and carries no stepUpRoles.
+    const held = await am.subjectActingFor(req, selfOf('jim'));
+    expect(held.roles).toEqual(['role-of-mom']);
+    expect(held).not.toHaveProperty('stepUpRoles');
   });
 
   test('a row for something done while acting names both people', async () => {
