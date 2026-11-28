@@ -3102,7 +3102,21 @@ class AuthManager extends BaseManager {
   async aalReachFor(username: string): Promise<{ now: Aal; ifEnrolled: Aal }> {
     const { offered, usable } = await this.accountFactors(username);
     const reach = (factors: Factor[]): Aal => Math.max(factors.some(f => f.primary) ? this.assess(factors).aal : 0, 1) as Aal;
-    return { now: reach(usable), ifEnrolled: reach(offered) };
+    // #2237: an account with no stored password has no password to give, so it
+    // cannot reach AAL2 as the password and an app's code (step-up would ask
+    // for a form the re-auth page cannot show).
+    const give = (await this.hasStoredPassword(username)) ? usable : usable.filter(f => f.provider !== 'password');
+    return { now: reach(give), ifEnrolled: reach(offered) };
+  }
+
+  /** Whether the account holds a password; when that cannot be read, true, so the level is never lowered by a failed read (#2237). */
+  private async hasStoredPassword(username: string): Promise<boolean> {
+    try {
+      return await this.engine.getManager<UserManager>('UserManager')?.hasPassword(username) ?? true;
+    } catch (err) {
+      logger.warn(`[AuthManager] could not read whether ${username} has a password; counting it:`, err);
+      return true;
+    }
   }
 
   /**
