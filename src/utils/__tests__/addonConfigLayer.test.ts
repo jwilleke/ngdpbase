@@ -213,9 +213,9 @@ describe('#1612 a set map is extended by every layer, never replaced', () => {
     expect(enabledEntries(mergeWithAddonLayer(base, [], { [SET]: { 'ngdpbase.mail.password': false, 'my.secret': true } }).merged[SET])).toEqual(['ngdpbase.session.secret', 'my.secret']);
   });
 
-  test('an addon extends step-up permissions inside the step-up object', () => {
+  test('the operator extends step-up permissions inside the step-up object (an add-on may not, #2584)', () => {
     const shippedStepUp = { 'ngdpbase.auth.step-up': { 'max-age-minutes': 5, permissions: { 'account-security': true } } };
-    const { merged } = mergeWithAddonLayer(shippedStepUp, [layer('acct', { 'ngdpbase.auth.step-up': { permissions: ['ledger-close'] } })], {});
+    const { merged } = mergeWithAddonLayer(shippedStepUp, [], { 'ngdpbase.auth.step-up': { permissions: ['ledger-close'] } });
     const stepUp = merged['ngdpbase.auth.step-up'] as { 'max-age-minutes': number; permissions: unknown };
     expect(stepUp['max-age-minutes']).toBe(5);
     expect(enabledEntries(stepUp.permissions)).toEqual(['account-security', 'ledger-close']);
