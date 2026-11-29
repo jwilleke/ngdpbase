@@ -6,7 +6,7 @@ import type IdentityManager from './IdentityManager.js';
 import type RoleManager from './RoleManager.js';
 import fse from 'fs-extra';
 import matter from 'gray-matter';
-import { parsePageFrontmatter } from '../utils/pageFrontmatter.js';
+import { parsePageFrontmatter, privateAsBoolean } from '../utils/pageFrontmatter.js';
 import { addonAudienceSlugs, audiencePrincipals } from '../utils/frontmatterAccess.js';
 import { shippedPageState, keptInputs, pageSourceHash, REQUIRED_SOURCE_HASH_KEY, REQUIRED_SOURCE_RELEASE_KEY, releaseText, ADDON_SOURCE_RELEASE_KEY, KEPT_EDITED_KEY, KEPT_SHIPPED_HASH_KEY, KEPT_WORKING_PARTS_KEY } from '../utils/addonPageSync.js';
 import { workingParts } from '../utils/pluginCalls.js';
@@ -2660,6 +2660,7 @@ class PageManager extends BaseManager implements CatalogSource {
     // that names a user names their @id, so a later account with the same
     // username is never let in (#2097).
     await this.convertAccessListsForSave(rawMetadata);
+    privateAsBoolean(rawMetadata as Record<string, unknown>);
 
     // Strip caller-supplied provenance before stamping our own.
     delete (rawMetadata as Record<string, unknown>)['via-token'];
