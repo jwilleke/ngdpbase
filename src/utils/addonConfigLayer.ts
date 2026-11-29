@@ -341,12 +341,12 @@ export function addonSensitiveValuesLayer(addons: readonly AddonDefaults[]): Add
   return layer;
 }
 
-const PERMISSIONS_KEY = 'ngdpbase.permissions.definitions';
+export const PERMISSIONS_KEY = 'ngdpbase.permissions.definitions';
 
 /** The permission names an add-on's file declares. */
 const permissionsOf = (defaults: Record<string, unknown>): string[] => (isPlainObject(defaults[PERMISSIONS_KEY]) ? Object.keys(defaults[PERMISSIONS_KEY]) : []);
 
-const STEP_UP_KEY = 'ngdpbase.auth.step-up';
+export const STEP_UP_KEY = 'ngdpbase.auth.step-up';
 
 /**
  * An add-on's `ngdpbase.permissions.definitions` may add a key; it may not give an entry for a key the shipped map
