@@ -5,7 +5,9 @@
  * reach it. A wrong answer re-prompts and counts against the sign-in
  * throttle. No app, or the entry disabled: not offered. And the regression
  * the slice closes: an admin (AAL2) with only a password and an app can pass
- * step-up and remove the app.
+ * step-up and remove the app. And (#2237) a session whose admin role stepped
+ * down is prompted for the password and the code, from the page, the POST and
+ * the status route, as step-up demands.
  *
  * The real AuthManager and FileCredentialsProvider, in a temp directory that is
  * all that is removed; WikiRoutes with a PDP double that asks AuthManager about
@@ -57,6 +59,7 @@ describe('step-up with the authenticator app (#421 slice 2c)', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdpbase-421-stepup-'));
     file = path.join(dir, 'users', 'credentials.json');
     process.env[CREDENTIALS_KEY_ENV] = KEY;
+    passwordless = false;
     // The throttle is one per process; each test starts with its own.
     (WikiRoutes as unknown as { loginThrottle: unknown }).loginThrottle = null;
   });
@@ -67,6 +70,8 @@ describe('step-up with the authenticator app (#421 slice 2c)', () => {
     // Only the per-test temp directory — never a live data tree.
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  let passwordless = false;
 
   async function setUp(totpEnabled = true) {
     const config: Record<string, unknown> = {
@@ -87,14 +92,14 @@ describe('step-up with the authenticator app (#421 slice 2c)', () => {
       },
       // Grants by role, then asks AuthManager about freshness, as the real PDP does (#1635).
       PolicyDecisionPoint: {
-        permits: (s: { roles?: string[] }, action: string) => Promise.resolve(!am.stepUpNeeded(action, session.signIn as never, s.roles ?? [], false)),
+        permits: (s: { roles?: string[]; stepUpRoles?: string[]; aalCap?: number }, action: string) => Promise.resolve(!am.stepUpNeeded(action, session.signIn as never, s.stepUpRoles ?? s.roles ?? [], false, undefined, s.aalCap)),
         holds: () => Promise.resolve(true)
       },
       PolicyInformationPoint: { subjectFor: (u: string) => Promise.resolve(roles[u] ? { username: u, roles: roles[u], isAuthenticated: true } : null) },
       RoleManager: { roleRequiredAal: () => ({ admin: 2, reader: 1 }), operatorRequiredAal: () => ({}) },
       UserManager: {
         getUser: (u: string) => Promise.resolve(roles[u] ? { username: u } : null),
-        hasPassword: () => Promise.resolve(true),
+        hasPassword: () => Promise.resolve(!passwordless),
         storedPasswordHash: (u: string) => Promise.resolve(roles[u] ? hash : null),
         upgradePasswordHash: () => Promise.resolve()
       },
@@ -227,5 +232,74 @@ describe('step-up with the authenticator app (#421 slice 2c)', () => {
     const enrolPage = res();
     await r.totpEnrolPage(req('jim', session, { method: 'GET', originalUrl: '/profile/totp' }), enrolPage);
     expect(enrolPage.render).toHaveBeenCalledWith('profile-totp', expect.anything());
+  });
+
+  /** A sign-in with the password alone, `minutesAgo`. */
+  const passwordOnly = (minutesAgo = 1) => {
+    const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    return { provider: 'password', factors: [{ provider: 'password', amr: ['pwd'], aal: 1, at }], amr: ['pwd'], aal: 1, acr: 'aal1', mfa: false, at };
+  };
+  /** jim as the middleware builds him once an app is enrolled in a password-only session: admin stepped down, step-up still reads it (#2237). */
+  const steppedDown = (signIn: unknown) => ({ username: 'jim', roles: [], stepUpRoles: ['admin'], aalCap: 2, isAuthenticated: true, signIn });
+
+  test('#2237 a session that stepped down is asked for the password and the code, and answering them ends the prompt', async () => {
+    const { am, r, session } = await setUp();
+    const { seed, id } = await enrolled(am, 'jim', session);
+    session.signIn = passwordOnly();
+    const as = (extra: Record<string, unknown> = {}) => ({ userContext: steppedDown(session.signIn), ...extra });
+
+    // Step-up refuses the removal, so the person is sent to the prompt.
+    const refused = res();
+    await r.removeOwnCredential(req('jim', session, as({ params: { id }, originalUrl: `/profile/credentials/${id}/remove` })), refused);
+    expect(refused.redirect).toHaveBeenCalledWith('/auth/reauth?next=%2Fprofile');
+    expect(am.hasCredential('jim', 'totp')).toBe(true);
+
+    // The prompt asks for what step-up demands: the password with the code, not the code alone.
+    const page = res();
+    await r.reauthPage(req('jim', session, as({ method: 'GET', originalUrl: '/auth/reauth', query: { next: '/profile' } })), page);
+    expect(page.render).toHaveBeenCalledWith('reauth', expect.objectContaining({ needsPasskey: true, hasPassword: true, hasTotp: true }));
+    const waiting = res();
+    await r.reauthStatus(req('jim', session, as({ method: 'GET', originalUrl: '/auth/reauth/status' })), waiting);
+    expect(waiting.json).toHaveBeenCalledWith(expect.objectContaining({ fresh: false }));
+
+    const codeOnly = res();
+    await r.reauthWithTotp(req('jim', session, as({ body: { code: nextCode(seed), next: '/profile' } })), codeOnly);
+    expect(codeOnly.status).toHaveBeenCalledWith(401);
+    expect(codeOnly.redirect).not.toHaveBeenCalled();
+
+    const answered = res();
+    await r.reauthWithTotp(req('jim', session, as({ body: { password: PASSWORD, code: nextCode(seed), next: '/profile' } })), answered);
+    expect(answered.redirect).toHaveBeenCalledWith('/profile');
+
+    // The same subject is now fresh, so there is no second prompt (no loop).
+    const done = res();
+    await r.reauthStatus(req('jim', session, as({ method: 'GET', originalUrl: '/auth/reauth/status' })), done);
+    expect(done.json).toHaveBeenCalledWith(expect.objectContaining({ fresh: true }));
+    const removed = res();
+    await r.removeOwnCredential(req('jim', session, as({ params: { id }, originalUrl: `/profile/credentials/${id}/remove` })), removed);
+    expect(removed.redirect).toHaveBeenCalledWith('/profile?success=Credential+removed');
+  });
+
+  test('#2237 an account with no stored password is asked for the code alone, as step-up needs', async () => {
+    const { am, r, session } = await setUp();
+    passwordless = true;
+    const { seed } = await enrolled(am, 'jim', session);
+    session.signIn = passwordOnly(60);
+    // What the middleware builds: no way to AAL2 without a password, so the cap is 1 and nothing steps down.
+    const { now: aalCap } = await am.aalReachFor('jim');
+    expect(aalCap).toBe(1);
+    const as = (extra: Record<string, unknown> = {}) => ({ userContext: { username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin'], 1, aalCap), aalCap, signIn: session.signIn }, ...extra });
+
+    // The prompt is the code alone: no password form, and no dead end.
+    const page = res();
+    await r.reauthPage(req('jim', session, as({ method: 'GET', originalUrl: '/auth/reauth', query: { next: '/profile' } })), page);
+    expect(page.render).toHaveBeenCalledWith('reauth', expect.objectContaining({ needsPasskey: false, hasPassword: false, hasTotp: true }));
+
+    const out = res();
+    await r.reauthWithTotp(req('jim', session, as({ body: { code: nextCode(seed), next: '/profile' } })), out);
+    expect(out.redirect).toHaveBeenCalledWith('/profile');
+    const status = res();
+    await r.reauthStatus(req('jim', session, as({ method: 'GET', originalUrl: '/auth/reauth/status' })), status);
+    expect(status.json).toHaveBeenCalledWith(expect.objectContaining({ fresh: true }));
   });
 });

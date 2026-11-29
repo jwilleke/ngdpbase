@@ -2652,7 +2652,7 @@ class AuthManager extends BaseManager {
     const keyHandle = await this.openVaultCopy(req, grant, person, self.privateStoreHandle);
     return {
       ...represented,
-      roles: this.rolesAtSignIn(represented.roles, self.signIn?.aal ?? 1, self.aalCap).kept,
+      ...this.subjectRoles(represented.roles, self.signIn?.aal ?? 1, self.aalCap),
       ...(self.aalCap !== undefined ? { aalCap: self.aalCap } : {}),
       ...(self.signIn ? { signIn: self.signIn } : {}),
       ipAddress: self.ipAddress,
@@ -3099,7 +3099,21 @@ class AuthManager extends BaseManager {
   async aalReachFor(username: string): Promise<{ now: Aal; ifEnrolled: Aal }> {
     const { offered, usable } = await this.accountFactors(username);
     const reach = (factors: Factor[]): Aal => Math.max(factors.some(f => f.primary) ? this.assess(factors).aal : 0, 1) as Aal;
-    return { now: reach(usable), ifEnrolled: reach(offered) };
+    // #2237: an account with no stored password has no password to give, so it
+    // cannot reach AAL2 as the password and an app's code (step-up would ask
+    // for a form the re-auth page cannot show).
+    const give = (await this.hasStoredPassword(username)) ? usable : usable.filter(f => f.provider !== 'password');
+    return { now: reach(give), ifEnrolled: reach(offered) };
+  }
+
+  /** Whether the account holds a password; when that cannot be read, true, so the level is never lowered by a failed read (#2237). */
+  private async hasStoredPassword(username: string): Promise<boolean> {
+    try {
+      return await this.engine.getManager<UserManager>('UserManager')?.hasPassword(username) ?? true;
+    } catch (err) {
+      logger.warn(`[AuthManager] could not read whether ${username} has a password; counting it:`, err);
+      return true;
+    }
   }
 
   /**
@@ -3195,6 +3209,16 @@ class AuthManager extends BaseManager {
     // #1690: never more than the account can reach — no way to AAL2 means AAL1.
     for (const role of roles) (this.capped(levels.get(role) ?? 0, cap) > signInAal ? steppedDown : kept).push(role);
     return { kept, steppedDown };
+  }
+
+  /**
+   * The roles a request subject carries for a session signed in at `signInAal`:
+   * `roles` are those it acts with, and `stepUpRoles` (only when some stepped
+   * down) all of them, so step-up reads the level from every role (#2237).
+   */
+  subjectRoles(roles: readonly string[], signInAal: number, cap?: number): { roles: string[]; stepUpRoles?: string[] } {
+    const held = this.rolesAtSignIn(roles, signInAal, cap);
+    return { roles: held.kept, ...(held.steppedDown.length > 0 ? { stepUpRoles: [...roles] } : {}) };
   }
 
   /** Every role whose configured level the available factors cannot reach, described (#1523). */
