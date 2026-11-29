@@ -84,4 +84,20 @@ describe('a private page saved with a text private flag keeps its titles out of 
     expect(lines.some((l) => l.includes('Title normalised'))).toBe(true);
     expect(lines.filter((l) => l.includes(given) || l.includes(normalised))).toEqual([]);
   });
+
+  test.each(['true', 'True', 'TRUE', ' true '])('private: %j on a save blocked by a content rule logs no title', async (value) => {
+    const title = 'Secret Plans';
+    site.managers.set('ValidationManager', {
+      collectContentErrors: async () => [{ rule: 'no-raw-br', message: 'no raw br' }]
+    });
+    await site.pageManager
+      .savePage(title, 'a<br>b', { uuid: 'bbbbbbbb-0000-4000-8000-000000000004', 'system-category': 'general', private: value }, actor('jim'))
+      .catch(() => undefined);
+    await site.pageManager.flushWriteQueue();
+
+    const lines = (['debug', 'info', 'warn', 'error'] as const).flatMap((level) =>
+      vi.mocked(logger[level]).mock.calls.map((c) => c.map(String).join(' ')));
+    expect(lines.some((l) => l.includes('blocked for'))).toBe(true);
+    expect(lines.filter((l) => l.includes(title))).toEqual([]);
+  });
 });
