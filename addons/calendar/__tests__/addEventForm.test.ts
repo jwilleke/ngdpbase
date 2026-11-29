@@ -56,6 +56,7 @@ let shipped: Shipped[];
 let refuseToShip: Set<string>;
 let engine: { getManager: (name: string) => unknown };
 let host: never;
+let hostError: ReturnType<typeof vi.spyOn>;
 let manager: CalendarDataManager;
 
 const FORM = 'calendar-add-event-association-events';
@@ -95,7 +96,9 @@ async function start(options: { forms?: FormsDataManager; managePermission?: str
     createRouter: () => express.Router(),
     serveStatic: () => (_req: unknown, _res: unknown, next: () => void) => next()
   } as never;
-  host = { ...buildAddonHost('calendar', {}), systemContext: () => ({}) } as never;
+  const built = buildAddonHost('calendar', {});
+  hostError = vi.spyOn(built.logger, 'error').mockImplementation(() => undefined);
+  host = { ...built, systemContext: () => ({}) } as never;
   await calendarAddon.register(engine, { dataPath: dir }, host);
   manager = managers['CalendarDataManager'] as CalendarDataManager;
 }
@@ -119,17 +122,12 @@ describe('the add-event forms the calendar ships', () => {
   });
 
   test('a form that fails to register is logged and skipped; the others are registered and the add-on starts', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      refuseToShip = new Set([FORM]);
-      await start();
-      expect(shipped.map(s => s.definition.id)).toEqual(['calendar-add-event-plain']);
-      expect(handlers.has(FORM)).toBe(false);
-      expect(handlers.has('calendar-add-event-plain')).toBe(true);
-      expect(error).toHaveBeenCalledWith(expect.stringContaining(FORM), expect.any(Error));
-    } finally {
-      error.mockRestore();
-    }
+    refuseToShip = new Set([FORM]);
+    await start();
+    expect(shipped.map(s => s.definition.id)).toEqual(['calendar-add-event-plain']);
+    expect(handlers.has(FORM)).toBe(false);
+    expect(handlers.has('calendar-add-event-plain')).toBe(true);
+    expect(hostError).toHaveBeenCalledWith(expect.stringContaining(FORM), expect.any(Error));
   });
 
   test('through the forms add-on, a manage-permission changed between two starts is the stored form\'s submitPermission', async () => {
