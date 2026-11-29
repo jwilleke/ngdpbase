@@ -89,11 +89,12 @@ describe('reservation calendars and broadly granted names (#2546)', () => {
       managed: { workflow: 'managed', 'manage-permission': 'association-event-post' },
       reads: { workflow: 'managed', 'manage-permission': 'calendar-read' },
       reserves: { workflow: 'managed', 'manage-permission': 'calendar-reserve' },
+      submits: { workflow: 'managed', 'manage-permission': 'form-submit' },
       readOnlyName: { workflow: 'managed', 'manage-permission': 'some-viewer' },
       recordName: { workflow: 'managed', 'manage-permission': 'some-record' }
     }
   };
-  const declared = new Set(['calendar-manage', 'association-event-post', 'calendar-read', 'calendar-reserve']);
+  const declared = new Set(['calendar-manage', 'association-event-post', 'calendar-read', 'calendar-reserve', 'form-submit']);
 
   test('a reservation calendar always asks calendar-manage, whatever it names', () => {
     expect(resolveManagePermission(config, 'resv', declared)).toBe('calendar-manage');
@@ -101,7 +102,8 @@ describe('reservation calendars and broadly granted names (#2546)', () => {
     expect(resolveManagePermission(config, 'managed', declared)).toBe('association-event-post');
   });
 
-  test.each(['reads', 'reserves'])('%s names a permission everyone holds: treated as not configured, so calendar-manage', (id) => {
+  // form-submit: the forms add-on grants it to every built-in role, anonymous included.
+  test.each(['reads', 'reserves', 'submits'])('%s names a permission everyone holds: treated as not configured, so calendar-manage', (id) => {
     expect(resolveManagePermission(config, id, declared)).toBe('calendar-manage');
   });
 
