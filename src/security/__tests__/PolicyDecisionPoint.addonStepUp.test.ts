@@ -5,6 +5,9 @@
  * AuthManager step-up rule and the real PDP: a holder without a fresh factor
  * gets the step-up deny; with one, permit.
  *
+ * #2200 — an add-on entry for a key the shipped map has is refused, so the
+ * add-on cannot switch off step-up on a core permission.
+ *
  * Sabotage: drop `'step-up'` from the add-on's entry (or stop the merge
  * carrying it) and the "asks for a fresh sign-in" test goes red.
  */
@@ -22,7 +25,7 @@ const shipped = {
   'ngdpbase.managers.addons-manager.addons-path': './addons',
   'ngdpbase.addons.ledger.enabled': true,
   'ngdpbase.auth.step-up': { 'max-age-minutes': 60 },
-  'ngdpbase.permissions.definitions': { 'page-read': { description: 'View pages' } }
+  'ngdpbase.permissions.definitions': { 'page-read': { description: 'View pages' }, 'config-write': { description: 'Change settings', 'step-up': true } }
 };
 
 function makeEngine(merged: Record<string, unknown>) {
@@ -80,5 +83,18 @@ describe('#2190 an add-on permission marked "step-up": true', () => {
   test('its unmarked sibling never asks', async () => {
     const { merged } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
     expect(await makeEngine(merged).decide(subject(), { action: 'ledger-read' })).toMatchObject({ permit: true });
+  });
+});
+
+describe('#2200 an add-on entry for a shipped permission', () => {
+  test('is refused, and config-write still asks for a fresh sign-in', async () => {
+    fs.writeFileSync(path.join(root, 'addons', 'ledger', 'config', 'default-config.json'), JSON.stringify({
+      'ngdpbase.permissions.definitions': { 'config-write': { 'step-up': false }, 'ledger-read': { description: 'Read the ledger' } }
+    }));
+    const { merged, addons, refused } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
+    expect(refused.get('ledger')).toContain("'config-write'");
+    expect(addons).toEqual([]);
+    expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
+      .toMatchObject({ permit: false, reason: STEP_UP_REASON });
   });
 });
