@@ -52,6 +52,7 @@ let dir: string;
 let live: Record<string, unknown>;
 let handlers: Map<string, Handler>;
 let shipped: Shipped[];
+let refuseToShip: Set<string>;
 let engine: { getManager: (name: string) => unknown };
 let host: never;
 let manager: CalendarDataManager;
@@ -76,6 +77,7 @@ async function start(): Promise<void> {
     FormsDataManager: {
       registerShippedForm: async (addon: string, definition: Shipped['definition']) => {
         if (!/^[a-z0-9-]+$/.test(definition.id)) throw new Error('Form id must be lowercase alphanumeric with hyphens');
+        if (refuseToShip.has(definition.id)) throw new Error('add-on version unknown');
         shipped.push({ addon, definition });
         return 'saved';
       }
@@ -95,6 +97,7 @@ async function start(): Promise<void> {
 
 beforeEach(async () => {
   who.permissions = new Set(['association-event-post', 'calendar-read']);
+  refuseToShip = new Set();
   dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'cal-add-event-'));
   await start();
 });
@@ -108,6 +111,20 @@ describe('the add-event forms the calendar ships', () => {
     ]);
     expect([...handlers.keys()].filter(id => id.startsWith('calendar-add-event-')).sort())
       .toEqual(['calendar-add-event-association-events', 'calendar-add-event-plain']);
+  });
+
+  test('a form that fails to register is logged and skipped; the others are registered and the add-on starts', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      refuseToShip = new Set([FORM]);
+      await start();
+      expect(shipped.map(s => s.definition.id)).toEqual(['calendar-add-event-plain']);
+      expect(handlers.has(FORM)).toBe(false);
+      expect(handlers.has('calendar-add-event-plain')).toBe(true);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining(FORM), expect.any(Error));
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test('the fields are title, date, start, end, place and description, and none names a calendar', () => {
