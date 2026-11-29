@@ -65,7 +65,7 @@ interface PageManagerLike {
 }
 
 interface RenderingManagerLike {
-  renderMarkdown?: (content: string, pageName: string, userContext: unknown) => Promise<string>;
+  renderMarkdown?: (content: string, pageName: string, userContext: unknown, requestInfo?: unknown, enclosing?: unknown) => Promise<string>;
 }
 
 interface UserContext {
@@ -343,10 +343,13 @@ const InsertPlugin: SimplePlugin = {
     let renderedHtml: string;
     if (renderingManager?.renderMarkdown) {
       try {
+        // #2579: the inserted page's parse reports a volatile render to this one.
         renderedHtml = await renderingManager.renderMarkdown(
           content,
           pageName,
-          ctx.userContext ?? ctx.currentUser ?? null
+          ctx.userContext ?? ctx.currentUser ?? null,
+          null,
+          (ctx.wikiContext as { cacheDependencies?: unknown } | undefined)?.cacheDependencies
         );
       } catch (err) {
         ctx.engine?.logger?.error?.('[InsertPlugin] renderMarkdown failed:', err);

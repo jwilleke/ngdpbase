@@ -12,6 +12,7 @@ import type PluginManager from './PluginManager.js';
 import type NotificationManager from './NotificationManager.js';
 import type MarkupParser from '../parsers/MarkupParser.js';
 import type WikiContext from '../context/WikiContext.js';
+import type { ActorContext } from '../context/ActorContext.js';
 
 /** Extract error message from unknown error type */
 function getErrorMessage(error: unknown): string {
@@ -253,9 +254,10 @@ class RenderingManager extends BaseManager {
    * @param {string} pageName - Current page name
    * @param {object} userContext - User context for authentication variables
    * @param {object} requestInfo - Request information
+   * @param {CacheDependencies} enclosing - The cached render this one runs inside (an Insert), told when this one is volatile (#2579)
    * @returns {Promise<string>} Rendered HTML
    */
-  async renderMarkdown(content: string, pageName: string, userContext: UserContext | null = null, requestInfo: RequestInfo | null = null): Promise<string> {
+  async renderMarkdown(content: string, pageName: string, userContext: UserContext | null = null, requestInfo: RequestInfo | null = null, enclosing: unknown = null): Promise<string> {
     if (!content) return '';
 
     // Check if MarkupParser integration is enabled and MarkupParser is available
@@ -279,7 +281,7 @@ class RenderingManager extends BaseManager {
     }
 
     if (useAdvancedParser) {
-      return await this.renderWithAdvancedParser(content, pageName, userContext, requestInfo);
+      return await this.renderWithAdvancedParser(content, pageName, userContext, requestInfo, enclosing);
     } else {
       return await this.renderWithLegacyParser(content, pageName, userContext, requestInfo);
     }
@@ -324,9 +326,10 @@ class RenderingManager extends BaseManager {
    * @param {string} pageName - Page name
    * @param {object} userContext - User context
    * @param {object} requestInfo - Request information
+   * @param {CacheDependencies} enclosing - See renderMarkdown
    * @returns {Promise<string>} Rendered HTML
    */
-  async renderWithAdvancedParser(content: string, pageName: string, userContext: UserContext | null, requestInfo: RequestInfo | null): Promise<string> {
+  async renderWithAdvancedParser(content: string, pageName: string, userContext: UserContext | null, requestInfo: RequestInfo | null, enclosing: unknown = null): Promise<string> {
     if (this.renderingConfig.logParsingMethod) {
       logger.debug(`Rendering ${pageName} with AdvancedParser (MarkupParser)`);
     }
@@ -346,6 +349,7 @@ class RenderingManager extends BaseManager {
         userName: userContext?.username || userContext?.userName || 'anonymous',
         userContext: userContext,
         requestInfo: requestInfo,
+        cacheDependencies: enclosing,
         renderingManager: this // Provide access to legacy methods if needed
       };
 
@@ -1291,6 +1295,26 @@ class RenderingManager extends BaseManager {
     }
 
     // Re-add links from the updated content
+    for (const linkedPage of this.linkedPagesIn(content)) {
+      if (!this.linkGraph[linkedPage]) {
+        this.linkGraph[linkedPage] = [];
+      }
+      if (!this.linkGraph[linkedPage].includes(pageName)) {
+        this.linkGraph[linkedPage].push(pageName);
+      }
+    }
+
+    logger.debug(`[RenderingManager] Updated link graph for page: ${pageName}`);
+  }
+
+  /**
+   * The pages `content` links to, as the link graph records them.
+   *
+   * @param {string} content - Page content
+   * @returns {Array<string>} Linked page names, in order of appearance, possibly repeated
+   */
+  private linkedPagesIn(content: string): string[] {
+    const linked: string[] = [];
     const pageNames = this.cachedPageNames || [];
 
     // Find markdown links
@@ -1300,12 +1324,7 @@ class RenderingManager extends BaseManager {
       const linkedPage = match[2];
       // Skip external URLs and absolute paths — only internal wiki page links matter
       if (!linkedPage || linkedPage.includes('://') || linkedPage.startsWith('/')) continue;
-      if (!this.linkGraph[linkedPage]) {
-        this.linkGraph[linkedPage] = [];
-      }
-      if (!this.linkGraph[linkedPage].includes(pageName)) {
-        this.linkGraph[linkedPage].push(pageName);
-      }
+      linked.push(linkedPage);
     }
 
     // Find wiki-style links
@@ -1323,17 +1342,10 @@ class RenderingManager extends BaseManager {
             linkedPage = matchedPage;
           }
         }
-
-        if (!this.linkGraph[linkedPage]) {
-          this.linkGraph[linkedPage] = [];
-        }
-        if (!this.linkGraph[linkedPage].includes(pageName)) {
-          this.linkGraph[linkedPage].push(pageName);
-        }
+        linked.push(linkedPage);
       }
     }
-
-    logger.debug(`[RenderingManager] Updated link graph for page: ${pageName}`);
+    return linked;
   }
 
   /**
@@ -1407,6 +1419,29 @@ class RenderingManager extends BaseManager {
    */
   getReferringPages(pageName: string): string[] {
     return this.linkGraph[pageName] || [];
+  }
+
+  /**
+   * Pages that refer to `pageName` as `ctx` may see them (#2425): the shared
+   * link graph, then the pages of `ctx`'s own private stores that link to it.
+   * A private page is in no shared index (#1456), so its links are read from
+   * its store's own search index, which `searchOwnPrivatePages` opens for the
+   * container's owner alone; anyone else gets the shared list.
+   *
+   * @param {string} pageName - Target page name
+   * @param {ActorContext} ctx - Who is reading (#1179)
+   * @returns {Promise<Array<string>>} Referring page names; private ones by their private name
+   */
+  async getReferringPagesFor(pageName: string, ctx: ActorContext): Promise<string[]> {
+    const referring = [...this.getReferringPages(pageName)];
+    const pageManager = this.engine.getManager<PageManager>('PageManager');
+    if (!pageManager?.searchOwnPrivatePages) return referring;
+    for (const page of await pageManager.searchOwnPrivatePages(ctx)) {
+      if (!referring.includes(page.name) && this.linkedPagesIn(page.document.text).includes(pageName)) {
+        referring.push(page.name);
+      }
+    }
+    return referring;
   }
 
   /**

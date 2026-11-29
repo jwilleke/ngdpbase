@@ -332,7 +332,8 @@ class WikiTagHandler extends BaseSyntaxHandler {
       // Recursively process the included content
       const markupParser = this.engine?.getManager('MarkupParser') as MarkupParser | undefined;
       if (markupParser) {
-        return await markupParser.parse(includeContent, inclusionContext.pageContext);
+        // #2579: the include's parse reports a volatile render to this one.
+        return await markupParser.parse(includeContent, { ...inclusionContext.pageContext, cacheDependencies: context.cacheDependencies });
       }
 
       return includeContent;
