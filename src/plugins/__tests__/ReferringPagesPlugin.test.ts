@@ -64,6 +64,32 @@ describe('ReferringPagesPlugin', () => {
     expect(result).toContain('0');
   });
 
+  describe('the volatile mark (#1423)', () => {
+    const withReferrers = (referring: string[]) => {
+      const markVolatile = vi.fn();
+      const context = {
+        pageName: 'ModuBOX',
+        linkGraph: {},
+        userContext: { username: 'jim', roles: ['reader'] },
+        engine: { getManager: () => ({ getReferringPagesFor: async () => referring }) },
+        markVolatile
+      };
+      return { context, markVolatile };
+    };
+
+    test('marks the render volatile when the list names a private page', async () => {
+      const { context, markVolatile } = withReferrers(['ModuBOX Notes', 'vaults/jim/journal/2026-11-18-1-journal-jim']);
+      expect(await ReferringPagesPlugin.execute(context, {})).toContain('2026-11-18-1-journal-jim');
+      expect(markVolatile).toHaveBeenCalled();
+    });
+
+    test('leaves the render cacheable when every page listed is shared', async () => {
+      const { context, markVolatile } = withReferrers(['ModuBOX Notes']);
+      expect(await ReferringPagesPlugin.execute(context, {})).toContain('ModuBOX Notes');
+      expect(markVolatile).not.toHaveBeenCalled();
+    });
+  });
+
   test('initialize() does not throw', () => {
     expect(() => ReferringPagesPlugin.initialize?.({})).not.toThrow();
   });
