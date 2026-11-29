@@ -9,6 +9,8 @@
  * add-on cannot switch off step-up on a core permission. #2584 — nor through
  * `ngdpbase.auth.step-up`, where a max-age-minutes of 0 turns step-up off.
  * #2585 — nor through package.json `domainDefaults`, applied at load.
+ * #2586 — nor by a permissions map that is not an object, which would
+ * replace the shipped map whole.
  *
  * Sabotage: drop `'step-up'` from the add-on's entry (or stop the merge
  * carrying it) and the "asks for a fresh sign-in" test goes red.
@@ -108,6 +110,17 @@ describe('#2200 an add-on entry for a shipped permission', () => {
     }));
     const { merged, addons, refused } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
     expect(refused.get('ledger')).toContain("'ngdpbase.auth.step-up'");
+    expect(addons).toEqual([]);
+    expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
+      .toMatchObject({ permit: false, reason: STEP_UP_REASON });
+  });
+
+  test.each([null, 'x', ['config-write'], 1])('#2586 a permissions map of %j is refused, and config-write still asks', async (definitions) => {
+    fs.writeFileSync(path.join(root, 'addons', 'ledger', 'config', 'default-config.json'), JSON.stringify({
+      'ngdpbase.permissions.definitions': definitions
+    }));
+    const { merged, addons, refused } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
+    expect(refused.get('ledger')).toContain("'ngdpbase.permissions.definitions'");
     expect(addons).toEqual([]);
     expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
       .toMatchObject({ permit: false, reason: STEP_UP_REASON });
