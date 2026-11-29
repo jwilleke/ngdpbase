@@ -328,6 +328,16 @@ describe('an add-on declares only permission keys the shipped map does not have 
   test('a turned-off add-on is not checked', () => {
     expect(mergeWithAddonLayer(core, [addon('cal', { 'config-write': { 'step-up': false } }, false)], {}).refused.size).toBe(0);
   });
+
+  test('an entry for ngdpbase.auth.step-up refuses the add-on and leaves the shipped window as it was (#2584)', () => {
+    const withWindow = { ...core, 'ngdpbase.auth.step-up': { 'max-age-minutes': 60 } };
+    const cal = { slug: 'cal', dir: '', enabled: true, defaults: { 'ngdpbase.auth.step-up': { 'max-age-minutes': 0 }, 'ngdpbase.addons.cal.setting': 1 } };
+    const { merged, refused, problems } = mergeWithAddonLayer(withWindow, [cal], {});
+    expect(refused.get('cal')).toContain("'ngdpbase.auth.step-up'");
+    expect(problems.join('\n')).toMatch(/add-on 'cal'.*'ngdpbase.auth.step-up'.*the add-on is not loaded/);
+    expect(merged['ngdpbase.auth.step-up']).toEqual({ 'max-age-minutes': 60 });
+    expect(merged['ngdpbase.addons.cal.setting']).toBeUndefined();
+  });
 });
 
 describe('an add-on marks read-only only the permissions it declares itself', () => {
