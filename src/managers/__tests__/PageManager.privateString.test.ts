@@ -15,6 +15,7 @@ import { authorshipSite, type AuthorshipSite } from '../../test-support/authorsh
 import { allowingWriteDoor } from '../../__tests__/__fixtures__/pageWriteDoor';
 import { isRestrictedByMetadata } from '../../utils/buildSitemap';
 import { parsePageFrontmatter } from '../../utils/pageFrontmatter';
+import logger from '../../utils/logger';
 
 describe("a page saved with private: 'true' stays private (#2501)", () => {
   let site: AuthorshipSite;
@@ -50,5 +51,37 @@ describe("a page saved with private: 'true' stays private (#2501)", () => {
     await site.pageManager.savePage('Open Notes', 'open', { uuid, 'system-category': 'general' }, actor('jim'));
     await site.pageManager.flushWriteQueue();
     expect(await fs.pathExists(path.join(site.pagesDir, `${uuid}.md`))).toBe(true);
+  });
+});
+
+describe("a private page saved with a text private flag keeps its titles out of the log (#2501, #2178)", () => {
+  let site: AuthorshipSite;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    site = await authorshipSite({ config: { 'ngdpbase.system-category': vaultCategories() } });
+    for (const [name, decider] of Object.entries(allowingWriteDoor())) site.managers.set(name, decider);
+  });
+
+  afterEach(async () => {
+    await site.remove();
+  });
+
+  test.each(['true', 'True', 'TRUE'])('private: %j with normaliseTitle logs neither the given nor the normalised title', async (value) => {
+    const given = 'Hidden/Plans';
+    const normalised = 'Hidden-Plans';
+    await site.pageManager.savePage(
+      given,
+      'mine',
+      { uuid: 'bbbbbbbb-0000-4000-8000-000000000003', 'system-category': 'general', private: value },
+      actor('jim'),
+      { normaliseTitle: true }
+    );
+    await site.pageManager.flushWriteQueue();
+
+    const lines = (['debug', 'info', 'warn', 'error'] as const).flatMap((level) =>
+      vi.mocked(logger[level]).mock.calls.map((c) => c.map(String).join(' ')));
+    expect(lines.some((l) => l.includes('Title normalised'))).toBe(true);
+    expect(lines.filter((l) => l.includes(given) || l.includes(normalised))).toEqual([]);
   });
 });
