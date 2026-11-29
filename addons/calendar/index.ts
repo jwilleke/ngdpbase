@@ -190,11 +190,18 @@ const calendarAddon = {
         const formId = addEventFormId(calendarId);
         const permission = resolveManagePermission(atStart, calendarId, declaredPermissionNames(engine));
         if (!forms || formId === null || permission === null) continue;
-        const done = await forms.registerShippedForm(
-          'calendar',
-          addEventFormDefinition(formId, calendarId, permission),
-          host.systemContext('calendar: register its add-event forms (#2567)')
-        );
+        // The routes are already mounted: a form that cannot be registered is skipped, not a failed add-on.
+        let done: Awaited<ReturnType<FormsDataManager['registerShippedForm']>>;
+        try {
+          done = await forms.registerShippedForm(
+            'calendar',
+            addEventFormDefinition(formId, calendarId, permission),
+            host.systemContext('calendar: register its add-event forms (#2567)')
+          );
+        } catch (err) {
+          console.error(`[CalendarAddon] form ${formId} was not registered:`, err);
+          continue;
+        }
         if (done === 'refused') continue;
         formsAddon.registerHandler(formId, addEventHandler(calendarId, {
           data: dm,
