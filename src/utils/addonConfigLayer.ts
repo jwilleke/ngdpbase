@@ -353,8 +353,9 @@ export const STEP_UP_KEY = 'ngdpbase.auth.step-up';
  * already has (#2200), as the system-categories layer refuses a shipped key. The merge is per field and the add-on's
  * value wins, so such an entry could turn off `"step-up"` on `config-write` or turn it on for `page-edit`. Nor may
  * it give `ngdpbase.auth.step-up` (#2584): a `max-age-minutes` of 0 turns step-up off for every permission, and its
- * legacy `permissions` list turns it on for any. The add-on is not loaded. Only an enabled add-on's entries reach
- * the merge, so only an enabled add-on is checked.
+ * legacy `permissions` list turns it on for any. Nor may its map be anything but an object (#2586): the merge
+ * would replace the shipped map whole and every step-up mark with it. The add-on is not loaded. Only an enabled
+ * add-on's entries reach the merge, so only an enabled add-on is checked.
  */
 export function addonShippedPermissionLayer(shippedDefinitions: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
   const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
@@ -362,8 +363,10 @@ export function addonShippedPermissionLayer(shippedDefinitions: unknown, addons:
   for (const addon of addons.filter((a) => a.enabled)) {
     const taken = permissionsOf(addon.defaults).filter((name) => shipped.has(name));
     const window = Object.keys(addon.defaults).filter((key) => key === STEP_UP_KEY || key.startsWith(`${STEP_UP_KEY}.`));
-    if (taken.length === 0 && window.length === 0) continue;
+    const notAMap = Object.hasOwn(addon.defaults, PERMISSIONS_KEY) && !isPlainObject(addon.defaults[PERMISSIONS_KEY]);
+    if (taken.length === 0 && window.length === 0 && !notAMap) continue;
     const reasons = [
+      ...(notAMap ? [`its entry '${PERMISSIONS_KEY}' is refused, not being an object of permissions; it would replace the site's permissions`] : []),
       ...(taken.length > 0 ? [`its permission ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own permissions; an add-on declares only permissions of its own`] : []),
       ...(window.length > 0 ? [`its entry ${clipNames(window, 20, "'")} is refused, being the site's own step-up setting; an add-on marks step-up only on the permissions it declares`] : [])
     ];
