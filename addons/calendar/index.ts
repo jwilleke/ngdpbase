@@ -199,7 +199,7 @@ const calendarAddon = {
             host.systemContext('calendar: register its add-event forms (#2567)')
           );
         } catch (err) {
-          console.error(`[CalendarAddon] form ${formId} was not registered:`, err);
+          host.logger.error(`[CalendarAddon] form ${formId} was not registered:`, err);
           continue;
         }
         if (done === 'refused') continue;
