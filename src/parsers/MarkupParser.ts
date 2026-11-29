@@ -35,7 +35,7 @@ import WikiDocument from './dom/WikiDocument.js';
 import type { LinkedomElement, LinkedomNode } from './dom/WikiDocument.js';
 import { convertEmojiShortcodes } from './data/emoji-map.js';
 import type RegionCache from '../cache/RegionCache.js';
-import { BASE_RENDER_TOPICS } from '../cache/CacheDependencies.js';
+import CacheDependencies, { BASE_RENDER_TOPICS } from '../cache/CacheDependencies.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import { mayContainPrivateLink, parsePrivatePageName } from '../utils/privateStorePath.js';
@@ -861,12 +861,17 @@ class MarkupParser extends BaseManager {
       const cacheKey = this.generateCacheKey(content, context);
       const parseResults = cacheable ? this.cacheStrategies.parseResults : null;
       if (parseResults) {
+        // #2579: an Insert or include renders in a parse of its own, handed the
+        // enclosing render's dependencies; a volatile render here makes that one volatile too.
+        const enclosing = context.cacheDependencies instanceof CacheDependencies ? context.cacheDependencies : null;
         let hit = false;
         const html = await parseResults.getOrSetVersioned(
           cacheKey,
-          (deps) => {
+          async (deps) => {
             for (const topic of BASE_RENDER_TOPICS) deps.dependsOn(topic);
-            return this.renderUncached(content, { ...context, cacheDependencies: deps }, startTime);
+            const rendered = await this.renderUncached(content, { ...context, cacheDependencies: deps }, startTime);
+            if (deps.isVolatile()) enclosing?.markVolatile();
+            return rendered;
           },
           {
             ttl: this.config.cache.parseResults.ttl,

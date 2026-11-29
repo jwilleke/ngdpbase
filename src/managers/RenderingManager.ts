@@ -254,9 +254,10 @@ class RenderingManager extends BaseManager {
    * @param {string} pageName - Current page name
    * @param {object} userContext - User context for authentication variables
    * @param {object} requestInfo - Request information
+   * @param {CacheDependencies} enclosing - The cached render this one runs inside (an Insert), told when this one is volatile (#2579)
    * @returns {Promise<string>} Rendered HTML
    */
-  async renderMarkdown(content: string, pageName: string, userContext: UserContext | null = null, requestInfo: RequestInfo | null = null): Promise<string> {
+  async renderMarkdown(content: string, pageName: string, userContext: UserContext | null = null, requestInfo: RequestInfo | null = null, enclosing: unknown = null): Promise<string> {
     if (!content) return '';
 
     // Check if MarkupParser integration is enabled and MarkupParser is available
@@ -280,7 +281,7 @@ class RenderingManager extends BaseManager {
     }
 
     if (useAdvancedParser) {
-      return await this.renderWithAdvancedParser(content, pageName, userContext, requestInfo);
+      return await this.renderWithAdvancedParser(content, pageName, userContext, requestInfo, enclosing);
     } else {
       return await this.renderWithLegacyParser(content, pageName, userContext, requestInfo);
     }
@@ -325,9 +326,10 @@ class RenderingManager extends BaseManager {
    * @param {string} pageName - Page name
    * @param {object} userContext - User context
    * @param {object} requestInfo - Request information
+   * @param {CacheDependencies} enclosing - See renderMarkdown
    * @returns {Promise<string>} Rendered HTML
    */
-  async renderWithAdvancedParser(content: string, pageName: string, userContext: UserContext | null, requestInfo: RequestInfo | null): Promise<string> {
+  async renderWithAdvancedParser(content: string, pageName: string, userContext: UserContext | null, requestInfo: RequestInfo | null, enclosing: unknown = null): Promise<string> {
     if (this.renderingConfig.logParsingMethod) {
       logger.debug(`Rendering ${pageName} with AdvancedParser (MarkupParser)`);
     }
@@ -347,6 +349,7 @@ class RenderingManager extends BaseManager {
         userName: userContext?.username || userContext?.userName || 'anonymous',
         userContext: userContext,
         requestInfo: requestInfo,
+        cacheDependencies: enclosing,
         renderingManager: this // Provide access to legacy methods if needed
       };
 
