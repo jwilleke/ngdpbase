@@ -15,6 +15,7 @@ import request from 'supertest';
 import calendarAddon from '../index';
 import apiRoutes from '../routes/api';
 import type CalendarDataManager from '../managers/CalendarDataManager';
+import FormsDataManager from '../../forms/managers/FormsDataManager';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
 
 const who = vi.hoisted(() => ({ permissions: new Set<string>() }));
@@ -66,15 +67,19 @@ const submit = (formId: string, fields: Record<string, string> = data(), body: R
   handlers.get(formId)({ submittedBy: 'ann', submitterName: 'Ann', data: fields }, { engine: {}, req: { body }, decider: null });
 const stored = (calendarId: string) => manager.query({ calendarId });
 
-async function start(): Promise<void> {
+/** A start of the add-on; `forms` stands in for the forms add-on's manager, `managePermission` for association-events' setting. */
+async function start(options: { forms?: FormsDataManager; managePermission?: string } = {}): Promise<void> {
   live = { calendars: structuredClone(CALENDARS) };
+  if (options.managePermission !== undefined) {
+    (live['calendars'] as Record<string, Record<string, unknown>>)['association-events']['manage-permission'] = options.managePermission;
+  }
   handlers = new Map();
   shipped = [];
   const managers: Record<string, unknown> = {
     AddonsManager: { getAddonConfig: () => live, registerStylesheet: () => undefined, registerDashboardCard: () => undefined },
     ConfigurationManager: { getProperty: (key: string, fallback: unknown) => (key === 'ngdpbase.permissions.definitions' ? DECLARED : fallback) },
     FormsAddon: { registerHandler: (id: string, h: Handler) => { handlers.set(id, h); } },
-    FormsDataManager: {
+    FormsDataManager: options.forms ?? {
       registerShippedForm: async (addon: string, definition: Shipped['definition']) => {
         if (!/^[a-z0-9-]+$/.test(definition.id)) throw new Error('Form id must be lowercase alphanumeric with hyphens');
         if (refuseToShip.has(definition.id)) throw new Error('add-on version unknown');
@@ -124,6 +129,30 @@ describe('the add-event forms the calendar ships', () => {
       expect(error).toHaveBeenCalledWith(expect.stringContaining(FORM), expect.any(Error));
     } finally {
       error.mockRestore();
+    }
+  });
+
+  test('through the forms add-on, a manage-permission changed between two starts is the stored form\'s submitPermission', async () => {
+    const formsDir = path.join(dir, 'forms');
+    const formsEngine = { getManager: (name: string) => (name === 'AddonsManager' ? { getAddonVersion: () => '1.0.0' } : undefined) };
+    const realForms = async (): Promise<FormsDataManager> => {
+      const m = new FormsDataManager(formsEngine, formsDir, buildAddonHost('forms', {}, undefined, formsEngine));
+      await m.initialize();
+      return m;
+    };
+    const storedPermission = async () =>
+      (JSON.parse(await fsp.readFile(path.join(formsDir, 'definitions', `${FORM}.json`), 'utf8')) as { submitPermission?: string }).submitPermission;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    try {
+      await start({ forms: await realForms() });
+      expect(await storedPermission()).toBe('association-event-post');
+
+      await start({ forms: await realForms(), managePermission: 'other-post' });
+      expect(await storedPermission()).toBe('other-post');
+      expect((await realForms()).getDefinition(FORM)?.submitPermission).toBe('other-post');
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 
