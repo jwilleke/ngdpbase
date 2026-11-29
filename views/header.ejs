@@ -2178,7 +2178,6 @@ async function uploadFileSubmit(modal) {
             actions.appendChild(insert);
         }
         done.appendChild(actions);
-        fileInput.value = '';
         submit.disabled = false;
     } catch (error) {
         uploadFileAlert(statusDiv, 'danger', 'Upload failed: ' + error.message);
