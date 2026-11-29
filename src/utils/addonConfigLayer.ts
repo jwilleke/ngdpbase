@@ -15,8 +15,8 @@
  *
  * The deep merge merges maps per entry and `id` arrays by id, so an addon adds
  * a permission definition and its own policy additively. An entry for a key the
- * shipped permissions already have is refused (#2200), so it never touches a
- * shipped entry. The operator's file still wins over everything.
+ * shipped permissions already have is refused (#2200), as is an entry for
+ * `ngdpbase.auth.step-up` (#2584), so it never touches a shipped entry. The operator's file still wins over everything.
  *
  * Discovery follows `ngdpbase.managers.addons-manager.addons-path` exactly as
  * AddonsManager does — directory entries — so bundled
@@ -346,19 +346,28 @@ const PERMISSIONS_KEY = 'ngdpbase.permissions.definitions';
 /** The permission names an add-on's file declares. */
 const permissionsOf = (defaults: Record<string, unknown>): string[] => (isPlainObject(defaults[PERMISSIONS_KEY]) ? Object.keys(defaults[PERMISSIONS_KEY]) : []);
 
+const STEP_UP_KEY = 'ngdpbase.auth.step-up';
+
 /**
  * An add-on's `ngdpbase.permissions.definitions` may add a key; it may not give an entry for a key the shipped map
  * already has (#2200), as the system-categories layer refuses a shipped key. The merge is per field and the add-on's
- * value wins, so such an entry could turn off `"step-up"` on `config-write` or turn it on for `page-edit`. The
- * add-on is not loaded. Only an enabled add-on's entries reach the merge, so only an enabled add-on is checked.
+ * value wins, so such an entry could turn off `"step-up"` on `config-write` or turn it on for `page-edit`. Nor may
+ * it give `ngdpbase.auth.step-up` (#2584): a `max-age-minutes` of 0 turns step-up off for every permission, and its
+ * legacy `permissions` list turns it on for any. The add-on is not loaded. Only an enabled add-on's entries reach
+ * the merge, so only an enabled add-on is checked.
  */
 export function addonShippedPermissionLayer(shippedDefinitions: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
   const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
   const shipped = new Set(isPlainObject(shippedDefinitions) ? Object.keys(shippedDefinitions) : []);
   for (const addon of addons.filter((a) => a.enabled)) {
     const taken = permissionsOf(addon.defaults).filter((name) => shipped.has(name));
-    if (taken.length === 0) continue;
-    const reason = `its permission ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own permissions; an add-on declares only permissions of its own`;
+    const window = Object.keys(addon.defaults).filter((key) => key === STEP_UP_KEY || key.startsWith(`${STEP_UP_KEY}.`));
+    if (taken.length === 0 && window.length === 0) continue;
+    const reasons = [
+      ...(taken.length > 0 ? [`its permission ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own permissions; an add-on declares only permissions of its own`] : []),
+      ...(window.length > 0 ? [`its entry ${clipNames(window, 20, "'")} is refused, being the site's own step-up setting; an add-on marks step-up only on the permissions it declares`] : [])
+    ];
+    const reason = reasons.join('; ');
     layer.refused.set(addon.slug, reason);
     layer.problems.push(`${addonProblemSubject(addon.slug, addon.enabled)}: ${reason}; the add-on is not loaded`);
   }

@@ -330,7 +330,7 @@ __A permission that needs a fresh sign-in__ (step-up: a refund, an adjustment, a
 }
 ```
 
-Declare only permissions of your own: an entry for a key the site already ships (`config-write`, `page-edit`, any core permission) refuses your add-on, so it is not loaded, and the start-up log names the permission ([#2200](https://github.com/jwilleke/ngdpbase/issues/2200)). An add-on cannot turn step-up on or off for a core permission.
+Declare only permissions of your own: an entry for a key the site already ships (`config-write`, `page-edit`, any core permission) refuses your add-on, so it is not loaded, and the start-up log names the permission ([#2200](https://github.com/jwilleke/ngdpbase/issues/2200)). An entry for `ngdpbase.auth.step-up`, the site's step-up setting, refuses your add-on the same way ([#2584](https://github.com/jwilleke/ngdpbase/issues/2584)). So an add-on cannot turn step-up on or off for a core permission.
 
 Nothing else is needed in your code: the PDP refuses the stale sign-in, `ctx.enforceDeny` (or `requirePermission`) answers with the `reauth` link, and the sign-in window is the site's. A form the forms add-on shows keeps its page and what was typed across the fresh sign-in and is sent once after its own prompt is confirmed (not another tab's), unless it was changed meanwhile; a page's own form POST is redone by core. What each covers, and what it does not, is in the [authentication guide](authentication-developer-guide.md#standing-rules).
 
