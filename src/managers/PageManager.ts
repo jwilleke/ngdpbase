@@ -2937,7 +2937,8 @@ class PageManager extends BaseManager implements CatalogSource {
         pageName = normalised;
       }
       // #2178: a private page's titles, before and after, stay out of the log.
-      const logged = privatePath || metadata.private === true ? nameForLog(pageName, metadata) : `'${givenTitle}' → '${normalised}'`;
+      const asRead = privateAsBoolean({ ...metadata });
+      const logged = privatePath || asRead.private === true ? nameForLog(pageName, asRead) : `'${givenTitle}' → '${normalised}'`;
       logger.info(`[PageManager] Title normalised for ${logged} (#1455)`);
     }
 

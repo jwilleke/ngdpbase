@@ -54,7 +54,7 @@ describe("a page saved with private: 'true' stays private (#2501)", () => {
   });
 });
 
-describe("a private page saved with a text private flag keeps its titles out of the log (#2501, #2178)", () => {
+describe('a private page saved with a text private flag keeps its titles out of the log (#2501, #2178)', () => {
   let site: AuthorshipSite;
 
   beforeEach(async () => {
