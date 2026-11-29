@@ -12,6 +12,7 @@ import type PluginManager from './PluginManager.js';
 import type NotificationManager from './NotificationManager.js';
 import type MarkupParser from '../parsers/MarkupParser.js';
 import type WikiContext from '../context/WikiContext.js';
+import type { ActorContext } from '../context/ActorContext.js';
 
 /** Extract error message from unknown error type */
 function getErrorMessage(error: unknown): string {
@@ -1291,6 +1292,26 @@ class RenderingManager extends BaseManager {
     }
 
     // Re-add links from the updated content
+    for (const linkedPage of this.linkedPagesIn(content)) {
+      if (!this.linkGraph[linkedPage]) {
+        this.linkGraph[linkedPage] = [];
+      }
+      if (!this.linkGraph[linkedPage].includes(pageName)) {
+        this.linkGraph[linkedPage].push(pageName);
+      }
+    }
+
+    logger.debug(`[RenderingManager] Updated link graph for page: ${pageName}`);
+  }
+
+  /**
+   * The pages `content` links to, as the link graph records them.
+   *
+   * @param {string} content - Page content
+   * @returns {Array<string>} Linked page names, in order of appearance, possibly repeated
+   */
+  private linkedPagesIn(content: string): string[] {
+    const linked: string[] = [];
     const pageNames = this.cachedPageNames || [];
 
     // Find markdown links
@@ -1300,12 +1321,7 @@ class RenderingManager extends BaseManager {
       const linkedPage = match[2];
       // Skip external URLs and absolute paths — only internal wiki page links matter
       if (!linkedPage || linkedPage.includes('://') || linkedPage.startsWith('/')) continue;
-      if (!this.linkGraph[linkedPage]) {
-        this.linkGraph[linkedPage] = [];
-      }
-      if (!this.linkGraph[linkedPage].includes(pageName)) {
-        this.linkGraph[linkedPage].push(pageName);
-      }
+      linked.push(linkedPage);
     }
 
     // Find wiki-style links
@@ -1323,17 +1339,10 @@ class RenderingManager extends BaseManager {
             linkedPage = matchedPage;
           }
         }
-
-        if (!this.linkGraph[linkedPage]) {
-          this.linkGraph[linkedPage] = [];
-        }
-        if (!this.linkGraph[linkedPage].includes(pageName)) {
-          this.linkGraph[linkedPage].push(pageName);
-        }
+        linked.push(linkedPage);
       }
     }
-
-    logger.debug(`[RenderingManager] Updated link graph for page: ${pageName}`);
+    return linked;
   }
 
   /**
@@ -1407,6 +1416,29 @@ class RenderingManager extends BaseManager {
    */
   getReferringPages(pageName: string): string[] {
     return this.linkGraph[pageName] || [];
+  }
+
+  /**
+   * Pages that refer to `pageName` as `ctx` may see them (#2425): the shared
+   * link graph, then the pages of `ctx`'s own private stores that link to it.
+   * A private page is in no shared index (#1456), so its links are read from
+   * its store's own search index, which `searchOwnPrivatePages` opens for the
+   * container's owner alone; anyone else gets the shared list.
+   *
+   * @param {string} pageName - Target page name
+   * @param {ActorContext} ctx - Who is reading (#1179)
+   * @returns {Promise<Array<string>>} Referring page names; private ones by their private name
+   */
+  async getReferringPagesFor(pageName: string, ctx: ActorContext): Promise<string[]> {
+    const referring = [...this.getReferringPages(pageName)];
+    const pageManager = this.engine.getManager<PageManager>('PageManager');
+    if (!pageManager?.searchOwnPrivatePages) return referring;
+    for (const page of await pageManager.searchOwnPrivatePages(ctx)) {
+      if (!referring.includes(page.name) && this.linkedPagesIn(page.document.text).includes(pageName)) {
+        referring.push(page.name);
+      }
+    }
+    return referring;
   }
 
   /**

@@ -307,6 +307,8 @@ The door refuses a name under the private prefix that does not read as `private/
 
 `PageManager.reconcileSharedIndexes` skips every private name: `isSharedIndexable(identifier)` is false for a private name and for anything the anonymous subject cannot resolve, and the link graph, the shared search index, attachment mentions and page assets all consult it. The parse cache asks the same question ([#1423](https://github.com/jwilleke/ngdpbase/issues/1423)): a sealed page's HTML would otherwise stay in a process-wide map after its owner logged out.
 
+So the link graph lists no private page as a referrer. `RenderingManager.getReferringPagesFor(pageName, ctx)` adds the reader's own private pages that link to the page, read from each of their stores' own search index through `searchOwnPrivatePages`, so nobody else's are ever consulted ([#2425](https://github.com/jwilleke/ngdpbase/issues/2425)). A Referring Pages list that names a private page is not kept in the parse cache.
+
 ### The Private box
 
 `FileSystemProvider.privatePlacement()` decides where a save lands:

@@ -20,6 +20,9 @@
 
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
 import type { PageLink } from '../utils/pluginFormatters.js';
+import type { ActorContext } from '../context/ActorContext.js';
+import { pageUrl } from '../utils/pageUrl.js';
+import { parsePrivatePageName } from '../utils/privateStorePath.js';
 
 interface ReferringParams extends PluginParams {
   page?:   string;
@@ -32,13 +35,17 @@ interface ReferringParams extends PluginParams {
 
 type LinkGraph = Record<string, string[]>;
 
+interface ReferrerSource {
+  getReferringPagesFor?(pageName: string, ctx: ActorContext): Promise<string[]>;
+}
+
 const ReferringPagesPlugin: SimplePlugin = {
   name: 'ReferringPagesPlugin',
   description: 'Lists pages that refer to the current page',
   author: 'ngdpbase',
   version: '1.0.0',
 
-  execute(context: PluginContext, params: PluginParams = {}): string {
+  async execute(context: PluginContext, params: PluginParams = {}): Promise<string> {
     const { parseMaxParam, applyMax, formatAsList, formatAsCount } = context.formatters;
     const opts = (params ?? {}) as ReferringParams;
     const pageName  = context?.pageName ?? '';
@@ -47,7 +54,16 @@ const ReferringPagesPlugin: SimplePlugin = {
     const targetPage = String(opts.page || pageName);
 
     // Collect referring pages (copy so we can mutate safely)
-    const referring: string[] = (linkGraph[targetPage] ?? []).slice();
+    let referring: string[] = (linkGraph[targetPage] ?? []).slice();
+
+    // #2425: the reader's own private pages that link here, which no shared index holds.
+    const userContext = context?.userContext as ActorContext | undefined;
+    const rendering = context?.engine?.getManager('RenderingManager') as ReferrerSource | null | undefined;
+    if (userContext && rendering?.getReferringPagesFor) {
+      referring = await rendering.getReferringPagesFor(targetPage, userContext);
+      // #1423: a private title must not stay in the shared parse cache.
+      if (referring.some((p) => parsePrivatePageName(p) !== null)) context.markVolatile?.();
+    }
 
     // Support both 'format' and the legacy 'show' parameter (JSPWiki compat)
     const format = String(opts.format ?? opts.show ?? 'list').toLowerCase();
@@ -64,7 +80,7 @@ const ReferringPagesPlugin: SimplePlugin = {
     const limited = applyMax(referring, parseMaxParam(opts.max));
 
     const links: PageLink[] = limited.map(p => ({
-      href:     `/view/${encodeURIComponent(p)}`,
+      href:     pageUrl(p),
       text:     p,
       cssClass: 'wikipage'
     }));

@@ -79,7 +79,7 @@ describe('ReferringPagesPlugin and private pages (#2425)', () => {
     pageManager = new PageManager(engine);
     (pageManager as unknown as { provider: unknown }).provider = provider;
     managers.PageManager = pageManager;
-    rendering = new RenderingManager(engine as never);
+    rendering = new RenderingManager(engine);
     managers.RenderingManager = rendering;
 
     await pageManager.savePage('ModuBOX', 'A modular box.', {}, JIM);
