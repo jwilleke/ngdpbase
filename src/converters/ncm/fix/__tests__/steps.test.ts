@@ -723,8 +723,9 @@ describe('jspwiki-link-leftovers: links that lost their opening bracket (#2451)'
     expect(apply(`a [b|${url}|target='_blank'] c`).lines).toEqual([]);
     expect(apply(`words|${url}`).lines).toEqual([]); // no leftover target
     expect(apply(`${url}|https://other.example.org/x|target='_blank'`).lines).toEqual([]); // two different addresses
-    expect(apply(`\`code\` words|${url}|target='_blank']`).lines).toEqual([]); // not at the start of the line
-    expect(apply(`- see [a] words|${url}|target='_blank']`).lines).toEqual([]); // text holds brackets
+    // not at the start of the line, or text holding brackets: the address is split off the word, as no link text can be known (#2443)
+    expect(apply(`\`code\` words|${url}|target='_blank']`).content).toBe(`\`code\` words ${url}`);
+    expect(apply(`- see [a] words|${url}|target='_blank']`).content).toBe(`- see [a] words ${url}`);
   });
 
   it('never touches code', () => {
@@ -802,6 +803,54 @@ describe('jspwiki-link-leftovers: links that lost their opening bracket (#2451)'
   it('is idempotent', () => {
     const body = "- A B|https://x.example.org/p|target='_blank'] c\n\n |https://y.example.org/q|target='_blank'] d\n\n- https://z.example.org/r|Wikipedia:https://z.example.org/r|target='_blank' e";
     const once = apply(body).content;
+    expect(apply(once).lines).toEqual([]);
+  });
+});
+
+describe('jspwiki-link-leftovers: closing JSPWiki attribute left without its opening bracket (#2443)', () => {
+  const apply = (md: string) => jspwikiLinkLeftovers.apply(md);
+
+  it('COVID-19 Medical diagnosis: text|url|target after closed brackets becomes text url', () => {
+    const line = "A study Estimating the heritability of [SARS-CoV-2] susceptibility and [COVID-19] severity|https://www.nature.com/articles/s41467-023-44250-7|target='_blank'], Published: 08 January 2024";
+    const r = apply(line);
+    expect(r.content).toBe('A study Estimating the heritability of [SARS-CoV-2] susceptibility and [COVID-19] severity https://www.nature.com/articles/s41467-023-44250-7, Published: 08 January 2024');
+    expect(r.lines).toEqual([1]);
+  });
+
+  it('Disruption of Food and Agriculture: [text]|url|target becomes a Markdown link', () => {
+    expect(apply("[URL]|https://www.c16bio.com/|target='_blank'] - A [Bill and Melinda Gates Foundation] investment").content)
+      .toBe('[URL](https://www.c16bio.com/) - A [Bill and Melinda Gates Foundation] investment');
+  });
+
+  it('Donald Trump Indictment: an address followed by |target loses the attribute', () => {
+    const u = 'https://www.thefp.com/p/alvin-braggs-dangerous-stunt?utm_source=post-email-title&publication_id=1&post_id=112546540';
+    expect(apply(`${u}|target='_blank'] - based on information obtained 2023-04-04`).content).toBe(`${u} - based on information obtained 2023-04-04`);
+    expect(apply(`See ${u}|target="_blank"] now`).content).toBe(`See ${u} now`);
+  });
+
+  it('leaves a link that still has its opening bracket, and the halves of a split link', () => {
+    expect(apply("[Text|https://a.example.org/x|target='_blank']").lines).toEqual([]);
+    expect(apply("See [A long title|https://a.example.org/x|target='_blank'] now").lines).toEqual([]);
+    expect(apply("[x] see [a long|https://a.example.org/x|target='_blank'] and word|https://b.example.org/y|target='_blank'] x").content)
+      .toBe("[x] see [a long|https://a.example.org/x|target='_blank'] and word https://b.example.org/y x"); // only the one with no `[`
+    expect(apply("[A long title|\nhttps://a.example.org/x|target='_blank']").lines).toEqual([1, 2]); // joined, as before
+    expect(apply("[A long title|\nhttps://a.example.org/x|target='_blank']").content).toBe("[A long title|https://a.example.org/x|target='_blank']");
+  });
+
+  it('leaves the start of a line that follows a line ending in an unclosed [', () => {
+    expect(apply("[A long\ntitle|https://a.example.org/x|target='_blank']").lines).toEqual([]);
+    expect(apply("[A long title\nhttps://a.example.org/x|target='_blank']").lines).toEqual([]);
+    expect(apply("Done.\nhttps://a.example.org/x|target='_blank']").content).toBe('Done.\nhttps://a.example.org/x');
+  });
+
+  it('never touches code', () => {
+    expect(apply("`https://a.example.org/x|target='_blank']`").lines).toEqual([]);
+    expect(apply("```\nword|https://a.example.org/x|target='_blank']\n```").lines).toEqual([]);
+  });
+
+  it('is idempotent', () => {
+    const once = apply("[x] see word|https://a.example.org/x|target='_blank'] and [URL]|https://b.example.org/|target='_blank'] and https://c.example.org/|target='_blank']").content;
+    expect(once).toBe('[x] see word https://a.example.org/x and [URL](https://b.example.org/) and https://c.example.org/');
     expect(apply(once).lines).toEqual([]);
   });
 });
