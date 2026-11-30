@@ -52,7 +52,9 @@ Also called a bare-metal or host install. This repository is cloned, dependencie
 - __Addons from another repository.__ Point `ngdpbase.managers.addons-manager.addons-path` at that repository's `addons/` directory. This is how The Fairways development copy is built: `fairways-base` is a clone of this repository run by PM2 on port 2121, and `fairways-gen2-website/addons` supplies the `fairways` addon. The instance is still a direct install of ngdpbase; only the addons directory is elsewhere.
 - __Several instances on one machine.__ Each is its own clone with its own `.env`, `PORT`, `FAST_STORAGE` and `SLOW_STORAGE`. jimstest and The Fairways share this Mac that way.
 
-Detail pages: [SETUP.md](../../SETUP.md) for the first-time walkthrough, [SERVER-MANAGEMENT.md](../SERVER-MANAGEMENT.md) for `server.sh` and PM2, [bootstrap-developer-guide.md](../guides/bootstrap-developer-guide.md) for `.env` handling.
+- __Several operators.__ To run every site and PM2 as one service user, with the operators sharing a group, see [bare-metal-service-account.md](./bare-metal-service-account.md). It is a design, not yet verified on a live host.
+
+Detail pages: [SETUP.md](../../SETUP.md) for the first-time walkthrough, [SERVER-MANAGEMENT.md](../SERVER-MANAGEMENT.md) for `server.sh` and PM2, [bootstrap-developer-guide.md](../guides/bootstrap-developer-guide.md) for `.env` handling, [bare-metal-service-account.md](./bare-metal-service-account.md) for a shared service user.
 
 ## 2. Container from the published image
 
