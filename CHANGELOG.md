@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.49.0] - 2026-11-30
+
+### Planned
+
+- Future enhancements
+
 ### Added
 
 - __#2567 (slice 9 of #2391)__: each managed calendar has an "Add an event" form. With the forms add-on enabled, every calendar whose `workflow` is `managed` gets a form with the id `calendar-add-event-<calendarId>`, for a page such as `[{Form id='calendar-add-event-association-events'}]`. It asks for a title, date, start, end, place and description, and adds the event to that calendar. Only holders of the calendar's manage permission see it or can send it, the form cannot be pointed at another calendar, and it keeps no submission and sends no notice: the event is the record. The form's permission is set at each start, so after a calendar's `manage-permission` changes, holders of the new permission are refused until the next start. A calendar whose `manage-permission` is `form-submit`, which every role holds, is now read as naming none, like `calendar-read`. The forms add-on now rewrites an add-on's form at the same add-on version when its definition differs from the site's copy, so a form an add-on builds from the site's settings follows them at the next start; a form that has not changed is not rewritten.
