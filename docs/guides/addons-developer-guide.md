@@ -1282,7 +1282,7 @@ Your form wins. Each start compares your installed version with the one recorded
 
 - No copy on the site: it is written. That is the first install.
 - Your version is newer: the copy is replaced with what you ship now. Nothing checks whether it was edited, because a form you provide cannot be edited on the site.
-- The same version: nothing is written. A release that did not change its forms rewrites nothing.
+- The same version: nothing is written when the definition is the same as the copy, so a release that did not change its forms rewrites nothing. A different definition at the same version replaces the copy ([#2567](https://github.com/jwilleke/ngdpbase/issues/2567)): a definition built from the site's configuration at start, such as a `submitPermission` taken from a setting, follows that setting at the next start.
 - Your version is older (an older release reinstalled): the copy is kept. The forms add-on logs an error and tells administrators (whoever holds `admin-system`) which form, the version that wrote it and the installed version, at each start until a release at least as new is installed.
 - A copy with no `providedBy` (saved before #1973, or by the builder under the same id) is replaced at the next start.
 - A form another add-on provides is not replaced; an error is logged.
