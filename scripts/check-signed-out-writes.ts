@@ -36,7 +36,7 @@
 import { readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { isWriteMethod, KNOWN_WRITE_ROUTES_FILE, type RouteRecord } from './route-inventory';
+import { isWriteMethod, KNOWN_WRITE_ROUTES_FILE, type RouteRecord } from './route-inventory.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -149,7 +149,7 @@ export function run(): Violation[] {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const violations = run();
-  const { collectRoutes, addonDeclarations } = await import('./route-inventory');
+  const { collectRoutes, addonDeclarations } = await import('./route-inventory.js');
   const { declareAddonSignedOutWrite, signedOutWriteReason } = await import('../src/security/signedOutWrites.js');
   for (const d of addonDeclarations()) declareAddonSignedOutWrite(d.slug, { method: d.method as 'POST', path: d.path, reason: d.reason });
   violations.push(...checkKnownWrites(await collectRoutes(), knownWriteRoutes(), (m, p) => signedOutWriteReason(m, p.replace(/:[A-Za-z]+/g, 'x')) !== null));
