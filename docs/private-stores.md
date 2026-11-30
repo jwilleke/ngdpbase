@@ -314,6 +314,7 @@ So the link graph lists no private page as a referrer. `RenderingManager.getRefe
 `FileSystemProvider.privatePlacement()` decides where a save lands:
 
 - a page is private when the save says `private: true`, or when the name is a private name and the save did not say `private: false`
+- `private: 'true'` as text, in any case, is read as `private: true` when front matter is read and when a save arrives ([#2501](https://github.com/jwilleke/ngdpbase/issues/2501))
 - the owner is the name's owner, else the save's `author`; a private page with no owner is refused
 - the store is the one named by the page's name or the save, else the store the page is in now (found by uuid among the owner's stores), else `defaultstoreid`
 

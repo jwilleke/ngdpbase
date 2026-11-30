@@ -1,6 +1,7 @@
 /**
  * Page names are text, whatever YAML makes of them — #1381.
  */
+import matter from 'gray-matter';
 import { parsePageFrontmatter, namesAsText, nameAsText } from '../pageFrontmatter';
 
 const page = (fm: string) => `---\n${fm}\n---\nBody\n`;
@@ -64,5 +65,31 @@ describe('namesAsText (#1381)', () => {
   test('nameAsText leaves objects alone', () => {
     expect(nameAsText({ a: 1 })).toBeUndefined();
     expect(nameAsText(new Date('nope'))).toBeUndefined();
+  });
+});
+
+describe('parsePageFrontmatter private as text (#2501)', () => {
+  test.each(["'true'", '"True"', '"TRUE"'])('private: %s reads as boolean true', (v) => {
+    expect(parsePageFrontmatter(page(`private: ${v}`)).data.private).toBe(true);
+  });
+
+  test('the gray-matter cache keeps the text', () => {
+    const raw = page('private: "True"');
+    expect(parsePageFrontmatter(raw).data.private).toBe(true);
+    expect(parsePageFrontmatter(raw).data.private).toBe(true);
+    expect(matter(raw).data.private).toBe('True');
+  });
+
+  test.each([
+    ['private: false', false],
+    ['private: "false"', 'false'],
+    ['private: "yes"', 'yes'],
+    ['title: x', undefined]
+  ])('%s is left unchanged', (fm, expected) => {
+    expect(parsePageFrontmatter(page(fm)).data.private).toBe(expected);
+  });
+
+  test('no private key stays absent', () => {
+    expect('private' in parsePageFrontmatter(page('title: x')).data).toBe(false);
   });
 });
