@@ -12,12 +12,14 @@
  * the add-on's `index.ts` mounts them. The handler is read from the line that
  * made the registration.
  *
- * `npm run inventory:routes` prints the table; the signed-out write test
+ * `npm run inventory:routes` prints the table; with `-- --known` it rewrites
+ * `scripts/known-write-routes.json`, the list `npm run lint:signed-out-writes`
+ * holds the registered write routes to (#2315); the signed-out write test
  * (`src/middleware/__tests__/signedOutWriteGate.test.ts`) uses `collectRoutes`
  * to hold every write route to the gate.
  */
 
-import { readFileSync, readdirSync, existsSync } from 'fs';
+import { readFileSync, readdirSync, existsSync, writeFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -34,6 +36,9 @@ export interface RouteRecord {
 }
 
 const WRITE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** The committed list of known write routes, checked by `npm run lint:signed-out-writes` (#2315). */
+export const KNOWN_WRITE_ROUTES_FILE = 'scripts/known-write-routes.json';
+
 export const isWriteMethod = (method: string): boolean => WRITE.has(method.toUpperCase());
 
 const sourceCache = new Map<string, string[]>();
@@ -193,6 +198,13 @@ function markdown(records: RouteRecord[], listed: (method: string, p: string) =>
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const records = await collectRoutes();
+  if (process.argv.includes('--known')) {
+    // Every write route the application registers, except the two ahead of the gate (the lint holds those), sorted.
+    const keys = [...new Set(records.filter((r) => isWriteMethod(r.method) && !r.origin.startsWith('app')).map((r) => `${r.method} ${r.path}`))].sort();
+    writeFileSync(path.join(REPO, KNOWN_WRITE_ROUTES_FILE), `${JSON.stringify(keys, null, 2)}\n`);
+    console.error(`${KNOWN_WRITE_ROUTES_FILE}: ${keys.length} write routes`);
+    process.exit(0);
+  }
   const { signedOutWriteReason, declareAddonSignedOutWrite } = await import('../src/security/signedOutWrites.js');
   for (const d of addonDeclarations()) declareAddonSignedOutWrite(d.slug, { method: d.method as 'POST', path: d.path, reason: d.reason });
   console.log(markdown(records, signedOutWriteReason));
