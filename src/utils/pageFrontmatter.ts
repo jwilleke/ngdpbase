@@ -69,11 +69,26 @@ export function namesAsText<T extends Record<string, unknown>>(data: T): T {
 }
 
 /**
+ * Read `private: 'true'` (the string, any case) as the boolean `true` (#2501),
+ * in place. The provider, the policy code and the sitemap read only the
+ * boolean, so a page that says it in text would be served as public.
+ */
+export function privateAsBoolean<T extends Record<string, unknown>>(data: T): T {
+  const d = data as Record<string, unknown>;
+  if (typeof d.private === 'string' && d.private.trim().toLowerCase() === 'true') d.private = true;
+  return data;
+}
+
+/**
  * Parse a page file. Name fields come back as the text written in the file.
  */
 export function parsePageFrontmatter(raw: string): ParsedPageFile {
   const parsed = matter(raw);
-  const data = parsed.data as Record<string, unknown>;
+  let data = parsed.data as Record<string, unknown>;
+  if (typeof data.private === 'string') {
+    // gray-matter caches by input string; copy before changing it.
+    data = privateAsBoolean({ ...data });
+  }
   if (!hasNonTextName(data)) {
     return { data, content: parsed.content };
   }

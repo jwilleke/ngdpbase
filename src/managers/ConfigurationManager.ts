@@ -29,7 +29,7 @@ import {
 } from '../utils/pageWritePolicies.js';
 import { legacyStoreKeys, legacyStoreKeysReason } from '../utils/legacyStoreKeys.js';
 import { backUpBeforeRewrite, clipText, stripPolicyPriority } from '../utils/upgradeLeftovers.js';
-import { mergeConfigWithAddons, type AddonDefaults } from '../utils/addonConfigLayer.js';
+import { addonProblemSubject, mergeConfigWithAddons, type AddonDefaults } from '../utils/addonConfigLayer.js';
 import type { AddonDatabaseDeclaration } from '../utils/addonDatabaseRules.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
@@ -510,7 +510,12 @@ class ConfigurationManager extends BaseManager {
     this.refusedAddons = refused;
     this.addonDatabases = databases;
     this.siteCriticalAddons = siteCritical;
-    for (const problem of problems) logger.warn(`[config] ${problem}`);
+    // #2595: a refused add-on is not loaded; its problem line is an error, the rest stay warnings.
+    const refusedSubjects = [...refused.keys()].map((slug) => `${addonProblemSubject(slug, true)}:`);
+    for (const problem of problems) {
+      if (refusedSubjects.some((subject) => problem.startsWith(subject))) logger.error(`[config] ${problem}`);
+      else logger.warn(`[config] ${problem}`);
+    }
     for (const a of addons) {
       if (a.error) logger.warn(`[config] addon '${a.slug}': ${path.relative(process.cwd(), a.dir)}/config/default-config.json could not be read (${a.error}); it contributes nothing`);
       else logger.info(`[config] addon '${a.slug}' contributed ${Object.keys(a.defaults).length} default key(s)`);
