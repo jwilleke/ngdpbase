@@ -16,6 +16,16 @@
  *    add-on's route module (an add-on is mounted by `initializeAddons()`,
  *    which runs after the gate).
  *
+ * A route registered inside a known file is the case those source checks cannot
+ * see: `WikiRoutes.registerRoutes` holds most of the core routes, and a new
+ * write route there is refused signed out by the gate, with nothing naming it
+ * (#2315). So the registered routes (`collectRoutes`, the route inventory) are
+ * also held to `scripts/known-write-routes.json`: a write route that is neither
+ * on the signed-out list nor in that file is named with its file and line, and
+ * so is a file entry whose route is gone. Regenerate the file after adding or
+ * removing a route with `npm run inventory:routes -- --known`, and review the
+ * diff: a new line is a write route that signed-out callers cannot reach.
+ *
  * The runtime side — every registered write route is refused signed out
  * unless listed, and every listed route exists — is the test
  * `src/middleware/__tests__/signedOutWriteGate.test.ts`.
@@ -26,6 +36,7 @@
 import { readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { isWriteMethod, KNOWN_WRITE_ROUTES_FILE, type RouteRecord } from './route-inventory';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -87,6 +98,32 @@ export function checkRouteFile(rel: string, source: string): Violation[] {
   return out;
 }
 
+/** The committed list of write routes the application registers, one `METHOD /path` each. */
+export function knownWriteRoutes(): string[] {
+  return JSON.parse(readFileSync(path.join(REPO, KNOWN_WRITE_ROUTES_FILE), 'utf8')) as string[];
+}
+
+/**
+ * Hold the registered write routes to the committed list: one that is neither
+ * on the signed-out list (`listed`) nor in `known` is named with the file and
+ * line that registers it, and so is a known entry nothing registers any more.
+ * The two routes registered ahead of the gate are held by `checkApp`, not here.
+ */
+export function checkKnownWrites(records: RouteRecord[], known: string[], listed: (method: string, routePath: string) => boolean): Violation[] {
+  const writes = records.filter((r) => isWriteMethod(r.method) && !r.origin.startsWith('app'));
+  const registered = new Set(writes.map((r) => `${r.method} ${r.path}`));
+  const knownSet = new Set(known);
+  const out: Violation[] = [];
+  for (const r of writes) {
+    if (listed(r.method, r.path) || knownSet.has(`${r.method} ${r.path}`)) continue;
+    out.push({ file: r.file, line: r.line, detail: `registers ${r.method} ${r.path}, a write route that is neither on the signed-out write list nor in ${KNOWN_WRITE_ROUTES_FILE}. Signed out, the gate refuses it with 401. If that is intended, run 'npm run inventory:routes -- --known' and commit the new line; if a signed-out caller must reach it, add it to CORE_SIGNED_OUT_WRITES in src/security/signedOutWrites.ts (an add-on declares its own with host.allowSignedOutWrite) with the reason` });
+  }
+  for (const k of known) {
+    if (!registered.has(k)) out.push({ file: KNOWN_WRITE_ROUTES_FILE, line: 1, detail: `names '${k}', which nothing registers any more. Run 'npm run inventory:routes -- --known' and commit the result` });
+  }
+  return out;
+}
+
 function walk(dir: string, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
@@ -112,6 +149,10 @@ export function run(): Violation[] {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const violations = run();
+  const { collectRoutes, addonDeclarations } = await import('./route-inventory');
+  const { declareAddonSignedOutWrite, signedOutWriteReason } = await import('../src/security/signedOutWrites.js');
+  for (const d of addonDeclarations()) declareAddonSignedOutWrite(d.slug, { method: d.method as 'POST', path: d.path, reason: d.reason });
+  violations.push(...checkKnownWrites(await collectRoutes(), knownWriteRoutes(), (m, p) => signedOutWriteReason(m, p.replace(/:[A-Za-z]+/g, 'x')) !== null));
   for (const v of violations) console.error(`${v.file}:${v.line}  ${v.detail}`);
   if (violations.length > 0) {
     console.error(`\n${violations.length} write route(s) outside the signed-out write gate (#2298).`);
