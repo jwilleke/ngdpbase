@@ -213,9 +213,9 @@ describe('#1612 a set map is extended by every layer, never replaced', () => {
     expect(enabledEntries(mergeWithAddonLayer(base, [], { [SET]: { 'ngdpbase.mail.password': false, 'my.secret': true } }).merged[SET])).toEqual(['ngdpbase.session.secret', 'my.secret']);
   });
 
-  test('an addon extends step-up permissions inside the step-up object', () => {
+  test('the operator extends step-up permissions inside the step-up object (an add-on may not, #2584)', () => {
     const shippedStepUp = { 'ngdpbase.auth.step-up': { 'max-age-minutes': 5, permissions: { 'account-security': true } } };
-    const { merged } = mergeWithAddonLayer(shippedStepUp, [layer('acct', { 'ngdpbase.auth.step-up': { permissions: ['ledger-close'] } })], {});
+    const { merged } = mergeWithAddonLayer(shippedStepUp, [], { 'ngdpbase.auth.step-up': { permissions: ['ledger-close'] } });
     const stepUp = merged['ngdpbase.auth.step-up'] as { 'max-age-minutes': number; permissions: unknown };
     expect(stepUp['max-age-minutes']).toBe(5);
     expect(enabledEntries(stepUp.permissions)).toEqual(['account-security', 'ledger-close']);
@@ -298,6 +298,58 @@ describe('#1823 an add-on\'s resource types start with its slug', () => {
   });
 });
 
+describe('an add-on declares only permission keys the shipped map does not have (#2200)', () => {
+  const DEFS = 'ngdpbase.permissions.definitions';
+  const core = { [DEFS]: { 'config-write': { description: 'Change settings', 'step-up': true }, 'page-edit': { description: 'Edit pages' } } };
+  const addon = (slug: string, defs: unknown, enabled = true) => ({ slug, dir: '', enabled, defaults: { [DEFS]: defs, [`ngdpbase.addons.${slug}.setting`]: 1 } });
+
+  test('an entry for a shipped key refuses the add-on and leaves the shipped entry as it was', () => {
+    const { merged, refused, problems } = mergeWithAddonLayer(core, [addon('cal', { 'config-write': { 'step-up': false } })], {});
+    expect(refused.get('cal')).toContain("'config-write'");
+    expect(problems.join('\n')).toMatch(/add-on 'cal'.*permission 'config-write' is refused.*the add-on is not loaded/);
+    expect(merged[DEFS]).toEqual(core[DEFS]);
+    expect(merged['ngdpbase.addons.cal.setting']).toBeUndefined();
+  });
+
+  test('the reverse, step-up true on a shipped key, is refused too', () => {
+    const { merged, refused } = mergeWithAddonLayer(core, [addon('cal', { 'page-edit': { 'step-up': true } })], {});
+    expect(refused.has('cal')).toBe(true);
+    expect(JSON.stringify(merged[DEFS])).not.toContain('"step-up":true,"description"');
+    expect(merged[DEFS]).toEqual(core[DEFS]);
+  });
+
+  test('its own new key, with step-up, is still merged', () => {
+    const { merged, refused, problems } = mergeWithAddonLayer(core, [addon('cal', { 'cal-close': { description: 'Close', 'step-up': true } })], {});
+    expect(refused.size).toBe(0);
+    expect(problems).toEqual([]);
+    expect(merged[DEFS]).toMatchObject({ 'cal-close': { 'step-up': true }, 'config-write': { 'step-up': true } });
+  });
+
+  test('a turned-off add-on is not checked', () => {
+    expect(mergeWithAddonLayer(core, [addon('cal', { 'config-write': { 'step-up': false } }, false)], {}).refused.size).toBe(0);
+  });
+
+  test('a map that is not an object refuses the add-on and leaves the shipped map as it was (#2586)', () => {
+    for (const defs of [null, 'x', ['config-write'], 1]) {
+      const { merged, refused, problems } = mergeWithAddonLayer(core, [addon('cal', defs)], {});
+      expect(refused.get('cal')).toContain(`'${DEFS}'`);
+      expect(problems.join('\n')).toMatch(/add-on 'cal'.*the add-on is not loaded/);
+      expect(merged[DEFS]).toEqual(core[DEFS]);
+      expect(merged['ngdpbase.addons.cal.setting']).toBeUndefined();
+    }
+  });
+
+  test('an entry for ngdpbase.auth.step-up refuses the add-on and leaves the shipped window as it was (#2584)', () => {
+    const withWindow = { ...core, 'ngdpbase.auth.step-up': { 'max-age-minutes': 60 } };
+    const cal = { slug: 'cal', dir: '', enabled: true, defaults: { 'ngdpbase.auth.step-up': { 'max-age-minutes': 0 }, 'ngdpbase.addons.cal.setting': 1 } };
+    const { merged, refused, problems } = mergeWithAddonLayer(withWindow, [cal], {});
+    expect(refused.get('cal')).toContain("'ngdpbase.auth.step-up'");
+    expect(problems.join('\n')).toMatch(/add-on 'cal'.*'ngdpbase.auth.step-up'.*the add-on is not loaded/);
+    expect(merged['ngdpbase.auth.step-up']).toEqual({ 'max-age-minutes': 60 });
+    expect(merged['ngdpbase.addons.cal.setting']).toBeUndefined();
+  });
+});
+
 describe('an add-on marks read-only only the permissions it declares itself', () => {
   const DEFS = 'ngdpbase.permissions.definitions';
   const core = { [DEFS]: { 'page-read': { description: 'View pages' }, 'page-edit': { description: 'Edit pages' } } };
@@ -328,7 +380,7 @@ describe('an add-on marks read-only only the permissions it declares itself', ()
   });
 
   test('a mark that is not exactly true changes nothing, and a turned-off add-on is not checked', () => {
-    expect(mergeWithAddonLayer(core, [addon('cal', { 'page-edit': { 'read-only': false } })], {}).refused.size).toBe(0);
+    expect(mergeWithAddonLayer(core, [addon('cal', { 'cal-read': { 'read-only': false } })], {}).refused.size).toBe(0);
     expect(mergeWithAddonLayer(core, [addon('cal', { 'page-edit': { 'read-only': true } }, false)], {}).refused.size).toBe(0);
   });
 
