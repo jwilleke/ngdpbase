@@ -961,15 +961,21 @@ class AddonsManager extends BaseManager {
     }
   }
 
+  /** #2595: an admin notice that could not be created is still not fatal, but it is no longer silent. */
+  private logNoticeFailure(title: string, err: unknown): void {
+    logger.error(`[AddonsManager] admin notice '${title}' was not delivered: ${err instanceof Error ? err.message : String(err)}`);
+  }
+
   /** Tell admins about an install problem (#1830). Best-effort, like recordSeedFailure. */
   private notifyInstallProblem(slug: string, message: string, level: 'warning' | 'error'): void {
     try {
       const notificationManager = this.engine.getManager<NotificationManager>('NotificationManager');
+      const title = `Add-on install (${slug})`;
       void notificationManager?.notifyAdmins({
         level,
-        title: `Add-on install (${slug})`,
+        title,
         message
-      }).catch(() => { /* non-fatal */ });
+      }).catch((err: unknown) => this.logNoticeFailure(title, err));
     } catch {
       // non-fatal
     }
@@ -1207,7 +1213,7 @@ class AddonsManager extends BaseManager {
   private notifyAdmins(level: 'warning' | 'error', title: string, message: string): void {
     try {
       const notificationManager = this.engine.getManager<NotificationManager>('NotificationManager');
-      void notificationManager?.notifyAdmins({ level, title, message }).catch(() => { /* non-fatal */ });
+      void notificationManager?.notifyAdmins({ level, title, message }).catch((err: unknown) => this.logNoticeFailure(title, err));
     } catch {
       // non-fatal
     }
@@ -1440,13 +1446,14 @@ class AddonsManager extends BaseManager {
     try {
       const notificationManager = this.engine.getManager<NotificationManager>('NotificationManager');
 
+      const title = `Add-on page not seeded (${addonName})`;
       void notificationManager?.notifyAdmins({
         level: isDomain ? 'error' : 'warning',
-        title: `Add-on page not seeded (${addonName})`,
+        title,
         message:
           `${addonName}/pages/${file} was skipped: ${reason}. The page will not appear on this site.` +
           (isDomain ? ' This is a domain add-on, so the site may be incomplete.' : '')
-      }).catch(() => { /* non-fatal */ });
+      }).catch((err: unknown) => this.logNoticeFailure(title, err));
     } catch {
       // non-fatal
     }

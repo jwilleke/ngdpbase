@@ -78,7 +78,7 @@ describe('ConfigurationManager: logs a shipped-permission refusal at error (#259
   });
 
   test('other problems stay at warn', async () => {
-    await boot({ 'ngdpbase.addons.calendar.database': { owner: 'other' } });
+    await boot({ 'ngdpbase.addons.calendar.database': { owner: 'calendar', ledgerTable: 'calendar_schema_migrations', encrypt: 'optional' } }, { 'ngdpbase.addons.calendar.database': { owner: 'calendar' } });
     expect(lines('error').filter((m) => m.includes("add-on 'calendar'"))).toHaveLength(0);
     expect(lines('warn').filter((m) => m.includes("add-on 'calendar'")).length).toBeGreaterThan(0);
   });
