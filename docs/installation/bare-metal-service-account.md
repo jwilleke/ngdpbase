@@ -8,6 +8,14 @@ This page sets up the alternative: every site, and the PM2 daemon that supervise
 
 It applies to a host with several operators and one or more instances. Docker and Kubernetes deployments already pick their user through `runAsUser` or `PUID` / `PGID`; see the [run-as user rules](../guides/bootstrap-developer-guide.md#run-as-user-puidpgid).
 
+## Prior work
+
+Checked on 2026-11-30 before writing this page. Nothing documents a shared service user for a direct install, so this page is not a redesign of anything that exists.
+
+- `docs/`: `git grep` for "service account", "service user" and `safe.directory` finds only unrelated mentions (an agent API, a consent manager, an auth provider). The run-as rules are in [the bootstrap guide](../guides/bootstrap-developer-guide.md#run-as-user-puidpgid) and [startup-process.md](./startup-process.md); this page builds on them and does not repeat them.
+- Pull requests: `gh search prs "service account"` finds only this one.
+- Issues, open and closed: [#2599](https://github.com/jwilleke/ngdpbase/issues/2599) asked for this page. [#2459](https://github.com/jwilleke/ngdpbase/issues/2459) (a separate SSH user for an assistant on one Mac) is closed and covers one extra login, not a service user or shared group.
+
 ## Placeholders
 
 Every value below is a placeholder. Choose your own and use the same ones throughout.
