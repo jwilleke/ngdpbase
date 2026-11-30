@@ -19,9 +19,10 @@
  *     becomes the bare address, which renders as a link; and
  *     `url|Wikipedia:url|target='_blank'` (with or without a closing `]`) with
  *     no brackets at all, the same address twice, becomes `url`; and, anywhere
- *     else on a line (#2443), `[text]|url|target='_blank']` becomes
- *     `[text](url)`, `word|url|target='_blank']` becomes `word url` and
- *     `url|target='_blank']` becomes `url`, each only outside an unclosed `[`.
+ *     else on a line (#2443), `[text]|url|target='_blank']` (a space
+ *     may come before the pipe) becomes `[text](url)`, `word|url|target='_blank']` becomes `word url` and
+ *     `url|target='_blank']` becomes `url`, each only outside an unclosed `[`. A stray `]` with no `[` to close,
+ *     left by an earlier leftover, does not hide the `[` of a link after it.
  *
  * Deliberately narrow:
  *   - two different addresses in `url(other)` are left alone;
@@ -82,13 +83,22 @@ const INTERWIKI_COPY = new RegExp(`(${URL})\\|(?:[A-Za-z][A-Za-z0-9_]*:)?(${URL}
  * long word costs little. Each is skipped inside an unclosed `[` (a link that still
  * has its opening bracket) and a pipe-led address is left alone.
  */
-const BRACKETED_BEFORE_ADDRESS = new RegExp(`(\\[[^\\[\\]]{0,200}\\])\\|(${URL})${TARGET_BLANK}\\]`, 'g');
+const BRACKETED_BEFORE_ADDRESS = new RegExp(`(\\[[^\\[\\]]{0,200}\\])[ \\t]*\\|(${URL})${TARGET_BLANK}\\]`, 'g');
 const WORD_BEFORE_ADDRESS = new RegExp(`([^\\s|\\[\\]]{1,200})\\|(${URL})${TARGET_BLANK}\\]`, 'g');
 const ADDRESS_WITH_TARGET = new RegExp(`(?<!\\|)(${URL})${TARGET_BLANK}\\]`, 'g');
 
-/** Whether `before` ends inside a `[` that has no closing `]` yet. */
+/**
+ * Whether `before` ends inside a `[` that has no closing `]` yet. A `]` with
+ * no `[` to close, such as the one a `|target='_blank']` leftover leaves
+ * behind, does not cancel a later `[`: the depth never goes below zero.
+ */
 function inOpenBracket(before: string): boolean {
-  return (before.match(/\[/g) ?? []).length > (before.match(/\]/g) ?? []).length;
+  let depth = 0;
+  for (const ch of before) {
+    if (ch === '[') depth++;
+    else if (ch === ']' && depth > 0) depth--;
+  }
+  return depth > 0;
 }
 
 /** Rewrite one stretch of text that is not inside a code span. */
