@@ -697,6 +697,12 @@ describe('jspwiki-link-leftovers: closing JSPWiki attribute left without its ope
     expect(apply("[A long title|\nhttps://a.example.org/x|target='_blank']").content).toBe("[A long title|https://a.example.org/x|target='_blank']");
   });
 
+  it('leaves the start of a line that follows a line ending in an unclosed [', () => {
+    expect(apply("[A long\ntitle|https://a.example.org/x|target='_blank']").lines).toEqual([]);
+    expect(apply("[A long title\nhttps://a.example.org/x|target='_blank']").lines).toEqual([]);
+    expect(apply("Done.\nhttps://a.example.org/x|target='_blank']").content).toBe('Done.\nhttps://a.example.org/x');
+  });
+
   it('never touches code', () => {
     expect(apply("`https://a.example.org/x|target='_blank']`").lines).toEqual([]);
     expect(apply("```\nword|https://a.example.org/x|target='_blank']\n```").lines).toEqual([]);
