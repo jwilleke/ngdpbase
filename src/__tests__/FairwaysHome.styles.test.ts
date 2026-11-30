@@ -38,6 +38,9 @@ function ratio(a: string, b: string): number {
 
 const WHITE = '#ffffff';
 
+/** Dark mode swaps one token: the green edge is 2.3:1 on the dark card, so home.css uses the link color there. */
+const DARK_FOREGROUND: Record<string, string> = { '--button-primary-bg': '--bs-link-color' };
+
 /** [pair, foreground token or '#ffffff', background token, design-table ratio (light), needs] */
 const PAIRS: Array<[string, string, string, number, number]> = [
   ['Body text on white panel', '--bs-body-color', '--card-bg', 15.32, 4.5],
@@ -63,7 +66,7 @@ describe('Fairways Home contrast, from variables.css', () => {
   });
 
   test.each(PAIRS)('%s (dark) still meets the minimum', (_name, fg, bg, _expected, needs) => {
-    expect(ratio(fg === WHITE ? WHITE : resolve(dark, fg), resolve(dark, bg))).toBeGreaterThanOrEqual(needs);
+    expect(ratio(fg === WHITE ? WHITE : resolve(dark, DARK_FOREGROUND[fg] ?? fg), resolve(dark, bg))).toBeGreaterThanOrEqual(needs);
   });
 });
 
@@ -84,7 +87,12 @@ describe('Fairways Home stylesheet', () => {
       selectors.push(...prelude.split(',').map((s) => s.trim()));
     }
     expect(selectors.length).toBeGreaterThan(0);
-    const outside = selectors.filter((s) => s.split(/\s*[\s>+~]\s*/).some((compound) => !/^\.fw-home-[\w-]+/.test(compound)));
+    const context = /^(\[data-bs-theme="dark"\]|:root:not\(\[data-bs-theme\]\))$/;
+    const outside = selectors.filter((s) => {
+      const compounds = s.split(/\s*[\s>+~]\s*/);
+      const last = compounds.pop() ?? '';
+      return !/^\.fw-home-[\w-]+/.test(last) || compounds.some((c) => !/^\.fw-home-[\w-]+/.test(c) && !context.test(c));
+    });
     expect(outside).toEqual([]);
   });
 
