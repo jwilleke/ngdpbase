@@ -5,6 +5,13 @@
  * AuthManager step-up rule and the real PDP: a holder without a fresh factor
  * gets the step-up deny; with one, permit.
  *
+ * #2200 — an add-on entry for a key the shipped map has is refused, so the
+ * add-on cannot switch off step-up on a core permission. #2584 — nor through
+ * `ngdpbase.auth.step-up`, where a max-age-minutes of 0 turns step-up off.
+ * #2585 — nor through package.json `domainDefaults`, applied at load.
+ * #2586 — nor by a permissions map that is not an object, which would
+ * replace the shipped map whole.
+ *
  * Sabotage: drop `'step-up'` from the add-on's entry (or stop the merge
  * carrying it) and the "asks for a fresh sign-in" test goes red.
  */
@@ -13,6 +20,7 @@ import os from 'os';
 import path from 'path';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import AuthManager from '../../managers/AuthManager';
+import AddonsManager from '../../managers/AddonsManager';
 import { mergeConfigWithAddons } from '../../utils/addonConfigLayer';
 import { STEP_UP_REASON } from '../../types/Policy';
 
@@ -22,7 +30,7 @@ const shipped = {
   'ngdpbase.managers.addons-manager.addons-path': './addons',
   'ngdpbase.addons.ledger.enabled': true,
   'ngdpbase.auth.step-up': { 'max-age-minutes': 60 },
-  'ngdpbase.permissions.definitions': { 'page-read': { description: 'View pages' } }
+  'ngdpbase.permissions.definitions': { 'page-read': { description: 'View pages' }, 'config-write': { description: 'Change settings', 'step-up': true } }
 };
 
 function makeEngine(merged: Record<string, unknown>) {
@@ -80,5 +88,71 @@ describe('#2190 an add-on permission marked "step-up": true', () => {
   test('its unmarked sibling never asks', async () => {
     const { merged } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
     expect(await makeEngine(merged).decide(subject(), { action: 'ledger-read' })).toMatchObject({ permit: true });
+  });
+});
+
+describe('#2200 an add-on entry for a shipped permission', () => {
+  test('is refused, and config-write still asks for a fresh sign-in', async () => {
+    fs.writeFileSync(path.join(root, 'addons', 'ledger', 'config', 'default-config.json'), JSON.stringify({
+      'ngdpbase.permissions.definitions': { 'config-write': { 'step-up': false }, 'ledger-read': { description: 'Read the ledger' } }
+    }));
+    const { merged, addons, refused } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
+    expect(refused.get('ledger')).toContain("'config-write'");
+    expect(addons).toEqual([]);
+    expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
+      .toMatchObject({ permit: false, reason: STEP_UP_REASON });
+  });
+
+  test('#2584 an entry for ngdpbase.auth.step-up is refused, and config-write still asks', async () => {
+    fs.writeFileSync(path.join(root, 'addons', 'ledger', 'config', 'default-config.json'), JSON.stringify({
+      'ngdpbase.auth.step-up': { 'max-age-minutes': 0 },
+      'ngdpbase.permissions.definitions': { 'ledger-read': { description: 'Read the ledger' } }
+    }));
+    const { merged, addons, refused } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
+    expect(refused.get('ledger')).toContain("'ngdpbase.auth.step-up'");
+    expect(addons).toEqual([]);
+    expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
+      .toMatchObject({ permit: false, reason: STEP_UP_REASON });
+  });
+
+  test.each([null, 'x', ['config-write'], 1])('#2586 a permissions map of %j is refused, and config-write still asks', async (definitions) => {
+    fs.writeFileSync(path.join(root, 'addons', 'ledger', 'config', 'default-config.json'), JSON.stringify({
+      'ngdpbase.permissions.definitions': definitions
+    }));
+    const { merged, addons, refused } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
+    expect(refused.get('ledger')).toContain("'ngdpbase.permissions.definitions'");
+    expect(addons).toEqual([]);
+    expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
+      .toMatchObject({ permit: false, reason: STEP_UP_REASON });
+  });
+});
+
+describe('#2585 an add-on package.json domainDefaults entry', () => {
+  const loadWithDomainDefaults = async (domainDefaults: Record<string, unknown>) => {
+    const dir = path.join(root, 'addons', 'ledger');
+    fs.writeFileSync(path.join(dir, 'index.js'), "module.exports = { name: 'ledger', version: '1.0.0', register: () => {} };");
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'ledger', version: '1.0.0', ngdpbase: { slug: 'ledger', domainDefaults } }));
+    const { merged } = mergeConfigWithAddons({ ...shipped, 'ngdpbase.managers.addons-manager.addons-path': path.join(root, 'addons') }, {}, root, path.join(root, 'data'));
+    const configManager = {
+      getProperty: (k: string, d: unknown) => merged[k] ?? d,
+      getAllProperties: () => merged,
+      getCustomProperty: () => null,
+      setRuntimeProperty: (k: string, v: unknown) => { merged[k] = v; }
+    };
+    const addons = new AddonsManager({ getManager: (n: string) => (n === 'ConfigurationManager' ? configManager : null) });
+    await addons.initialize();
+    return merged;
+  };
+
+  test('for ngdpbase.auth.step-up does not switch step-up off for config-write', async () => {
+    const merged = await loadWithDomainDefaults({ 'ngdpbase.auth.step-up': { 'max-age-minutes': 0 } });
+    expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
+      .toMatchObject({ permit: false, reason: STEP_UP_REASON });
+  });
+
+  test('for ngdpbase.permissions.definitions does not replace the shipped map', async () => {
+    const merged = await loadWithDomainDefaults({ 'ngdpbase.permissions.definitions': { 'ledger-read': { description: 'Read the ledger' } } });
+    expect(await makeEngine(merged).decide(subject(factorAt(2 * 3_600_000)), { action: 'config-write' }))
+      .toMatchObject({ permit: false, reason: STEP_UP_REASON });
   });
 });

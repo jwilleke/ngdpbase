@@ -414,6 +414,20 @@ describe('AuthManager', () => {
         expect(manager.rolesAtSignIn(['admin', 'vault-owner'], 2)).toEqual({ kept: ['admin', 'vault-owner'], steppedDown: [] });
       });
 
+      test('subjectRoles: stepUpRoles is set only after a step-down, and holds every role (#2237)', async () => {
+        const manager = await withRoles({ admin: 2, reader: 1 }, { 'ngdpbase.auth.factors': [{ authproviderid: 'password' }, { authproviderid: 'key' }] }, {});
+        manager.registerProvider(fake('key', { amr: ['swk', 'user'], aal: 2, acr: 'phr', primary: true }));
+        expect(manager.subjectRoles(['admin', 'vault-owner', 'Authenticated'], 1)).toEqual({
+          roles: ['vault-owner', 'Authenticated'],
+          stepUpRoles: ['admin', 'vault-owner', 'Authenticated']
+        });
+        // Nothing stepped down: no stepUpRoles, so `roles` is all there is.
+        expect(manager.subjectRoles(['admin', 'vault-owner'], 2)).toEqual({ roles: ['admin', 'vault-owner'] });
+        expect(manager.subjectRoles(['reader'], 1)).toEqual({ roles: ['reader'] });
+        // A cap below the role's level means it never steps down (#1690).
+        expect(manager.subjectRoles(['admin'], 1, 1)).toEqual({ roles: ['admin'] });
+      });
+
       describe('#1690 an account with no way to AAL2 holds its roles at AAL1', () => {
         const KEY_SITE = { 'ngdpbase.auth.factors': [{ authproviderid: 'password' }, { authproviderid: 'key' }] };
         const withAccount = async (allowedAuthMethods: string[] | undefined) => {

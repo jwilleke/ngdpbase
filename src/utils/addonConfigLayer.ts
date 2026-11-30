@@ -14,8 +14,9 @@
  *     merged = deepMerge(deepMerge(shipped, addons…), custom)
  *
  * The deep merge merges maps per entry and `id` arrays by id, so an addon adds
- * a permission definition and its own policy additively and never touches a
- * shipped entry. The operator's file still wins over everything.
+ * a permission definition and its own policy additively. An entry for a key the
+ * shipped permissions already have is refused (#2200), as is an entry for
+ * `ngdpbase.auth.step-up` (#2584), so it never touches a shipped entry. The operator's file still wins over everything.
  *
  * Discovery follows `ngdpbase.managers.addons-manager.addons-path` exactly as
  * AddonsManager does — directory entries — so bundled
@@ -56,6 +57,10 @@
  * policy may name only its own scheduled jobs, `{ "type": "job", "value":
  * "<slug>.<job>" }`. A policy naming core's job or another addon's refuses
  * the addon, since it would grant that job permissions its owner never chose.
+ *
+ * A sixth, `ngdpbase.permissions.definitions` `read-only` marks: an enabled add-on may mark only a permission it
+ * declares itself. A mark on a core permission, on `*` or on another add-on's permission refuses the add-on
+ * ({@link addonReadOnlyLayer}); the operator's file may mark any permission except `*`.
  */
 
 import fs from 'fs';
@@ -65,6 +70,7 @@ import { configFilePaths, deepMergeConfigs, deepMergeObjects, instanceDataFolder
 import { configuredInstallSlugs, installedAddonsDir, resolveAddonSlug, splitAddonsPath } from './addonsPathResolver.js';
 import { lockedAddonDirsSync } from './addonLock.js';
 import { LEGACY_SECRET_KEYS_KEY, SENSITIVE_VALUES_KEY } from './sensitiveValues.js';
+import { clipNames } from './pageWritePolicies.js';
 import { parsePrivatestore } from './privateStorePath.js';
 import { OWNER_DECIDED_FIELDS, SYSTEM_CATEGORY_KEY, systemCategoryValueProblems } from './systemCategoryRules.js';
 import { addonDatabaseKey, addonDatabaseKeySlug, addonDatabaseProblems, type AddonDatabaseDeclaration, type DatabaseEncrypt } from './addonDatabaseRules.js';
@@ -335,6 +341,71 @@ export function addonSensitiveValuesLayer(addons: readonly AddonDefaults[]): Add
   return layer;
 }
 
+export const PERMISSIONS_KEY = 'ngdpbase.permissions.definitions';
+
+/** The permission names an add-on's file declares. */
+const permissionsOf = (defaults: Record<string, unknown>): string[] => (isPlainObject(defaults[PERMISSIONS_KEY]) ? Object.keys(defaults[PERMISSIONS_KEY]) : []);
+
+export const STEP_UP_KEY = 'ngdpbase.auth.step-up';
+
+/**
+ * An add-on's `ngdpbase.permissions.definitions` may add a key; it may not give an entry for a key the shipped map
+ * already has (#2200), as the system-categories layer refuses a shipped key. The merge is per field and the add-on's
+ * value wins, so such an entry could turn off `"step-up"` on `config-write` or turn it on for `page-edit`. Nor may
+ * it give `ngdpbase.auth.step-up` (#2584): a `max-age-minutes` of 0 turns step-up off for every permission, and its
+ * legacy `permissions` list turns it on for any. Nor may its map be anything but an object (#2586): the merge
+ * would replace the shipped map whole and every step-up mark with it. The add-on is not loaded. Only an enabled
+ * add-on's entries reach the merge, so only an enabled add-on is checked.
+ */
+export function addonShippedPermissionLayer(shippedDefinitions: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
+  const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
+  const shipped = new Set(isPlainObject(shippedDefinitions) ? Object.keys(shippedDefinitions) : []);
+  for (const addon of addons.filter((a) => a.enabled)) {
+    const taken = permissionsOf(addon.defaults).filter((name) => shipped.has(name));
+    const window = Object.keys(addon.defaults).filter((key) => key === STEP_UP_KEY || key.startsWith(`${STEP_UP_KEY}.`));
+    const notAMap = Object.hasOwn(addon.defaults, PERMISSIONS_KEY) && !isPlainObject(addon.defaults[PERMISSIONS_KEY]);
+    if (taken.length === 0 && window.length === 0 && !notAMap) continue;
+    const reasons = [
+      ...(notAMap ? [`its entry '${PERMISSIONS_KEY}' is refused, not being an object of permissions; it would replace the site's permissions`] : []),
+      ...(taken.length > 0 ? [`its permission ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own permissions; an add-on declares only permissions of its own`] : []),
+      ...(window.length > 0 ? [`its entry ${clipNames(window, 20, "'")} is refused, being the site's own step-up setting; an add-on marks step-up only on the permissions it declares`] : [])
+    ];
+    const reason = reasons.join('; ');
+    layer.refused.set(addon.slug, reason);
+    layer.problems.push(`${addonProblemSubject(addon.slug, addon.enabled)}: ${reason}; the add-on is not loaded`);
+  }
+  return layer;
+}
+
+/**
+ * Which permissions an add-on may mark `"read-only": true`: its own, the names it declares that the site's
+ * permissions (shipped, with the site's own file merged in) and no other add-on declare. A mark tells the
+ * open-rules check that granting the permission to everyone is only reading, so a mark on `page-edit`, on `*`, on a
+ * permission the site defined, or on another add-on's permission would hide a rule that lets many people change
+ * things. Such a mark refuses the add-on, as an entry for another add-on's key does. Another add-on is one with a
+ * different slug. Only an enabled add-on's entries reach the merge, so only an enabled add-on is checked. The
+ * site's own file is not checked. The names come from a file an add-on supplies, so they are clipped and counted
+ * before they go into the reason.
+ */
+export function addonReadOnlyLayer(siteDefinitions: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
+  const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
+  const core = new Set(isPlainObject(siteDefinitions) ? Object.keys(siteDefinitions) : []);
+  const enabled = addons.filter((a) => a.enabled);
+  for (const addon of enabled) {
+    const definitions = addon.defaults[PERMISSIONS_KEY];
+    if (!isPlainObject(definitions)) continue;
+    const foreign = Object.entries(definitions)
+      .filter(([, entry]) => isPlainObject(entry) && entry['read-only'] === true)
+      .map(([name]) => name)
+      .filter((name) => name === '*' || core.has(name) || enabled.some((other) => other.slug !== addon.slug && permissionsOf(other.defaults).includes(name)));
+    if (foreign.length === 0) continue;
+    const reason = `it marks ${clipNames(foreign, 20, "'")} as read-only, which ${foreign.length === 1 ? 'is' : 'are'} not its own permission${foreign.length === 1 ? '' : 's'}; an add-on marks as read-only only the permissions it declares itself`;
+    layer.refused.set(addon.slug, reason);
+    layer.problems.push(`${addonProblemSubject(addon.slug, addon.enabled)}: ${reason}; the add-on is not loaded`);
+  }
+  return layer;
+}
+
 export interface AddonJobPolicyLayer {
   /** Addons whose policies name a job that is not their own, by slug, with why: never loaded. */
   refused: Map<string, string>;
@@ -521,9 +592,11 @@ export function mergeWithAddonLayer<T extends Record<string, unknown>>(
   const sensitiveLayer = addonSensitiveValuesLayer(addons);
   const jobPolicyLayer = addonJobPolicyLayer(addons);
   const resourceTypeLayer = addonResourceTypeLayer(addons);
+  const readOnlyLayer = addonReadOnlyLayer(deepMergeObjects(shipped, custom)[PERMISSIONS_KEY], addons);
+  const shippedPermissionLayer = addonShippedPermissionLayer(shipped[PERMISSIONS_KEY], addons);
   const siteCritical = criticalLayer.siteCritical;
   const refused = new Map(layer.refused);
-  for (const [slug, reason] of [...databaseLayer.refused, ...criticalLayer.refused, ...sensitiveLayer.refused, ...jobPolicyLayer.refused, ...resourceTypeLayer.refused]) refused.set(slug, refused.has(slug) ? `${refused.get(slug)}; ${reason}` : reason);
+  for (const [slug, reason] of [...databaseLayer.refused, ...criticalLayer.refused, ...sensitiveLayer.refused, ...jobPolicyLayer.refused, ...resourceTypeLayer.refused, ...readOnlyLayer.refused, ...shippedPermissionLayer.refused]) refused.set(slug, refused.has(slug) ? `${refused.get(slug)}; ${reason}` : reason);
   const databases = databaseLayer.declarations.map((d) => ({ ...d, enabled: d.enabled && !refused.has(d.declaredBy) }));
   const withAddons = addons
     .filter((a) => a.enabled && !refused.has(a.slug))
@@ -534,14 +607,14 @@ export function mergeWithAddonLayer<T extends Record<string, unknown>>(
       return deepMergeObjects(acc, rest);
     }, shipped);
   if (Object.keys(layer.entries).length === 0) {
-    return { merged: deepMergeConfigs(withAddons as T, custom), problems: [...layer.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems], refused, databases, siteCritical };
+    return { merged: deepMergeConfigs(withAddons as T, custom), problems: [...layer.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems], refused, databases, siteCritical };
   }
   const shippedCategories = isPlainObject(withAddons[SYSTEM_CATEGORY_KEY]) ? withAddons[SYSTEM_CATEGORY_KEY] : {};
   const layered = { ...withAddons, [SYSTEM_CATEGORY_KEY]: deepMergeObjects(shippedCategories, layer.entries) };
   const merged = deepMergeObjects(layered, custom);
   const stood = ownerDeclarationsStand(merged[SYSTEM_CATEGORY_KEY], layer, customCategories);
   merged[SYSTEM_CATEGORY_KEY] = stood.categories;
-  return { merged: merged as T, problems: [...layer.problems, ...stood.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems], refused, databases, siteCritical };
+  return { merged: merged as T, problems: [...layer.problems, ...stood.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems], refused, databases, siteCritical };
 }
 
 /**

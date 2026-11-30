@@ -18,6 +18,8 @@ Lists pages that contain links to the current page (backlinks).
 
 The ReferringPagesPlugin displays a list of pages that reference the current page. This is useful for navigation, understanding page relationships, and discovering related content. It uses the wiki's link graph to find referring pages.
 
+A private page is in no shared index, so the link graph never lists one. For a signed-in reader the plugin also lists their own private pages that link to the page, and nobody else's ([#2425](https://github.com/jwilleke/ngdpbase/issues/2425)); see [Private stores](../private-stores.md).
+
 __Source:__ `plugins/referringPagesPlugin.js`
 
 ## Plugin Metadata

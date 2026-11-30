@@ -854,6 +854,7 @@ void (async (): Promise<void> => {
 
   const authManagerForRoles = engine.getManager('AuthManager') as {
     rolesAtSignIn?(roles: readonly string[], signInAal: number, cap?: number): { kept: string[]; steppedDown: string[] };
+    subjectRoles?(roles: readonly string[], signInAal: number, cap?: number): { roles: string[]; stepUpRoles?: string[] };
     aalCapFor?(username: string): Promise<1 | 2 | 3 | 0>;
     aalReachFor?(username: string): Promise<{ now: 1 | 2 | 3 | 0; ifEnrolled: 1 | 2 | 3 | 0 }>;
     rolesAwaitingEnrolment?(roles: readonly string[], reach: { now: number; ifEnrolled: number }): string[];
@@ -960,7 +961,12 @@ void (async (): Promise<void> => {
           // enrolled — the person keeps it, and every page says to add one.
           const awaiting = reach ? authManagerForRoles?.rolesAwaitingEnrolment?.(sessionContext.roles ?? [], reach) ?? [] : [];
           // #2145: back from a fresh sign-in that could not redo the action; say it can be done now.
-          if (authManagerForRoles?.takeStepUpNotice?.(req)) res.locals.stepUpConfirmed = true;
+          // #2360: read before the take clears it; only the fixed key the header knows is passed on.
+          const stepUpNote = req.session?.stepUpNote;
+          if (authManagerForRoles?.takeStepUpNotice?.(req)) {
+            res.locals.stepUpConfirmed = true;
+            if (stepUpNote === 'press-again') res.locals.stepUpNote = stepUpNote;
+          }
           const stepDown = authManagerForRoles?.rolesAtSignIn?.(sessionContext.roles ?? [], req.session.signIn?.aal ?? 1, aalCap);
           // #2356: the banners name only what this account can add or use here,
           // read for this request and this account, and only when one shows.
@@ -971,7 +977,8 @@ void (async (): Promise<void> => {
           if (stepDown && stepDown.steppedDown.length > 0) res.locals.aalStepDown = { roles: stepDown.steppedDown, ways };
           const self = {
             ...sessionContext,
-            ...(stepDown ? { roles: stepDown.kept } : {}),
+            // #2237: `stepUpRoles` carries every role when some stepped down, for step-up.
+            ...(authManagerForRoles?.subjectRoles?.(sessionContext.roles ?? [], req.session.signIn?.aal ?? 1, aalCap) ?? {}),
             ...(aalCap !== undefined ? { aalCap } : {}),
             ipAddress: req.ip,
             ...(typeof privateStoreHandle === 'string' && privateStoreHandle ? { privateStoreHandle } : {}),

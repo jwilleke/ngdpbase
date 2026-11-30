@@ -67,7 +67,8 @@ import { privateStoreLayoutFromConfig } from '../utils/privateStorePath.js';
 import { isAtLeast } from '../utils/version.js';
 import { buildAddonHost, type AddonHost } from '../utils/addonHost.js';
 import { ConsentRequiredError } from '../types/Consent.js';
-import { addonProblemSubject } from '../utils/addonConfigLayer.js';
+import { addonProblemSubject, PERMISSIONS_KEY, STEP_UP_KEY } from '../utils/addonConfigLayer.js';
+import { clipNames } from '../utils/pageWritePolicies.js';
 import { releaseText } from '../utils/addonPageSync.js';
 import { addonAuthor, sameUsername } from '../utils/username.js';
 import type NotificationManager from './NotificationManager.js';
@@ -960,15 +961,27 @@ class AddonsManager extends BaseManager {
     }
   }
 
+  /** #2595: an admin notice that could not be created is still not fatal, but it is no longer silent. */
+  private logNoticeFailure(title: string, err: unknown): void {
+    let reason: string;
+    try {
+      reason = err instanceof Error ? err.message : String(err);
+    } catch {
+      reason = 'unprintable error';
+    }
+    logger.error(`[AddonsManager] admin notice '${title}' was not delivered: ${reason}`);
+  }
+
   /** Tell admins about an install problem (#1830). Best-effort, like recordSeedFailure. */
   private notifyInstallProblem(slug: string, message: string, level: 'warning' | 'error'): void {
     try {
       const notificationManager = this.engine.getManager<NotificationManager>('NotificationManager');
+      const title = `Add-on install (${slug})`;
       void notificationManager?.notifyAdmins({
         level,
-        title: `Add-on install (${slug})`,
+        title,
         message
-      }).catch(() => { /* non-fatal */ });
+      }).catch((err: unknown) => this.logNoticeFailure(title, err));
     } catch {
       // non-fatal
     }
@@ -1206,7 +1219,7 @@ class AddonsManager extends BaseManager {
   private notifyAdmins(level: 'warning' | 'error', title: string, message: string): void {
     try {
       const notificationManager = this.engine.getManager<NotificationManager>('NotificationManager');
-      void notificationManager?.notifyAdmins({ level, title, message }).catch(() => { /* non-fatal */ });
+      void notificationManager?.notifyAdmins({ level, title, message }).catch((err: unknown) => this.logNoticeFailure(title, err));
     } catch {
       // non-fatal
     }
@@ -1439,13 +1452,14 @@ class AddonsManager extends BaseManager {
     try {
       const notificationManager = this.engine.getManager<NotificationManager>('NotificationManager');
 
+      const title = `Add-on page not seeded (${addonName})`;
       void notificationManager?.notifyAdmins({
         level: isDomain ? 'error' : 'warning',
-        title: `Add-on page not seeded (${addonName})`,
+        title,
         message:
           `${addonName}/pages/${file} was skipped: ${reason}. The page will not appear on this site.` +
           (isDomain ? ' This is a domain add-on, so the site may be incomplete.' : '')
-      }).catch(() => { /* non-fatal */ });
+      }).catch((err: unknown) => this.logNoticeFailure(title, err));
     } catch {
       // non-fatal
     }
@@ -1969,6 +1983,15 @@ class AddonsManager extends BaseManager {
 
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     if (!configManager) return;
+
+    // #2585: a value here replaces the key whole, unchecked, so the site's
+    // step-up setting and permission map are refused, as in the add-on's
+    // config/default-config.json (#2200, #2584). Thrown, the add-on is not loaded.
+    const siteOwned = Object.keys(addon.manifest.domainDefaults)
+      .filter((key) => [STEP_UP_KEY, PERMISSIONS_KEY].some((own) => key === own || key.startsWith(`${own}.`)));
+    if (siteOwned.length > 0) {
+      throw new Error(`its domainDefaults entry ${clipNames(siteOwned, 20, "'")} is refused, being the site's own step-up setting or permission map; an add-on declares its own permissions, and their step-up, in its config/default-config.json`);
+    }
 
     for (const [key, value] of Object.entries(addon.manifest.domainDefaults)) {
       if (configManager.getCustomProperty(key) !== null) {

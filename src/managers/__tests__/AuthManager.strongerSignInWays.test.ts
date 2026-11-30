@@ -111,6 +111,21 @@ describe('strongerSignInWays (#2356)', () => {
     expect((await am.strongerSignInWays('all')).password).toBe(false);
   });
 
+  test('an account with no stored password does not reach AAL2 with the app alone (#2237)', async () => {
+    const am = await started('https://wiki.example.com');
+    accounts.all.hasPassword = false;
+    accounts.all.has = ['totp'];
+    // The app's code reaches AAL2 only with a password, and this account has none to give.
+    expect((await am.aalReachFor('all')).now).toBe(1);
+    // A passkey needs no password: still AAL2.
+    accounts.all.has = ['passkey'];
+    expect((await am.aalReachFor('all')).now).toBe(2);
+    // With a password the app's code and the password reach AAL2, as before.
+    accounts.all.hasPassword = true;
+    accounts.all.has = ['totp'];
+    expect((await am.aalReachFor('all')).now).toBe(2);
+  });
+
   test('the level each account reaches is unchanged by this (aalReachFor)', async () => {
     const am = await started('https://wiki.example.com');
     expect(await am.aalReachFor('nopasskey')).toEqual({ now: 1, ifEnrolled: 2 });

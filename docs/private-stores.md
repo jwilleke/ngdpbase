@@ -1,7 +1,7 @@
 ---
 name: Private stores
 description: Developer and operator reference for private stores — layout, kinds, keys, access, pages, links, search, trash and files
-dateModified: 2026-10-25
+dateModified: 2026-11-22
 category: architecture
 relatedModules: [PageManager, AttachmentManager, SearchManager, PolicyInformationPoint, FileSystemProvider, VersioningFileProvider]
 ---
@@ -185,7 +185,7 @@ At startup `findPlaintextInSealedVaults` checks every sealed vault (sealed `stor
 
 ### Footnotes and comments
 
-A vault page's footnotes and comments are kept in its vault ([#1839](https://github.com/jwilleke/ngdpbase/issues/1839), operator 2026-10-16): `{store}/footnotes/{uuid}.json` and `{store}/comments/{uuid}/{id}.json`, read and written through the vault's store I/O. They are sealed exactly when its pages are, a locked vault refuses them for reads as well as writes, and a sealed kind's vault that hasn't been opened refuses them with `SealedVaultRefusedError`, as it refuses a save. A public page's stay where they were, in `ngdpbase.footnotes.storagedir` and `ngdpbase.comments.storagedir`.
+A vault page's footnotes and comments are kept in its vault ([#1839](https://github.com/jwilleke/ngdpbase/issues/1839), operator 2026-10-16): `{store}/footnotes/{uuid}.json` and `{store}/comments/{uuid}/{id}.json`, read and written through the vault's store I/O. They are sealed exactly when its pages are, a locked vault refuses them for reads as well as writes, and a sealed kind's vault that hasn't been opened refuses them with `SealedVaultRefusedError`, as it refuses a save. A public page's stay where they were, in `ngdpbase.footnotes.storagedir` and `ngdpbase.comments.storagedir`. A vault page's footnote never points at a shared source ([#2454](https://github.com/jwilleke/ngdpbase/issues/2454)): sources are shared across the site, so adding one to a vault page is refused, and a page that moves into a vault has its footnotes rewritten as page notes carrying the source's title and link, so nothing of the vault's footnotes names a source.
 
 `src/utils/pageNotes.ts` holds the rule. Where a page's notes are is decided by the page's __name__ (`pageNotesPath`): a vault page is in no shared index, so its uuid alone says nothing about where it is. `FootnoteManager` and `CommentManager` take the page as `{ name, uuid }` and the caller's context on every call.
 
@@ -307,11 +307,14 @@ The door refuses a name under the private prefix that does not read as `private/
 
 `PageManager.reconcileSharedIndexes` skips every private name: `isSharedIndexable(identifier)` is false for a private name and for anything the anonymous subject cannot resolve, and the link graph, the shared search index, attachment mentions and page assets all consult it. The parse cache asks the same question ([#1423](https://github.com/jwilleke/ngdpbase/issues/1423)): a sealed page's HTML would otherwise stay in a process-wide map after its owner logged out.
 
+So the link graph lists no private page as a referrer. `RenderingManager.getReferringPagesFor(pageName, ctx)` adds the reader's own private pages that link to the page, read from each of their stores' own search index through `searchOwnPrivatePages`, so nobody else's are ever consulted ([#2425](https://github.com/jwilleke/ngdpbase/issues/2425)). A Referring Pages list that names a private page is not kept in the parse cache.
+
 ### The Private box
 
 `FileSystemProvider.privatePlacement()` decides where a save lands:
 
 - a page is private when the save says `private: true`, or when the name is a private name and the save did not say `private: false`
+- `private: 'true'` as text, in any case, is read as `private: true` when front matter is read and when a save arrives ([#2501](https://github.com/jwilleke/ngdpbase/issues/2501))
 - the owner is the name's owner, else the save's `author`; a private page with no owner is refused
 - the store is the one named by the page's name or the save, else the store the page is in now (found by uuid among the owner's stores), else `defaultstoreid`
 
