@@ -16,7 +16,7 @@
  * The deep merge merges maps per entry and `id` arrays by id, so an addon adds
  * a permission definition and its own policy additively. An entry for a key the
  * shipped permissions already have is refused (#2200), as is an entry for
- * `ngdpbase.auth.step-up` (#2584), so it never touches a shipped entry. The operator's file still wins over everything.
+ * `ngdpbase.auth.step-up` (#2584) or for a shipped role (#2587), so it never touches a shipped entry. The operator's file still wins over everything.
  *
  * Discovery follows `ngdpbase.managers.addons-manager.addons-path` exactly as
  * AddonsManager does — directory entries — so bundled
@@ -377,6 +377,33 @@ export function addonShippedPermissionLayer(shippedDefinitions: unknown, addons:
   return layer;
 }
 
+export const ROLES_KEY = 'ngdpbase.roles.definitions';
+
+/**
+ * An add-on's `ngdpbase.roles.definitions` may add a role; it may not give an entry for a role the shipped map
+ * already has (#2587), as for permissions (#2200). The merge is per field and the add-on's value wins, so such an
+ * entry could lower `admin`'s `required-aal` from 2 to 1, and only the operator's own file counts as the operator's
+ * level. Nor may its map be anything but an object: the merge would replace the shipped map whole and every
+ * `required-aal` with it. The add-on is not loaded. Only an enabled add-on's entries reach the merge, so only an
+ * enabled add-on is checked.
+ */
+export function addonShippedRoleLayer(shippedDefinitions: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
+  const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
+  const shipped = new Set(isPlainObject(shippedDefinitions) ? Object.keys(shippedDefinitions) : []);
+  for (const addon of addons.filter((a) => a.enabled)) {
+    if (!Object.hasOwn(addon.defaults, ROLES_KEY)) continue;
+    const declared = addon.defaults[ROLES_KEY];
+    const taken = isPlainObject(declared) ? Object.keys(declared).filter((name) => shipped.has(name)) : [];
+    if (isPlainObject(declared) && taken.length === 0) continue;
+    const reason = isPlainObject(declared)
+      ? `its role ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own roles; an add-on declares only roles of its own`
+      : `its entry '${ROLES_KEY}' is refused, not being an object of roles; it would replace the site's roles`;
+    layer.refused.set(addon.slug, reason);
+    layer.problems.push(`${addonProblemSubject(addon.slug, addon.enabled)}: ${reason}; the add-on is not loaded`);
+  }
+  return layer;
+}
+
 /**
  * Which permissions an add-on may mark `"read-only": true`: its own, the names it declares that the site's
  * permissions (shipped, with the site's own file merged in) and no other add-on declare. A mark tells the
@@ -594,9 +621,10 @@ export function mergeWithAddonLayer<T extends Record<string, unknown>>(
   const resourceTypeLayer = addonResourceTypeLayer(addons);
   const readOnlyLayer = addonReadOnlyLayer(deepMergeObjects(shipped, custom)[PERMISSIONS_KEY], addons);
   const shippedPermissionLayer = addonShippedPermissionLayer(shipped[PERMISSIONS_KEY], addons);
+  const shippedRoleLayer = addonShippedRoleLayer(shipped[ROLES_KEY], addons);
   const siteCritical = criticalLayer.siteCritical;
   const refused = new Map(layer.refused);
-  for (const [slug, reason] of [...databaseLayer.refused, ...criticalLayer.refused, ...sensitiveLayer.refused, ...jobPolicyLayer.refused, ...resourceTypeLayer.refused, ...readOnlyLayer.refused, ...shippedPermissionLayer.refused]) refused.set(slug, refused.has(slug) ? `${refused.get(slug)}; ${reason}` : reason);
+  for (const [slug, reason] of [...databaseLayer.refused, ...criticalLayer.refused, ...sensitiveLayer.refused, ...jobPolicyLayer.refused, ...resourceTypeLayer.refused, ...readOnlyLayer.refused, ...shippedPermissionLayer.refused, ...shippedRoleLayer.refused]) refused.set(slug, refused.has(slug) ? `${refused.get(slug)}; ${reason}` : reason);
   const databases = databaseLayer.declarations.map((d) => ({ ...d, enabled: d.enabled && !refused.has(d.declaredBy) }));
   const withAddons = addons
     .filter((a) => a.enabled && !refused.has(a.slug))
@@ -607,14 +635,14 @@ export function mergeWithAddonLayer<T extends Record<string, unknown>>(
       return deepMergeObjects(acc, rest);
     }, shipped);
   if (Object.keys(layer.entries).length === 0) {
-    return { merged: deepMergeConfigs(withAddons as T, custom), problems: [...layer.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems], refused, databases, siteCritical };
+    return { merged: deepMergeConfigs(withAddons as T, custom), problems: [...layer.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems, ...shippedRoleLayer.problems], refused, databases, siteCritical };
   }
   const shippedCategories = isPlainObject(withAddons[SYSTEM_CATEGORY_KEY]) ? withAddons[SYSTEM_CATEGORY_KEY] : {};
   const layered = { ...withAddons, [SYSTEM_CATEGORY_KEY]: deepMergeObjects(shippedCategories, layer.entries) };
   const merged = deepMergeObjects(layered, custom);
   const stood = ownerDeclarationsStand(merged[SYSTEM_CATEGORY_KEY], layer, customCategories);
   merged[SYSTEM_CATEGORY_KEY] = stood.categories;
-  return { merged: merged as T, problems: [...layer.problems, ...stood.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems], refused, databases, siteCritical };
+  return { merged: merged as T, problems: [...layer.problems, ...stood.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems, ...shippedRoleLayer.problems], refused, databases, siteCritical };
 }
 
 /**
