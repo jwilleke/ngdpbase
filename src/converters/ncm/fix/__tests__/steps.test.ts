@@ -855,6 +855,47 @@ describe('jspwiki-link-leftovers: closing JSPWiki attribute left without its ope
   });
 });
 
+describe('jspwiki-link-leftovers: dry run on a copy of jimstest, round 2 (#2443)', () => {
+  const apply = (md: string) => jspwikiLinkLeftovers.apply(md);
+
+  it('2026-11-17-capture-jim: [text] |url|target becomes a link, and an intact link after it is left as it is', () => {
+    const line = "- The nonprofit power authority [NERC] |http://nerc.com/who-we-are|target='_blank'] ([North American Electric Reliability Corp].) [warned this spring|https://www.nerc.com/newsroom/nerc-issues-level-3-alert-reliability-guideline-focused-on-large-load-challenges|target='_blank'] that the [Electric grid] is so strained.";
+    const r = apply(line);
+    expect(r.content).toBe("- The nonprofit power authority [NERC](http://nerc.com/who-we-are) ([North American Electric Reliability Corp].) [warned this spring|https://www.nerc.com/newsroom/nerc-issues-level-3-alert-reliability-guideline-focused-on-large-load-challenges|target='_blank'] that the [Electric grid] is so strained.");
+    expect(apply(r.content).lines).toEqual([]);
+  });
+
+  it('a stray closing bracket before an intact link does not make the link look like one that lost its bracket', () => {
+    // as on a private page: `target='_blank']]` leaves one `]` too many, which used to hide the `[` of the next link
+    const line = "His GitHub ([someone|https://github.com/someone|target='_blank']]) has hobby projects, see [#314|https://github.com/example/repo/issues/314#issuecomment-1|target='_blank'] (and more).";
+    expect(apply(line).lines).toEqual([]);
+    expect(apply(line).content).toBe(line);
+  });
+
+  it('an intact link after a stray closing bracket is left alone while a lost-bracket one after it is repaired', () => {
+    const line = "x] [a long|https://a.example.org/x|target='_blank'] and [URL]|https://b.example.org/|target='_blank'] end";
+    expect(apply(line).content).toBe("x] [a long|https://a.example.org/x|target='_blank'] and [URL](https://b.example.org/) end");
+  });
+
+  it('[text] |url|target with a space before the pipe becomes [text](url)', () => {
+    expect(apply("See [NERC] |http://nerc.com/who-we-are|target='_blank'] now").content).toBe('See [NERC](http://nerc.com/who-we-are) now');
+  });
+
+  it('Regular Expression Syntax: a link split after its pipe is joined, and every character of the second line is kept', () => {
+    // Expected since #2443: the dry-run report shows the second line as `(removed)` because it is now part of the first.
+    const first = 'The supported blocks and categories are those of [The Unicode Standard, Version 3.0 | http://www.unicode.org/unicode/standard/standard.html]. The block names are those defined in Chapter 14 and in the file [Blocks-3.txt |';
+    const second = 'http://www.unicode.org/Public/3.0-Update/Blocks-3.txt] of the [Unicode Character Database | http://www.unicode.org/Public/3.0-Update/UnicodeCharacterDatabase-3.0.0.html] except that the spaces are removed; "Basic Latin", for example, becomes "BasicLatin". The category names are those defined in table 4-5 of the Standard (p. 88), both normative and informative.';
+    const r = apply(`${first}\n${second}\nNext line.`);
+    expect(r.content).toBe(`${first}${second}\nNext line.`);
+    expect(apply(r.content).lines).toEqual([]);
+  });
+
+  it('Energy density: a table cell with text|url|target keeps its text and loses the attribute', () => {
+    const line = "|[Nuclear fusion] (of 100% U-235) (Used in nuclear power plants)|http://en.wikipedia.org/wiki/Fission_product_yield|target='_blank']|88,250,000|1,500,000,000|";
+    expect(apply(line).content).toBe('|[Nuclear fusion] (of 100% U-235) (Used in nuclear power plants) http://en.wikipedia.org/wiki/Fission_product_yield|88,250,000|1,500,000,000|');
+  });
+});
+
 describe('registry', () => {
   it('selects every step by default', () => {
     expect(selectFixSteps()).toEqual(FIX_STEPS);
