@@ -1,6 +1,7 @@
 
 import path from 'path';
 import { promises as fsp } from 'fs';
+import { isDeepStrictEqual } from 'util';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
 import type { ActorContext } from '../../../dist/src/context/ActorContext.js';
@@ -114,8 +115,10 @@ export const SubmissionSchema = z.object({
  * What `registerShippedForm` did with an add-on's form (#1973):
  *  - `saved`: there was no copy on this site, so it was written.
  *  - `replaced`: the installed add-on is newer than the version that wrote the
- *    copy, or the copy names no version (saved before #1973); it was rewritten.
- *  - `unchanged`: this same version wrote the copy; nothing was written.
+ *    copy, the copy names no version (saved before #1973), or the same version
+ *    ships a different definition (#2567); it was rewritten.
+ *  - `unchanged`: this same version wrote the copy, and the definition is the
+ *    same; nothing was written.
  *  - `refused`: the installed add-on is older than the version that wrote the
  *    copy, or another add-on provides the form; the copy is kept.
  */
@@ -138,6 +141,11 @@ export class ProvidedFormError extends Error {
 /** A request subject or a job context: both name who acts. */
 function isActorContext(ctx: unknown): ctx is ActorContext {
   return typeof ctx === 'object' && ctx !== null && typeof (ctx as { username?: unknown }).username === 'string';
+}
+
+/** Whether two definitions hold the same thing as stored: compared as their JSON, so a key set to undefined is a key left out. */
+function sameDefinition(a: FormDefinition, b: FormDefinition): boolean {
+  return isDeepStrictEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)));
 }
 
 /** Whether a version is x.y.z, the form core's version checks read (`isAtLeast`). */
@@ -576,7 +584,9 @@ export default class FormsDataManager {
    * - The installed add-on is newer than `providedBy.version`, or the copy has
    *   no `providedBy` (saved before #1973): it is replaced. Nothing compares
    *   the copy for edits; a form an add-on provides is read-only on the site.
-   * - The same version: nothing is written.
+   * - The same version: nothing is written, unless the definition differs
+   *   from the copy (#2567). An add-on may build a definition from the site's
+   *   configuration at start, and the copy follows it at that start.
    * - The installed add-on is older: the copy is kept, with an error in the
    *   log and a notice to administrators naming the form and both versions.
    *
@@ -610,13 +620,20 @@ export default class FormsDataManager {
     }
     const was = live?.providedBy?.version;
     // A stored version that is not x.y.z cannot be compared; the add-on's form wins.
+    const same = live !== undefined && sameDefinition(live, stored);
     if (live && was !== undefined && isVersion(this.host.isAtLeast, was) && this.host.isAtLeast(was, version)) {
-      if (this.host.isAtLeast(version, was)) return 'unchanged';
-      await this.noticeOlder(addon, live, was, version);
-      return 'refused';
+      if (this.host.isAtLeast(version, was)) {
+        if (same) return 'unchanged';
+      } else {
+        await this.noticeOlder(addon, live, was, version);
+        return 'refused';
+      }
     }
     await this.writeDefinition(stored);
-    const how = !live ? 'saved' : was === undefined ? 'replaced (the copy named no version)' : `replaced (was ${was})`;
+    const how = !live ? 'saved'
+      : was === undefined ? 'replaced (the copy named no version)'
+        : was === version ? 'replaced (the definition changed at the same version)'
+          : `replaced (was ${was})`;
     console.info(`[FormsDataManager] form '${parsed.id}' from ${addon} ${version} ${how}, by ${who}`);
     return live ? 'replaced' : 'saved';
   }

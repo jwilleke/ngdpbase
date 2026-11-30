@@ -1,7 +1,8 @@
 /**
  * Forms an add-on provides (#1973). The add-on's form wins: the site's copy
  * is replaced whenever the installed add-on's version is newer than the one
- * that wrote it, left alone at the same version, and kept (with a log line and
+ * that wrote it, or the same version ships a different definition (#2567),
+ * left alone at the same version with the same definition, and kept (with a log line and
  * an administrator notice) when the installed add-on is older. A copy with no
  * `providedBy` (saved before #1973) is replaced at the next start. Such a form
  * is read-only on the site; site-built forms are unaffected.
@@ -118,14 +119,32 @@ describe('registerShippedForm (#1973)', () => {
     expect(await (await boot()).registerShippedForm('accounting', V2, BOOT)).toBe('replaced');
   });
 
-  test('the same version writes nothing, even when the definition differs', async () => {
+  test('the same version and the same definition write nothing', async () => {
     await (await boot()).registerShippedForm('accounting', V1, BOOT);
     const before = await fsp.stat(file('record-entry'));
     const m = await boot();
-    expect(await m.registerShippedForm('accounting', V2, BOOT)).toBe('unchanged');
+    expect(await m.registerShippedForm('accounting', V1, BOOT)).toBe('unchanged');
     expect((await fsp.stat(file('record-entry'))).mtimeMs).toBe(before.mtimeMs);
-    expect((await stored('record-entry')).fields).toHaveLength(2);
     expect(sent).toEqual([]);
+  });
+
+  test('the same version with a different definition replaces the copy (#2567)', async () => {
+    // An add-on may build a definition from the site's configuration at start, such as a
+    // submitPermission; the copy follows it without waiting for the next release.
+    await (await boot()).registerShippedForm('accounting', { ...V1, submitPermission: 'old-permission' }, BOOT);
+    const m = await boot();
+    expect(await m.registerShippedForm('accounting', { ...V1, submitPermission: 'new-permission' }, BOOT)).toBe('replaced');
+    const f = await stored('record-entry');
+    expect(f.submitPermission).toBe('new-permission');
+    expect(f.providedBy).toEqual({ addon: 'accounting', version: '1.0.0' });
+    expect(m.getDefinition('record-entry')?.submitPermission).toBe('new-permission');
+    expect(sent).toEqual([]);
+  });
+
+  test('leaving submitPermission out at the same version removes it from the copy', async () => {
+    await (await boot()).registerShippedForm('accounting', { ...V1, submitPermission: 'old-permission' }, BOOT);
+    expect(await (await boot()).registerShippedForm('accounting', V1, BOOT)).toBe('replaced');
+    expect((await stored('record-entry')).submitPermission).toBeUndefined();
   });
 
   test('an older add-on is refused: the copy is kept, logged, and administrators are told both versions', async () => {
