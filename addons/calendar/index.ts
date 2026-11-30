@@ -26,8 +26,12 @@
  * Admin route:
  *   GET    /addons/calendar                       — management dashboard (admin/clubhouse-manager)
  *
+ * Forms (with the forms add-on):
+ *   calendar-add-event-<calendarId>             — add an event to a managed calendar; one per calendar whose manage permission resolves (#2567)
+ *
  * Markup directives:
  *   [{Calendar}]
+ *   [{Form id='calendar-add-event-association-events'}]
  *   [{Calendar view='timeGridWeek'}]
  *   [{Calendar calendarId='events' height='500' modal='true'}]
  *   [{MarqueePlugin fetch='CalendarDataManager.toMarqueeText(calendarId=events,days=30)'}]
@@ -44,6 +48,9 @@ import type IdentityManager from '../../dist/src/managers/IdentityManager.js';
 import CalendarDataManager from './managers/CalendarDataManager.js';
 import CalendarPlugin from './plugins/CalendarPlugin.js';
 import { calendarGate, currentCalendarConfig, entryOf } from './managers/calendarVisibility.js';
+import { declaredPermissionNames, resolveManagePermission } from './managers/calendarManage.js';
+import { addEventFormDefinition, addEventFormId, addEventHandler, managedCalendarIds } from './managers/addEventForm.js';
+import type FormsDataManager from '../forms/managers/FormsDataManager.js';
 import apiRoutes from './routes/api.js';
 import reservationRoutes from './routes/reservations.js';
 import adminRoutes from './routes/admin.js';
@@ -172,6 +179,37 @@ const calendarAddon = {
 
         return { ok: true, calendarEventId: event.id };
       });
+
+      // ── 8. An "Add an event" form for each managed calendar (#2567) ────────
+      // The form id fixes the calendar, and its submitPermission is the calendar's
+      // manage permission as it resolves now; a calendar whose permission does not
+      // resolve gets no form. The handler asks the permission again on each submission.
+      const forms = engine.getManager<FormsDataManager>('FormsDataManager');
+      const atStart = currentCalendarConfig(engine, config);
+      for (const calendarId of forms ? managedCalendarIds(atStart) : []) {
+        const formId = addEventFormId(calendarId);
+        const permission = resolveManagePermission(atStart, calendarId, declaredPermissionNames(engine));
+        if (!forms || formId === null || permission === null) continue;
+        // The routes are already mounted: a form that cannot be registered is skipped, not a failed add-on.
+        let done: Awaited<ReturnType<FormsDataManager['registerShippedForm']>>;
+        try {
+          done = await forms.registerShippedForm(
+            'calendar',
+            addEventFormDefinition(formId, calendarId, permission),
+            host.systemContext('calendar: register its add-event forms (#2567)')
+          );
+        } catch (err) {
+          host.logger.error(`[CalendarAddon] form ${formId} was not registered:`, err);
+          continue;
+        }
+        if (done === 'refused') continue;
+        formsAddon.registerHandler(formId, addEventHandler(calendarId, {
+          data: dm,
+          config: () => currentCalendarConfig(engine, config),
+          declared: () => declaredPermissionNames(engine),
+          holds: (req, p) => host.ApiContext.from(req as never, engine).hasPermission(p)
+        }));
+      }
     }
   },
 

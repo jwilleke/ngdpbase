@@ -16,7 +16,7 @@ import { MANAGE_PERMISSION, entryOf } from './calendarVisibility.js';
  * manager would let nearly everyone change its events. A calendar that names one
  * is treated as naming none.
  */
-const BROADLY_GRANTED: ReadonlySet<string> = new Set(['calendar-read', 'calendar-reserve', 'page-read']);
+const BROADLY_GRANTED: ReadonlySet<string> = new Set(['calendar-read', 'calendar-reserve', 'form-submit', 'page-read']);
 
 /**
  * The permission names the site declares that someone can hold and that change
