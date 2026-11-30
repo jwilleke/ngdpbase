@@ -963,7 +963,13 @@ class AddonsManager extends BaseManager {
 
   /** #2595: an admin notice that could not be created is still not fatal, but it is no longer silent. */
   private logNoticeFailure(title: string, err: unknown): void {
-    logger.error(`[AddonsManager] admin notice '${title}' was not delivered: ${err instanceof Error ? err.message : String(err)}`);
+    let reason: string;
+    try {
+      reason = err instanceof Error ? err.message : String(err);
+    } catch {
+      reason = 'unprintable error';
+    }
+    logger.error(`[AddonsManager] admin notice '${title}' was not delivered: ${reason}`);
   }
 
   /** Tell admins about an install problem (#1830). Best-effort, like recordSeedFailure. */
