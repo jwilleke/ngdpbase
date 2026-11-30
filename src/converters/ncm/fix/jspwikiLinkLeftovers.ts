@@ -19,10 +19,11 @@
  *     becomes the bare address, which renders as a link; and
  *     `url|Wikipedia:url|target='_blank'` (with or without a closing `]`) with
  *     no brackets at all, the same address twice, becomes `url`; and, anywhere
- *     else on a line (#2443), `[text]|url|target='_blank']` (a space
- *     may come before the pipe) becomes `[text](url)`, `word|url|target='_blank']` becomes `word url` and
- *     `url|target='_blank']` becomes `url`, each only outside an unclosed `[`. A stray `]` with no `[` to close,
- *     left by an earlier leftover, does not hide the `[` of a link after it.
+ *     else on a line (#2443), `[text]|url|target='_blank']` (a space may come
+ *     before the pipe) becomes `[text](url)`, `word|url|target='_blank']`
+ *     becomes `word url` and `url|target='_blank']` becomes `url`, each only
+ *     outside an unclosed `[`. A stray `]` with no `[` to close, left by an
+ *     earlier leftover, does not hide the `[` of a link after it.
  *
  * Deliberately narrow:
  *   - two different addresses in `url(other)` are left alone;
