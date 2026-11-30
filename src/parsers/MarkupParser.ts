@@ -889,6 +889,11 @@ class MarkupParser extends BaseManager {
         }
         return html;
       }
+      // #2580: an uncacheable render (a private page, #1423) inside a shared host
+      // would leave the host cached with this body in it; it makes the host volatile.
+      if (!cacheable && context.cacheDependencies instanceof CacheDependencies) {
+        context.cacheDependencies.markVolatile();
+      }
       return await this.renderUncached(content, context, startTime);
     } catch (error) {
       logger.error('❌ Extraction pipeline error:', error);
