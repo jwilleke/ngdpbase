@@ -763,7 +763,7 @@ describe('POST /api/forms/submit/:formId — formVersion (#1973)', () => {
     const saved: Array<Record<string, unknown>> = [];
     const handled: Array<Record<string, unknown>> = [];
     const engine = makeEngine({
-      FormsDataManager: { getDefinition: () => form, saveSubmission: async (s: Record<string, unknown>) => { saved.push(s); return s; } }
+      FormsDataManager: { getDefinition: () => form, orphanedFrom: () => undefined, saveSubmission: async (s: Record<string, unknown>) => { saved.push(s); return s; } }
     });
     const app = express();
     app.use(express.json());
@@ -783,6 +783,38 @@ describe('POST /api/forms/submit/:formId — formVersion (#1973)', () => {
     const { app, saved } = submitTo(testForm);
     await request(app).post('/api/forms/submit/test-form').send({ name: 'Alice' });
     expect(saved[0]).not.toHaveProperty('formVersion');
+  });
+});
+
+describe('POST /api/forms/submit/:formId — an orphaned form (#2597)', () => {
+  function submitToOrphan(orphanedFrom: string | undefined) {
+    const saved: Array<Record<string, unknown>> = [];
+    const handled: Array<Record<string, unknown>> = [];
+    const form = { ...testForm, id: 'calendar-add-event-c1', providedBy: { addon: 'calendar', version: '1.0.0' } };
+    const engine = makeEngine({
+      FormsDataManager: { getDefinition: () => form, orphanedFrom: () => orphanedFrom, saveSubmission: async (s: Record<string, unknown>) => { saved.push(s); return s; } }
+    });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/forms', apiRoutes(engine as never, { callHandler: async (_id: string, s: unknown) => { handled.push(s as Record<string, unknown>); return { ok: true }; } }, host()));
+    return { app, saved, handled };
+  }
+
+  test('is refused with an error, runs no handler and keeps nothing', async () => {
+    const { app, saved, handled } = submitToOrphan('calendar');
+    const res = await request(app).post('/api/forms/submit/calendar-add-event-c1').send({ name: 'Alice' });
+    expect(res.status).toBe(409);
+    expect(res.body.ok).toBe(false);
+    expect(res.body.error).toMatch(/no longer provided/);
+    expect(handled).toHaveLength(0);
+    expect(saved).toHaveLength(0);
+  });
+
+  test('a form its add-on still provides is submitted as usual', async () => {
+    const { app, handled } = submitToOrphan(undefined);
+    const res = await request(app).post('/api/forms/submit/calendar-add-event-c1').send({ name: 'Alice' });
+    expect(res.status).toBe(201);
+    expect(handled).toHaveLength(1);
   });
 });
 
