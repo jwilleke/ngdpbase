@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+### Fixed
+
+- __#2587, #2616__: an add-on that gives an entry for a core role in `ngdpbase.roles.definitions`, or for a shipped sign-in method (`passkey`, `password`, `magic-link`, `totp`, `oidc:google`, `cloudflare-access`) in `ngdpbase.auth.factors`, in its `config/default-config.json` or its `package.json` `domainDefaults`, now stops loading at upgrade, and the start-up log names the role or method. Such an entry could lower `admin`'s sign-in level to a password alone. An add-on may still declare roles and sign-in methods of its own in `config/default-config.json`.
+
 ## [5.49.0] - 2026-11-30
 
 ### Planned

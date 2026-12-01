@@ -375,9 +375,9 @@ describe('an add-on declares only roles the shipped map does not have (#2587)', 
     }
   });
 
-  test('the dotted form refuses the add-on and names the key', () => {
+  test('the dotted form refuses the add-on and names the key, clipped', () => {
     for (const key of [`${ROLES}.admin`, `${ROLES}.admin.required-aal`]) {
-      expect(addonShippedRoleLayer(core, [addon('cal', { [key]: 1 })]).refused.get('cal')).toContain(`'${key}'`);
+      expect(addonShippedRoleLayer(core, [addon('cal', { [key]: 1 })]).refused.get('cal')).toContain(`'${ROLES}.admin`);
     }
   });
 

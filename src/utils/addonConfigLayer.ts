@@ -66,7 +66,7 @@
 import fs from 'fs';
 import path from 'path';
 import { isDeepStrictEqual } from 'util';
-import { configFilePaths, deepMergeConfigs, deepMergeObjects, instanceDataFolder, isPlainObject, readConfigFilesSync } from './configFiles.js';
+import { configFilePaths, deepMergeConfigs, deepMergeObjects, FACTOR_ALIASES, instanceDataFolder, isPlainObject, readConfigFilesSync } from './configFiles.js';
 import { configuredInstallSlugs, installedAddonsDir, resolveAddonSlug, splitAddonsPath } from './addonsPathResolver.js';
 import { lockedAddonDirsSync } from './addonLock.js';
 import { LEGACY_SECRET_KEYS_KEY, SENSITIVE_VALUES_KEY } from './sensitiveValues.js';
@@ -379,25 +379,65 @@ export function addonShippedPermissionLayer(shippedDefinitions: unknown, addons:
 
 export const ROLES_KEY = 'ngdpbase.roles.definitions';
 
+/** Names no role may have: in a merged map they reach the prototype, not an entry. */
+const RESERVED_ROLE_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
 /**
  * An add-on's `ngdpbase.roles.definitions` may add a role; it may not give an entry for a role the shipped map
  * already has (#2587), as for permissions (#2200). The merge is per field and the add-on's value wins, so such an
  * entry could lower `admin`'s `required-aal` from 2 to 1, and only the operator's own file counts as the operator's
  * level. Nor may its map be anything but an object: the merge would replace the shipped map whole and every
- * `required-aal` with it. The add-on is not loaded. Only an enabled add-on's entries reach the merge, so only an
- * enabled add-on is checked.
+ * `required-aal` with it. Nor may it name a role `__proto__`, `constructor` or `prototype`, or give a key under the
+ * map (`ngdpbase.roles.definitions.admin`), as the step-up check and `domainDefaults` refuse. The add-on is not
+ * loaded. Only an enabled add-on's entries reach the merge, so only an enabled add-on is checked.
  */
 export function addonShippedRoleLayer(shippedDefinitions: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
   const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
   const shipped = new Set(isPlainObject(shippedDefinitions) ? Object.keys(shippedDefinitions) : []);
   for (const addon of addons.filter((a) => a.enabled)) {
-    if (!Object.hasOwn(addon.defaults, ROLES_KEY)) continue;
     const declared = addon.defaults[ROLES_KEY];
-    const taken = isPlainObject(declared) ? Object.keys(declared).filter((name) => shipped.has(name)) : [];
-    if (isPlainObject(declared) && taken.length === 0) continue;
-    const reason = isPlainObject(declared)
-      ? `its role ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own roles; an add-on declares only roles of its own`
-      : `its entry '${ROLES_KEY}' is refused, not being an object of roles; it would replace the site's roles`;
+    const notAMap = Object.hasOwn(addon.defaults, ROLES_KEY) && !isPlainObject(declared);
+    const names = isPlainObject(declared) ? Object.keys(declared) : [];
+    const taken = names.filter((name) => shipped.has(name));
+    const reserved = names.filter((name) => RESERVED_ROLE_NAMES.has(name));
+    const under = Object.keys(addon.defaults).filter((key) => key.startsWith(`${ROLES_KEY}.`));
+    if (!notAMap && taken.length === 0 && reserved.length === 0 && under.length === 0) continue;
+    const reasons = [
+      ...(notAMap ? [`its entry '${ROLES_KEY}' is refused, not being an object of roles; it would replace the site's roles`] : []),
+      ...(taken.length > 0 ? [`its role ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own roles; an add-on declares only roles of its own`] : []),
+      ...(reserved.length > 0 ? [`its role ${clipNames(reserved, 20, "'")} ${reserved.length === 1 ? 'is' : 'are'} refused, being a name no role may have`] : []),
+      ...(under.length > 0 ? [`its entry ${clipNames(under, 20, "'")} is refused, being under the site's role map; an add-on declares its own roles in '${ROLES_KEY}'`] : [])
+    ];
+    const reason = reasons.join('; ');
+    layer.refused.set(addon.slug, reason);
+    layer.problems.push(`${addonProblemSubject(addon.slug, addon.enabled)}: ${reason}; the add-on is not loaded`);
+  }
+  return layer;
+}
+
+export const FACTORS_KEY = 'ngdpbase.auth.factors';
+
+/**
+ * An add-on's `ngdpbase.auth.factors` may add a sign-in method of its own; it may not give an entry for a provider
+ * the shipped list already has (#2616), under its id or an old one. The merge is by `authproviderid` and the
+ * add-on's entry wins, so such an entry could turn off `passkey`, `totp` and `magic-link`; a shipped `required-aal`
+ * no factor reaches then counts as AAL1, and a password alone signs in as `admin`. Nor may its value be anything
+ * but a list of entries each with a string `authproviderid`: the merge would replace the shipped list whole. The
+ * add-on is not loaded. Only an enabled add-on's entries reach the merge, so only an enabled add-on is checked.
+ */
+export function addonShippedFactorLayer(shippedFactors: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
+  const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
+  const shipped = new Set((Array.isArray(shippedFactors) ? shippedFactors : []).map((e) => (isPlainObject(e) ? e.authproviderid : undefined)));
+  for (const addon of addons.filter((a) => a.enabled)) {
+    if (!Object.hasOwn(addon.defaults, FACTORS_KEY)) continue;
+    const declared = addon.defaults[FACTORS_KEY];
+    const ids = (Array.isArray(declared) ? declared : []).map((e) => (isPlainObject(e) ? e.authproviderid : undefined));
+    const aList = ids.length > 0 && ids.every((id): id is string => typeof id === 'string');
+    const taken = aList ? ids.filter((id) => shipped.has(FACTOR_ALIASES[id] ?? id)) : [];
+    if (aList && taken.length === 0) continue;
+    const reason = aList
+      ? `its sign-in method ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own in '${FACTORS_KEY}'; an add-on declares only sign-in methods of its own`
+      : `its entry '${FACTORS_KEY}' is refused, not being a list of entries each with an authproviderid; it would replace the site's sign-in methods`;
     layer.refused.set(addon.slug, reason);
     layer.problems.push(`${addonProblemSubject(addon.slug, addon.enabled)}: ${reason}; the add-on is not loaded`);
   }
@@ -622,9 +662,10 @@ export function mergeWithAddonLayer<T extends Record<string, unknown>>(
   const readOnlyLayer = addonReadOnlyLayer(deepMergeObjects(shipped, custom)[PERMISSIONS_KEY], addons);
   const shippedPermissionLayer = addonShippedPermissionLayer(shipped[PERMISSIONS_KEY], addons);
   const shippedRoleLayer = addonShippedRoleLayer(shipped[ROLES_KEY], addons);
+  const shippedFactorLayer = addonShippedFactorLayer(shipped[FACTORS_KEY], addons);
   const siteCritical = criticalLayer.siteCritical;
   const refused = new Map(layer.refused);
-  for (const [slug, reason] of [...databaseLayer.refused, ...criticalLayer.refused, ...sensitiveLayer.refused, ...jobPolicyLayer.refused, ...resourceTypeLayer.refused, ...readOnlyLayer.refused, ...shippedPermissionLayer.refused, ...shippedRoleLayer.refused]) refused.set(slug, refused.has(slug) ? `${refused.get(slug)}; ${reason}` : reason);
+  for (const [slug, reason] of [...databaseLayer.refused, ...criticalLayer.refused, ...sensitiveLayer.refused, ...jobPolicyLayer.refused, ...resourceTypeLayer.refused, ...readOnlyLayer.refused, ...shippedPermissionLayer.refused, ...shippedRoleLayer.refused, ...shippedFactorLayer.refused]) refused.set(slug, refused.has(slug) ? `${refused.get(slug)}; ${reason}` : reason);
   const databases = databaseLayer.declarations.map((d) => ({ ...d, enabled: d.enabled && !refused.has(d.declaredBy) }));
   const withAddons = addons
     .filter((a) => a.enabled && !refused.has(a.slug))
@@ -635,14 +676,14 @@ export function mergeWithAddonLayer<T extends Record<string, unknown>>(
       return deepMergeObjects(acc, rest);
     }, shipped);
   if (Object.keys(layer.entries).length === 0) {
-    return { merged: deepMergeConfigs(withAddons as T, custom), problems: [...layer.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems, ...shippedRoleLayer.problems], refused, databases, siteCritical };
+    return { merged: deepMergeConfigs(withAddons as T, custom), problems: [...layer.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems, ...shippedRoleLayer.problems, ...shippedFactorLayer.problems], refused, databases, siteCritical };
   }
   const shippedCategories = isPlainObject(withAddons[SYSTEM_CATEGORY_KEY]) ? withAddons[SYSTEM_CATEGORY_KEY] : {};
   const layered = { ...withAddons, [SYSTEM_CATEGORY_KEY]: deepMergeObjects(shippedCategories, layer.entries) };
   const merged = deepMergeObjects(layered, custom);
   const stood = ownerDeclarationsStand(merged[SYSTEM_CATEGORY_KEY], layer, customCategories);
   merged[SYSTEM_CATEGORY_KEY] = stood.categories;
-  return { merged: merged as T, problems: [...layer.problems, ...stood.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems, ...shippedRoleLayer.problems], refused, databases, siteCritical };
+  return { merged: merged as T, problems: [...layer.problems, ...stood.problems, ...databaseLayer.problems, ...criticalLayer.problems, ...sensitiveLayer.problems, ...jobPolicyLayer.problems, ...resourceTypeLayer.problems, ...readOnlyLayer.problems, ...shippedPermissionLayer.problems, ...shippedRoleLayer.problems, ...shippedFactorLayer.problems], refused, databases, siteCritical };
 }
 
 /**
