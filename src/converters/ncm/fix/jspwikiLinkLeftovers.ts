@@ -20,7 +20,7 @@
  *     `url|Wikipedia:url|target='_blank'` (with or without a closing `]`) with
  *     no brackets at all, the same address twice, becomes `url`; and, anywhere
  *     else on a line (#2443), `[text]|url|target='_blank']` (a space may come
- *     before the pipe) becomes `[text](url)`, `word|url|target='_blank']`
+ *     before the pipe) becomes `[text](url)` (`[URL]`, a placeholder, becomes the bare address), `word|url|target='_blank']`
  *     becomes `word url` and `url|target='_blank']` becomes `url`, each only
  *     outside an unclosed `[`. A stray `]` with no `[` to close, left by an
  *     earlier leftover, does not hide the `[` of a link after it.
@@ -126,7 +126,7 @@ function fixText(text: string, lostBrackets: boolean, atLineStart: boolean): str
   // What is left of the leftover shapes, wherever on the line it sits (#2443).
   return out
     .replace(BRACKETED_BEFORE_ADDRESS, (whole: string, label: string, url: string, at: number, all: string) =>
-      inOpenBracket(all.slice(0, at)) ? whole : `${label}(${url})`)
+      inOpenBracket(all.slice(0, at)) ? whole : label === '[URL]' ? url : `${label}(${url})`)
     .replace(WORD_BEFORE_ADDRESS, (whole: string, word: string, url: string, at: number, all: string) =>
       inOpenBracket(all.slice(0, at)) ? whole : `${word} ${url}`)
     .replace(ADDRESS_WITH_TARGET, (whole: string, url: string, at: number, all: string) =>

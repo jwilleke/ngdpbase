@@ -849,8 +849,8 @@ describe('jspwiki-link-leftovers: closing JSPWiki attribute left without its ope
   });
 
   it('is idempotent', () => {
-    const once = apply("[x] see word|https://a.example.org/x|target='_blank'] and [URL]|https://b.example.org/|target='_blank'] and https://c.example.org/|target='_blank']").content;
-    expect(once).toBe('[x] see word https://a.example.org/x and [URL](https://b.example.org/) and https://c.example.org/');
+    const once = apply("[x] see word|https://a.example.org/x|target='_blank'] and [Site]|https://b.example.org/|target='_blank'] and https://c.example.org/|target='_blank']").content;
+    expect(once).toBe('[x] see word https://a.example.org/x and [Site](https://b.example.org/) and https://c.example.org/');
     expect(apply(once).lines).toEqual([]);
   });
 });
@@ -873,8 +873,8 @@ describe('jspwiki-link-leftovers: dry run on a copy of jimstest, round 2 (#2443)
   });
 
   it('an intact link after a stray closing bracket is left alone while a lost-bracket one after it is repaired', () => {
-    const line = "x] [a long|https://a.example.org/x|target='_blank'] and [URL]|https://b.example.org/|target='_blank'] end";
-    expect(apply(line).content).toBe("x] [a long|https://a.example.org/x|target='_blank'] and [URL](https://b.example.org/) end");
+    const line = "x] [a long|https://a.example.org/x|target='_blank'] and [Site]|https://b.example.org/|target='_blank'] end";
+    expect(apply(line).content).toBe("x] [a long|https://a.example.org/x|target='_blank'] and [Site](https://b.example.org/) end");
   });
 
   it('[text] |url|target with a space before the pipe becomes [text](url)', () => {
