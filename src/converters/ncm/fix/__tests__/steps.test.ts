@@ -817,9 +817,9 @@ describe('jspwiki-link-leftovers: closing JSPWiki attribute left without its ope
     expect(r.lines).toEqual([1]);
   });
 
-  it('Disruption of Food and Agriculture: [text]|url|target becomes a Markdown link', () => {
+  it('Disruption of Food and Agriculture: the placeholder [URL]|url|target becomes a bare address', () => {
     expect(apply("[URL]|https://www.c16bio.com/|target='_blank'] - A [Bill and Melinda Gates Foundation] investment").content)
-      .toBe('[URL](https://www.c16bio.com/) - A [Bill and Melinda Gates Foundation] investment');
+      .toBe('https://www.c16bio.com/ - A [Bill and Melinda Gates Foundation] investment');
   });
 
   it('Donald Trump Indictment: an address followed by |target loses the attribute', () => {
