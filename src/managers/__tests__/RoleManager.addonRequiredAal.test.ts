@@ -96,4 +96,33 @@ describe('#2587 an add-on package.json domainDefaults entry for the roles map', 
     expect(status?.error).toMatch(new RegExp(`'${ROLES.replace(/\./g, '\\.')}'.*'admin'`));
     expect(roleManager(merged, {}).roleRequiredAal().admin).toBe(2);
   });
+
+  async function load(domainDefaults: Record<string, unknown>) {
+    writeAddon({}, domainDefaults);
+    const { merged } = mergeConfigWithAddons(shipped, {}, root, path.join(root, 'data'));
+    const configManager = {
+      getProperty: (k: string, d: unknown) => merged[k] ?? d,
+      getAllProperties: () => merged,
+      getCustomProperty: () => null,
+      setRuntimeProperty: (k: string, v: unknown) => { merged[k] = v; }
+    };
+    const addonsManager = new AddonsManager({ getManager: (n: string) => (n === 'ConfigurationManager' ? configManager : null) });
+    await addonsManager.initialize();
+    return { merged, status: (await addonsManager.getStatus()).find((s) => s.name === 'lowerer') };
+  }
+
+  test('the dotted form is refused at load, the error names the role', async () => {
+    const { merged, status } = await load({ [`${ROLES}.admin`]: { 'required-aal': 1 } });
+    expect(status?.loaded).toBe(false);
+    expect(status?.error).toMatch(/naming role 'admin'/);
+    expect(merged[`${ROLES}.admin`]).toBeUndefined();
+    expect(roleManager(merged, {}).roleRequiredAal().admin).toBe(2);
+  });
+
+  test('a roles map that is not an object is refused at load', async () => {
+    const { merged, status } = await load({ [ROLES]: ['admin'] });
+    expect(status?.loaded).toBe(false);
+    expect(status?.error).toMatch(new RegExp(`'${ROLES.replace(/\./g, '\\.')}'`));
+    expect(roleManager(merged, {}).roleRequiredAal().admin).toBe(2);
+  });
 });

@@ -9,7 +9,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { discoverAddonDefaults, loadMergedConfigSync, mergeConfigWithAddons, mergeWithAddonLayer } from '../addonConfigLayer';
+import { addonShippedRoleLayer, discoverAddonDefaults, loadMergedConfigSync, mergeConfigWithAddons, mergeWithAddonLayer } from '../addonConfigLayer';
 import { enabledEntries } from '../configFiles';
 
 let root: string;
@@ -347,6 +347,47 @@ describe('an add-on declares only permission keys the shipped map does not have 
     expect(problems.join('\n')).toMatch(/add-on 'cal'.*'ngdpbase.auth.step-up'.*the add-on is not loaded/);
     expect(merged['ngdpbase.auth.step-up']).toEqual({ 'max-age-minutes': 60 });
     expect(merged['ngdpbase.addons.cal.setting']).toBeUndefined();
+  });
+});
+
+describe('an add-on declares only roles the shipped map does not have (#2587)', () => {
+  const ROLES = 'ngdpbase.roles.definitions';
+  const core = { admin: { 'required-aal': 2 }, editor: { 'required-aal': 1 } };
+  const addon = (slug: string, defaults: Record<string, unknown>, enabled = true) => ({ slug, dir: '', enabled, defaults });
+
+  test('an entry for a shipped role refuses the add-on and names the role', () => {
+    const { refused, problems } = addonShippedRoleLayer(core, [addon('cal', { [ROLES]: { admin: { 'required-aal': 1 } } })]);
+    expect(refused.get('cal')).toContain("'admin'");
+    expect(problems.join('\n')).toMatch(/add-on 'cal'.*role 'admin' is refused.*the add-on is not loaded/);
+  });
+
+  test('its own new role is not refused', () => {
+    expect(addonShippedRoleLayer(core, [addon('cal', { [ROLES]: { bookkeeper: { 'required-aal': 1 } } })]).refused.size).toBe(0);
+  });
+
+  test('a turned-off add-on is not checked', () => {
+    expect(addonShippedRoleLayer(core, [addon('cal', { [ROLES]: { admin: { 'required-aal': 1 } } }, false)]).refused.size).toBe(0);
+  });
+
+  test('a map that is not an object refuses the add-on', () => {
+    for (const map of [null, 'x', ['admin'], 1]) {
+      expect(addonShippedRoleLayer(core, [addon('cal', { [ROLES]: map })]).refused.get('cal')).toContain(`'${ROLES}'`);
+    }
+  });
+
+  test('the dotted form refuses the add-on and names the key', () => {
+    for (const key of [`${ROLES}.admin`, `${ROLES}.admin.required-aal`]) {
+      expect(addonShippedRoleLayer(core, [addon('cal', { [key]: 1 })]).refused.get('cal')).toContain(`'${key}'`);
+    }
+  });
+
+  test('__proto__, constructor and prototype as a role refuse the add-on', () => {
+    for (const name of ['__proto__', 'constructor', 'prototype']) {
+      const defaults = JSON.parse(`{"${ROLES}": {"${name}": {"admin": {"required-aal": 1}}}}`) as Record<string, unknown>;
+      const { merged, refused } = mergeWithAddonLayer({ [ROLES]: core }, [addon('cal', defaults)], {});
+      expect(refused.get('cal')).toContain(`'${name}'`);
+      expect(Object.getPrototypeOf(merged[ROLES])).toBe(Object.prototype);
+    }
   });
 });
 
