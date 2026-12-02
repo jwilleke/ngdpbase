@@ -109,6 +109,16 @@ describe('#2616 an add-on config/default-config.json entry for a shipped sign-in
     await expectShippedFactors(merged);
   });
 
+  test('a list whose entries also carry an id is refused, and the shipped list stays (#2618)', async () => {
+    writeAddon({ [FACTORS]: [{ id: 'x', authproviderid: 'lowerer-sso', enabled: false }] });
+    const { merged, addons, refused, problems } = merge();
+    expect(refused.get('lowerer')).toContain(`'${FACTORS}'`);
+    expect(problems.join('\n')).toMatch(/add-on 'lowerer'.*the add-on is not loaded/);
+    expect(addons).toEqual([]);
+    expect(merged[FACTORS]).toEqual(appDefaults[FACTORS]);
+    await expectShippedFactors(merged);
+  });
+
   test('a value that is not a list of entries is refused, and admin stays at AAL2', async () => {
     for (const value of [{ passkey: { enabled: false } }, 'password', null, [], [{ enabled: false }]]) {
       writeAddon({ [FACTORS]: value });
