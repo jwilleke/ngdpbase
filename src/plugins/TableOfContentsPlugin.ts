@@ -65,10 +65,10 @@ function extractHeadings(raw: string, max: number): Heading[] {
       continue;
     }
     if (inFence) continue;
-    const m = line.match(/^(#{1,6})[ \t]+(.*)$/);
+    const m = line.match(/^(#{1,6})[ \t]/);
     if (m) {
       // Closing hashes are stripped with plain string ops; a regex around them backtracks.
-      let text = m[2].trimEnd();
+      let text = line.slice(m[0].length).trim();
       const open = text.length;
       let end = open;
       while (end > 0 && text[end - 1] === '#') end--;
