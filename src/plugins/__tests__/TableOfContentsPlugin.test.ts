@@ -26,10 +26,12 @@ const PAGE = [
 
 describe('TableOfContentsPlugin', () => {
   let pm: PluginManager;
+  let page = PAGE;
 
   beforeEach(async () => {
+    page = PAGE;
     const pageManager = {
-      readPage: vi.fn(async () => ({ ok: true, value: { content: PAGE, rawContent: PAGE } }))
+      readPage: vi.fn(async () => ({ ok: true, value: { content: page, rawContent: page } }))
     };
     const engine = {
       getManager: (name: string) => (name === 'PageManager' ? pageManager : null),
@@ -61,5 +63,11 @@ describe('TableOfContentsPlugin', () => {
     const html = await pm.execute('TableOfContents', 'TestPage', { title: 'Contents <b>' }, {});
     expect(html).toContain('Contents &lt;b&gt;');
     expect(html).not.toContain('<b>');
+  });
+
+  test('keeps underscores in the id, as the renderer does', async () => {
+    page = '## my_var name\n';
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).toContain('href="#my_var-name"');
   });
 });
