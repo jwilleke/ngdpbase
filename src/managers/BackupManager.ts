@@ -2195,7 +2195,7 @@ class BackupManager extends BaseManager {
     if (!backup || !this.backupDirectory) throw new Error(`No backup named ${filename} in the backup directory`);
     const stem = backupStem(backup.filename);
     const files = [backup.filename, ...backup.files];
-    const stream = Readable.fromWeb(createTar({ cwd: this.backupDirectory, portable: true, noDirRecurse: true }, files));
+    const stream = Readable.fromWeb(createTar({ cwd: this.backupDirectory, portable: true, noDirRecurse: true, strict: true }, files));
     return { name: `${stem}.tar`, stream };
   }
 

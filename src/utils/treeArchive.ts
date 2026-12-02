@@ -84,7 +84,9 @@ export async function writeTreeArchive(target: string, root: string, options: Tr
       const outcome = await writeTreeArchiveOnce(target, root, options);
       return { ...outcome, vanished: [...vanished].map((p) => toPosix(path.relative(root, p))).sort() };
     } catch (err) {
-      const gone = (err as NodeJS.ErrnoException).path;
+      // tar sets `path` to the name it was given, relative to `root`; `absolute` is the one to look for.
+      const { absolute, path: named } = err as NodeJS.ErrnoException & { absolute?: string };
+      const gone = absolute ?? named;
       if (!vanishedDuringBackup(err) || !gone || vanished.has(gone) || existsSync(gone)) throw err;
       vanished.add(gone);
     }
@@ -102,14 +104,11 @@ async function writeTreeArchiveOnce(target: string, root: string, options: TreeA
     return outcome;
   }
   try {
-    // tar 8 reports an entry it can no longer find as a warning; it is the failure it was in tar 7.
-    let missing: NodeJS.ErrnoException | undefined;
+    // `strict`: tar 8 reports a path it cannot read as a warning and goes on without the entry; strict throws it, as tar 7 failed the stream.
     const tarOptions = {
       cwd: root,
       portable: true,
-      onwarn: (_code: string, message: string | Error, data?: { code?: string; absolute?: string; path?: string }) => {
-        if (data?.code === 'ENOENT' && !missing) missing = Object.assign(new Error(String(message)), { code: 'ENOENT', path: data.absolute ?? path.join(root, data.path ?? '') });
-      },
+      strict: true,
       filter: (p: string, s: ReadEntry | { isFile(): boolean; isDirectory(): boolean; size: number }) => {
         const relative = toPosix(path.normalize(p));
         if (options.exclude?.(relative)) return false;
@@ -130,7 +129,6 @@ async function writeTreeArchiveOnce(target: string, root: string, options: TreeA
     } else {
       await createTar({ ...tarOptions, file: target, mode: 0o600 }, entries);
     }
-    if (missing) throw missing;
   } catch (err) {
     rmSync(target, { force: true });
     throw err;
