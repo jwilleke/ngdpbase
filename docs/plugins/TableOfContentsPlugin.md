@@ -33,6 +33,7 @@ Renders a nested list of links to the headings of the page it is placed on.
 - Reads the saved page, so a preview of unsaved edits shows the old headings.
 - Links use the same heading ids the renderer adds, so each entry jumps to its heading.
 - Renders nothing when the page has no headings.
+- Lists at most 1000 headings; any after the 1000th (within the `max` depth) are dropped without notice.
 
 ## See Also
 

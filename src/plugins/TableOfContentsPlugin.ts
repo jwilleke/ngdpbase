@@ -28,6 +28,8 @@ interface Heading {
   slug: string;
 }
 
+const MAX_HEADINGS = 1000;
+
 const inlineParser = new MarkdownIt({ html: true, breaks: true, linkify: true, typographer: false });
 
 // The text markdown-it-anchor slugs: text and code runs of the parsed heading.
@@ -40,17 +42,19 @@ function headingText(source: string): string {
     .trim();
 }
 
-function extractHeadings(raw: string): Heading[] {
+function extractHeadings(raw: string, max: number): Heading[] {
   const headings: Heading[] = [];
   const seen = new Map<string, number>();
   const add = (level: number, source: string): void => {
+    // Headings past the cap are dropped, and need no parsing.
+    if (headings.length >= MAX_HEADINGS) return;
     const text = headingText(source);
     const base = headingSlug(text);
     if (!base) return;
     // markdown-it-anchor suffixes a repeated slug with -1, -2, ...
     const count = seen.get(base) ?? 0;
     seen.set(base, count + 1);
-    headings.push({ level, text, slug: count === 0 ? base : `${base}-${count}` });
+    if (level <= max) headings.push({ level, text, slug: count === 0 ? base : `${base}-${count}` });
   };
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
   let inFence = false;
@@ -86,27 +90,33 @@ function extractHeadings(raw: string): Heading[] {
 }
 
 function renderList(headings: Heading[], escapeHtml: (s: string) => string): string {
-  const base = Math.min(...headings.map(h => h.level));
-  let html = '';
+  let base = 6;
+  for (const h of headings) if (h.level < base) base = h.level;
+  const parts: string[] = [];
   let depth = 0;
+  // True when the last item emitted is still open and needs a closing </li>.
+  let open = false;
   for (const h of headings) {
     const target = h.level - base + 1;
     while (depth < target) {
-      html += '<ul>';
+      parts.push('<ul>');
       depth++;
+      open = false;
     }
     while (depth > target) {
-      html += '</li></ul>';
+      parts.push('</li></ul>');
       depth--;
+      open = true;
     }
-    if (html.endsWith('</a>') || html.endsWith('</ul>')) html += '</li>';
-    html += `<li><a href="#${escapeHtml(h.slug)}">${escapeHtml(h.text)}</a>`;
+    if (open) parts.push('</li>');
+    parts.push(`<li><a href="#${escapeHtml(h.slug)}">${escapeHtml(h.text)}</a>`);
+    open = true;
   }
   while (depth > 0) {
-    html += '</li></ul>';
+    parts.push('</li></ul>');
     depth--;
   }
-  return html;
+  return parts.join('');
 }
 
 const TableOfContentsPlugin: SimplePlugin = {
@@ -126,8 +136,7 @@ const TableOfContentsPlugin: SimplePlugin = {
 
     const parsedMax = parseInt(String(params.max ?? '6'), 10);
     const max = Number.isNaN(parsedMax) ? 6 : Math.min(6, Math.max(1, parsedMax));
-    const headings = extractHeadings(String(read.value.rawContent ?? read.value.content ?? ''))
-      .filter(h => h.level <= max);
+    const headings = extractHeadings(String(read.value.rawContent ?? read.value.content ?? ''), max);
     if (headings.length === 0) return '';
 
     const title = params.title ? `<div class="toc-title"><strong>${escapeHtml(String(params.title))}</strong></div>` : '';
