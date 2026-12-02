@@ -27,12 +27,12 @@ const PAGE = [
 describe('TableOfContentsPlugin', () => {
   let pm: PluginManager;
   let page = PAGE;
+  let readPage: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     page = PAGE;
-    const pageManager = {
-      readPage: vi.fn(async () => ({ ok: true, value: { content: page, rawContent: page } }))
-    };
+    readPage = vi.fn(async () => ({ ok: true, value: { content: page, rawContent: page } }));
+    const pageManager = { readPage };
     const engine = {
       getManager: (name: string) => (name === 'PageManager' ? pageManager : null),
       logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }
@@ -93,4 +93,29 @@ describe('TableOfContentsPlugin', () => {
     expect(html).toContain('<a href="#setext">Setext</a>');
     expect(html).toContain('<a href="#sub">Sub</a>');
   });
+
+  test('a heading line of trailing spaces renders in bounded time', async () => {
+    page = '# a' + ' '.repeat(2500) + 'x\n';
+    const start = Date.now();
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(html).toContain('href="#a');
+  });
+
+
+  test('a long run of closing hashes renders in bounded time', async () => {
+    page = '# a ' + '#'.repeat(20000) + 'x\n';
+    const start = Date.now();
+    await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
+
+  test('strips closing hashes from a heading', async () => {
+    page = '## Title ##\n\n# Other #  \n';
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).toContain('<a href="#title">Title</a>');
+    expect(html).toContain('<a href="#other">Other</a>');
+  });
+
 });
