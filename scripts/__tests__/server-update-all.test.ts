@@ -947,7 +947,7 @@ describe('./server.sh update all', () => {
       const shared = run(['update', 'all', '--dry-run'], { STUB_UID: '4242', STUB_GROUPS: `4243 ${gid}` });
       expect(shared.status, shared.out).toBe(0);
       expect(shared.out).not.toContain('owned by another user');
-      expect(shared.out).toContain('would update 1');
+      expect(shared.out).toMatch(/would update\s+1/);
 
       fs.chmodSync(site, 0o750);
       const noGroupWrite = run(['update', 'all', '--dry-run'], { STUB_UID: '4242', STUB_GROUPS: `4243 ${gid}` });
