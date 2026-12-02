@@ -133,6 +133,17 @@ describe('TableOfContentsPlugin', () => {
     expect(Date.now() - start).toBeLessThan(1000);
   });
 
+  test('a level jump keeps list markup balanced', async () => {
+    for (const src of ['# a\n### c\n## b', '## b\n# a']) {
+      page = src;
+      const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+      expect(html).not.toContain('<ul><ul>');
+      expect(html.match(/<li>/g)).toHaveLength(html.match(/<\/li>/g)?.length ?? 0);
+      expect(html.match(/<ul>/g)).toHaveLength(html.match(/<\/ul>/g)?.length ?? 0);
+      expect(html).not.toMatch(/<ul><\/li>|<\/ul><\/li><\/ul><\/li>$/);
+    }
+  });
+
   test('lists at most 1000 headings, in bounded time', async () => {
     page = Array.from({ length: 20000 }, (_, i) => `# h${i}`).join('\n');
     const start = Date.now();
