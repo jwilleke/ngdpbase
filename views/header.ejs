@@ -2066,7 +2066,9 @@ function showUploadFile(pageName) {
     document.getElementById('uploadFileInput').addEventListener('change', function () {
         const descInput = document.getElementById('uploadFileDescription');
         if (this.files[0] && !descInput.value) descInput.value = this.files[0].name;
+        if (!placeSelect.disabled) submit.disabled = false;
     });
+    placeSelect.addEventListener('change', function () { submit.disabled = false; });
     submit.addEventListener('click', function () { uploadFileSubmit(modal); });
     modalEl.addEventListener('hidden.bs.modal', function () { this.remove(); });
 
@@ -2178,7 +2180,7 @@ async function uploadFileSubmit(modal) {
             actions.appendChild(insert);
         }
         done.appendChild(actions);
-        submit.disabled = false;
+        // #2621: Upload stays off until another file or place is chosen, so a second press cannot quietly send this file again.
     } catch (error) {
         uploadFileAlert(statusDiv, 'danger', 'Upload failed: ' + error.message);
         submit.disabled = false;
