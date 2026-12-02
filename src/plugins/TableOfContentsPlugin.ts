@@ -97,7 +97,7 @@ function renderList(headings: Heading[], escapeHtml: (s: string) => string): str
   // True when the last item emitted is still open and needs a closing </li>.
   let open = false;
   for (const h of headings) {
-    const target = h.level - base + 1;
+    const target = Math.min(h.level - base + 1, depth + 1);
     while (depth < target) {
       parts.push('<ul>');
       depth++;
