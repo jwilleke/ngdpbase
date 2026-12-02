@@ -125,4 +125,21 @@ describe('TableOfContentsPlugin', () => {
     expect(html).toContain('<a href="#title">Title</a>');
     expect(html).toContain('<a href="#other">Other</a>');
   });
+
+  test('lists at most 1000 headings, in bounded time', async () => {
+    page = Array.from({ length: 20000 }, (_, i) => `# h${i}`).join('\n');
+    const start = Date.now();
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(Date.now() - start).toBeLessThan(5000);
+    expect(html.match(/<a /g)).toHaveLength(1000);
+    expect(html).toContain('href="#h999"');
+    expect(html).not.toContain('href="#h1000"');
+  });
+
+  test('a page of 200000 headings does not error', async () => {
+    page = '# a\n'.repeat(200000);
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).not.toContain('error');
+    expect(html.match(/<a /g)).toHaveLength(1000);
+  });
 });
