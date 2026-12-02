@@ -928,6 +928,37 @@ describe('./server.sh update all', () => {
       expect(npmLines()).toEqual([]);
     }, 60000);
 
+    it('#2635: a checkout owned by another user is accepted through a shared group with group rwx', () => {
+      const site = cloneFrom(primary(), 'addons');
+      publish(primary(), '1.1.0');
+      writeJlist([{ name: 'ngdpbase-addons', cwd: site }]);
+      const gid = fs.statSync(site).gid;
+      const idStub = path.join(stubBin, 'id');
+      fs.writeFileSync(idStub, [
+        '#!/bin/bash',
+        'case "$1" in',
+        '  -u) echo "${STUB_UID:-0}" ;;',
+        '  -G) echo "${STUB_GROUPS:-}" ;;',
+        'esac'
+      ].join('\n'));
+      fs.chmodSync(idStub, 0o755);
+
+      fs.chmodSync(site, 0o770);
+      const shared = run(['update', 'all', '--dry-run'], { STUB_UID: '4242', STUB_GROUPS: `4243 ${gid}` });
+      expect(shared.status, shared.out).toBe(0);
+      expect(shared.out).not.toContain('owned by another user');
+      expect(shared.out).toMatch(/would update\s+1/);
+
+      fs.chmodSync(site, 0o750);
+      const noGroupWrite = run(['update', 'all', '--dry-run'], { STUB_UID: '4242', STUB_GROUPS: `4243 ${gid}` });
+      expect(noGroupWrite.out).toContain('skip: owned by another user');
+
+      fs.chmodSync(site, 0o770);
+      const otherGroup = run(['update', 'all', '--dry-run'], { STUB_UID: '4242', STUB_GROUPS: '4243 4244' });
+      expect(otherGroup.out).toContain('skip: owned by another user');
+      expect(npmLines()).toEqual([]);
+    }, 60000);
+
     it('F5: leaves no temp files behind, with or without a dry run', () => {
       const site = cloneFrom(primary(), 'addons');
       publish(primary(), '1.1.0');

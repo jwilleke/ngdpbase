@@ -389,7 +389,7 @@ these reasons, each printed as one line under the checkout's name:
 | --- | --- |
 | `skip: not online in PM2` | PM2 lists it as stopped or errored. It is left stopped. |
 | `skip: not the top of its own git repository` | The directory sits inside another repo, so git would act on the parent. |
-| `skip: owned by another user` | The directory is not owned by the user running the command. |
+| `skip: owned by another user` | The directory is not owned by the user running the command, and its group is not one of that user's groups with group read, write and execute. |
 | `skip: git index is locked (another git command is running)` | `.git/index.lock` exists. |
 | `skip: detached HEAD, not on a branch` | The checkout is not on a branch. |
 | `skip: on branch <name>, not master` | The checkout is on a branch other than `master`, even one with no commits of its own. It is not switched to `master`. |
