@@ -66,7 +66,7 @@
 import fs from 'fs';
 import path from 'path';
 import { isDeepStrictEqual } from 'util';
-import { configFilePaths, deepMergeConfigs, deepMergeObjects, FACTOR_ALIASES, instanceDataFolder, isPlainObject, readConfigFilesSync } from './configFiles.js';
+import { configFilePaths, deepMergeConfigs, deepMergeObjects, FACTOR_ALIASES, instanceDataFolder, isPlainObject, mergeArrays, readConfigFilesSync } from './configFiles.js';
 import { configuredInstallSlugs, installedAddonsDir, resolveAddonSlug, splitAddonsPath } from './addonsPathResolver.js';
 import { lockedAddonDirsSync } from './addonLock.js';
 import { LEGACY_SECRET_KEYS_KEY, SENSITIVE_VALUES_KEY } from './sensitiveValues.js';
@@ -422,22 +422,25 @@ export const FACTORS_KEY = 'ngdpbase.auth.factors';
  * the shipped list already has (#2616), under its id or an old one. The merge is by `authproviderid` and the
  * add-on's entry wins, so such an entry could turn off `passkey`, `totp` and `magic-link`; a shipped `required-aal`
  * no factor reaches then counts as AAL1, and a password alone signs in as `admin`. Nor may its value be anything
- * but a list of entries each with a string `authproviderid`: the merge would replace the shipped list whole. The
- * add-on is not loaded. Only an enabled add-on's entries reach the merge, so only an enabled add-on is checked.
+ * but a list of entries each with a string `authproviderid` that the merge adds to the shipped list: a list whose
+ * entries also carry an `id` is merged by `id` and replaces the shipped list whole (#2618). The add-on is not
+ * loaded. Only an enabled add-on's entries reach the merge, so only an enabled add-on is checked.
  */
 export function addonShippedFactorLayer(shippedFactors: unknown, addons: readonly AddonDefaults[]): AddonSensitiveValuesLayer {
   const layer: AddonSensitiveValuesLayer = { refused: new Map(), problems: [] };
-  const shipped = new Set((Array.isArray(shippedFactors) ? shippedFactors : []).map((e) => (isPlainObject(e) ? e.authproviderid : undefined)));
+  const shippedList = Array.isArray(shippedFactors) ? shippedFactors : [];
+  const shipped = new Set(shippedList.map((e) => (isPlainObject(e) ? e.authproviderid : undefined)));
   for (const addon of addons.filter((a) => a.enabled)) {
     if (!Object.hasOwn(addon.defaults, FACTORS_KEY)) continue;
     const declared = addon.defaults[FACTORS_KEY];
     const ids = (Array.isArray(declared) ? declared : []).map((e) => (isPlainObject(e) ? e.authproviderid : undefined));
     const aList = ids.length > 0 && ids.every((id): id is string => typeof id === 'string');
     const taken = aList ? ids.filter((id) => shipped.has(FACTOR_ALIASES[id] ?? id)) : [];
-    if (aList && taken.length === 0) continue;
-    const reason = aList
+    const merged = aList && taken.length === 0 ? mergeArrays(shippedList, declared as unknown[]) : [];
+    if (aList && taken.length === 0 && shippedList.every((e) => merged.includes(e))) continue;
+    const reason = taken.length > 0
       ? `its sign-in method ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own in '${FACTORS_KEY}'; an add-on declares only sign-in methods of its own`
-      : `its entry '${FACTORS_KEY}' is refused, not being a list of entries each with an authproviderid; it would replace the site's sign-in methods`;
+      : `its entry '${FACTORS_KEY}' is refused, not being a list of entries each with an authproviderid and no id; it would replace the site's sign-in methods`;
     layer.refused.set(addon.slug, reason);
     layer.problems.push(`${addonProblemSubject(addon.slug, addon.enabled)}: ${reason}; the add-on is not loaded`);
   }
