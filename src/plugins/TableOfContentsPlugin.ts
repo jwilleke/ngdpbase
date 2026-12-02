@@ -12,6 +12,7 @@
  *   title — heading shown above the list (default: none)
  */
 
+import MarkdownIt from 'markdown-it';
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
 import { ANONYMOUS_SUBJECT } from '../managers/UserManager.js';
 import { headingSlug } from '../utils/SectionUtils.js';
@@ -27,6 +28,18 @@ interface Heading {
   slug: string;
 }
 
+const inlineParser = new MarkdownIt({ html: true, breaks: true, linkify: true, typographer: false });
+
+// The text markdown-it-anchor slugs: text and code runs of the parsed heading.
+function headingText(source: string): string {
+  const inline = inlineParser.parseInline(source, {})[0];
+  return (inline?.children ?? [])
+    .filter(t => t.type === 'text' || t.type === 'code_inline')
+    .map(t => t.content)
+    .join('')
+    .trim();
+}
+
 function extractHeadings(raw: string): Heading[] {
   const headings: Heading[] = [];
   const seen = new Map<string, number>();
@@ -39,7 +52,7 @@ function extractHeadings(raw: string): Heading[] {
     if (inFence) continue;
     const m = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
     if (!m) continue;
-    const text = m[2].replace(/[*_`]/g, '').trim();
+    const text = headingText(m[2]);
     const base = headingSlug(text);
     if (!base) continue;
     // markdown-it-anchor suffixes a repeated slug with -1, -2, ...
