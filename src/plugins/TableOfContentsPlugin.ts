@@ -131,7 +131,13 @@ const TableOfContentsPlugin: SimplePlugin = {
     if (!pageManager) return '';
 
     const viewer = (context as { userContext?: unknown }).userContext ?? ANONYMOUS_SUBJECT;
-    const read = await pageManager.readPage(context.pageName, viewer);
+    let read: Awaited<ReturnType<PageManagerLike['readPage']>>;
+    try {
+      read = await pageManager.readPage(context.pageName, viewer);
+    } catch (err) {
+      context.engine?.logger?.error?.('[TableOfContentsPlugin] readPage failed:', err);
+      return '';
+    }
     if (!read.ok) return '';
 
     const parsedMax = parseInt(String(params.max ?? '6'), 10);
