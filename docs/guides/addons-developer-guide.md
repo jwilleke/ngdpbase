@@ -1298,6 +1298,7 @@ A form you stop shipping can be deleted by an administrator, and nothing else. I
 
 - The forms admin shows it as "No longer provided by `<addon>`", with Delete and still no Edit.
 - `deleteDefinition` and the builder's delete route allow it; a form your add-on still provides is refused as above (403). As for any form, a delete with submissions is refused (409), and a delete never removes submissions: an administrator clears them first (below).
+- A submission to it is refused with 409 and `{ ok: false, error }`: nothing is stored and no handler runs ([#2597](https://github.com/jwilleke/ngdpbase/issues/2597)).
 - If your add-on ships the form again, its next start writes it again, as a first install.
 
 An administrator can clear a form's stored submissions, on any form: built on the site, one your add-on still provides, or one it no longer provides ([#1973](https://github.com/jwilleke/ngdpbase/issues/1973)). Clearing removes data and leaves the definition alone, so it doesn't make a still-provided form deletable.

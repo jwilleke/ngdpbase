@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#2587, #2616, #2618__: an add-on that gives an entry for a core role in `ngdpbase.roles.definitions`, or for a shipped sign-in method (`passkey`, `password`, `magic-link`, `totp`, `oidc:google`, `cloudflare-access`) in `ngdpbase.auth.factors`, or a factors list whose entries carry an `id` (#2618), in its `config/default-config.json` or its `package.json` `domainDefaults`, now stops loading at upgrade, and the start-up log names the role or method. Such an entry could lower `admin`'s sign-in level to a password alone. An add-on may still declare roles and sign-in methods of its own in `config/default-config.json`.
 
+- __#2597__: a submission to an orphaned form is refused. A form whose add-on no longer provides it (removed, turned off, or failed to load) used to answer a submission with success while nothing was stored and no handler ran. The submit route now answers 409 with `{ ok: false, error }` and stores nothing, runs no handler, and a form its add-on still provides is submitted as before.
+
 ## [5.49.0] - 2026-11-30
 
 ### Planned
