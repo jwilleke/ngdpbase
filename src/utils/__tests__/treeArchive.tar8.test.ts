@@ -148,13 +148,11 @@ describe('an archive written with tar 8 (#2632)', () => {
     const src = path.join(dir, 'src');
     fs.mkdirSync(src);
     fs.writeFileSync(path.join(src, 'a.txt'), 'old');
-    let replaced = false;
     let seen = 0;
     const exclude = (rel: string): boolean => {
       if (rel === 'a.txt' && ++seen === 2) {
         fs.writeFileSync(path.join(dir, 'a.new'), 'new');
         fs.renameSync(path.join(dir, 'a.new'), path.join(src, 'a.txt'));
-        replaced = true;
       }
       return false;
     };
