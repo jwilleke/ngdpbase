@@ -140,6 +140,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | SessionsPlugin | ✅ [doc](plugins/SessionsPlugin.md) | Shows the number of active sessions |
 | SlideshowPlugin | ✅ [doc](plugins/SlideshowPlugin.md) | Bootstrap 5 image carousel / slideshow |
 | TablePlugin | ✅ [doc](plugins/TablePlugin.md) | JSPWiki-compatible Table plugin — enables |
+| TableOfContentsPlugin | ✅ [doc](plugins/TableOfContentsPlugin.md) | JSPWiki-compatible table of contents built from the page headings |
 | TabPlugin | ✅ [doc](plugins/TabPlugin.md) | Defines a single tab within a [{Tabs}] body block; rendering is handled by TabsPlugin |
 | TabsPlugin | ✅ [doc](plugins/TabsPlugin.md) | Renders Bootstrap nav-tabs from [{Tab name="..."}]content[{/Tab}] body blocks |
 | TotalPagesPlugin | ✅ [doc](plugins/TotalPagesPlugin.md) | Shows the total number of wiki pages |
