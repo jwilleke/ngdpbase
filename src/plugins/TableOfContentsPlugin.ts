@@ -43,22 +43,36 @@ function headingText(source: string): string {
 function extractHeadings(raw: string): Heading[] {
   const headings: Heading[] = [];
   const seen = new Map<string, number>();
+  const add = (level: number, source: string): void => {
+    const text = headingText(source);
+    const base = headingSlug(text);
+    if (!base) return;
+    // markdown-it-anchor suffixes a repeated slug with -1, -2, ...
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    headings.push({ level, text, slug: count === 0 ? base : `${base}-${count}` });
+  };
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
   let inFence = false;
-  for (const line of raw.replace(/\r\n/g, '\n').split('\n')) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (/^\s*(```|~~~)/.test(line)) {
       inFence = !inFence;
       continue;
     }
     if (inFence) continue;
     const m = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (!m) continue;
-    const text = headingText(m[2]);
-    const base = headingSlug(text);
-    if (!base) continue;
-    // markdown-it-anchor suffixes a repeated slug with -1, -2, ...
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    headings.push({ level: m[1].length, text, slug: count === 0 ? base : `${base}-${count}` });
+    if (m) {
+      add(m[1].length, m[2]);
+      continue;
+    }
+    // Setext: a paragraph line over === (level 1) or --- (level 2).
+    const underline = lines[i + 1]?.match(/^ {0,3}(=+|-+)\s*$/);
+    const prev = lines[i - 1];
+    if (underline && /^ {0,3}\S/.test(line) && !/^ {0,3}([-*+]\s|>|#|\d+[.)]\s)/.test(line) && (prev === undefined || prev.trim() === '')) {
+      add(underline[1][0] === '=' ? 1 : 2, line.trim());
+      i++;
+    }
   }
   return headings;
 }
