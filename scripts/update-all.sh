@@ -193,6 +193,19 @@ ngdp_update_all_name_list() {
   printf '%s\n' "${raw//$'\036'/$'\n'}"
 }
 
+# A checkout owned by someone else is still ours to update when its group is one
+# of the running user's groups and the directory has group rwx (the shared
+# service-account layout). find -group and -perm behave the same on BSD and GNU.
+ngdp_update_all_group_writable() {
+  local root="$1" gid
+  for gid in $(id -G 2>/dev/null); do
+    if [ -n "$(find "$root" -maxdepth 0 -group "$gid" -perm -070 2>/dev/null)" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Prints "ok", or the one-line reason the checkout is skipped. Nothing here
 # changes the checkout, so a skipped one is never reset by update's rollback.
 ngdp_update_all_gate() {
@@ -206,7 +219,7 @@ ngdp_update_all_gate() {
     printf 'not the top of its own git repository'
     return 0
   fi
-  if [ -z "$(find "$root" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ]; then
+  if [ -z "$(find "$root" -maxdepth 0 -user "$(id -u)" 2>/dev/null)" ] && ! ngdp_update_all_group_writable "$root"; then
     printf 'owned by another user'
     return 0
   fi
