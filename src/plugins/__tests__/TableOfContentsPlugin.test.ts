@@ -35,7 +35,7 @@ describe('TableOfContentsPlugin', () => {
       getManager: (name: string) => (name === 'PageManager' ? pageManager : null),
       logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() }
     };
-    pm = new PluginManager(engine as never);
+    pm = new PluginManager(engine);
     pm.allowedRoots = [await fs.realpath(pluginsDir)];
     await pm.loadPlugin(path.join(pluginsDir, 'TableOfContentsPlugin.ts'));
   });
