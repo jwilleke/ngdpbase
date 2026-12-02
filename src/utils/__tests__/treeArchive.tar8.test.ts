@@ -121,4 +121,45 @@ describe('an archive written with tar 8 (#2632)', () => {
     expect(await extractTreeArchive(archive, dest, { backupKey: key })).toEqual({ files: 3, bytes: 4 + 1536 + 11 });
     expect(fs.readFileSync(path.join(dest, 'z.txt'), 'utf8')).toBe('after zeros');
   });
+
+  test('a file replaced between lstat and open fails the archive, not an archive without it', async () => {
+    const src = path.join(dir, 'src');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, 'a.txt'), 'old');
+    fs.writeFileSync(path.join(src, 'b.txt'), 'b');
+    let replaced = false;
+    let seen = 0;
+    // The listing calls `exclude` on `a.txt` first; tar calls it again after the lstat and before it opens the file, the window a rename-over (writeFileAtomic) lands in.
+    const exclude = (rel: string): boolean => {
+      if (rel === 'a.txt' && ++seen === 2) {
+        fs.writeFileSync(path.join(dir, 'a.new'), 'new');
+        fs.renameSync(path.join(dir, 'a.new'), path.join(src, 'a.txt'));
+        replaced = true;
+      }
+      return false;
+    };
+    const archive = path.join(dir, 'out.tar');
+    await expect(writeTreeArchive(archive, src, { exclude })).rejects.toThrow(/changed between lstat and open/);
+    expect(replaced).toBe(true);
+    expect(fs.existsSync(archive)).toBe(false);
+  });
+
+  test('a file replaced between lstat and open fails an encrypted archive too', async () => {
+    const src = path.join(dir, 'src');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, 'a.txt'), 'old');
+    let replaced = false;
+    let seen = 0;
+    const exclude = (rel: string): boolean => {
+      if (rel === 'a.txt' && ++seen === 2) {
+        fs.writeFileSync(path.join(dir, 'a.new'), 'new');
+        fs.renameSync(path.join(dir, 'a.new'), path.join(src, 'a.txt'));
+        replaced = true;
+      }
+      return false;
+    };
+    const archive = path.join(dir, 'out.tar.enc');
+    await expect(writeTreeArchive(archive, src, { exclude, backupKey: key })).rejects.toThrow(/changed between lstat and open/);
+    expect(fs.existsSync(archive)).toBe(false);
+  });
 });
