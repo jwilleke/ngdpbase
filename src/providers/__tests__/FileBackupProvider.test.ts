@@ -66,6 +66,19 @@ describe('FileBackupProvider (#170)', () => {
     }
   });
 
+  test('#2610: a filesystem with no birth time (epoch 0) lists created as the modified time', async () => {
+    await provider.writeBackup('a.json.gz', Buffer.from('a'));
+    const real = await fs.stat(path.join(tmpDir, 'a.json.gz'));
+    const spy = vi.spyOn(fs, 'stat').mockResolvedValueOnce({ size: real.size, birthtime: new Date(0), mtime: real.mtime } as unknown as fs.Stats);
+    try {
+      const [o] = await provider.listBackupObjects();
+      expect(o.created.getTime()).toBe(real.mtime.getTime());
+      expect(o.modified.getTime()).toBe(real.mtime.getTime());
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('is a BaseBackupProvider and reports identity', () => {
     expect(provider).toBeInstanceOf(BaseBackupProvider);
     expect(provider.getProviderInfo().name).toBe('FileBackupProvider');
