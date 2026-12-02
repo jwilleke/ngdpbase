@@ -70,4 +70,27 @@ describe('TableOfContentsPlugin', () => {
     const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
     expect(html).toContain('href="#my_var-name"');
   });
+
+  test('reduces link, code and image markup in a heading to its text', async () => {
+    page = '## See [Foo](http://x) now\n\n## Use `a_b` here\n';
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).toContain('<a href="#see-foo-now">See Foo now</a>');
+    expect(html).toContain('<a href="#use-a_b-here">Use a_b here</a>');
+  });
+
+  test('escapes heading text', async () => {
+    page = '## 1 < 2 <script>alert(1)</script> & "chips"\n';
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('1 &lt; 2');
+    expect(html).toContain('&amp;');
+    expect(html).toContain('&quot;chips&quot;');
+  });
+
+  test('lists setext headings', async () => {
+    page = 'Setext\n======\n\ntext\n\nSub\n---\n';
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).toContain('<a href="#setext">Setext</a>');
+    expect(html).toContain('<a href="#sub">Sub</a>');
+  });
 });
