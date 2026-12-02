@@ -93,7 +93,8 @@ class FileBackupProvider extends BaseBackupProvider {
           filename,
           path: filePath,
           size: stats.size,
-          created: stats.birthtime,
+          // #2610: a filesystem with no birth time reports epoch 0; the modified time stands in.
+          created: stats.birthtime.getTime() > 0 ? stats.birthtime : stats.mtime,
           modified: stats.mtime
         };
       })
