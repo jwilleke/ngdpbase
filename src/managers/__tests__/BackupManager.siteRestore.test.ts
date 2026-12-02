@@ -255,13 +255,8 @@ describe('a site restore stages every part together (#1876)', () => {
     expect(stored?.databases).toEqual(['application']);
     const tarEntries: string[] = [];
     const { stream } = await site.backup.backupArchive(path.basename(file));
-    const { Parser } = await import('tar');
-    await new Promise<void>((resolve, reject) => {
-      const parser = new Parser({ onReadEntry: (e) => { tarEntries.push(e.path); e.resume(); } });
-      parser.on('end', () => resolve());
-      parser.on('error', reject);
-      stream.pipe(parser);
-    });
+    const { entries: tarReader } = await import('tar');
+    for await (const e of tarReader(stream)) tarEntries.push(e.path);
     expect(tarEntries).toEqual(expect.arrayContaining([path.basename(file), `${stem}.attachments.tar.enc`, `${stem}.roles.tar.enc`, `${stem}.vault-attachments.tar.enc`, `${stem}.application.db`]));
     await stop(site);
   });

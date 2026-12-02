@@ -26,10 +26,9 @@
  */
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { Readable, type Writable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { create as createTar, extract as extractTar, list as listTar, type ReadEntry } from 'tar';
-import type { Stats } from 'node:fs';
 import { decryptBuffer, decryptStream, encryptBuffer, encryptStream, fileIsEncrypted } from './backupCrypto.js';
 import { BACKUP_KEY_ENV } from './backupKey.js';
 
@@ -103,13 +102,18 @@ async function writeTreeArchiveOnce(target: string, root: string, options: TreeA
     return outcome;
   }
   try {
+    // tar 8 reports an entry it can no longer find as a warning; it is the failure it was in tar 7.
+    let missing: NodeJS.ErrnoException | undefined;
     const tarOptions = {
       cwd: root,
       portable: true,
-      filter: (p: string, stat: Stats | ReadEntry) => {
+      onwarn: (_code: string, message: string | Error, data?: { code?: string; absolute?: string; path?: string }) => {
+        if (data?.code === 'ENOENT' && !missing) missing = Object.assign(new Error(String(message)), { code: 'ENOENT', path: data.absolute ?? path.join(root, data.path ?? '') });
+      },
+      filter: (p: string, s: ReadEntry | { isFile(): boolean; isDirectory(): boolean; size: number }) => {
         const relative = toPosix(path.normalize(p));
         if (options.exclude?.(relative)) return false;
-        const s = stat as Stats;
+        if (!('isFile' in s)) return false;
         if (s.isDirectory()) return true;
         if (!s.isFile()) {
           outcome.skipped.push(relative);
@@ -121,11 +125,12 @@ async function writeTreeArchiveOnce(target: string, root: string, options: TreeA
       }
     };
     if (options.backupKey) {
-      const pack = createTar(tarOptions, entries) as unknown as Readable;
+      const pack = Readable.fromWeb(createTar(tarOptions, entries));
       await pipeline(pack, encryptStream(options.backupKey), createWriteStream(target, { flags: 'wx', mode: 0o600 }));
     } else {
       await createTar({ ...tarOptions, file: target, mode: 0o600 }, entries);
     }
+    if (missing) throw missing;
   } catch (err) {
     rmSync(target, { force: true });
     throw err;
@@ -160,8 +165,7 @@ export async function extractTreeArchive(
       preservePaths: false,
       preserveOwner: false,
       ...(options.strip ? { strip: options.strip } : {}),
-      filter: (p: string, entry: Stats | ReadEntry) => {
-        const e = entry as ReadEntry;
+      filter: (p: string, e: ReadEntry) => {
         const relative = toPosix(p).replace(/^\.\//, '');
         if (options.select && !options.select(relative)) return false;
         if (!['File', 'OldFile', 'ContiguousFile', 'Directory'].includes(e.type)) {
@@ -175,7 +179,7 @@ export async function extractTreeArchive(
         return true;
       }
     };
-    if (source.into) await source.into(extractTar(unpackOptions) as unknown as Writable);
+    if (source.stream) await extractTar({ ...unpackOptions, input: source.stream() });
     else await extractTar({ ...unpackOptions, file: archive });
   } catch (err) {
     rmSync(dest, { recursive: true, force: true });
@@ -196,7 +200,7 @@ const SMALL_ENCRYPTED = 64 * 1024;
  * decrypted as a stream. `empty` when it holds no entry at all. Throws for an
  * encrypted archive with no key or another key, before anything is written.
  */
-async function openArchive(archive: string, backupKey: string | undefined): Promise<{ empty: boolean; into?: (sink: Writable) => Promise<void> }> {
+async function openArchive(archive: string, backupKey: string | undefined): Promise<{ empty: boolean; stream?: () => AsyncIterable<Uint8Array> }> {
   const name = path.basename(archive);
   if (!(await fileIsEncrypted(archive))) {
     // A backup that says its archive is encrypted never takes a plain one in its place.
@@ -213,10 +217,10 @@ async function openArchive(archive: string, backupKey: string | undefined): Prom
       throw new Error(`${name} could not be read: ${(err as Error).message}`, { cause: err });
     }
     if (plain.length === EMPTY_TAR.length && plain.equals(EMPTY_TAR)) return { empty: true };
-    return { empty: false, into: (sink) => pipeline(Readable.from([plain]), sink) };
+    return { empty: false, stream: () => Readable.from([plain]) };
   }
   // The decrypting stream checks the header (a wrong key is refused) before it passes on any byte.
-  return { empty: false, into: (sink) => pipeline(createReadStream(archive), decryptStream(backupKey), sink) };
+  return { empty: false, stream: () => decrypting(archive, backupKey) };
 }
 
 /**
@@ -227,9 +231,23 @@ export async function listTreeArchive(archive: string, onEntry: (entry: { path: 
   if (!existsSync(archive) || !statSync(archive).isFile()) throw new Error(`${path.basename(archive)} is missing`);
   const source = await openArchive(archive, options.backupKey);
   if (source.empty) return;
-  const listOptions = { onReadEntry: (e: ReadEntry) => onEntry({ path: e.path, type: e.type }) };
-  if (source.into) await source.into(listTar(listOptions) as unknown as Writable);
-  else await listTar({ ...listOptions, file: archive });
+  const onReadEntry = (e: ReadEntry): void => onEntry({ path: e.path, type: e.type });
+  if (source.stream) await listTar({ onEntry: onReadEntry, input: source.stream() });
+  else await listTar({ onEntry: onReadEntry, file: archive });
+}
+
+/** The archive file decrypted as it is read; the stream's header check refuses a wrong key before any byte passes. */
+async function* decrypting(archive: string, backupKey: string): AsyncGenerator<Uint8Array> {
+  const source = createReadStream(archive);
+  const decrypt = decryptStream(backupKey);
+  source.on('error', (err) => decrypt.destroy(err));
+  source.pipe(decrypt);
+  try {
+    yield* decrypt;
+  } finally {
+    source.destroy();
+    decrypt.destroy();
+  }
 }
 
 /** The first `n` bytes of a file, read without reading the rest. */

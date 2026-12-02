@@ -1,5 +1,5 @@
 import path from 'path';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 import { create as createTar } from 'tar';
 import BaseManager, {
   type BackupData as BaseBackupData, type BackupFolder, type StagedRestoreAtStart, type StagedSwap
@@ -2195,7 +2195,7 @@ class BackupManager extends BaseManager {
     if (!backup || !this.backupDirectory) throw new Error(`No backup named ${filename} in the backup directory`);
     const stem = backupStem(backup.filename);
     const files = [backup.filename, ...backup.files];
-    const stream = createTar({ cwd: this.backupDirectory, portable: true, noDirRecurse: true }, files) as unknown as Readable;
+    const stream = Readable.fromWeb(createTar({ cwd: this.backupDirectory, portable: true, noDirRecurse: true }, files));
     return { name: `${stem}.tar`, stream };
   }
 
