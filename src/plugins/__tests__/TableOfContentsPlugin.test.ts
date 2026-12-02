@@ -126,6 +126,13 @@ describe('TableOfContentsPlugin', () => {
     expect(html).toContain('<a href="#other">Other</a>');
   });
 
+  test('a long heading line holding U+2028 renders in bounded time', async () => {
+    page = '# ' + ' '.repeat(40000) + 'x'.repeat(40000) + '\u2028y\n';
+    const start = Date.now();
+    await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
   test('lists at most 1000 headings, in bounded time', async () => {
     page = Array.from({ length: 20000 }, (_, i) => `# h${i}`).join('\n');
     const start = Date.now();
