@@ -325,6 +325,18 @@ describe('backups never fail silently (#1563)', () => {
     });
   });
 
+  test('#2610: with no birth time (created = epoch 0) the newest backup by modified time is the last good one', async () => {
+    const bm = await start();
+    const provider = (bm as unknown as { provider: { listBackupObjects: () => Promise<unknown[]> } }).provider;
+    const names = ['2026-11-23T20-35-20Z', '2026-11-30T14-23-55Z', '2026-11-30T18-18-02Z'];
+    provider.listBackupObjects = async () => names.map((n) => {
+      const filename = `${n}-ngdpbase-backup.json.gz.enc`;
+      return { filename, path: path.join(backups(), filename), size: 10, created: new Date(0), modified: new Date(n.replace(/T(\d\d)-(\d\d)-(\d\d)Z/, 'T$1:$2:$3Z')) };
+    });
+    const health = await bm.getBackupHealth();
+    expect(health.lastGood).toMatchObject({ filename: '2026-11-30T18-18-02Z-ngdpbase-backup.json.gz.enc', at: '2026-11-30T18:18:02.000Z' });
+  });
+
   test('the health record lives at ngdpbase.backup.health-file, in this test\'s own folder', async () => {
     await start();
     expect(fs.existsSync(healthFile())).toBe(true);
