@@ -102,22 +102,12 @@ describe('TableOfContentsPlugin', () => {
     expect(html).toContain('href="#a');
   });
 
-
   test('a long run of closing hashes renders in bounded time', async () => {
     page = '# a ' + '#'.repeat(20000) + 'x\n';
     const start = Date.now();
     await pm.execute('TableOfContents', 'TestPage', {}, {});
     expect(Date.now() - start).toBeLessThan(1000);
   });
-
-
-  test('strips closing hashes from a heading', async () => {
-    page = '## Title ##\n\n# Other #  \n';
-    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
-    expect(html).toContain('<a href="#title">Title</a>');
-    expect(html).toContain('<a href="#other">Other</a>');
-  });
-
 
   test('strips closing hashes from a heading', async () => {
     page = '## Title ##\n\n# Other #  \n';
