@@ -142,4 +142,11 @@ describe('TableOfContentsPlugin', () => {
     expect(html).not.toContain('error');
     expect(html.match(/<a /g)).toHaveLength(1000);
   });
+
+  test('a failed page read shows nothing', async () => {
+    readPage.mockRejectedValueOnce(new Error('provider internals'));
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).toBe('');
+    expect(html).not.toContain('provider internals');
+  });
 });
