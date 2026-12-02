@@ -93,6 +93,12 @@ export default function apiRoutes(engine: WikiEngine, addon: AddonRef, host: Add
         }
         await ctx.requirePermission(permission);
 
+        // #2597: a form its add-on no longer provides has no handler to run, so it is refused, not answered with success.
+        if (form.providedBy !== undefined && m.orphanedFrom(formId) !== undefined) {
+          res.status(409).json({ ok: false, error: 'This form is no longer provided by its add-on, so it cannot be submitted. Nothing was submitted.' });
+          return;
+        }
+
         const body = req.body as Record<string, unknown>;
         const userContext = (req as Request & { userContext?: unknown }).userContext;
 

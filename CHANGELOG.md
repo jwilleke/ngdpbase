@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+### Fixed
+
+- __#2597__: a submission to an orphaned form is refused. A form whose add-on no longer provides it (removed, turned off, or failed to load) used to answer a submission with success while nothing was stored and no handler ran. The submit route now answers 409 with `{ ok: false, error }` and stores nothing, runs no handler, and a form its add-on still provides is submitted as before.
+
 ## [5.49.0] - 2026-11-30
 
 ### Planned
