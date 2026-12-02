@@ -118,4 +118,11 @@ describe('TableOfContentsPlugin', () => {
     expect(html).toContain('<a href="#other">Other</a>');
   });
 
+
+  test('strips closing hashes from a heading', async () => {
+    page = '## Title ##\n\n# Other #  \n';
+    const html = await pm.execute('TableOfContents', 'TestPage', {}, {});
+    expect(html).toContain('<a href="#title">Title</a>');
+    expect(html).toContain('<a href="#other">Other</a>');
+  });
 });

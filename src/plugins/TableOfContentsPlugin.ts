@@ -61,10 +61,18 @@ function extractHeadings(raw: string): Heading[] {
       continue;
     }
     if (inFence) continue;
-    const m = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const m = line.match(/^(#{1,6})[ \t]+(.*)$/);
     if (m) {
-      add(m[1].length, m[2]);
-      continue;
+      // Closing hashes are stripped with plain string ops; a regex around them backtracks.
+      let text = m[2].trimEnd();
+      const open = text.length;
+      let end = open;
+      while (end > 0 && text[end - 1] === '#') end--;
+      if (end < open && (end === 0 || /\s/.test(text[end - 1]))) text = text.slice(0, end).trimEnd();
+      if (text) {
+        add(m[1].length, text);
+        continue;
+      }
     }
     // Setext: a paragraph line over === (level 1) or --- (level 2).
     const underline = lines[i + 1]?.match(/^ {0,3}(=+|-+)\s*$/);
