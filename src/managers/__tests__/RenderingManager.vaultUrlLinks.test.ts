@@ -19,7 +19,11 @@ async function managerWith(pages: Array<{ name: string; text: string }>) {
   };
   const engine = {
     log: vi.fn(),
-    getManager: vi.fn((name: string) => (name === 'PageManager' ? pageManager : null))
+    getManager: vi.fn((name: string) => {
+      if (name === 'PageManager') return pageManager;
+      if (name === 'ConfigurationManager') return { getProperty: vi.fn((_k: string, d: unknown) => d), getBaseURL: () => ORIGIN };
+      return null;
+    })
   };
   const manager = new RenderingManager(engine);
   await manager.initialize();
