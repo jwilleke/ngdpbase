@@ -18,6 +18,7 @@ Brief description of changes made in this PR.
 - [ ] Route handler changes (uses manager dependency injection)
 - [ ] Page template/UI changes
 - [ ] Configuration changes
+- [ ] Changes a component or where it runs? ARCHITECTURE.md updated.
 
 ## Testing
 
