@@ -88,20 +88,20 @@ Pages are Markdown with YAML front matter in files, with versions kept as compre
 
 ## What runs where
 
-A snapshot, not live state. As of 2026-12-03, from the Dreamwright board and the operating guide for the Mac `jimstest` (a private repo). Nothing here was read from the Mac by whoever wrote this page; read the live state with `ngdp list` (the shell function in `scripts/svc-account/OPERATING.md` of `cwillecke/assistant-instructions-clara`, which runs `pm2` against the shared daemon) and `ps -o user=,command= -p $(pgrep -f dist/src/app.js | tr '\n' ',' | sed 's/,$//')` for the real owner of each process.
+A snapshot, not live state. As of 2026-12-03 10:39 ET, from the `ngdp list` output the owner ran on the Mac `jimstest` (versions and owner users) and the operating guide for that Mac (a private repo). Read the live state with `ngdp list` (the shell function in `scripts/svc-account/OPERATING.md` of `cwillecke/assistant-instructions-clara`, which runs `pm2` against the shared daemon) and `ps -o user=,command= -p $(pgrep -f dist/src/app.js | tr '\n' ',' | sed 's/,$//')` for the real owner of each process.
 
 | Site (pm2 name) | Version at last check | OS user | Checkout, under `/Volumes/hd2A/` | Data folder |
 | --- | --- | --- | --- | --- |
-| Accounting Dev | 5.49.0 | cwillecke (unconfirmed, see below) | `workspaces/github/ngdpbase-accounting` | `<checkout>/data` |
-| jimstest | 5.49.0 | cwillecke (unconfirmed, see below) | `workspaces/github/ngdpbase` | `/Volumes/hd2/jimstest-wiki/data`, pages, attachments and comments in `/Volumes/hd2A/jimstest-wiki/data` |
+| Accounting Dev | 5.49.0 | cwillecke | `workspaces/github/ngdpbase-accounting` | `<checkout>/data` |
+| jimstest | 5.49.0 | cwillecke | `workspaces/github/ngdpbase` | `/Volumes/hd2/jimstest-wiki/data`, pages, attachments and comments in `/Volumes/hd2A/jimstest-wiki/data` |
 | The Fairways | 5.48.0 | ngdpsvc | `workspaces/github/fairways-base` | `<checkout>/data` |
 | ngdp-encrypted | 5.48.0 | ngdpsvc | `workspaces/github/ngdpbase-encrypted` | `/Volumes/hd2/ngdp-encrypted/data` |
 | ngdpbase-addons | 5.48.0 | ngdpsvc | `test-instances/ngdpbase-addons-instance` | `<checkout>/data` |
-| ngdpbase-yourphr | 5.48.0 | cwillecke (unconfirmed, see below) | `workspaces/github/ngdpbase-yourphr` | `<checkout>/data` |
+| ngdpbase-yourphr | 5.48.0 | cwillecke | `workspaces/github/ngdpbase-yourphr` | `<checkout>/data` |
 
 - `.env`: in each checkout's root; the migration script sets it to mode 640, owned by `ngdpsvc:ngdp`, which is unconfirmed since. A site's data folder may hold its own `.env` as well, and that one wins over the checkout's ([`bootstrap-env.ts`](https://github.com/jwilleke/ngdpbase/blob/6e2ac4849277b3f54dd4a0384a7d71ecdc41e728/src/bootstrap-env.ts)). Whether a data-folder `.env` exists on each site is unconfirmed. The yourphr checkout had no `.env` on 2026-11-30 and no `PORT` in the one it has now, unconfirmed since.
 - One pm2 daemon runs all six sites. Its home is `/Volumes/hd2A/ngdp-pm2/home`. Nothing starts it at reboot.
-- Owner user is unconfirmed for three sites. The 2026-12-02 operating guide says all six run as `ngdpsvc` (uid 480, group `ngdp`), and that pm2's `user` column can show `cwillecke` for a site `cwillecke` restarted. A 2026-12-03 board note says an update stopped after Accounting Dev, which then ran as `cwillecke`; that note also puts jimstest and yourphr there. Run the `ps` command above to settle it.
+- Owner user: confirmed on 2026-12-03 by the `ngdp list` user column. Fairways, ngdp-encrypted and ngdpbase-addons run as `ngdpsvc` (uid 480, group `ngdp`); Accounting Dev, jimstest and ngdpbase-yourphr run as `cwillecke`. The ask to move the other sites to `ngdpsvc` is [#2635](https://github.com/jwilleke/ngdpbase/issues/2635).
 - Updating: `./server.sh update all` pulls, installs, builds and restarts each clean checkout, and rolls back on failure. Since [#2636](https://github.com/jwilleke/ngdpbase/pull/2636) it accepts a checkout owned by another user that the runner can write through its group.
 - Backups are unconfirmed. On 2026-12-02 the operating guide listed every site's configured backup folder as unreachable for `ngdpsvc`. Check `ngdpbase.backup.directory` in each site's config.
 
