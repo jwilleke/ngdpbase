@@ -226,7 +226,7 @@ The person types an address. Nothing is typed back afterwards.
 
 1. `POST /profile/channels/address` with the channel and the address. Needs `account-security` step-up. The address is checked for format (a number is normalised to E.164).
 2. `ChannelManager.sendVerification` makes a 32-byte random token and keeps `{ account, channel, address, expiresAt }` in memory (30 minutes, as `ENROL_TTL_MS` is today). It sends one message: a link to `/profile/channels/verify?t=<token>`. For a phone the message is a text containing that link (D8 allows it: verification texts carry their links). The send is throttled (see [Throttling](#audit-logs-and-throttling-r16)).
-3. The person opens the link. A `GET` shows a page with the site name, the address and a **Confirm** button, and changes nothing. A mail scanner, a messaging app's link preview or a carrier's filter that opens the link therefore verifies nothing. This is the pattern of the sign-in approval page ([#1019](https://github.com/jwilleke/ngdpbase/issues/1019), [#1532](https://github.com/jwilleke/ngdpbase/issues/1532)).
+3. The person opens the link. A `GET` shows a page with the site name, the address and a __Confirm__ button, and changes nothing. A mail scanner, a messaging app's link preview or a carrier's filter that opens the link therefore verifies nothing. This is the pattern of the sign-in approval page ([#1019](https://github.com/jwilleke/ngdpbase/issues/1019), [#1532](https://github.com/jwilleke/ngdpbase/issues/1532)).
 4. The person presses Confirm. `POST /profile/channels/verify` checks the token (single use, unexpired, same account as the signed-in person) and calls `AuthManager.addChannelAddress`, which writes the row. A person who opens the link on their phone and is not signed in there is sent to sign in and returned to the page. The row's `credential-add` audit event is the existing one.
 5. The row exists. Every purpose for it is `off`. The person turns each on separately (R4).
 
@@ -289,9 +289,9 @@ A message is a typed value. The channel renders it from fixed templates; a calle
 | --- | --- | --- | --- |
 | Sign-in link or approval link | never | link, site name, why, how to stop | link, site name, why, how to stop |
 | Verification link | never | link | link (D8) |
-| Notice waiting (`person` or `security`) | the notice itself, as today | "A notice is waiting on <site>." plus the site's plain address and how to stop. No title, no body, no sign-in link | "<site>: a notice is waiting. Open the site to read it. Reply STOP to stop all texts." No link (D8), no title, no body |
+| Notice waiting (`person` or `security`) | the notice itself, as today | "A notice is waiting on SITE." (SITE is the site name) plus the site's plain address and how to stop. No title, no body, no sign-in link | "SITE: a notice is waiting. Open the site to read it. Reply STOP to stop all texts." No link (D8), no title, no body |
 
-- Every off-site message names the site, says why the person got it, and says how to stop: the **How we reach you** section on `/profile` for email; STOP and the section for text. A text also carries the site name before anything else, so it can be told from any other.
+- Every off-site message names the site, says why the person got it, and says how to stop: the __How we reach you__ section on `/profile` for email; STOP and the section for text. A text also carries the site name before anything else, so it can be told from any other.
 - The email notice has the site's address as plain text, not a login link and not a token, so reading a notice still needs a sign-in.
 - The in-app channel carries no sign-in link (R9, R17).
 - The template functions take a notice's id and kind only. They have no parameter that accepts its title or message, so a private word cannot reach an off-site message by mistake. A test checks the rendered text and HTML of each kind for the absence of a URL (text notice), of the notice title and message (both), and for the presence of the site name and the stop instruction.
