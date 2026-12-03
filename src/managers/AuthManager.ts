@@ -96,7 +96,7 @@ import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { proxyAttribution } from '../utils/proxyClaim.js';
 import { lackingScopes, requireScopeList, VAULT_PROXY_PERMISSION } from '../utils/delegation.js';
 import { AUDIT_EVENT, type AuditEventName } from '../utils/auditEventNames.js';
-import { enabledEntries } from '../utils/configFiles.js';
+import { enabledEntries, FACTOR_ALIASES } from '../utils/configFiles.js';
 import { envRefName } from '../utils/configPaths.js';
 import { describeScopes, grantablePermissionNames, type ScopeDescription } from '../utils/permissionCatalog.js';
 import type { Request } from 'express';
@@ -131,13 +131,6 @@ export interface FactorEntry {
    */
   preference?: number;
 }
-
-/**
- * Old provider ids whose entries still govern the provider (#1743; #1523 Q3,
- * operator 2026-10-31): an entry, or an account's `allowedAuthMethods`, under
- * the old id is read as the current one.
- */
-const FACTOR_ALIASES: Readonly<Record<string, string>> = { 'google-oidc': 'oidc:google', 'email-link': 'magic-link' };
 
 /**
  * Do an account's `allowedAuthMethods` let it use `providerId`? Absent or
