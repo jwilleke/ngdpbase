@@ -87,6 +87,13 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 }
 
 /**
+ * Old provider ids whose entries still govern the provider (#1743; #1523 Q3,
+ * operator 2026-10-31): an entry, or an account's `allowedAuthMethods`, under
+ * the old id is read as the current one.
+ */
+export const FACTOR_ALIASES: Readonly<Record<string, string>> = { 'google-oidc': 'oidc:google', 'email-link': 'magic-link' };
+
+/**
  * The fields that identify an entry in a list of objects: `id`, or
  * `authproviderid` for `ngdpbase.auth.factors` (#1523, #1612).
  */
