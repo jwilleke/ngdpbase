@@ -170,7 +170,7 @@
     "semver": "^7.8.6",
     "session-file-store": "^1.5.0",
     "sharp": "^0.35.5",
-    "tar": "^7.5.24",
+    "tar": "^8.0.2",
     "temporal-polyfill": "1.0.8",
     "tslib": "^2.9.1",
     "tuf-js": "^6.0.3",

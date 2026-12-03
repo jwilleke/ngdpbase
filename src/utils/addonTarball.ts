@@ -23,7 +23,7 @@
 
 import fs from 'fs-extra';
 import path from 'path';
-import { Parser, extract, type ReadEntry } from 'tar';
+import { entries, extract, type ReadEntry } from 'tar';
 
 /** A file in the package, by its path without npm's leading `package/`. */
 export type TarballFiles = Map<string, Buffer>;
@@ -52,36 +52,23 @@ function describe(entry: ReadEntry): string {
  * Read and check every entry of the gzipped tarball. Resolves to its files;
  * rejects on the first thing that is not safe or not understood.
  */
-export function readTarball(tgz: Buffer, maxUnpackedBytes: number): Promise<TarballFiles> {
-  return new Promise((resolve, reject) => {
-    const files: TarballFiles = new Map();
-    let total = 0;
-    let failure: Error | null = null;
-    const parser = new Parser({
-      strict: true,
-      onReadEntry: (entry: ReadEntry) => {
-        try {
-          if (failure) { entry.resume(); return; }
-          if (!ALLOWED_TYPES.has(entry.type)) throw new Error(`tarball refused: '${entry.path}' is ${describe(entry)}`);
-          const rel = safeEntryPath(entry.path);
-          total += entry.size;
-          if (total > maxUnpackedBytes) throw new Error(`tarball refused: unpacks to more than ${maxUnpackedBytes} bytes`);
-          if (entry.type === 'Directory' || rel === '') { entry.resume(); return; }
-          const chunks: Buffer[] = [];
-          entry.on('data', (c: Buffer) => chunks.push(c));
-          entry.on('end', () => files.set(rel, Buffer.concat(chunks)));
-        } catch (err) {
-          failure = err instanceof Error ? err : new Error(String(err));
-          entry.resume();
-          parser.abort(failure);
-        }
-      }
-    });
-    parser.on('error', (err: Error) => { failure ??= new Error(`tarball refused: ${err.message}`, { cause: err }); });
-    parser.on('abort', () => reject(failure ?? new Error('tarball refused')));
-    parser.on('end', () => (failure ? reject(failure) : resolve(files)));
-    parser.end(tgz);
-  });
+export async function readTarball(tgz: Buffer, maxUnpackedBytes: number): Promise<TarballFiles> {
+  const files: TarballFiles = new Map();
+  let total = 0;
+  try {
+    for await (const entry of entries(tgz, { strict: true })) {
+      if (!ALLOWED_TYPES.has(entry.type)) throw new Error(`tarball refused: '${entry.path}' is ${describe(entry)}`);
+      const rel = safeEntryPath(entry.path);
+      total += entry.size;
+      if (total > maxUnpackedBytes) throw new Error(`tarball refused: unpacks to more than ${maxUnpackedBytes} bytes`);
+      if (entry.type === 'Directory' || rel === '') continue;
+      files.set(rel, Buffer.from(await entry.bytes()));
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('tarball refused')) throw err;
+    throw new Error(`tarball refused: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+  return files;
 }
 
 /**
@@ -101,7 +88,7 @@ export async function unpackTarball(tgzPath: string, target: string): Promise<vo
       preservePaths: false,
       preserveOwner: false,
       noMtime: true,
-      filter: (_p, entry) => ALLOWED_TYPES.has((entry as ReadEntry).type)
+      filter: (_p, entry) => ALLOWED_TYPES.has(entry.type)
     });
     await fs.remove(target);
     await fs.rename(staging, target);
