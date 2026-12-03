@@ -1308,6 +1308,35 @@ class RenderingManager extends BaseManager {
   }
 
   /**
+   * The page a link target addresses: this site's `/vaults/…`, `/shared/…` or
+   * `/view/…` path, bare or behind the configured base URL, `%20` decoded (#2642).
+   *
+   * @param {string} target - A markdown link target
+   * @returns {string | null} The page name, or null when the target is not this site's page address
+   */
+  private pageNameFromAddress(target: string): string | null {
+    let path = target;
+    if (target.includes('://')) {
+      const base = this.engine.getManager<{ getBaseURL?(): string }>('ConfigurationManager')?.getBaseURL?.();
+      try {
+        const url = new URL(target);
+        if (!base || url.origin !== new URL(base).origin) return null;
+        path = url.pathname;
+      } catch {
+        return null;
+      }
+    }
+    if (!path.startsWith('/')) return null;
+    try {
+      const name = decodeURIComponent(path.slice(1));
+      if (name.startsWith('view/')) return name.slice(5);
+      return parsePrivatePageName(name) ? name : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * The pages `content` links to, as the link graph records them.
    *
    * @param {string} content - Page content
@@ -1322,6 +1351,12 @@ class RenderingManager extends BaseManager {
     let match;
     while ((match = linkRegex.exec(content)) !== null) {
       const linkedPage = match[2];
+      // #2642: a link written as this site's own page address names that page.
+      const addressed = this.pageNameFromAddress(linkedPage);
+      if (addressed) {
+        linked.push(addressed);
+        continue;
+      }
       // Skip external URLs and absolute paths — only internal wiki page links matter
       if (!linkedPage || linkedPage.includes('://') || linkedPage.startsWith('/')) continue;
       linked.push(linkedPage);
