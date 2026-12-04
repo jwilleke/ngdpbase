@@ -154,7 +154,7 @@
     "markdown-it-sup": "^2.0.0",
     "markdown-it-task-lists": "^2.1.1",
     "micromatch": "^4.0.8",
-    "minimatch": "^11.0.3",
+    "minimatch": "^11.0.10",
     "minisearch": "7.2.0",
     "mmdb-lib": "^3.0.5",
     "multer": "^2.4.0",
@@ -230,7 +230,7 @@
       "js-yaml": "^3.15.2"
     },
     "cookie": "^0.7.0",
-    "minimatch": "^11.0.3",
+    "minimatch": "^11.0.10",
     "typedoc": {
       "minimatch": "^10.2.6"
     },
@@ -240,7 +240,7 @@
     "fast-uri": "^3.1.8",
     "brace-expansion": "^5.0.12",
     "protobufjs": "^8.6.0",
-    "ws": "^8.21.0",
+    "ws": "^8.23.1",
     "js-yaml": "^4.3.2",
     "smol-toml": "^1.9.0",
     "@opentelemetry/core": "^3.0.0",
@@ -249,10 +249,10 @@
     "vite": "^8.3.4",
     "esbuild": "^0.28.1",
     "pm2": {
-      "ws": "^8.21.0",
+      "ws": "^8.23.1",
       "basic-ftp": "^6.2.1",
       "@pm2/js-api": {
-        "ws": "7.5.11"
+        "ws": "7.5.14"
       }
     },
     "katex": "^0.18.2",
