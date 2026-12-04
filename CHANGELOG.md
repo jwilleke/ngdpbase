@@ -13,8 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.50.0] - 2026-12-04
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#2627__: the `TableOfContents` plugin. `[{TableOfContents}]` renders a list of links to the page's headings, where it used to print "Plugin 'TableOfContents' not found".
+- __#2569 (slice 11 of #2391)__: styles for The Fairways Home page, every rule under `.fw-home-*` in `themes/fairways/css/home.css`. Nothing changes on a page until a later slice uses the classes.
+
+### Changed
+
+- __#2632__: archive reading and writing (add-on tarballs, encrypted site backups) moved to the tar 8 API, with `strict: true` on every create so a file tar cannot read fails the archive instead of being left out silently (#2638).
+
 ### Fixed
 
+- __#2610__: a backup made on a filesystem with no file birth time lists the file's modified time as Created instead of 1/1/1970, and the dashboard's "last good backup" picks the newest backup.
+- __#2621__: the Upload button in the Upload file dialog stays off after an upload until another file or place is chosen, so a second press no longer sends the same file again.
+- __#2642__: a link to another page written as the site's own page address (absolute URL or `/vaults/...` path) now counts as a reference to that page, so vault and journal pages list their referrers.
 - __#2587, #2616, #2618__: an add-on that gives an entry for a core role in `ngdpbase.roles.definitions`, or for a shipped sign-in method (`passkey`, `password`, `magic-link`, `totp`, `oidc:google`, `cloudflare-access`) in `ngdpbase.auth.factors`, or a factors list whose entries carry an `id` (#2618), in its `config/default-config.json` or its `package.json` `domainDefaults`, now stops loading at upgrade, and the start-up log names the role or method. Such an entry could lower `admin`'s sign-in level to a password alone. An add-on may still declare roles and sign-in methods of its own in `config/default-config.json`.
 - __#2635__: `./server.sh update all` accepts a checkout owned by another user when its group is one of the running user's groups and the directory has group read, write and execute (the shared service-account layout). Anything else still skips as `owned by another user`, and root is still refused.
 - __#2597__: a submission to an orphaned form is refused. A form whose add-on no longer provides it (removed, turned off, or failed to load) used to answer a submission with success while nothing was stored and no handler ran. The submit route now answers 409 with `{ ok: false, error }` and stores nothing, runs no handler, and a form its add-on still provides is submitted as before.
