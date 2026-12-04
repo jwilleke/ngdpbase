@@ -31,7 +31,7 @@ Workflow:
 | Category | Count (src/) | Documented | Description |
 | ---------- | --- | --- | ------------- |
 | [Managers](#managers) | 46 | 51 | Core system managers |
-| [Plugins](#plugins) | 32 | 36 | JSPWiki-style content plugins |
+| [Plugins](#plugins) | 33 | 37 | JSPWiki-style content plugins |
 | [Providers](#providers) | 47 | 52 | Storage and service providers |
 | [Architecture](#architecture) | n/a | 15+ | System design and patterns |
 | [Testing](#testing) | n/a | 3 | Testing guides and strategies |
@@ -139,8 +139,8 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | SearchPlugin | ✅ [doc](plugins/SearchPlugin.md) | Embeds search results directly in pages via the [{Search ...}] markup |
 | SessionsPlugin | ✅ [doc](plugins/SessionsPlugin.md) | Shows the number of active sessions |
 | SlideshowPlugin | ✅ [doc](plugins/SlideshowPlugin.md) | Bootstrap 5 image carousel / slideshow |
-| TablePlugin | ✅ [doc](plugins/TablePlugin.md) | JSPWiki-compatible Table plugin — enables |
 | TableOfContentsPlugin | ✅ [doc](plugins/TableOfContentsPlugin.md) | JSPWiki-compatible table of contents built from the page headings |
+| TablePlugin | ✅ [doc](plugins/TablePlugin.md) | JSPWiki-compatible Table plugin — enables |
 | TabPlugin | ✅ [doc](plugins/TabPlugin.md) | Defines a single tab within a [{Tabs}] body block; rendering is handled by TabsPlugin |
 | TabsPlugin | ✅ [doc](plugins/TabsPlugin.md) | Renders Bootstrap nav-tabs from [{Tab name="..."}]content[{/Tab}] body blocks |
 | TotalPagesPlugin | ✅ [doc](plugins/TotalPagesPlugin.md) | Shows the total number of wiki pages |
@@ -353,7 +353,7 @@ Honest accounting of doc coverage. Targets are pragmatic — abstract base class
 <!-- AUTO:doc-status BEGIN -->
 __Managers:__ 46/46 with quick-reference docs (100%); 17 with Complete Guides.
 
-__Plugins:__ 32/32 with quick-reference docs (100%).
+__Plugins:__ 33/33 with quick-reference docs (100%).
 
 __Providers:__ 47/47 with quick-reference docs (100%); 5 with Complete Guides.
 <!-- AUTO:doc-status END -->
