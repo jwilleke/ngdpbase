@@ -2,7 +2,7 @@
 
 How the site stores each person's channels and their consent, picks a channel for a sign-in link or a notice, and checks that the person owns an address. This is the design for [#1533](https://github.com/jwilleke/ngdpbase/issues/1533), tracked by [#2628](https://github.com/jwilleke/ngdpbase/issues/2628). It builds what [channel-preferences-requirements.md](channel-preferences-requirements.md) asks for (R1 to R20) under the decisions Jim made on 2026-12-03 (D1 to D8). Neither is reopened here.
 
-Status: draft, for Jim's review. Five questions only he can answer are in [Open questions](#open-questions). Nothing below depends on them except where it says so.
+Status: draft, for Jim's review. The five questions only he could answer are decided and recorded in [Open questions](#open-questions).
 
 Written against master at `f2bfdffa5`. Code references are to that commit.
 
@@ -309,7 +309,7 @@ Then:
 5. A START reply, or a carrier unblocking the number, changes nothing on the site: consent comes back only from the person on `/profile`. A text sent to a number whose carrier still blocks it fails; that failure is counted like any other (see [When a transport fails](#when-a-transport-fails-r13)).
 6. HELP is answered by the transport with a fixed message naming the site and pointing to the section.
 
-If the person's last way in was that text number, STOP is still honoured. The sign-in page then shows the method unavailable and the other ways in apply; the rule that refuses a person's own withdrawal (below) cannot stop a carrier's STOP, and the audit record says so. A transport that cannot report inbound STOP replies is [Open question 4](#open-questions).
+If the person's last way in was that text number, STOP is still honoured. The sign-in page then shows the method unavailable and the other ways in apply; the rule that refuses a person's own withdrawal (below) cannot stop a carrier's STOP, and the audit record says so. A transport that cannot report inbound STOP replies is offered for sign-in links and verification only, never for notices ([Open question 4](#open-questions), decided 2026-12-04).
 
 ## When a transport fails (R13)
 
@@ -331,12 +331,12 @@ A person must not be left with no way in by their own change. Today `removeCrede
 Nobody who signs in by email link today may lose the way in when this ships.
 
 - Existing rows are untouched. Every `email` row written before the feature first ran (that instant is `channels/cutover.json`, written once at first start and audited as `channel-migrate` with a count) is read as `on-carried-over` for sign-in links, with its `createdAt` as the date shown. Nothing is written to ConsentManager for it. A carried-over consent is derived, so no consent is recorded on a person's behalf, and the record the person sees is the enrolment's own date, as R20 says.
-- Confirming it once is the person's act: `accept(..., how: 'carried-over-confirm')` writes a real record, after which the derived state is no longer used for that row. Until then it works as before. It does not expire in this design (see [Open question 2](#open-questions)).
+- Confirming it once is the person's act: `accept(..., how: 'carried-over-confirm')` writes a real record, after which the derived state is no longer used for that row. Until then it works as before. It does not expire (see [Open question 2](#open-questions), decided 2026-12-03).
 - Withdrawing a carried-over consent has no standing record to withdraw, so `withdrawOwn` first writes the confirm and then the withdrawal, in one request. The history shows both.
 - Email notices start off for everyone (D4). No notice consent is ever carried over.
 - Rows written after the cutover have no carried-over reading. A new address starts `off` on every purpose.
 - Idempotent: a second start finds the marker and writes nothing. A restore from a backup without the `channels` part treats the marker as missing and runs again, and the audit event says so; carried-over reading is derived, so running twice changes nothing.
-- The account's own email address (the one `magic-link` sends to today, with no credentials row) is [Open question 2](#open-questions): the design supports carrying it over the same way, but D4 only covers enrolled rows.
+- The account's own email address (the one `magic-link` sends to today, with no credentials row) is carried over the same way, as an on, confirmed channel that never expires, for every account that can sign in by email link ([Open question 2](#open-questions), decided 2026-12-03). D4 itself only covers enrolled rows.
 
 ### Deleting an account
 
@@ -403,7 +403,7 @@ What an attacker would try, and what covers each. Each row has a test in [Tests]
 | Sign-in page used to flood a victim's phone | The same response whether or not an account exists; link only to a consented, verified address; the existing per-address limit, the per-person daily cap |
 | Forged inbound STOP withdrawing someone's consent | The transport's signature is checked before the body is read; failures are refused, audited and rate-limited. A forged STOP could only turn a channel off, never on |
 | A private word in an off-site message | Typed messages built from fixed templates with no free-text slot; a test on each kind |
-| A recycled phone number receiving a former owner's links | Not closed by this design, and no test covers it. A text link never raises assurance above AAL1. Re-verification of a number on a schedule is [Open question 5](#open-questions) |
+| A recycled phone number receiving a former owner's links | A text link never raises assurance above AAL1. A text number is re-verified every 12 months, and a text sign-in link is refused until it is; the person is told at the next sign-in by another way ([Open question 5](#open-questions), decided 2026-12-04). Slice 4 builds it and its test. |
 | Address or number in logs or audit | Domain only, last two digits only; a test greps the audit and log output of a full run for the test addresses |
 | A planted credentials row of kind `sms` or `email` | The existing signature check refuses it; a row that fails is quarantined, as today |
 
@@ -484,17 +484,22 @@ Calls made without asking, that Jim may make differently. The alternative is nam
 
 D1 is in [For a notice](#for-a-notice-r10-d1), D2 in [For a sign-in link](#for-a-sign-in-link-r11-d2) and [The preference file](#the-preference-file-d2), D3 in [Verifying an address](#verifying-an-address-r3-d3), D4 in [Migration](#migration-r20-d4), D5 in [Consent on and off](#consent-on-and-off-r4-r7), D6 and D7 in [STOP](#stop-r18-d6-d7) and [The channel registry](#the-channel-registry-r1), D8 in [What each channel may carry](#what-each-channel-may-carry-r17-d8).
 
-Every requirement R1 to R20 traces to a section. Two have a gap that needs Jim, not a design: R11 does not say what a person with no email types on the sign-in page (Open question 1), and R20 covers enrolled rows but not the account email that magic-link sign-in uses (Open question 2).
+Every requirement R1 to R20 traces to a section. Two had a gap that needed Jim, not a design, and he closed both on 2026-12-03: R11 did not say what a person with no email types on the sign-in page (an email address or a username, Open question 1), and R20 covered enrolled rows but not the account email that magic-link sign-in uses (carried over, Open question 2).
 
 ## Open questions
 
-Five questions only Jim can answer. Each has a recommendation so the answer can be a yes. Until answered, the design builds with the recommendation.
+All five questions are decided by Jim. Each entry keeps the question and the recommendation he adopted, with the date he answered. Slices 2 to 4 build to these answers.
 
 1. Sign-in page identifier. A person with no email cannot ask for a link: the page takes an email address. What may they type? Recommended: an email address or a username. Not a phone number, because anyone could then type a stranger's number and make the site text it (a cost and a harassment route); the link still goes to the person's own preferred channel. Needed for P1 to be solved for someone who has no email at all, and decided before slice 3.
+   Decided by Jim 2026-12-03: an email address or a username, as recommended. Not a phone number.
 2. The account email. Magic-link sign-in sends to the account's own email, which has no credentials row, so under R4 and R11 every magic-link user would lose their sign-in at upgrade. D4 carries over only enrolled email rows. Recommended: carry the account email over the same way, for every account that can sign in by email link, shown as on with a Confirm, and never expiring. The alternative is that each of those people turns it on first, which locks out anyone who does not know to. Decided before slice 2.
+   Decided by Jim 2026-12-03: carry the account email over as an on, confirmed channel that never expires, as recommended.
 3. Security notices for a person with every notice channel off. D1 sends security notices (a new sign-in, a changed password) off-site, but R10 sends only on channels the person consented to for notices. A person who never turned a notice channel on gets security notices in-app only, which an attacker holding the account will not show them. Recommended: keep consent as it is, and have the section say so. Do you want a security notice to reach the account's email even without notice consent? That is a change to R4, so it is yours to make.
+   Decided by Jim 2026-12-03: keep consent as it is (R4 unchanged); the section says so, as recommended.
 4. A transport that cannot report STOP replies. The Android gateway may not report them. Recommended: a transport that cannot report STOP is offered for sign-in links and verification only, never for notices, so we never keep texting a number that has stopped without knowing. Or offer it for both with the failure count as the only signal.
+   Decided by Jim 2026-12-04: recommendation adopted. A text transport that cannot report STOP replies is offered for sign-in links and verification only, never for notices.
 5. Re-verifying a text number. Numbers are recycled; a new owner of an old number could receive a former owner's sign-in links. Recommended: a number is re-verified every 12 months, and a text sign-in link is refused until it is, with the person told at the next sign-in by another way. Or never re-verify, accepting the risk.
+   Decided by Jim 2026-12-04: recommendation adopted. A text number is re-verified every 12 months, and a text sign-in link is refused until it is; the person is told at the next sign-in by another way.
 
 ## See also
 
