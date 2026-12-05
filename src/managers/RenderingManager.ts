@@ -25,7 +25,7 @@ import { createMarkdownConverter, type MarkdownConverter } from '../rendering/ma
 import { HTML_POLICY_KEY } from '../rendering/htmlPolicy.js';
 import { LinkParser, insideMarkdownLinkText, markdownLinkTextRanges } from '../parsers/LinkParser.js';
 import PageNameMatcher from '../utils/PageNameMatcher.js';
-import { mayContainPrivateLink, parsePrivatePageName } from '../utils/privateStorePath.js';
+import { formatPrivatePageName, mayContainPrivateLink, parsePrivateLinkTarget, parsePrivatePageName } from '../utils/privateStorePath.js';
 import { WikiEngine } from '../types/WikiEngine.js';
 import fs from 'fs';
 import path from 'path';
@@ -1340,9 +1340,10 @@ class RenderingManager extends BaseManager {
    * The pages `content` links to, as the link graph records them.
    *
    * @param {string} content - Page content
+   * @param {string} [owner] - Whose stores a `[store/Title]` link resolves in (#2642): the owner of the page the content is on
    * @returns {Array<string>} Linked page names, in order of appearance, possibly repeated
    */
-  private linkedPagesIn(content: string): string[] {
+  private linkedPagesIn(content: string, owner?: string): string[] {
     const linked: string[] = [];
     const pageNames = this.cachedPageNames || [];
 
@@ -1378,6 +1379,15 @@ class RenderingManager extends BaseManager {
           }
         }
         linked.push(linkedPage);
+      }
+    }
+
+    // #2642: `[store/Title]` names a page in the owner's own store; the slash keeps it out of the regex above
+    if (owner && mayContainPrivateLink(content)) {
+      const storeLinkRegex = /\[(?:[^|\]\n]*\|)?([^|\]\n]+)\](?!\()/g;
+      while ((match = storeLinkRegex.exec(content)) !== null) {
+        const target = parsePrivateLinkTarget(match[1]);
+        if (target) linked.push(formatPrivatePageName(owner, target.store, target.title));
       }
     }
     return linked;
@@ -1472,7 +1482,7 @@ class RenderingManager extends BaseManager {
     const pageManager = this.engine.getManager<PageManager>('PageManager');
     if (!pageManager?.searchOwnPrivatePages) return referring;
     for (const page of await pageManager.searchOwnPrivatePages(ctx)) {
-      if (!referring.includes(page.name) && this.linkedPagesIn(page.document.text).includes(pageName)) {
+      if (!referring.includes(page.name) && this.linkedPagesIn(page.document.text, parsePrivatePageName(page.name)?.owner).includes(pageName)) {
         referring.push(page.name);
       }
     }
