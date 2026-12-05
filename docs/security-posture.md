@@ -173,7 +173,7 @@ The three cases it does flag are the ones longest prefix cannot decide, and two 
 
 | Case | Resolution |
 |---|---|
-| An allow entry intersects the mechanism (loopback, link-local, multicast, Teredo) | Unsatisfiable at any prefix length — the mechanism is absolute. Drop the entry, log it. |
+| An allow entry intersects the mechanism (loopback, link-local, multicast, Teredo, IPv4-compatible and IPv4-translated IPv6, and the other special-purpose ranges) | Unsatisfiable at any prefix length — the mechanism is absolute. Drop the entry, log it. |
 | A range appears verbatim in both lists | A prefix-length tie. __Deny wins__, the default-deny bias every firewall applies. Log it. |
 | A range does not parse as CIDR | No prefix to compare. See D9. |
 
@@ -195,7 +195,9 @@ With `allowed-ranges: []` (what ships):
 | --- | --- |
 | Public internet (`https://example.com`, a public feed, a CDN) | Allowed |
 | RFC1918 / CGNAT / IPv6 unique-local (`10/8`, `192.168/16`, `fd00::/8`, …) | Refused |
-| Loopback, link-local (incl. `169.254.169.254`), multicast, Teredo | Always refused — an allow entry cannot open these |
+| Loopback, link-local (incl. `169.254.169.254`), multicast, Teredo, `192.0.0.0/24`, `198.18.0.0/15`, `64:ff9b:1::/48`, IPv4-compatible IPv6 (`::/96`), IPv4-translated IPv6 (`::ffff:0:0:0/96`), `100::/64`, site-local `fec0::/10`, `2001:2::/48` | Always refused — an allow entry cannot open these |
+
+NAT64 (`64:ff9b::/96`), 6to4 (`2002::/16`) and IPv4-mapped (`::ffff:a.b.c.d`) addresses are judged by the IPv4 address they carry. A `denied-ranges` entry is checked against the address as written as well as that IPv4 address, so `64:ff9b::/96` or `2002::/16` closes the whole prefix; to open one for a LAN, allow the IPv4 range it reaches, not the prefix.
 
 Set the key only when this process must reach __private infrastructure__: a LAN sist2, an internal Elasticsearch, a NAS. Then put the __narrowest prefix that is actually needed__, not `0.0.0.0/0` and not all of `10.0.0.0/8`.
 
