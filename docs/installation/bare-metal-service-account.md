@@ -79,14 +79,14 @@ Operators run `git` in checkouts they do not own, and git refuses with "dubious 
 Start PM2 from a checkout, as `SVC_USER`, with its home and `PATH` set explicitly, because `sudo` does not carry the operator's environment:
 
 ```bash
-sudo -u SVC_USER env \
+sudo -u SVC_USER /bin/sh -c 'umask 007 && exec env \
   PM2_HOME=PM2_HOME_DIR/home \
-  PATH=NODE_BIN:$PATH \
+  PATH=NODE_BIN:"$PATH" \
   TMPDIR=/tmp/ \
-  ./node_modules/.bin/pm2 resurrect
+  ./node_modules/.bin/pm2 resurrect'
 ```
 
-`resurrect` restarts the apps saved in `PM2_HOME`'s dump file. The start script that wraps this sets `umask 007` first.
+`resurrect` restarts the apps saved in `PM2_HOME`'s dump file. The `umask 007` is part of the command: the daemon and every site it starts inherit it, and without it a site creates files as `644`, which the group cannot write. A start script or boot job that wraps this command keeps the same line.
 
 Do not register PM2 with `pm2 startup`. Remove any existing `pm2 startup` entry from the old setup, or it will start a second daemon as the old user at boot. A boot job you write yourself is a different thing; see the next section.
 
@@ -141,4 +141,4 @@ Each of these passed on the verified macOS host on 2026-12-05. Run them again on
 - A page saved through a site is group-writable and owned by `SVC_USER:SHARED_GROUP` (`ls -l`).
 - `git status` in a checkout works for every operator without a "dubious ownership" error.
 - Every instance's port answers.
-- No launchd or systemd entry for PM2 exists (macOS: `launchctl list | grep -i pm2` prints nothing).
+- No entry made by `pm2 startup` exists (macOS: `launchctl list | grep -i pm2` prints nothing). A boot job you wrote yourself, with a name of your own, is expected.
