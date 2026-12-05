@@ -141,6 +141,15 @@ describe('writeTreeArchive / extractTreeArchive (#1876)', () => {
       reads.push(Number(args[3]));
       return Reflect.apply(original, fs, args) as unknown;
     }));
+    // tar 8 reads through file handles, not fs.read.
+    const probe = await fs.promises.open(big, 'r');
+    const handleProto = Object.getPrototypeOf(probe) as { read: (...args: unknown[]) => Promise<unknown> };
+    await probe.close();
+    const handleOriginal = handleProto.read;
+    const handleRead = vi.spyOn(handleProto, 'read').mockImplementation(function (this: unknown, ...args: unknown[]) {
+      reads.push(Number(args[2]));
+      return Reflect.apply(handleOriginal, this, args);
+    });
     const readFile = vi.spyOn(fs, 'readFile');
     const readFileSync = vi.spyOn(fs, 'readFileSync');
     try {
@@ -157,6 +166,7 @@ describe('writeTreeArchive / extractTreeArchive (#1876)', () => {
       expect(readFileSync).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
+      handleRead.mockRestore();
       readFile.mockRestore();
       readFileSync.mockRestore();
     }

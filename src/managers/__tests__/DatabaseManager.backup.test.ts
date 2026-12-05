@@ -10,6 +10,7 @@ vi.unmock('../../providers/SqliteDatabaseProvider');
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import Database from 'better-sqlite3-multiple-ciphers';
 import DatabaseManager, { BACKUP_KEY_ENV, DATABASE_KEY_ENV, type DatabaseBackupData } from '../DatabaseManager';
 import BackupManager from '../BackupManager';
@@ -633,6 +634,17 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       expect(entries.sort()).toEqual(['2026-01-01-ngdpbase-backup.addon-accounting.db', '2026-01-01-ngdpbase-backup.application.db', '2026-01-01-ngdpbase-backup.env.tar.enc', '2026-01-01-ngdpbase-backup.json.gz.enc']);
       expect(fs.readFileSync(out).includes(process.env[BACKUP_KEY_ENV])).toBe(false);
       await expect(backups.backupArchive('../data/ngdpbase.db')).rejects.toThrow(/No backup named/);
+      await backups.shutdown();
+      await database.shutdown();
+    });
+
+    test('a download fails, rather than omit a file of the backup that is gone', async () => {
+      const { database, backups } = await site();
+      const file = await backups.createBackup(CTX, { filename: '2026-01-01-ngdpbase-backup.json.gz.enc' });
+      const stored = await backups.findStoredBackup(path.basename(file));
+      vi.spyOn(backups, 'findStoredBackup').mockResolvedValue({ ...stored, files: [...stored.files, '2026-01-01-ngdpbase-backup.gone.db'] });
+      const { stream } = await backups.backupArchive(path.basename(file));
+      await expect(pipeline(stream, fs.createWriteStream(path.join(dir, 'out.tar')))).rejects.toThrow(/ENOENT/);
       await backups.shutdown();
       await database.shutdown();
     });

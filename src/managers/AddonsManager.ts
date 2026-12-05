@@ -67,7 +67,7 @@ import { privateStoreLayoutFromConfig } from '../utils/privateStorePath.js';
 import { isAtLeast } from '../utils/version.js';
 import { buildAddonHost, type AddonHost } from '../utils/addonHost.js';
 import { ConsentRequiredError } from '../types/Consent.js';
-import { addonProblemSubject, PERMISSIONS_KEY, STEP_UP_KEY } from '../utils/addonConfigLayer.js';
+import { addonProblemSubject, FACTORS_KEY, PERMISSIONS_KEY, ROLES_KEY, STEP_UP_KEY } from '../utils/addonConfigLayer.js';
 import { clipNames } from '../utils/pageWritePolicies.js';
 import { releaseText } from '../utils/addonPageSync.js';
 import { addonAuthor, sameUsername } from '../utils/username.js';
@@ -1991,6 +1991,25 @@ class AddonsManager extends BaseManager {
       .filter((key) => [STEP_UP_KEY, PERMISSIONS_KEY].some((own) => key === own || key.startsWith(`${own}.`)));
     if (siteOwned.length > 0) {
       throw new Error(`its domainDefaults entry ${clipNames(siteOwned, 20, "'")} is refused, being the site's own step-up setting or permission map; an add-on declares its own permissions, and their step-up, in its config/default-config.json`);
+    }
+    // #2587: nor the site's role map, whose required-aal levels a value here
+    // would replace, admin's AAL2 with them.
+    const roleKeys = Object.keys(addon.manifest.domainDefaults).filter((key) => key === ROLES_KEY || key.startsWith(`${ROLES_KEY}.`));
+    if (roleKeys.length > 0) {
+      const map = addon.manifest.domainDefaults[ROLES_KEY];
+      const named = [...(map && typeof map === 'object' && !Array.isArray(map) ? Object.keys(map) : []),
+        ...roleKeys.filter((key) => key !== ROLES_KEY).map((key) => key.slice(ROLES_KEY.length + 1))];
+      throw new Error(`its domainDefaults entry ${clipNames(roleKeys, 20, "'")} is refused, being the site's own role map${named.length > 0 ? `, naming role ${clipNames(named, 20, "'")}` : ''}; an add-on declares its own roles in its config/default-config.json`);
+    }
+    // #2616: nor the site's sign-in methods, which a value here would replace,
+    // passkey and totp with them, and admin's AAL2 would count as AAL1.
+    const factorKeys = Object.keys(addon.manifest.domainDefaults).filter((key) => key === FACTORS_KEY || key.startsWith(`${FACTORS_KEY}.`));
+    if (factorKeys.length > 0) {
+      const list = addon.manifest.domainDefaults[FACTORS_KEY];
+      const providers = (Array.isArray(list) ? list : [])
+        .map((e) => (e as { authproviderid?: unknown } | null)?.authproviderid)
+        .filter((id): id is string => typeof id === 'string');
+      throw new Error(`its domainDefaults entry ${clipNames(factorKeys, 20, "'")} is refused, being the site's own sign-in methods${providers.length > 0 ? `, naming ${clipNames(providers, 20, "'")}` : ''}; an add-on declares a sign-in method of its own in its config/default-config.json`);
     }
 
     for (const [key, value] of Object.entries(addon.manifest.domainDefaults)) {

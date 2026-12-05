@@ -1,5 +1,5 @@
 import path from 'path';
-import type { Readable } from 'stream';
+import { Readable } from 'stream';
 import { create as createTar } from 'tar';
 import BaseManager, {
   type BackupData as BaseBackupData, type BackupFolder, type StagedRestoreAtStart, type StagedSwap
@@ -1462,8 +1462,7 @@ class BackupManager extends BaseManager {
   private async lastGoodBackup(failure?: BackupFailure): Promise<BackupHealth['lastGood']> {
     const good = (await this.listStoredBackups()).find((b) => b.filename !== failure?.filename);
     if (!good) return null;
-    const at = good.created.getTime() > 0 ? good.created : good.modified;
-    return { filename: good.filename, at: at.toISOString(), size: good.totalSize, location: this.backupDirectory ?? '' };
+    return { filename: good.filename, at: good.created.toISOString(), size: good.totalSize, location: this.backupDirectory ?? '' };
   }
 
   /** Automatic backups as they run (#1563): on only when scheduled and not paused, with the schedule in force and the next run. */
@@ -2196,7 +2195,7 @@ class BackupManager extends BaseManager {
     if (!backup || !this.backupDirectory) throw new Error(`No backup named ${filename} in the backup directory`);
     const stem = backupStem(backup.filename);
     const files = [backup.filename, ...backup.files];
-    const stream = createTar({ cwd: this.backupDirectory, portable: true, noDirRecurse: true }, files) as unknown as Readable;
+    const stream = Readable.fromWeb(createTar({ cwd: this.backupDirectory, portable: true, noDirRecurse: true, strict: true }, files));
     return { name: `${stem}.tar`, stream };
   }
 
@@ -2360,7 +2359,8 @@ class BackupManager extends BaseManager {
           filename: o.filename,
           path: o.path,
           size: o.size,
-          created: o.created,
+          // #2610: a provider that cannot tell the creation time reports epoch 0; the modified time then stands in.
+          created: o.created.getTime() > 0 ? o.created : o.modified,
           modified: o.modified
         }));
 

@@ -79,10 +79,15 @@ function makeRoutes(opts: { fail?: Error; identityFail?: Error; lookupFail?: Err
   const managers: Record<string, unknown> = { IdentityManager: identityManager, UserManager: userManager, PolicyDecisionPoint: policyDecisionPoint, AuthManager: authManager };
   const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
   const routes = new WikiRoutes(engine);
+  // #2668: a refused value shows the profile page again, which needs most of the site's managers: stubbed here, and what it is asked to show is read.
+  vi.spyOn(routes, 'profilePage').mockResolvedValue(undefined);
   return { routes, identityManager, userManager, authManager, order };
 }
 
 const target = (res: ReturnType<typeof createMockRes>): string => decodeURIComponent(String(res.redirect.mock.calls[0]?.[0] ?? ''));
+/** What the profile page was asked to show after a refused value: the message, the box to mark and the typed form. */
+const rejection = (routes: WikiRoutes): { error: string; field: string | null; body: Record<string, unknown> } | undefined =>
+  (routes.profilePage as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[2] as never;
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -144,7 +149,9 @@ describe('POST /profile/contact-details (#2073)', () => {
     const { routes, userManager } = makeRoutes({ fail: new ContactDetailsInvalidError('mobile', 'telephone', 'is not a phone number we can read: check it and the country beside it') });
     const res = createMockRes();
     await routes.updateOwnContactDetails(createMockReq('pat', { ...FORM, email: 'new@example.org', mobilePhone: 'call me' }), res);
-    expect(target(res)).toBe('/profile?contactDetailsError=Mobile phone is not a phone number we can read: check it and the country beside it. Nothing was saved.#contact-details');
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(rejection(routes)?.error).toBe('Mobile phone is not a phone number we can read: check it and the country beside it. Nothing was saved.');
+    expect(rejection(routes)?.field).toBe('mobilePhone');
     expect(userManager.updateUser).not.toHaveBeenCalled();
 
     for (const [part, field, label] of [
@@ -155,11 +162,11 @@ describe('POST /profile/contact-details (#2073)', () => {
       const { routes: r } = makeRoutes({ fail: new ContactDetailsInvalidError(part, field, 'is wrong') });
       const out = createMockRes();
       await r.updateOwnContactDetails(createMockReq('pat', { ...FORM }), out);
-      expect(target(out)).toBe(`/profile?contactDetailsError=${label} is wrong. Nothing was saved.#contact-details`);
+      expect(rejection(r)?.error).toBe(`${label} is wrong. Nothing was saved.`);
     }
   });
 
-  test('the value the user entered never reaches the redirect (address bar, history, access logs)', async () => {
+  test('the message about a refused value never quotes it (it is shown on the page and logged)', async () => {
     // The real door's checks, so a message that quotes the value goes red here.
     const managers: Record<string, unknown> = {};
     const engine = { getManager: (name: string) => managers[name] ?? null };
@@ -181,11 +188,11 @@ describe('POST /profile/contact-details (#2073)', () => {
       [{ email: 'secret-not-an-email' }, 'Email is not an email address']
     ] as const) {
       const res = createMockRes();
+      vi.spyOn(routes, 'profilePage').mockClear().mockResolvedValue(undefined);
       await routes.updateOwnContactDetails(createMockReq('pat', { ...FORM, ...body }), res);
-      const url = String(res.redirect.mock.calls[0]?.[0] ?? '');
-      expect(decodeURIComponent(url)).toContain(label);
-      expect(decodeURIComponent(url)).not.toContain('secret');
-      expect(url).not.toContain('secret');
+      expect(res.redirect).not.toHaveBeenCalled();
+      expect(rejection(routes)?.error).toContain(label);
+      expect(rejection(routes)?.error).not.toContain('secret');
     }
     expect(provider.update).not.toHaveBeenCalled();
   });
@@ -199,7 +206,7 @@ describe('POST /profile/contact-details (#2073)', () => {
       const { routes, identityManager, userManager } = makeRoutes();
       const res = createMockRes();
       await routes.updateOwnContactDetails(createMockReq('pat', { ...body }), res);
-      expect(target(res)).toBe(`/profile?contactDetailsError=${message}#contact-details`);
+      expect(rejection(routes)?.error).toBe(message);
       expect(identityManager.updateContactDetails).not.toHaveBeenCalled();
       expect(userManager.updateUser).not.toHaveBeenCalled();
     }
@@ -295,7 +302,7 @@ describe('POST /profile/contact-details (#2073)', () => {
     await routes.updateOwnContactDetails(createMockReq('pat', { ...FORM, displayName: 'New', email: 'new@example.org', mobilePhone: 'call me' }), res);
     expect(userManager.updateUser).not.toHaveBeenCalled();
     expect(identityManager.updateContactDetails).not.toHaveBeenCalled();
-    expect(target(res)).toContain('Nothing was saved.');
+    expect(rejection(routes)?.error).toContain('Nothing was saved.');
   });
 
   test('the account is written first and the identity record only after it succeeds; a failure says exactly what was saved', async () => {
@@ -342,5 +349,28 @@ describe('POST /profile/contact-details (#2073)', () => {
     expect(userManager.getUser).not.toHaveBeenCalled();
     expect(identityManager.getByUserIdentifier).not.toHaveBeenCalled();
     expect(identityManager.updateContactDetails).not.toHaveBeenCalled();
+  });
+
+  test('a rejected value shows the page again with every typed value, and the bad box marked (#2668)', async () => {
+    const { routes, userManager } = makeRoutes({ fail: new ContactDetailsInvalidError('mobile', 'telephone', 'is not a phone number we can read: check it and the country beside it') });
+    const res = createMockRes();
+    const req = createMockReq('pat', {
+      displayName: 'Pat Doe', email: 'pat@example.org', givenName: 'Patricia', familyName: 'Doe',
+      homePhone: '(415) 555-2671', homePhoneCountry: 'US', homePhoneExt: '',
+      mobilePhone: 'call me', mobilePhoneCountry: 'GB', mobilePhoneExt: '12',
+      emergencyName: 'Sam Sibling', emergencyEmail: 'sam@example.org', emergencyPhone: '+1 415 555 2672', emergencyPhoneCountry: 'US',
+      addressStreet: '1 Home St', addressCity: 'Town', addressRegion: 'CA', addressPostalCode: '94000', addressCountry: 'US',
+      mailingStreet: 'PO Box 9', mailingCity: 'Elsewhere', mailingCountry: 'CA',
+      languages: 'English, Spanish', image: 'https://example.org/pat.jpg', links: 'https://example.org/a\nhttps://example.org/b'
+    });
+    await routes.updateOwnContactDetails(req, res);
+
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(userManager.updateUser).not.toHaveBeenCalled();
+    expect(routes.profilePage).toHaveBeenCalledWith(req, res, {
+      error: 'Mobile phone is not a phone number we can read: check it and the country beside it. Nothing was saved.',
+      field: 'mobilePhone',
+      body: req.body
+    });
   });
 });

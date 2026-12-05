@@ -80,4 +80,20 @@ describe('Upload file dialog (#2251)', () => {
     expect(posted).toEqual([]);
     expect((document.getElementById('uploadFileStatus') as HTMLElement).textContent).toContain('Choose a file first');
   });
+
+  // #2621: a second press re-sent the same file and redrew the same banner, which read as the dialog reloading.
+  test('a second press after an upload sends nothing until another file is chosen', async () => {
+    const { document, posted, press } = await openDialog('public');
+    await press();
+    await press();
+    expect(posted).toEqual([{ place: 'public', file: 'a.txt' }]);
+    expect((document.getElementById('uploadFileStatus') as HTMLElement).textContent).toContain('Uploaded a.txt');
+
+    const input = document.getElementById('uploadFileInput') as HTMLInputElement;
+    const view = document.defaultView as unknown as { File: typeof File; Event: typeof Event };
+    Object.defineProperty(input, 'files', { value: [new view.File(['other'], 'b.txt', { type: 'text/plain' })], configurable: true });
+    input.dispatchEvent(new view.Event('change', { bubbles: true }));
+    await press();
+    expect(posted).toEqual([{ place: 'public', file: 'a.txt' }, { place: 'public', file: 'b.txt' }]);
+  });
 });

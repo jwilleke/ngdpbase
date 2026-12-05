@@ -18,7 +18,12 @@
  *     `[text](url)`, and the same with no text (` |url|target='_blank']`)
  *     becomes the bare address, which renders as a link; and
  *     `url|Wikipedia:url|target='_blank'` (with or without a closing `]`) with
- *     no brackets at all, the same address twice, becomes `url`.
+ *     no brackets at all, the same address twice, becomes `url`; and, anywhere
+ *     else on a line (#2443), `[text]|url|target='_blank']` (a space may come
+ *     before the pipe) becomes `[text](url)`, `word|url|target='_blank']`
+ *     becomes `word url` and `url|target='_blank']` becomes `url`, each only
+ *     outside an unclosed `[`. A stray `]` with no `[` to close, left by an
+ *     earlier leftover, does not hide the `[` of a link after it.
  *
  * Deliberately narrow:
  *   - two different addresses in `url(other)` are left alone;
@@ -72,6 +77,31 @@ const LOST_BRACKET = new RegExp(`^(\\s*(?:>\\s*)*(?:(?:[-*+]|\\d{1,9}[.)])\\s+)?
 /** The same address twice, the second behind an interwiki prefix, with no brackets at all (#2451). */
 const INTERWIKI_COPY = new RegExp(`(${URL})\\|(?:[A-Za-z][A-Za-z0-9_]*:)?(${URL})${TARGET_BLANK}\\]?`, 'g');
 
+/**
+ * Lost-bracket shapes anywhere on a line, not only at its start (#2443), once the
+ * start-of-line repair above has had its turn: `[text]|url|target='_blank']`,
+ * `word|url|target='_blank']` and `url|target='_blank']`. The text is bounded so a
+ * long word costs little. Each is skipped inside an unclosed `[` (a link that still
+ * has its opening bracket) and a pipe-led address is left alone.
+ */
+const BRACKETED_BEFORE_ADDRESS = new RegExp(`(\\[[^\\[\\]]{0,200}\\])[ \\t]*\\|(${URL})${TARGET_BLANK}\\]`, 'g');
+const WORD_BEFORE_ADDRESS = new RegExp(`([^\\s|\\[\\]]{1,200})\\|(${URL})${TARGET_BLANK}\\]`, 'g');
+const ADDRESS_WITH_TARGET = new RegExp(`(?<!\\|)(${URL})${TARGET_BLANK}\\]`, 'g');
+
+/**
+ * Whether `before` ends inside a `[` that has no closing `]` yet. A `]` with
+ * no `[` to close, such as the one a `|target='_blank']` leftover leaves
+ * behind, does not cancel a later `[`: the depth never goes below zero.
+ */
+function inOpenBracket(before: string): boolean {
+  let depth = 0;
+  for (const ch of before) {
+    if (ch === '[') depth++;
+    else if (ch === ']' && depth > 0) depth--;
+  }
+  return depth > 0;
+}
+
 /** Rewrite one stretch of text that is not inside a code span. */
 function fixText(text: string, lostBrackets: boolean, atLineStart: boolean): string {
   let out = text
@@ -84,15 +114,23 @@ function fixText(text: string, lostBrackets: boolean, atLineStart: boolean): str
       return label ? `${lead}[${label}](${url})` : `${lead}${url}`;
     });
   }
-  return out.replace(INTERWIKI_COPY, (whole: string, first: string, second: string, at: number) => {
+  out = out.replace(INTERWIKI_COPY, (whole: string, first: string, second: string, at: number) => {
     // The address must start the line or follow a space, so a longer word or a link destination is left alone.
     const startsAfterSpace = at === 0 ? atLineStart : /\s/.test(out[at - 1]);
     if (first !== second || !startsAfterSpace) return whole;
     // A closing `]` that belongs to an open `[` before the match stays.
-    const before = out.slice(0, at);
-    const open = (before.match(/\[/g) ?? []).length > (before.match(/\]/g) ?? []).length;
+    const open = inOpenBracket(out.slice(0, at));
     return open && whole.endsWith(']') ? `${first}]` : first;
   });
+  if (!out.includes('|target=')) return out;
+  // What is left of the leftover shapes, wherever on the line it sits (#2443).
+  return out
+    .replace(BRACKETED_BEFORE_ADDRESS, (whole: string, label: string, url: string, at: number, all: string) =>
+      inOpenBracket(all.slice(0, at)) ? whole : `${label}(${url})`)
+    .replace(WORD_BEFORE_ADDRESS, (whole: string, word: string, url: string, at: number, all: string) =>
+      inOpenBracket(all.slice(0, at)) ? whole : `${word} ${url}`)
+    .replace(ADDRESS_WITH_TARGET, (whole: string, url: string, at: number, all: string) =>
+      inOpenBracket(all.slice(0, at)) ? whole : url);
 }
 
 /**

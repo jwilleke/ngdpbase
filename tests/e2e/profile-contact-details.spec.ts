@@ -78,7 +78,7 @@ test.describe('Contact details on /profile (#2073)', () => {
       await expect(again.getByLabel('Mailing address street')).toHaveValue('PO Box 9');
       await expect(again.getByLabel('Languages')).toHaveValue('English, Spanish');
 
-      // A bad phone: refused in the card, naming the box, never the value; what was saved stays.
+      // A bad phone: refused in the card, naming the box, never the value; every typed value stays, the bad box marked (#2668).
       await again.getByLabel('Mobile phone', { exact: true }).fill('call me 0042');
       await again.getByRole('button', { name: 'Save contact details' }).click();
       const error = user.locator('[data-contact-details-error]');
@@ -86,9 +86,14 @@ test.describe('Contact details on /profile (#2073)', () => {
       await expect(error).toContainText('Nothing was saved');
       await expect(error).not.toContainText('0042');
       expect(user.url()).not.toContain('0042');
-      await expect(user.locator('#contact-details').getByLabel('Mobile phone', { exact: true })).toHaveValue('020 7946 0958');
+      const typed = user.locator('#contact-details');
+      await expect(typed.getByLabel('Mobile phone', { exact: true })).toHaveValue('call me 0042');
+      await expect(typed.getByLabel('Mobile phone', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+      await expect(typed.getByLabel('Emergency contact name')).toHaveValue('Sam Sibling');
+      await expect(typed.getByLabel('Mailing address street')).toHaveValue('PO Box 9');
 
       // #2073: a new email is never saved by the form: a link goes to it, or a site without email refuses it.
+      await user.goto('/profile');
       await openProfileCards(user);
       const card2 = user.locator('#contact-details');
       await card2.getByLabel('Email', { exact: true }).fill(`${username}.new@example.test`);

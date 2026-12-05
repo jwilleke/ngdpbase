@@ -62,10 +62,10 @@ describe('ThemeManager theme stylesheets', () => {
     expect(new ThemeManager('default', themesDir).paths.themeStylesheets).toEqual([]);
   });
 
-  test('the Fairways theme publishes fairways.css and the header loads it after core', () => {
+  test('the Fairways theme publishes fairways.css and home.css and the header loads it after core', () => {
     const repoThemes = path.resolve(__dirname, '../../../themes');
     const paths = new ThemeManager('fairways', repoThemes).paths;
-    expect(paths.themeStylesheets).toEqual(['/themes/fairways/css/fairways.css']);
+    expect(paths.themeStylesheets).toEqual(['/themes/fairways/css/fairways.css', '/themes/fairways/css/home.css']);
 
     const header = fs.readFileSync(path.resolve(__dirname, '../../../views/header.ejs'), 'utf8');
     const coreAt = header.indexOf('coreCssPath');
