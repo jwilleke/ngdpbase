@@ -1,10 +1,21 @@
 <%# #2073: the user's own contact details, from their identity record and account.
     Locals: contactDetails (null when it could not be read), contactDetailsSaved,
-    contactDetailsError, pendingEmail (the new email waiting for its link), csrfToken. The form's field names are src/routes/profileContactDetails.ts's. %>
+    contactDetailsError, contactDetailsInvalid (#2668: the field name of the box a rejected save refused), pendingEmail (the new email waiting for its link),
+    csrfToken. The form's field names are src/routes/profileContactDetails.ts's. %>
 <% const cd = contactDetails; %>
+<% const bad = (typeof contactDetailsInvalid !== 'undefined' && contactDetailsInvalid) ? contactDetailsInvalid : ''; %>
+<% const invalidClass = function (name) { return name === bad ? ' is-invalid' : ''; }; %>
+<% const invalidAttrs = function (name) { return name === bad ? ' aria-invalid="true" aria-errormessage="contact-details-error"' : ''; }; %>
+<%# #2668: a card is open when the box a rejected save refused is in it (or, for the email card, a change is waiting for its link). %>
+<% const groups = {
+    name: /^(displayName|email|givenName|familyName)$/, phones: /^(home|mobile|work|other)Phone/, emergency: /^emergency/,
+    address: /^address[A-Z]/, mailing: /^mailing[A-Z]/, more: /^(languages|image|links)$/
+}; %>
+<% const openIf = function (group, extra) { return (extra || groups[group].test(bad)) ? ' open' : ''; }; %>
+<% const shown = function (parts) { const text = parts.map(function (p) { return String(p || '').replace(/\s*[\r\n]+\s*/g, ', ').trim(); }).filter(Boolean).join(', '); return text || 'Not set'; }; %>
 <% function countrySelect(id, name, label, chosen, withCode) { %>
     <label class="form-label small text-muted" for="<%= id %>"><%= label %></label>
-    <select class="form-select" id="<%= id %>" name="<%= name %>">
+    <select class="form-select<%= invalidClass(name) %>" id="<%= id %>" name="<%= name %>"<%- invalidAttrs(name) %>>
         <% cd.countries.forEach(function (c) { %>
         <option value="<%= c.code %>"<% if (c.code === chosen) { %> selected<% } %>><%= c.name %><% if (withCode) { %> (+<%= c.callingCode %>)<% } %></option>
         <% }) %>
@@ -17,46 +28,58 @@
         </div>
         <div class="col-md-5">
             <label class="form-label" for="<%= key %>Phone"><%= label %></label>
-            <input type="tel" class="form-control" id="<%= key %>Phone" name="<%= key %>Phone" value="<%= phone.number %>" autocomplete="<%= autocomplete %>">
+            <input type="tel" class="form-control<%= invalidClass(key + 'Phone') %>" id="<%= key %>Phone" name="<%= key %>Phone" value="<%= phone.number %>" autocomplete="<%= autocomplete %>"<%- invalidAttrs(key + 'Phone') %>>
         </div>
         <div class="col-md-3">
             <label class="form-label" for="<%= key %>PhoneExt"><%= label %> extension</label>
-            <input type="text" inputmode="numeric" class="form-control" id="<%= key %>PhoneExt" name="<%= key %>PhoneExt" value="<%= phone.extension %>" autocomplete="off">
+            <input type="text" inputmode="numeric" class="form-control<%= invalidClass(key + 'PhoneExt') %>" id="<%= key %>PhoneExt" name="<%= key %>PhoneExt" value="<%= phone.extension %>" autocomplete="off"<%- invalidAttrs(key + 'PhoneExt') %>>
         </div>
     </div>
 <% } %>
+<%# One card per group, in one form with one Save button (#2668): a box left empty still removes its detail, and no card can save apart from the others. %>
+<% function cardStart(group, id, icon, title, hint, extraOpen) { %>
+        <div class="card mb-3">
+            <div class="card-body py-2">
+                <details id="<%= id %>"<%- openIf(group, extraOpen) %>>
+                    <%- include('_card-summary', { icon: icon, title: title, hint: hint }) %>
+                    <div class="mt-3">
+<% } %>
+<% function cardEnd() { %>
+                    </div>
+                </details>
+            </div>
+        </div>
+<% } %>
 <div class="row mb-4" id="contact-details">
     <div class="col-12">
-        <div class="card">
-            <div class="card-body py-2">
-                <%# #2248: closed on a fresh load; open when a save just reported its result, so the message is not hidden. %>
-                <details id="profile-contact-details"<%= (contactDetailsSaved || contactDetailsError || pendingEmail) ? ' open' : '' %>>
-                    <%- include('_card-summary', { icon: 'fa-address-book', title: 'Contact details', helpSlug: 'your-contact-details', helpLabel: 'Your Contact Details' }) %>
-                    <div class="mt-3">
-                <% if (typeof contactDetailsError !== 'undefined' && contactDetailsError) { %>
-                <div class="alert alert-danger" role="alert" data-contact-details-error><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> <%= contactDetailsError %></div>
-                <% } %>
-                <% if (typeof contactDetailsSaved !== 'undefined' && contactDetailsSaved) { %>
-                <div class="alert alert-success" role="status" data-contact-details-saved><i class="fas fa-check-circle" aria-hidden="true"></i> <%= contactDetailsSaved %></div>
-                <% } %>
-                <% if (cd === null) { %>
-                <p class="text-muted mb-0">Your contact details could not be read just now. Try again later.</p>
-                <% } else { %>
-                <p class="text-muted small" id="contact-details-hint">Your name, email, phones, addresses and an emergency contact. Leave a box empty to remove it. People who manage contacts on this site can also see these details.</p>
-                <form action="/profile/contact-details" method="POST" aria-describedby="contact-details-hint">
-                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <i class="fas fa-address-book" aria-hidden="true"></i>
+            <h6 class="mb-0 fw-bold">Contact details</h6>
+            <%- include('_help-icon', { slug: 'your-contact-details', label: 'Your Contact Details' }) %>
+        </div>
+        <% if (typeof contactDetailsError !== 'undefined' && contactDetailsError) { %>
+        <div class="alert alert-danger" role="alert" id="contact-details-error" data-contact-details-error><i class="fas fa-exclamation-triangle" aria-hidden="true"></i> <%= contactDetailsError %></div>
+        <% } %>
+        <% if (typeof contactDetailsSaved !== 'undefined' && contactDetailsSaved) { %>
+        <div class="alert alert-success" role="status" data-contact-details-saved><i class="fas fa-check-circle" aria-hidden="true"></i> <%= contactDetailsSaved %></div>
+        <% } %>
+        <% if (cd === null) { %>
+        <p class="text-muted mb-0">Your contact details could not be read just now. Try again later.</p>
+        <% } else { %>
+        <p class="text-muted small" id="contact-details-hint">Your name, email, phones, addresses and an emergency contact. Leave a box empty to remove it. People who manage contacts on this site can also see these details.</p>
+        <form action="/profile/contact-details" method="POST" aria-describedby="contact-details-hint">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
 
-                    <fieldset class="mb-3">
-                        <legend class="h6">Name and email</legend>
+            <% cardStart('name', 'profile-contact-name', 'fa-id-card', 'Name and email', shown([cd.displayName, cd.email]), typeof pendingEmail !== 'undefined' && pendingEmail) %>
                         <div class="row g-2">
                             <div class="col-md-6 mb-2">
                                 <label class="form-label" for="cdDisplayName">Name</label>
-                                <input type="text" class="form-control" id="cdDisplayName" name="displayName" value="<%= cd.displayName %>" required autocomplete="name" aria-describedby="cdDisplayNameHint">
+                                <input type="text" class="form-control<%= invalidClass('displayName') %>" id="cdDisplayName" name="displayName" value="<%= cd.displayName %>" required autocomplete="name" aria-describedby="cdDisplayNameHint"<%- invalidAttrs('displayName') %>>
                                 <div class="form-text" id="cdDisplayNameHint">The name others see on this site.</div>
                             </div>
                             <div class="col-md-6 mb-2">
                                 <label class="form-label" for="cdEmail">Email</label>
-                                <input type="email" class="form-control" id="cdEmail" name="email" value="<%= cd.email %>" required autocomplete="email" aria-describedby="cdEmailHint">
+                                <input type="email" class="form-control<%= invalidClass('email') %>" id="cdEmail" name="email" value="<%= cd.email %>" required autocomplete="email" aria-describedby="cdEmailHint"<%- invalidAttrs('email') %>>
                                 <div class="form-text" id="cdEmailHint">Emailed sign-in links go here. A new email changes only when you click the link we send to it.</div>
                                 <% if (typeof pendingEmail !== 'undefined' && pendingEmail) { %>
                                 <div class="alert alert-info small mt-2 mb-0" role="status" data-pending-email>We sent a link to <strong><%= pendingEmail %></strong>. Your email changes when you click it.</div>
@@ -64,88 +87,80 @@
                             </div>
                             <div class="col-md-6 mb-2">
                                 <label class="form-label" for="cdGivenName">Given name</label>
-                                <input type="text" class="form-control" id="cdGivenName" name="givenName" value="<%= cd.givenName %>" autocomplete="given-name">
+                                <input type="text" class="form-control<%= invalidClass('givenName') %>" id="cdGivenName" name="givenName" value="<%= cd.givenName %>" autocomplete="given-name"<%- invalidAttrs('givenName') %>>
                             </div>
                             <div class="col-md-6 mb-2">
                                 <label class="form-label" for="cdFamilyName">Family name</label>
-                                <input type="text" class="form-control" id="cdFamilyName" name="familyName" value="<%= cd.familyName %>" autocomplete="family-name">
+                                <input type="text" class="form-control<%= invalidClass('familyName') %>" id="cdFamilyName" name="familyName" value="<%= cd.familyName %>" autocomplete="family-name"<%- invalidAttrs('familyName') %>>
                             </div>
                         </div>
-                    </fieldset>
+            <% cardEnd() %>
 
-                    <fieldset class="mb-3">
-                        <legend class="h6">Phones</legend>
+            <% cardStart('phones', 'profile-contact-phones', 'fa-phone', 'Phones', shown(cd.phones.filter(function (p) { return p.number; }).map(function (p) { return p.label + ' ' + p.number; }))) %>
                         <% cd.phones.forEach(function (phone) { phoneRow(phone.key, phone.label, phone, phone.autocomplete); }) %>
-                    </fieldset>
+            <% cardEnd() %>
 
-                    <fieldset class="mb-3">
-                        <legend class="h6">Emergency contact</legend>
+            <% cardStart('emergency', 'profile-contact-emergency', 'fa-life-ring', 'Emergency contact', shown([cd.emergency.name, cd.emergency.number])) %>
                         <p class="text-muted small mb-2">Someone to call if something happens to you.</p>
                         <div class="row g-2 mb-2">
                             <div class="col-md-6">
                                 <label class="form-label" for="emergencyName">Emergency contact name</label>
-                                <input type="text" class="form-control" id="emergencyName" name="emergencyName" value="<%= cd.emergency.name %>" autocomplete="off">
+                                <input type="text" class="form-control<%= invalidClass('emergencyName') %>" id="emergencyName" name="emergencyName" value="<%= cd.emergency.name %>" autocomplete="off"<%- invalidAttrs('emergencyName') %>>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="emergencyEmail">Emergency contact email</label>
-                                <input type="email" class="form-control" id="emergencyEmail" name="emergencyEmail" value="<%= cd.emergency.email %>" autocomplete="off">
+                                <input type="email" class="form-control<%= invalidClass('emergencyEmail') %>" id="emergencyEmail" name="emergencyEmail" value="<%= cd.emergency.email %>" autocomplete="off"<%- invalidAttrs('emergencyEmail') %>>
                             </div>
                         </div>
                         <% phoneRow('emergency', 'Emergency contact phone', cd.emergency, 'off') %>
-                    </fieldset>
+            <% cardEnd() %>
 
-                    <% cd.addresses.forEach(function (a) { %>
-                    <fieldset class="mb-3">
-                        <legend class="h6"><%= a.label %></legend>
+            <% cd.addresses.forEach(function (a) { %>
+            <% cardStart(a.key === 'address' ? 'address' : 'mailing', 'profile-contact-' + a.key, a.key === 'address' ? 'fa-house' : 'fa-envelope', a.label, shown([a.streetAddress, a.addressLocality, a.addressRegion, a.postalCode])) %>
                         <div class="row g-2">
                             <div class="col-12 mb-2">
                                 <label class="form-label" for="<%= a.key %>Street"><%= a.label %> street</label>
-                                <textarea class="form-control" id="<%= a.key %>Street" name="<%= a.key %>Street" rows="2" autocomplete="<%= a.autocomplete %> street-address"><%= a.streetAddress %></textarea>
+                                <textarea class="form-control<%= invalidClass(a.key + 'Street') %>" id="<%= a.key %>Street" name="<%= a.key %>Street" rows="2" autocomplete="<%= a.autocomplete %> street-address"<%- invalidAttrs(a.key + 'Street') %>><%= a.streetAddress %></textarea>
                             </div>
                             <div class="col-md-4 mb-2">
                                 <label class="form-label" for="<%= a.key %>City"><%= a.label %> city or town</label>
-                                <input type="text" class="form-control" id="<%= a.key %>City" name="<%= a.key %>City" value="<%= a.addressLocality %>" autocomplete="<%= a.autocomplete %> address-level2">
+                                <input type="text" class="form-control<%= invalidClass(a.key + 'City') %>" id="<%= a.key %>City" name="<%= a.key %>City" value="<%= a.addressLocality %>" autocomplete="<%= a.autocomplete %> address-level2"<%- invalidAttrs(a.key + 'City') %>>
                             </div>
                             <div class="col-md-4 mb-2">
                                 <label class="form-label" for="<%= a.key %>Region"><%= a.label %> state or region</label>
-                                <input type="text" class="form-control" id="<%= a.key %>Region" name="<%= a.key %>Region" value="<%= a.addressRegion %>" autocomplete="<%= a.autocomplete %> address-level1">
+                                <input type="text" class="form-control<%= invalidClass(a.key + 'Region') %>" id="<%= a.key %>Region" name="<%= a.key %>Region" value="<%= a.addressRegion %>" autocomplete="<%= a.autocomplete %> address-level1"<%- invalidAttrs(a.key + 'Region') %>>
                             </div>
                             <div class="col-md-4 mb-2">
                                 <label class="form-label" for="<%= a.key %>PostalCode"><%= a.label %> postal code</label>
-                                <input type="text" class="form-control" id="<%= a.key %>PostalCode" name="<%= a.key %>PostalCode" value="<%= a.postalCode %>" autocomplete="<%= a.autocomplete %> postal-code">
+                                <input type="text" class="form-control<%= invalidClass(a.key + 'PostalCode') %>" id="<%= a.key %>PostalCode" name="<%= a.key %>PostalCode" value="<%= a.postalCode %>" autocomplete="<%= a.autocomplete %> postal-code"<%- invalidAttrs(a.key + 'PostalCode') %>>
                             </div>
                             <div class="col-md-6 mb-2">
                                 <% countrySelect(a.key + 'Country', a.key + 'Country', a.label + ' country', a.country, false) %>
                             </div>
                         </div>
-                    </fieldset>
-                    <% }) %>
+            <% cardEnd() %>
+            <% }) %>
 
-                    <fieldset class="mb-3">
-                        <legend class="h6">More about you</legend>
+            <% cardStart('more', 'profile-contact-more', 'fa-user', 'More about you', shown([cd.languages])) %>
                         <div class="mb-2">
                             <label class="form-label" for="cdLanguages">Languages</label>
-                            <input type="text" class="form-control" id="cdLanguages" name="languages" value="<%= cd.languages %>" aria-describedby="cdLanguagesHint">
+                            <input type="text" class="form-control<%= invalidClass('languages') %>" id="cdLanguages" name="languages" value="<%= cd.languages %>" aria-describedby="cdLanguagesHint"<%- invalidAttrs('languages') %>>
                             <div class="form-text" id="cdLanguagesHint">Separate them with commas, for example: English, Spanish</div>
                         </div>
                         <div class="mb-2">
                             <label class="form-label" for="cdImage">Photo</label>
-                            <input type="url" class="form-control" id="cdImage" name="image" value="<%= cd.image %>" aria-describedby="cdImageHint" placeholder="https://">
+                            <input type="url" class="form-control<%= invalidClass('image') %>" id="cdImage" name="image" value="<%= cd.image %>" aria-describedby="cdImageHint" placeholder="https://"<%- invalidAttrs('image') %>>
                             <div class="form-text" id="cdImageHint">The web address of a photo of you.</div>
                         </div>
                         <div class="mb-2">
                             <label class="form-label" for="cdLinks">Links</label>
-                            <textarea class="form-control" id="cdLinks" name="links" rows="3" aria-describedby="cdLinksHint"><%= cd.links %></textarea>
+                            <textarea class="form-control<%= invalidClass('links') %>" id="cdLinks" name="links" rows="3" aria-describedby="cdLinksHint"<%- invalidAttrs('links') %>><%= cd.links %></textarea>
                             <div class="form-text" id="cdLinksHint">Web pages about you, one per line.</div>
                         </div>
-                    </fieldset>
+            <% cardEnd() %>
 
-                    <button type="submit" class="btn btn-primary"><i class="fas fa-save" aria-hidden="true"></i> Save contact details</button>
-                </form>
-                <% } %>
-                    </div>
-                </details>
-            </div>
-        </div>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-save" aria-hidden="true"></i> Save contact details</button>
+        </form>
+        <% } %>
     </div>
 </div>

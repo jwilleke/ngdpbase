@@ -220,7 +220,7 @@ import type { ReviewRequest } from '../types/Review.js';
 /** A request id as ReviewManager makes them (a UUID); anything else is never put in a URL (#2072). */
 const REVIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import { ContactDetailsInvalidError, ContactLinkRefused } from '../managers/IdentityManager.js';
-import { contactDetailLabel, contactDetailsCard, contactDetailsFromForm, type ContactDetailsCard } from './profileContactDetails.js';
+import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDetailsCardFromForm, contactDetailsFromForm, type ContactDetailsCard } from './profileContactDetails.js';
 import { isEmail, isUuid } from '../types/guards.js';
 import { ACCOUNTLESS_PERSON_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
@@ -9497,7 +9497,7 @@ ${panes}
   /**
    * User profile page
    */
-  async profilePage(req: Request, res: Response) {
+  async profilePage(req: Request, res: Response, rejected?: { error: string; field: string | null; body: Record<string, unknown> }) {
     logger.debug('DEBUG: profilePage accessed');
     try {
       const userManager = this.engine.getManager('UserManager');
@@ -9670,6 +9670,8 @@ ${panes}
           const identities = this.engine.getManager('IdentityManager');
           const own = await identities.getByUserIdentifier(currentUser, currentUser.username);
           contactDetails = contactDetailsCard(own, freshUser, identities.defaultCountry());
+          // #2668: a rejected save shows what was typed, not what is saved.
+          if (rejected) contactDetails = contactDetailsCardFromForm(contactDetails, rejected.body, identities.defaultCountry());
         } catch (err) {
           logger.warn(`[profile] Could not read the contact details of ${currentUser.username}: ${getErrorMessage(err)}`);
         }
@@ -9682,7 +9684,8 @@ ${panes}
         // #2073: the new email waiting for its link, from the server: never in the URL.
         pendingEmail: currentUser?.username ? this.engine.getManager<AuthManager>('AuthManager')?.pendingEmailChange?.(currentUser.username) ?? null : null,
         contactDetailsSaved: typeof req.query.contactDetailsSaved === 'string' ? req.query.contactDetailsSaved : null,
-        contactDetailsError: typeof req.query.contactDetailsError === 'string' ? req.query.contactDetailsError : null,
+        contactDetailsError: rejected?.error ?? (typeof req.query.contactDetailsError === 'string' ? req.query.contactDetailsError : null),
+        contactDetailsInvalid: rejected?.field ?? null, // #2668
         consents, // #1603
         addonConsentPending, // #1603
         credentials, // #1524
@@ -11844,14 +11847,17 @@ ${panes}
     const username = String(user.username ?? '');
     // Shown in the card itself, where the form is, not at the top of the page.
     const answer = (kind: 'success' | 'error', text: string): void => res.redirect(`/profile?${kind === 'success' ? 'contactDetailsSaved' : 'contactDetailsError'}=${encodeURIComponent(text)}#contact-details`);
-    const { displayName, email, details } = contactDetailsFromForm((req.body ?? {}) as Record<string, unknown>);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const { displayName, email, details } = contactDetailsFromForm(body);
+    // #2668: a refused value shows the page again with everything typed and the bad box marked; the message names the box, never the value.
+    const reject = (text: string, field: string | null): Promise<void> => this.profilePage(req, res, { error: text, field, body });
     try {
       const userManager = this.engine.getManager('UserManager');
       const account = await userManager.getUser(username);
       if (!account) return answer('error', 'Your contact details could not be saved.');
-      if (!displayName) return answer('error', 'Name is needed. Nothing was saved.');
-      if (!email) return answer('error', 'Email is needed. Nothing was saved.');
-      if (!isEmail(email)) return answer('error', 'Email is not an email address. Nothing was saved.');
+      if (!displayName) return reject('Name is needed. Nothing was saved.', 'displayName');
+      if (!email) return reject('Email is needed. Nothing was saved.', 'email');
+      if (!isEmail(email)) return reject('Email is not an email address. Nothing was saved.', 'email');
       const accountChanges: { displayName?: string } = {};
       if (displayName !== account.displayName) accountChanges.displayName = displayName;
       // #2073: a new email is not saved here; it changes when the link sent to it is clicked.
@@ -11892,7 +11898,7 @@ ${panes}
       answer('success', 'Contact details saved.');
     } catch (err: unknown) {
       if (err instanceof ContactRefusedError) { await this.refuse(wikiContext, req, res, 'page', err.permission); return; }
-      if (err instanceof ContactDetailsInvalidError) return answer('error', `${contactDetailLabel(err.part, err.field)} ${err.message}. Nothing was saved.`);
+      if (err instanceof ContactDetailsInvalidError) return reject(`${contactDetailLabel(err.part, err.field)} ${err.message}. Nothing was saved.`, contactDetailField(err.part, err.field));
       logger.warn(`[profile] Saving the contact details of ${username} failed: ${getErrorMessage(err)}`);
       answer('error', 'Your contact details could not be saved. Nothing was saved.');
     }

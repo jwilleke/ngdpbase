@@ -56,7 +56,9 @@ describe('the contact details cards (#2668)', () => {
 
   test('a rejected box is marked, and only its card is open', async () => {
     const html = await render({ contactDetailsError: 'Mobile phone is wrong. Nothing was saved.', contactDetailsInvalid: 'mobilePhone' });
-    expect(html).toMatch(/<input[^>]*id="mobilePhone"[^>]*is-invalid[^>]*aria-invalid="true"|<input[^>]*id="mobilePhone"[^>]*aria-invalid="true"[^>]*is-invalid/);
+    const box = html.match(/<input[^>]*id="mobilePhone"[^>]*>/)?.[0] ?? '';
+    expect(box).toContain('is-invalid');
+    expect(box).toContain('aria-invalid="true"');
     expect(card(html, 'Phones').split('>')[0]).toMatch(/\sopen/);
     expect(card(html, 'Home address').split('>')[0]).not.toMatch(/\sopen/);
   });
