@@ -1,10 +1,10 @@
 # Bare metal: run as a service account
 
-> Status: design, not yet verified on a live host. The steps below have not been run end to end. Nothing here is a claim that it works until the checks at the end have passed on a real machine and this notice is removed ([#2599](https://github.com/jwilleke/ngdpbase/issues/2599)).
+> Status: verified on one macOS host on 2026-12-05 (six sites, one PM2 daemon, two operators). Every check in [Verified when](#verified-when) passed there. It has not been run on Linux: the Linux-only steps (the setgid bit) are from the design, not from a run ([#2599](https://github.com/jwilleke/ngdpbase/issues/2599)).
 
 A [direct install](./Implementation.md#1-direct-install) runs as whichever person started it. That is fine for one developer. It breaks down when several people operate the same machine: the sites, their data folders and their checkouts end up owned by whoever last ran them, and the others get permission errors or have to `sudo` to repair a file.
 
-This page sets up the alternative: every site, and the PM2 daemon that supervises them, runs as one non-login service user. The people who operate the machine reach the files through a shared group. No launchd or systemd unit is involved; PM2 is started by hand.
+This page sets up the alternative: every site, and the PM2 daemon that supervises them, runs as one non-login service user. The people who operate the machine reach the files through a shared group. PM2 is started by hand or by a boot job, never by `pm2 startup`.
 
 It applies to a host with several operators and one or more instances. Docker and Kubernetes deployments already pick their user through `runAsUser` or `PUID` / `PGID`; see the [run-as user rules](../guides/bootstrap-developer-guide.md#run-as-user-puidpgid).
 
@@ -37,7 +37,7 @@ Every value below is a placeholder. Choose your own and use the same ones throug
 1. Every site and the PM2 daemon run as `SVC_USER`, never as an operator.
 2. Each operator can read and write the data folders, the checkouts and the PM2 home through `SHARED_GROUP`.
 3. Files a site creates stay group-writable without anyone running `chown`.
-4. PM2 is started by hand as `SVC_USER`. No launchd job, no systemd unit.
+4. PM2 is started as `SVC_USER`, by hand or by a boot job that runs as root and switches to `SVC_USER`. No `pm2 startup` entry, which would start a second daemon as an operator.
 5. Every step can be undone, and no operator is locked out part way through.
 6. Repair scripts that write to the data (for example `fix-page-markdown --apply`) run as `SVC_USER`, with the site stopped.
 
@@ -60,18 +60,18 @@ Two consequences for this setup:
 ### Ownership and modes
 
 - Owner `SVC_USER:SHARED_GROUP` on `PM2_HOME_DIR`, every folder in `DATA_DIRS` and every one of `CHECKOUTS`.
-- Mode `u+rwX,g+rwX,o-rwx`, with the setgid bit (`g+s`) on directories so new entries inherit `SHARED_GROUP`.
+- Mode `u+rwX,g+rwX,o-rwx`. On Linux also set the setgid bit (`g+s`) on directories so new entries inherit `SHARED_GROUP`. On macOS a new entry takes its parent folder's group without it, so there check that every directory is in `SHARED_GROUP` and group-writable instead.
 - `.env` files mode `640`: they hold secrets, and the group needs to read them.
 
 ### New files stay group-writable
 
-The start script sets `umask 007` before PM2 starts, so a file a site creates is `660` and a folder `770`. A new file takes its parent folder's group, so with the setgid bit no ACL is needed. Add an inheriting ACL only if a check below finds a file created as `600` or `700`.
+The start script sets `umask 007` before PM2 starts, so a file a site creates is `660` and a folder `770`. A new file takes its parent folder's group (on Linux because of the setgid bit, on macOS always), so no ACL is needed. Add an inheriting ACL only if a check below finds a file created as `600` or `700`.
 
 ### Git
 
 Operators run `git` in checkouts they do not own, and git refuses with "dubious ownership". Two settings fix it:
 
-- `git config --system safe.directory '*'`, once per machine. This trusts every directory for every user on the machine, so use it only where every user is a trusted operator. The narrower choice is one `safe.directory` entry per checkout.
+- One system-level entry per checkout: `git config --system --add safe.directory CHECKOUT`. This is what the verified host uses. The shortcut `git config --system safe.directory '*'` trusts every directory for every user on the machine, so use it only where every user is a trusted operator.
 - `git config core.sharedRepository group` in each checkout, so git creates objects group-writable.
 
 ### Starting PM2
@@ -88,20 +88,21 @@ sudo -u SVC_USER env \
 
 `resurrect` restarts the apps saved in `PM2_HOME`'s dump file. The start script that wraps this sets `umask 007` first.
 
-Do not register PM2 with launchd or systemd (`pm2 startup`). Remove any existing `pm2 startup` entry from the old setup, or it will start a second daemon as the old user at boot.
+Do not register PM2 with `pm2 startup`. Remove any existing `pm2 startup` entry from the old setup, or it will start a second daemon as the old user at boot. A boot job you write yourself is a different thing; see the next section.
 
 ### Restarting after a reboot
 
-Open choice, not yet decided. Without a boot hook, nothing runs after a reboot until someone starts PM2 by hand.
+Choose one. Without a boot hook, nothing runs after a reboot until someone starts PM2 by hand.
 
 | Option | Cost |
 | --- | --- |
 | By hand | An operator runs the start command after each reboot. Nothing extra to maintain; sites are down until someone does |
-| `@reboot` line in `SVC_USER`'s crontab | Sites return on their own. One more file to keep correct, and it must set the same environment as the start command |
+| `@reboot` line in `SVC_USER`'s crontab | Sites return on their own. One more file to keep correct, and it must set the same environment as the start command. Not run on a live host |
+| Boot job owned by root (a launchd daemon or a systemd unit) that runs the start command through `sudo -u SVC_USER` | Sites return on their own, and the job can wait for the data volume to mount first. This is what the verified host uses. It is a file only root can change, and it must set the same environment as the start command |
 
 ### macOS: the `noowners` volume trap
 
-A volume mounted with `noowners` ignores file ownership: every file looks owned by the person looking, and `chown` succeeds without changing anything. An external or secondary data volume is often mounted this way. Check with `diskutil info VOLUME` and look for ownership being disabled.
+A volume mounted with `noowners` ignores file ownership: every file looks owned by the person looking, and `chown` succeeds without changing anything. An external or secondary data volume is often mounted this way. Check with `diskutil info VOLUME` and look for `Owners: Disabled`. A volume you leave that way cannot hold the group: every file on it shows the same owner to every account, so the group and mode checks do not apply to it.
 
 Order matters:
 
@@ -133,7 +134,7 @@ A person with `sudo` runs these.
 
 ## Verified when
 
-Each of these has to pass on a live host before the status notice at the top is removed.
+Each of these passed on the verified macOS host on 2026-12-05. Run them again on any new host before you rely on it.
 
 - `ps -axo user,pid,command` shows the PM2 daemon and every site owned by `SVC_USER`.
 - Each operator can create and delete a file in an instance's data folder.
