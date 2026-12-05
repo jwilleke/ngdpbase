@@ -125,6 +125,47 @@ export function contactDetailsFromForm(body: Record<string, unknown>): { display
   };
 }
 
+/** The card as the form posted it, over what is saved: so a rejected save shows every typed value again (#2668). */
+export function contactDetailsCardFromForm(saved: ContactDetailsCard, body: Record<string, unknown>, fallback: string): ContactDetailsCard {
+  const { displayName, email, details } = contactDetailsFromForm(body);
+  const phone = (input: { number?: string; country?: string; extension?: string } | undefined): PhoneView =>
+    ({ number: s(input?.number), country: s(input?.country) || fallback, extension: s(input?.extension) });
+  const address = (input: AddressInput | undefined): AddressView => addressView({ ...input, addressCountry: s(input?.addressCountry) }, fallback);
+  return {
+    ...saved,
+    displayName,
+    email,
+    givenName: s(details.givenName),
+    familyName: s(details.familyName),
+    phones: saved.phones.map((p, i) => ({ ...p, ...phone(details.phones?.[i]) })),
+    emergency: { name: s(details.emergency?.name), email: s(details.emergency?.email), ...phone(details.emergency?.phone) },
+    addresses: [
+      { ...saved.addresses[0], ...address(details.address) },
+      { ...saved.addresses[1], ...address(details.mailing) }
+    ],
+    languages: s(body.languages),
+    image: s(details.image),
+    links: s(body.links)
+  };
+}
+
+/** The form field a refused detail was typed in, to mark it; null when no single box is to blame. */
+export function contactDetailField(part: string, field: string): string | null {
+  const phoneKey = PROFILE_PHONES.find((p) => p.contactType === part)?.key ?? (part === 'emergency' ? 'emergency' : null);
+  if (phoneKey) {
+    const suffix: Record<string, string> = { telephone: 'Phone', extension: 'PhoneExt', country: 'PhoneCountry' };
+    if (phoneKey === 'emergency' && (field === 'name' || field === 'email')) return `emergency${field === 'name' ? 'Name' : 'Email'}`;
+    return suffix[field] ? `${phoneKey}${suffix[field]}` : null;
+  }
+  const addressKey = PROFILE_ADDRESSES.find((a) => a.key === part)?.key;
+  if (addressKey) {
+    const suffix: Record<string, string> = { streetAddress: 'Street', addressLocality: 'City', addressRegion: 'Region', postalCode: 'PostalCode', addressCountry: 'Country' };
+    return suffix[field] ? `${addressKey}${suffix[field]}` : null;
+  }
+  const single: Record<string, string> = { knowsLanguage: 'languages', image: 'image', sameAs: 'links', givenName: 'givenName', familyName: 'familyName' };
+  return single[part] ?? null;
+}
+
 const FIELD_LABELS: Record<string, string> = {
   telephone: 'phone', extension: 'extension', country: 'country', email: 'email', name: 'name',
   streetAddress: 'street', addressLocality: 'city or town', addressRegion: 'state or region', postalCode: 'postal code', addressCountry: 'country'

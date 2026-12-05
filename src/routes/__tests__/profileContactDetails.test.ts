@@ -10,7 +10,7 @@
  *   country" went red.
  */
 
-import { contactDetailsCard, contactDetailsFromForm } from '../profileContactDetails';
+import { contactDetailField, contactDetailsCard, contactDetailsCardFromForm, contactDetailsFromForm } from '../profileContactDetails';
 import type { Person } from '../../types/Person';
 
 const record = (extra: Partial<Person>): Person => ({ '@context': 'https://schema.org', '@type': 'Person', '@id': 'urn:uuid:1', identifier: 'pat', ...extra });
@@ -51,5 +51,40 @@ describe('the Contact details card (#2073)', () => {
     expect(details.phones?.[2]).toEqual({ contactType: 'business', number: '1', country: 'GB', extension: '2' });
     expect(details.knowsLanguage).toEqual(['en', 'fr']);
     expect(details.sameAs).toEqual(['a', 'b']);
+  });
+
+  test('a rejected save shows every typed value again over the saved ones (#2668)', () => {
+    const saved = contactDetailsCard(record({ givenName: 'Old' }), { displayName: 'Old Name', email: 'old@example.org' }, 'US');
+    const shown = contactDetailsCardFromForm(saved, {
+      displayName: 'Pat Doe', email: 'pat@example.org', givenName: 'Patricia', familyName: 'Doe',
+      homePhone: '(415) 555-2671', homePhoneCountry: 'US', mobilePhone: 'call me', mobilePhoneCountry: 'GB', mobilePhoneExt: '12',
+      emergencyName: 'Sam', emergencyEmail: 'sam@example.org', emergencyPhone: '+1 415 555 2672', emergencyPhoneCountry: 'US',
+      addressStreet: '1 Home St', addressCity: 'Town', addressRegion: 'CA', addressPostalCode: '94000', addressCountry: 'US',
+      mailingStreet: 'PO Box 9', mailingCity: 'Elsewhere', mailingCountry: 'CA',
+      languages: 'English, Spanish', image: 'https://example.org/pat.jpg', links: 'https://example.org/a\r\nhttps://example.org/b'
+    }, 'US');
+    expect(shown).toMatchObject({
+      displayName: 'Pat Doe', email: 'pat@example.org', givenName: 'Patricia', familyName: 'Doe',
+      emergency: { name: 'Sam', email: 'sam@example.org', number: '+1 415 555 2672', country: 'US' },
+      languages: 'English, Spanish', image: 'https://example.org/pat.jpg'
+    });
+    expect(shown.links).toBe('https://example.org/a\r\nhttps://example.org/b');
+    expect(shown.phones[0]).toMatchObject({ key: 'home', number: '(415) 555-2671', country: 'US' });
+    expect(shown.phones[1]).toMatchObject({ key: 'mobile', number: 'call me', country: 'GB', extension: '12' });
+    expect(shown.phones[2]).toMatchObject({ key: 'work', number: '' });
+    expect(shown.addresses[0]).toMatchObject({ key: 'address', streetAddress: '1 Home St', addressLocality: 'Town', addressRegion: 'CA', postalCode: '94000', country: 'US' });
+    expect(shown.addresses[1]).toMatchObject({ key: 'mailing', streetAddress: 'PO Box 9', addressLocality: 'Elsewhere', country: 'CA' });
+  });
+
+  test('a refused detail is traced to the box it was typed in', () => {
+    expect(contactDetailField('mobile', 'telephone')).toBe('mobilePhone');
+    expect(contactDetailField('business', 'extension')).toBe('workPhoneExt');
+    expect(contactDetailField('emergency', 'email')).toBe('emergencyEmail');
+    expect(contactDetailField('emergency', 'country')).toBe('emergencyPhoneCountry');
+    expect(contactDetailField('mailing', 'postalCode')).toBe('mailingPostalCode');
+    expect(contactDetailField('address', 'addressCountry')).toBe('addressCountry');
+    expect(contactDetailField('sameAs', 'url')).toBe('links');
+    expect(contactDetailField('knowsLanguage', 'language')).toBe('languages');
+    expect(contactDetailField('other-thing', 'x')).toBeNull();
   });
 });
