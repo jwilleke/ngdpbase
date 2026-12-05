@@ -343,4 +343,35 @@ describe('POST /profile/contact-details (#2073)', () => {
     expect(identityManager.getByUserIdentifier).not.toHaveBeenCalled();
     expect(identityManager.updateContactDetails).not.toHaveBeenCalled();
   });
+
+  test('a rejected value shows the page again with every typed value, and the bad box marked (#2668)', async () => {
+    const { routes, userManager } = makeRoutes({ fail: new ContactDetailsInvalidError('mobile', 'telephone', 'is not a phone number we can read: check it and the country beside it') });
+    const res = createMockRes();
+    await routes.updateOwnContactDetails(createMockReq('pat', {
+      displayName: 'Pat Doe', email: 'pat@example.org', givenName: 'Patricia', familyName: 'Doe',
+      homePhone: '(415) 555-2671', homePhoneCountry: 'US', homePhoneExt: '',
+      mobilePhone: 'call me', mobilePhoneCountry: 'GB', mobilePhoneExt: '12',
+      emergencyName: 'Sam Sibling', emergencyEmail: 'sam@example.org', emergencyPhone: '+1 415 555 2672', emergencyPhoneCountry: 'US',
+      addressStreet: '1 Home St', addressCity: 'Town', addressRegion: 'CA', addressPostalCode: '94000', addressCountry: 'US',
+      mailingStreet: 'PO Box 9', mailingCity: 'Elsewhere', mailingCountry: 'CA',
+      languages: 'English, Spanish', image: 'https://example.org/pat.jpg', links: 'https://example.org/a\nhttps://example.org/b'
+    }), res);
+
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(userManager.updateUser).not.toHaveBeenCalled();
+    expect(res.render).toHaveBeenCalledWith('profile', expect.objectContaining({
+      contactDetailsError: 'Mobile phone is not a phone number we can read: check it and the country beside it. Nothing was saved.',
+      contactDetailsInvalid: 'mobilePhone'
+    }));
+    const shown = res.render.mock.calls[0][1].contactDetails;
+    expect(shown).toMatchObject({
+      displayName: 'Pat Doe', givenName: 'Patricia', familyName: 'Doe',
+      emergency: { name: 'Sam Sibling', email: 'sam@example.org', number: '+1 415 555 2672' },
+      languages: 'English, Spanish', image: 'https://example.org/pat.jpg', links: 'https://example.org/a\nhttps://example.org/b'
+    });
+    expect(shown.phones[0]).toMatchObject({ key: 'home', number: '(415) 555-2671', country: 'US' });
+    expect(shown.phones[1]).toMatchObject({ key: 'mobile', number: 'call me', country: 'GB', extension: '12' });
+    expect(shown.addresses[0]).toMatchObject({ streetAddress: '1 Home St', addressLocality: 'Town', addressRegion: 'CA', postalCode: '94000', country: 'US' });
+    expect(shown.addresses[1]).toMatchObject({ streetAddress: 'PO Box 9', addressLocality: 'Elsewhere', country: 'CA' });
+  });
 });
