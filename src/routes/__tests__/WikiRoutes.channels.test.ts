@@ -20,6 +20,7 @@ describe('/profile/channels routes (#2663)', () => {
     peekVerification: (t: string) => { channel: string; address: string; username: string } | null;
     confirmVerification: ReturnType<typeof vi.fn>;
     confirmCarriedOver: ReturnType<typeof vi.fn>;
+    setConsent: ReturnType<typeof vi.fn>;
   };
   let app: express.Application;
 
@@ -31,7 +32,8 @@ describe('/profile/channels routes (#2663)', () => {
       sendVerification: vi.fn().mockResolvedValue('sent'),
       peekVerification: (t: string) => pending[t] ?? null,
       confirmVerification: vi.fn().mockResolvedValue({ ok: true, id: 'row-1' }),
-      confirmCarriedOver: vi.fn().mockResolvedValue({ ok: true })
+      confirmCarriedOver: vi.fn().mockResolvedValue({ ok: true }),
+      setConsent: vi.fn().mockResolvedValue({ ok: true })
     };
     const managers: Record<string, unknown> = {
       ChannelManager: channels,
@@ -46,8 +48,8 @@ describe('/profile/channels routes (#2663)', () => {
       const userContext = req.userContext as unknown as { username: string };
       return {
         userContext,
-        hasPermission: (p: string) => Promise.resolve(p === 'account-security' && fresh.has(userContext.username)),
-        holdsPermission: (p: string) => Promise.resolve(p === 'account-security')
+        hasPermission: (p: string) => Promise.resolve((p === 'account-security' && fresh.has(userContext.username)) || p === 'profile-manage'),
+        holdsPermission: (p: string) => Promise.resolve(p === 'account-security' || p === 'profile-manage')
       } as never;
     });
     vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({});
@@ -66,6 +68,7 @@ describe('/profile/channels routes (#2663)', () => {
     app.get('/profile/channels/verify', (req, res) => { void routes.channelVerifyPage(req, res); });
     app.post('/profile/channels/verify', (req, res) => { void routes.channelVerifyConfirm(req, res); });
     app.post('/profile/channels/confirm', (req, res) => { void routes.channelConfirmCarriedOver(req, res); });
+    app.post('/profile/channels/consent', (req, res) => { void routes.channelSetConsent(req, res); });
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -176,6 +179,41 @@ describe('/profile/channels routes (#2663)', () => {
       fresh.delete('molly');
       expect((await confirm({ which: 'account', document: 'd', version: '1' })).status).toBe(403);
       expect(channels.confirmCarriedOver).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('turning a purpose on or off', () => {
+    const post = (body: Record<string, string>) =>
+      request(app).post('/profile/channels/consent').type('form').send({ _csrf: TEST_CSRF_TOKEN, ...body });
+
+    test('notices need no fresh sign-in: on passes the wording shown, off passes none', async () => {
+      fresh.delete('molly');
+      await post({ which: 'row-a', purpose: 'notice', action: 'on', document: 'channel-notice-consent', version: '3', agree: 'yes' }).expect(302);
+      await post({ which: 'row-a', purpose: 'notice', action: 'off' }).expect(302);
+      expect(channels.setConsent.mock.calls.map(([ctx, ...rest]) => [(ctx as { username: string }).username, ...rest])).toEqual([
+        ['molly', 'row-a', 'notice', true, [{ id: 'channel-notice-consent', version: '3' }]],
+        ['molly', 'row-a', 'notice', false, []]
+      ]);
+    });
+
+    test('turning on without ticking the agreement records nothing', async () => {
+      const res = await post({ which: 'row-a', purpose: 'notice', action: 'on', document: 'channel-notice-consent', version: '3' }).expect(302);
+      expect(res.headers.location).toMatch(/^\/profile\?error=.+#how-we-reach-you$/);
+      expect(channels.setConsent).not.toHaveBeenCalled();
+    });
+
+    test('sign-in links change where a sign-in link goes, so a stale sign-in is asked to step up', async () => {
+      fresh.delete('molly');
+      for (const action of ['on', 'off']) {
+        expect((await post({ which: 'row-a', purpose: 'signin-link', action, document: 'd', version: '1', agree: 'yes' })).status).toBe(403);
+      }
+      expect(channels.setConsent).not.toHaveBeenCalled();
+    });
+
+    test('a refusal, such as the last way in, tells its reason', async () => {
+      channels.setConsent.mockResolvedValue({ ok: false, reason: 'This is the last way into the account; add another before turning it off.' });
+      const res = await post({ which: 'row-a', purpose: 'signin-link', action: 'off' }).expect(302);
+      expect(decodeURIComponent(res.headers.location)).toContain('error=This is the last way into the account; add another before turning it off.');
     });
   });
 });

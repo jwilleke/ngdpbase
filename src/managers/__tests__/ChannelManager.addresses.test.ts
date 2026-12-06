@@ -217,6 +217,7 @@ describe('ChannelManager addresses (#2663)', () => {
       }]);
       expect(section.waiting).toEqual([{ channel: 'email', label: 'Email', address: 'new@example.org' }]);
       expect(JSON.stringify(section)).not.toMatch(/t=|token/);
+      expect(section.noticeConsent).toEqual({ id: 'doc', version: '1', title: 'doc' });
     });
 
     test('a channel that is not offered cannot be added to', async () => {

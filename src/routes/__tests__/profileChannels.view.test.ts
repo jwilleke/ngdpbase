@@ -19,8 +19,14 @@ const section = {
   }],
   waiting: [{ channel: 'email', label: 'Email', address: 'new@example.org' }],
   account: null,
-  signInConsent: { id: 'channel-signin-link-consent', version: '2', title: 'Sign-in links by email or text' }
+  signInConsent: { id: 'channel-signin-link-consent', version: '2', title: 'Sign-in links by email or text' },
+  noticeConsent: { id: 'channel-notice-consent', version: '4', title: 'Notices by email or text' }
 };
+
+/** The on/off form of a row's purpose. */
+const switchForm = (html: string, which: string, purpose: string): string =>
+  (html.match(/<form[^>]*action="\/profile\/channels\/consent"[\s\S]*?<\/form>/g) ?? [])
+    .find((f) => f.includes(`name="which" value="${which}"`) && f.includes(`name="purpose" value="${purpose}"`)) ?? '';
 
 const carriedRow = {
   id: 'row-old', channel: 'email', label: 'Email', address: 'old@example.org', createdAt: '2025-05-04T10:00:00.000Z',
@@ -115,6 +121,37 @@ describe('the How we reach you section (#2663)', () => {
     test('a confirmed address has no Confirm', async () => {
       const html = await render();
       expect(html).not.toContain('/profile/channels/confirm');
+    });
+  });
+
+  describe('on and off (R4, R7)', () => {
+    test('an off purpose offers Turn on with its wording and an agreement that is not pre-ticked', async () => {
+      const form = switchForm(await render(), 'row-1', 'notice');
+      expect(form).toContain('name="action" value="on"');
+      expect(form).toContain('name="_csrf" value="tok"');
+      expect(form).toContain('name="document" value="channel-notice-consent"');
+      expect(form).toContain('name="version" value="4"');
+      expect(form).toContain('Notices by email or text');
+      const box = /<input[^>]*type="checkbox"[^>]*>/.exec(form)?.[0] ?? '';
+      expect(box).toContain('name="agree"');
+      expect(box).toContain('required');
+      expect(box).not.toContain('checked');
+    });
+
+    test('an on purpose offers Turn off', async () => {
+      const form = switchForm(await render(), 'row-1', 'signin-link');
+      expect(form).toContain('name="action" value="off"');
+      expect(form).toMatch(/<button[^>]*>\s*Turn off/);
+    });
+
+    test('a carried-over sign-in can be turned off too', async () => {
+      const html = await render({ channelSection: { ...section, rows: [carriedRow] } });
+      expect(switchForm(html, 'row-old', 'signin-link')).toContain('name="action" value="off"');
+    });
+
+    test('with no wording for a purpose it cannot be turned on', async () => {
+      const html = await render({ channelSection: { ...section, noticeConsent: null } });
+      expect(switchForm(html, 'row-1', 'notice')).toBe('');
     });
   });
 });
