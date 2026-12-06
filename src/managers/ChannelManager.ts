@@ -85,6 +85,7 @@ interface AddressRow { id: string; username: string; kind: string; subject: stri
 interface AddressStore {
   /** Write a verified address row; null when the address cannot be added (another account holds it). */
   addChannelAddress(ctx: ActorContext, username: string, kind: 'email' | 'sms', subject: string): Promise<string | null>;
+  undoChannelAddress?(ctx: ActorContext, username: string, id: string): Promise<boolean>;
   channelAddress(id: string): AddressRow | null;
   listCredentials(ctx: ActorContext, username: string): Promise<Array<{ id: string; kind: string; subject: string; createdAt: string }>>;
   channelAddressCount?(): number;
@@ -393,6 +394,12 @@ class ChannelManager extends BaseManager {
     try {
       await consent.accept(ctx, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, seen, 'carried-over-confirm', id);
     } catch (err) {
+      // A row with no consent would end the account email's carried-over reading: take it back.
+      if (which === 'account') {
+        await this.addressStore()?.undoChannelAddress?.(ctx, username, id).catch((undoErr: unknown) => {
+          logger.error(`[ChannelManager] ${username}'s account-email row could not be taken back after a failed confirm: ${undoErr instanceof Error ? undoErr.name : 'unknown'}`);
+        });
+      }
       return refuse('consent-refused', err instanceof Error ? err.message : 'This cannot be confirmed now.');
     }
     logger.info(`[ChannelManager] ${username} confirmed a carried-over sign-in address`);

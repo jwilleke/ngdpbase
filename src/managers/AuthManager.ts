@@ -4863,6 +4863,23 @@ class AuthManager extends BaseManager {
     return this.storeCredential(ctx, username, { kind: 'email', subject: address, secret: '', label: 'Email address' }, 'channel-verify');
   }
 
+  /**
+   * Take back a channel address row just written by `addChannelAddress`, when
+   * what it was written for failed (#2663: the account-email Confirm whose
+   * consent could not be recorded). Not `removeCredential`: the row was never
+   * a way in, so the last-way-in check does not apply, and it has no consent
+   * to withdraw. False for any other kind of row.
+   */
+  async undoChannelAddress(ctx: PermissionSubject, username: string, id: string): Promise<boolean> {
+    if (!(await this.mayManageCredentials(ctx, username))) throw new Error('Permission denied');
+    const store = this.requireCredentialsStore();
+    const row = this.channelAddress(id);
+    if (!row || row.username !== username) return false;
+    const removed = await store.remove(id);
+    if (removed) this.auditCredentialChange(ctx, username, 'credential-remove', row, 'channel-confirm-failed');
+    return removed;
+  }
+
   /** A channel address row (`email` or `sms`) by id, or null (#2663). */
   channelAddress(id: string): CredentialRecord | null {
     const row = this.credentials?.get(id) ?? null;
