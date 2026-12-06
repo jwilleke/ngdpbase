@@ -45,8 +45,9 @@ import type AddonsManager from '../../dist/src/managers/AddonsManager.js';
 import type { default as FormsAddon } from '../forms/index.js';
 import type { AddonHost } from '../../dist/src/utils/addonHost.js';
 import type IdentityManager from '../../dist/src/managers/IdentityManager.js';
-import CalendarDataManager from './managers/CalendarDataManager.js';
+import CalendarDataManager, { CALENDAR_DATA_TOPIC } from './managers/CalendarDataManager.js';
 import CalendarPlugin from './plugins/CalendarPlugin.js';
+import CalendarAgendaPlugin from './plugins/CalendarAgendaPlugin.js';
 import { calendarGate, currentCalendarConfig, entryOf } from './managers/calendarVisibility.js';
 import { declaredPermissionNames, resolveManagePermission } from './managers/calendarManage.js';
 import { addEventFormDefinition, addEventFormId, addEventHandler, managedCalendarIds } from './managers/addEventForm.js';
@@ -92,12 +93,17 @@ const calendarAddon = {
         currentCalendarConfig(engine, config)
       );
     });
+    // A cached page that lists events re-renders once an event is saved (#2568).
+    dataManager.setOnChange(async () => {
+      await engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(CALENDAR_DATA_TOPIC);
+    });
     engine.registerManager('CalendarDataManager', dataManager);
 
     // ── 2. Register markup plugin ────────────────────────────────────────────
     const pluginManager = engine.getManager<PluginManager>('PluginManager');
     if (pluginManager) {
       await pluginManager.registerPlugin('Calendar', CalendarPlugin);
+      await pluginManager.registerPlugin('CalendarAgenda', CalendarAgendaPlugin);
     }
 
     // ── 3. Serve static assets ───────────────────────────────────────────────
