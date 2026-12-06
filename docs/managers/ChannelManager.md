@@ -81,7 +81,7 @@ Sign-in links and the preference ask for step-up because they change where a sig
 
 ## The preference file
 
-`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused.
+`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused. An account named `cutover`, in any case, has no preference file, because that name is the cutover marker's.
 
 ## Deleting an account
 

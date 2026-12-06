@@ -35,6 +35,8 @@ import InAppChannel from '../channels/InAppChannel.js';
 import type { AddressRef, ChannelProvider, OutboundMessage, Purpose, SendResult } from '../channels/types.js';
 
 const STORAGE_KEY = 'ngdpbase.channels.storagedir';
+/** The marker's name in the folder of preference files, so never an account's. */
+const CUTOVER = 'cutover';
 const VERIFY_TTL_MS = 30 * 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -162,7 +164,7 @@ class ChannelManager extends BaseManager {
    * address stops counting.
    */
   private async runCutover(): Promise<void> {
-    const file = this.storageDir ? path.join(this.storageDir, 'cutover.json') : null;
+    const file = this.storageDir ? path.join(this.storageDir, `${CUTOVER}.json`) : null;
     if (file) {
       try {
         const saved = JSON.parse(await fs.promises.readFile(file, 'utf8')) as { at?: unknown };
@@ -531,7 +533,7 @@ class ChannelManager extends BaseManager {
       throw new Error('That is not one of your addresses');
     }
     const file = this.preferencePath(username);
-    if (!file) throw new Error('No channels folder is configured');
+    if (!file) throw new Error('This preference cannot be saved on this site.');
     const body: PreferenceFile = { account: await this.accountCreated(username), signInChannel: addressId, updatedAt: new Date().toISOString() };
     await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { address: addressId });
     await this.writeOwnerOnly(file, body);
@@ -553,6 +555,8 @@ class ChannelManager extends BaseManager {
 
   private preferencePath(username: string): string | null {
     if (!this.storageDir || !username || !/^[A-Za-z0-9._@-]+$/.test(username) || username.startsWith('.')) return null;
+    // `cutover.json` is the instance's marker; on a case-insensitive disk any spelling of it is.
+    if (username.toLowerCase() === CUTOVER) return null;
     return path.join(this.storageDir, `${username}.json`);
   }
 
