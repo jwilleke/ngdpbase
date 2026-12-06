@@ -45,7 +45,7 @@ import {
 } from './utils/sessionSecret.js';
 import { ensureInstanceEnvSecret, nodeInstanceEnvFs as instanceEnvFs } from './utils/instanceEnvSecret.js';
 import { ENV_FILE_MODE, secureExistingSecretFile } from './utils/secretFileMode.js';
-import { becomeRunAsUser } from './utils/runAsUser.js';
+import { becomeRunAsUser, runAsIdsFile } from './utils/runAsUser.js';
 import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
@@ -84,11 +84,13 @@ dotenv.config({ path: rootEnvPath, quiet: true });
 /**
  * #1693: become the configured run-as user (PUID/PGID) before anything below
  * writes a file — or refuse. Started as root, it re-owns the instance data
- * folder and switches; started as anyone else, it must already be that user.
+ * folder and switches; started as anyone else, it must already be that user,
+ * unless the ids came only from the instance `.env` (#2693): then it warns.
  * `src/utils/runAsUser.ts` has the rule.
  */
 try {
-  const runAs = becomeRunAsUser(process.env, resolveInstanceDataDir(), process.env.SLOW_STORAGE);
+  const idsFile = runAsIdsFile(ambientEnvNames, path.join(resolveInstanceDataDir(), '.env'));
+  const runAs = becomeRunAsUser(process.env, resolveInstanceDataDir(), process.env.SLOW_STORAGE, undefined, idsFile);
   for (const note of runAs?.notes ?? []) console.warn(note);
 } catch (err) {
   console.error('🔥🔥🔥 FATAL: ' + (err as Error).message);
