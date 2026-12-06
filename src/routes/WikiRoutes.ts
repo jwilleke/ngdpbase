@@ -7820,6 +7820,22 @@ ${panes}
     res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent('The address is confirmed.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
   }
 
+  /**
+   * POST /profile/channels/confirm — confirm a carried-over sign-in address (#2663, D4): a row from before
+   * the upgrade, or the account email (`which=account`), whose row this writes. account-security, step-up.
+   */
+  async channelConfirmCarriedOver(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
+    const body = req.body as { which?: unknown; document?: unknown; version?: unknown };
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    const result = channels
+      ? await channels.confirmCarriedOver(wikiContext.userContext, str(body.which), [{ id: str(body.document), version: str(body.version) }])
+      : { ok: false as const, reason: 'That channel is not available on this site right now.' };
+    res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent('Confirmed. Sign-in links may go to that address.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
+  }
+
   async processLogin(req: Request, res: Response) {
     try {
       const { username, password } = req.body;
@@ -19338,6 +19354,7 @@ ${panes}
     app.post('/profile/channels/address', (req: Request, res: Response) => { void this.channelAddAddress(req, res); });
     app.get('/profile/channels/verify', (req: Request, res: Response) => { void this.channelVerifyPage(req, res); });
     app.post('/profile/channels/verify', (req: Request, res: Response) => { void this.channelVerifyConfirm(req, res); });
+    app.post('/profile/channels/confirm', (req: Request, res: Response) => { void this.channelConfirmCarriedOver(req, res); });
     app.get('/auth/reauth', (req: Request, res: Response) => { void this.reauthPage(req, res); });
     app.post('/auth/reauth', (req: Request, res: Response) => { void this.reauthWithPassword(req, res); });
     app.post('/auth/reauth/totp', (req: Request, res: Response) => { void this.reauthWithTotp(req, res); }); // #421 slice 2c

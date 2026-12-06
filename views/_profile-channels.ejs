@@ -2,7 +2,19 @@
     purpose; what is waiting for its link; and the form to add an address. Locals: channelSection
     (ChannelManager.sectionFor; null when it could not be read), csrfToken. %>
 <% const cs = channelSection; %>
-<% const stateLabel = { on: 'On', off: 'Off', waiting: 'Waiting' }; %>
+<% const stateLabel = { on: 'On', off: 'Off', waiting: 'Waiting', 'on-carried-over': 'On, carried over' }; %>
+<%# A carried-over sign-in address (R20, D4) is on until the person confirms it; Confirm records their consent
+    to the wording shown. `which` is the row id, or `account` for the account email. %>
+<% function confirmCarried(which) { if (!cs.signInConsent) return; %>
+    <form method="POST" action="/profile/channels/confirm" class="mt-1">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="which" value="<%= which %>">
+        <input type="hidden" name="document" value="<%= cs.signInConsent.id %>">
+        <input type="hidden" name="version" value="<%= cs.signInConsent.version %>">
+        <p class="small text-muted mb-1">This address could get sign-in links before this setting existed. Confirm to keep that, under <a href="/view/<%= encodeURIComponent(cs.signInConsent.id) %>" target="_blank" rel="noopener"><%= cs.signInConsent.title %></a> (version <%= cs.signInConsent.version %>).</p>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Confirm</button>
+    </form>
+<% } %>
 <% const purposeLabel = { 'signin-link': 'Sign-in links', notice: 'Notices' }; %>
 <div class="row mb-4" id="how-we-reach-you">
     <div class="col-12">
@@ -22,14 +34,28 @@
                                 <td class="text-muted small">Notices in the site</td>
                                 <td>Notices: always on</td>
                             </tr>
+                            <% if (cs.account) { %>
+                            <tr data-channel-row data-carried-over>
+                                <td>Email</td>
+                                <td><%= cs.account.address %> <span class="small text-muted">Account email</span></td>
+                                <td>
+                                    <% Object.keys(cs.account.states).forEach(function (p) { %>
+                                    <div class="small"><%= purposeLabel[p] || p %>: <%= stateLabel[cs.account.states[p]] || cs.account.states[p] %></div>
+                                    <% }) %>
+                                    <% confirmCarried('account') %>
+                                </td>
+                            </tr>
+                            <% } %>
                             <% cs.rows.forEach(function (r) { %>
-                            <tr data-channel-row data-verified>
+                            <% const carried = r.states['signin-link'] === 'on-carried-over'; %>
+                            <tr data-channel-row data-verified<% if (carried) { %> data-carried-over<% } %>>
                                 <td><%= r.label %></td>
                                 <td><%= r.address %> <span class="badge bg-success">Verified</span></td>
                                 <td>
                                     <% Object.keys(r.states).forEach(function (p) { %>
-                                    <div class="small"><%= purposeLabel[p] || p %>: <%= stateLabel[r.states[p]] || r.states[p] %></div>
+                                    <div class="small"><%= purposeLabel[p] || p %>: <%= stateLabel[r.states[p]] || r.states[p] %><% if (r.states[p] === 'on-carried-over') { %> since <%= (r.createdAt || '').slice(0, 10) %><% } %></div>
                                     <% }) %>
+                                    <% if (carried) confirmCarried(r.id) %>
                                 </td>
                             </tr>
                             <% }) %>
