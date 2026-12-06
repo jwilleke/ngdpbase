@@ -22,7 +22,7 @@ It holds no address and no consent. The rows live where they already do:
 
 ## Verifying an address
 
-1. `sendVerification(ctx, channel, rawAddress)` is the only call that takes an address a person typed. It refuses a token, a share link or a proxy (`refused`), a malformed address (`invalid`) or a channel that is not offered (`unavailable`). Throttled requests get `throttled`. Otherwise it keeps a 32-byte token in memory for 30 minutes and sends one message with a link to `/profile/channels/verify?t=<token>`. A second request for the same address replaces the token.
+1. `sendVerification(ctx, channel, rawAddress)` is the only call that takes an address a person typed. It refuses a token, a share link or a proxy (`refused`), anything but one plain `local@domain` mailbox (`invalid`: a display name, group, comment or list would be delivered to the address inside it, past the per-destination limit and the one-account-per-address check) or a channel that is not offered (`unavailable`). Throttled requests get `throttled`. Otherwise it keeps a 32-byte token in memory for 30 minutes and sends one message with a link to `/profile/channels/verify?t=<token>`. A second request for the same address replaces the token.
 2. `peekVerification(token)` is for the page the link opens. It changes nothing, so a mail scanner opening the link verifies nothing.
 3. `confirmVerification(ctx, token)` is the Confirm button. The token is single use and bound to the account that asked; a delegated caller is refused. It writes the row through `AuthManager.addChannelAddress`. An address another account holds gets `ADDRESS_REFUSED` ("This address cannot be used. Use another."), which never names the holder.
 
@@ -52,7 +52,7 @@ ConsentManager's own checks apply to both directions: only the person, signed in
 Nobody who signs in by email today loses that when this ships (R20, D4; Open question 2).
 
 - __The cutover.__ At the first start, `channels/cutover.json` (owner-only) records the instant, and a `channel-migrate` audit event records it with the count of address rows. Later starts read it and write nothing. A restore without the `channels` part has no marker and runs again. With no folder to keep it in, the cutover is the current start, so no existing address stops counting.
-- __Enrolled rows.__ An `email` row written before the cutover reads `on-carried-over` for sign-in links, with its enrolment date. It never expires. Notices are never carried over.
+- __Enrolled rows.__ An `email` row written before the cutover reads `on-carried-over` for sign-in links, with its enrolment date, while the person has no record about it in `channel-signin-link` (`ConsentManager.hasRecordAbout`). It never expires. Once they confirm it or turn it off, the record decides, so one turned off stays off. Notices are never carried over.
 - __The account email.__ For an account that can sign in by email link now (`AuthManager.accountEmailLink`: the `magic-link` provider registered, the account allowed it, an email set), the account's own email reads `on-carried-over` for sign-in links while no row holds it.
 - __Confirm.__ `confirmCarriedOver(ctx, which, seen)` records a real `channel-signin-link` consent, `how: carried-over-confirm`. `which` is the row id, or `account` for the account email, whose row it writes first. Wording seen at another version, or a delegated caller, confirms nothing. Nothing is written for anyone who does not press it: a carried-over consent is derived, never recorded on a person's behalf.
 
@@ -80,7 +80,7 @@ Sign-in links ask for step-up because they change where a sign-in link goes, so 
 
 ## The preference file
 
-`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own; a token, share link or proxy is refused.
+`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused.
 
 ## Audit, logs and throttling
 
@@ -106,7 +106,7 @@ The `channels` folder (preference files and `cutover.json`) is declared with `ba
 
 ## Later
 
-Slice 3 of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629): `reach` on notices and `deliverNoticeWaiting`, `signInTarget`, and the magic link and the email approval going through it. Until then the magic link still goes to the typed account email and the email second factor to its rows. That is why the carried-over account email cannot be turned off here yet; turning it off would not stop those links. Slice 4: the text channel, STOP, and the health probe and outage notice.
+Slice 3 of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629): `reach` on notices and `deliverNoticeWaiting`, `signInTarget`, and the magic link and the email approval going through it. Until then the magic link still goes to the typed account email, and the email second step of a password sign-in still uses every `email` row whatever its consent ([#2702](https://github.com/jwilleke/ngdpbase/issues/2702)); the section and the Confirm page say so. That is also why the carried-over account email cannot be turned off here yet; turning it off would not stop those links. Slice 4: the text channel, STOP, and the health probe and outage notice.
 
 ## See also
 

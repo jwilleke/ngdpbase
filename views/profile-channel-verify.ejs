@@ -12,7 +12,7 @@
             <div class="alert alert-secondary mb-0">This link has expired or was already used. Ask for another from your profile.</div>
           <% } else { %>
             <p>Confirm <strong><%= address %></strong> as an address this site may reach you at?</p>
-            <p class="small text-muted">Nothing is sent to it for sign-in links or notices until you turn that on.</p>
+            <p class="small text-muted">Notices and sign-in links are not sent to it until you turn them on. Once confirmed, it can also approve a password sign-in (the email second step).</p>
             <form method="POST" action="/profile/channels/verify">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <input type="hidden" name="t" value="<%= token %>">
