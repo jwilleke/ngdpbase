@@ -1,6 +1,6 @@
 ---
 name: ChannelManager
-description: The ways the site reaches a person — the channel registry, verifying an address, sending to a verified row, and each account's sign-in channel (#2663)
+description: The ways the site reaches a person — the channel registry, verified addresses and their consent, the carried-over sign-in addresses, the "How we reach you" section and each account's sign-in channel (#2663)
 dateModified: '2026-12-06'
 category: managers
 code: src/managers/ChannelManager.ts
@@ -8,14 +8,107 @@ code: src/managers/ChannelManager.ts
 
 # ChannelManager
 
-Part of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629), slice [#2663](https://github.com/jwilleke/ngdpbase/issues/2663). The design is `docs/planning/channel-preferences-design.md`. No route or screen uses it yet; this page grows with the follow-up slices.
+ChannelManager owns where messages to a person go. It is slice 2 ([#2663](https://github.com/jwilleke/ngdpbase/issues/2663)) of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629); the design is [channel-preferences-design.md](../planning/channel-preferences-design.md).
 
-## Responsibilities
+It holds no address and no consent. The rows live where they already do:
 
-- __Registry__ — `register(provider)`, `get(id)`, `list()`. Core registers `EmailChannel` and `InAppChannel` (`src/channels/`).
-- __Verifying an address__ — `sendVerification(ctx, channel, rawAddress)` is the only call that takes a raw address. `confirmVerification(ctx, token)` stores the row through `AuthManager.addChannelAddress`.
-- __Sending__ — `send(username, addressId, message)` takes a credentials row id, never an address.
-- __Sign-in channel__ — `getSignInChannel` / `setSignInChannel`, one owner-only file per account under `${FAST_STORAGE}/channels`.
-- __State__ — `stateOf(username, row, purpose)` answers `off`, `waiting` or `on`.
+- __Addresses__ are credentials rows of kind `email` (and, later, `sms`), written and read only through `AuthManager` (`addChannelAddress`, `channelAddress`, `listCredentials`).
+- __Consent__ is ConsentManager records in the two subject-bound scopes `channel-signin-link` and `channel-notice`. The subject is the address row's id, so a consent never copies the address.
+- __The preference__ is ChannelManager's own file (below).
 
-Settings are `ngdpbase.channels.*` in `config/app-default-config.json`.
+## The registry
+
+`register(provider)`, `get(id)` and `list()`. Core registers `EmailChannel` (purposes `signin-link` and `notice`; wraps `EmailManager.send`) and `InAppChannel` (`notice` only, no address, always on) from `src/channels/`. A provider's `state()` says whether it is offered now: email needs `ngdpbase.channels.email.enabled` and mail configured.
+
+## Verifying an address
+
+1. `sendVerification(ctx, channel, rawAddress)` is the only call that takes an address a person typed. It refuses a token, a share link or a proxy (`refused`), a malformed address (`invalid`) or a channel that is not offered (`unavailable`). Throttled requests get `throttled`. Otherwise it keeps a 32-byte token in memory for 30 minutes and sends one message with a link to `/profile/channels/verify?t=<token>`. A second request for the same address replaces the token.
+2. `peekVerification(token)` is for the page the link opens. It changes nothing, so a mail scanner opening the link verifies nothing.
+3. `confirmVerification(ctx, token)` is the Confirm button. The token is single use and bound to the account that asked; a delegated caller is refused. It writes the row through `AuthManager.addChannelAddress`. An address another account holds gets `ADDRESS_REFUSED` ("This address cannot be used. Use another."), which never names the holder.
+
+A new row is `off` for every purpose.
+
+## State and consent
+
+`stateOf(username, row, purpose)` answers:
+
+| State | When |
+| --- | --- |
+| `waiting` | an address was typed and its link is not confirmed yet (no row) |
+| `on` | a standing consent for the purpose at the current wording; needs a usable consent folder and the wording page |
+| `on-carried-over` | sign-in links only: an `email` row written before the cutover, or the account email (below), with no record yet |
+| `off` | anything else |
+
+`setConsent(ctx, rowId, purpose, on, seen)` is the person turning a purpose on or off for one of their own rows. On calls `ConsentManager.accept` with the wording shown (`how: profile`). Off calls `withdrawOwn`. Turning sign-in links off:
+
+- is refused with `LAST_WAY_IN` ("This is the last way into the account; add another before turning it off.") when `AuthManager.keepsWayInWithout` says the row is the last way in;
+- on a carried-over row, first writes the confirm (`how: carried-over-confirm`) and then the withdrawal, so the history shows both;
+- clears the preferred sign-in channel when it named the row.
+
+ConsentManager's own checks apply to both directions: only the person, signed in, holding `profile-manage`, and audited before anything is stored.
+
+## Carried over (migration)
+
+Nobody who signs in by email today loses that when this ships (R20, D4; Open question 2).
+
+- __The cutover.__ At the first start, `channels/cutover.json` (owner-only) records the instant, and a `channel-migrate` audit event records it with the count of address rows. Later starts read it and write nothing. A restore without the `channels` part has no marker and runs again. With no folder to keep it in, the cutover is the current start, so no existing address stops counting.
+- __Enrolled rows.__ An `email` row written before the cutover reads `on-carried-over` for sign-in links, with its enrolment date. It never expires. Notices are never carried over.
+- __The account email.__ For an account that can sign in by email link now (`AuthManager.accountEmailLink`: the `magic-link` provider registered, the account allowed it, an email set), the account's own email reads `on-carried-over` for sign-in links while no row holds it.
+- __Confirm.__ `confirmCarriedOver(ctx, which, seen)` records a real `channel-signin-link` consent, `how: carried-over-confirm`. `which` is the row id, or `account` for the account email, whose row it writes first. Wording seen at another version, or a delegated caller, confirms nothing. Nothing is written for anyone who does not press it: a carried-over consent is derived, never recorded on a person's behalf.
+
+## The last way in
+
+`AuthManager.isWayIn` counts an `email` or `sms` row only while `stateOf(…, 'signin-link')` is `on` or `on-carried-over`, so a notice-only address is not a way in. `AuthManager.keepsWayInWithout(username, rowId)` is the one check, used by `removeCredential` and by turning sign-in links off. It counts a password, another row that is a way in, and the account email while it signs in by email link and is not a row. A channel that is down still counts. Removing an address withdraws its consents with `address-removed`.
+
+## The profile section
+
+"How we reach you" on `/profile` (`views/_profile-channels.ejs`) shows `sectionFor(ctx)`. In-app comes first, always on. Then the carried-over account email, then each address row with its state per purpose and Turn on / Turn off, then anything waiting for its link, then the form to add an address.
+
+| Route | Permission | What it does |
+| --- | --- | --- |
+| `POST /profile/channels/address` | `account-security` (step-up) | `sendVerification` |
+| `GET /profile/channels/verify?t=` | `account-security` (step-up) | the Confirm page; changes nothing; another account's link shows nothing |
+| `POST /profile/channels/verify` | `account-security` (step-up) | `confirmVerification` |
+| `POST /profile/channels/confirm` | `account-security` (step-up) | `confirmCarriedOver` |
+| `POST /profile/channels/consent` | `account-security` for sign-in links, `profile-manage` for notices | `setConsent`; turning on needs the agreement ticked |
+
+Sign-in links ask for step-up because they change where a sign-in link goes, so a stolen session alone must not be enough. Notices do not.
+
+## Sending
+
+`send(username, addressId, message)` takes a row id, never an address. A missing row, another account's row, or a kind with no channel is refused. Nothing but the verification message reaches an address that has no row.
+
+## The preference file
+
+`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own; a token, share link or proxy is refused.
+
+## Audit, logs and throttling
+
+Every send, refusal, throttle and failure has an audit event and a log line; a test walks each path. Events: `channel-add` (verification sent), `channel-verify`, `channel-send`, `channel-sendfail`, `channel-throttle`, `channel-refuse`, `channel-preference`, `channel-migrate`. Consent changes are ConsentManager's `consent-grant` and `consent-withdraw`.
+
+Audit events name the channel and the row id, never an address. Logs name only an email's domain. A failed send logs the error's name only, since a relay's message can carry the address.
+
+Verification messages are throttled in memory: per person and channel 1 a minute and 5 an hour, and per destination (a hash of the address, across all accounts) 3 a day. A restart drops pending tokens and counters, and the person asks again.
+
+## Backup
+
+The `channels` folder (preference files and `cutover.json`) is declared with `backupFolders()` as the optional part `channels`.
+
+## Configuration
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `ngdpbase.channels.storagedir` | `${FAST_STORAGE}/channels` | preference files and `cutover.json` |
+| `ngdpbase.channels.email.enabled` | `true` | the email channel; also needs mail configured |
+| `ngdpbase.channels.throttle.verify-per-minute` | `1` | verification messages per person and channel |
+| `ngdpbase.channels.throttle.verify-per-hour` | `5` | the same, per hour |
+| `ngdpbase.channels.throttle.verify-per-destination-per-day` | `3` | per address, across all accounts |
+
+## Later
+
+Slice 3 of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629): `reach` on notices and `deliverNoticeWaiting`, `signInTarget`, and the magic link and the email approval going through it. Until then the magic link still goes to the typed account email and the email second factor to its rows. That is why the carried-over account email cannot be turned off here yet; turning it off would not stop those links. Slice 4: the text channel, STOP, and the health probe and outage notice.
+
+## See also
+
+- [ConsentManager](ConsentManager.md), [AuthManager](AuthManager.md), [EmailManager](EmailManager.md)
+- [channel-preferences-design.md](../planning/channel-preferences-design.md)

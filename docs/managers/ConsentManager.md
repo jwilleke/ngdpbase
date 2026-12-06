@@ -133,7 +133,7 @@ The records folder is declared with `backupFolders()` as the part `consent` ([#1
 ## Later
 
 - __FHIR `Consent`:__ no mapping yet. A record holds what a FHIR `Consent` needs (who, which policy and version, when, status); a pure mapping function, and the W3C DPV purpose codes, come when an add-on needs them.
-- __Explicit consents:__ known devices (`remember-browser`) and the communication channel scopes are built; the channels' addresses, sending and profile section are later slices of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629).
+- __Explicit consents:__ known devices (`remember-browser`) and the communication channel scopes are built, and so are the channels' addresses and their profile section ([ChannelManager](ChannelManager.md), [#2663](https://github.com/jwilleke/ngdpbase/issues/2663)). Sending notices off the site is a later slice of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629).
 
 ## See also
 

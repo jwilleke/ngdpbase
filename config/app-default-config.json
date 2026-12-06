@@ -594,7 +594,7 @@
     "privacy-policy"
   ],
   "ngdpbase.consent.storagedir": "${FAST_STORAGE}/consent",
-  "_comment_channels": "#2629 — where messages to a person go (ChannelManager). storagedir holds each account's preferred sign-in address, owner-only. throttle: verification messages per person and channel per minute and per hour, and per destination address (across all accounts) per day; in memory.",
+  "_comment_channels": "#2629 — where messages to a person go (ChannelManager). storagedir holds each account's preferred sign-in address, owner-only, and cutover.json, the instant the feature first ran (addresses enrolled before it are carried over for sign-in links). throttle: verification messages per person and channel per minute and per hour, and per destination address (across all accounts) per day; in memory.",
   "ngdpbase.channels.storagedir": "${FAST_STORAGE}/channels",
   "ngdpbase.channels.email.enabled": true,
   "ngdpbase.channels.throttle.verify-per-minute": 1,
