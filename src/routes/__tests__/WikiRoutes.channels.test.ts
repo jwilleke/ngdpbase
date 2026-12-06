@@ -21,6 +21,7 @@ describe('/profile/channels routes (#2663)', () => {
     confirmVerification: ReturnType<typeof vi.fn>;
     confirmCarriedOver: ReturnType<typeof vi.fn>;
     setConsent: ReturnType<typeof vi.fn>;
+    setSignInChannel: ReturnType<typeof vi.fn>;
   };
   let app: express.Application;
 
@@ -33,7 +34,8 @@ describe('/profile/channels routes (#2663)', () => {
       peekVerification: (t: string) => pending[t] ?? null,
       confirmVerification: vi.fn().mockResolvedValue({ ok: true, id: 'row-1' }),
       confirmCarriedOver: vi.fn().mockResolvedValue({ ok: true }),
-      setConsent: vi.fn().mockResolvedValue({ ok: true })
+      setConsent: vi.fn().mockResolvedValue({ ok: true }),
+      setSignInChannel: vi.fn().mockResolvedValue(undefined)
     };
     const managers: Record<string, unknown> = {
       ChannelManager: channels,
@@ -69,6 +71,7 @@ describe('/profile/channels routes (#2663)', () => {
     app.post('/profile/channels/verify', (req, res) => { void routes.channelVerifyConfirm(req, res); });
     app.post('/profile/channels/confirm', (req, res) => { void routes.channelConfirmCarriedOver(req, res); });
     app.post('/profile/channels/consent', (req, res) => { void routes.channelSetConsent(req, res); });
+    app.post('/profile/channels/prefer', (req, res) => { void routes.channelSetPreferred(req, res); });
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -214,6 +217,34 @@ describe('/profile/channels routes (#2663)', () => {
       channels.setConsent.mockResolvedValue({ ok: false, reason: 'This is the last way into the account; add another before turning it off.' });
       const res = await post({ which: 'row-a', purpose: 'signin-link', action: 'off' }).expect(302);
       expect(decodeURIComponent(res.headers.location)).toContain('error=This is the last way into the account; add another before turning it off.');
+    });
+  });
+
+  describe('choosing the preferred sign-in address (D2)', () => {
+    const prefer = (body: Record<string, string>) =>
+      request(app).post('/profile/channels/prefer').type('form').send(body);
+
+    test('passes the row chosen, by the signed-in person, and returns to the section', async () => {
+      const res = await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-b' }).expect(302);
+      expect(channels.setSignInChannel.mock.calls.map(([ctx, which]) => [(ctx as { username: string }).username, which])).toEqual([['molly', 'row-b']]);
+      expect(res.headers.location).toMatch(/^\/profile\?success=.+#how-we-reach-you$/);
+    });
+
+    test('changes where a sign-in link goes, so a stale sign-in is asked to step up, and nothing changes', async () => {
+      fresh.delete('molly');
+      expect((await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-b' })).status).toBe(403);
+      expect(channels.setSignInChannel).not.toHaveBeenCalled();
+    });
+
+    test('without the CSRF token nothing changes', async () => {
+      expect((await prefer({ which: 'row-b' })).status).toBe(403);
+      expect(channels.setSignInChannel).not.toHaveBeenCalled();
+    });
+
+    test('a refusal tells its reason', async () => {
+      channels.setSignInChannel.mockRejectedValue(new Error('That is not one of your addresses'));
+      const res = await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-x' }).expect(302);
+      expect(decodeURIComponent(res.headers.location)).toContain('error=That is not one of your addresses');
     });
   });
 });

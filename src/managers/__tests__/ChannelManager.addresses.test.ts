@@ -235,6 +235,13 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(section.noticeConsent).toEqual({ id: 'doc', version: '1', title: 'doc' });
     });
 
+    test('names the preferred sign-in address, or null', async () => {
+      rows.push({ id: 'row-a', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: 'Email address' });
+      expect((await cm.sectionFor(person('ann'))).signInChannel).toBeNull();
+      await cm.setSignInChannel(person('ann'), 'row-a');
+      expect((await cm.sectionFor(person('ann'))).signInChannel).toBe('row-a');
+    });
+
     test('a channel that is not offered cannot be added to', async () => {
       config['ngdpbase.channels.email.enabled'] = false;
       expect((await cm.sectionFor(person('ann'))).addable).toEqual([]);

@@ -156,6 +156,33 @@ describe('the How we reach you section (#2663)', () => {
     });
   });
 
+  describe('the preferred sign-in address (D2)', () => {
+    const second = {
+      id: 'row-2', channel: 'email', label: 'Email', address: 'work@example.org', createdAt: '2026-04-01T00:00:00.000Z',
+      states: { 'signin-link': 'on', notice: 'off' }
+    };
+    const preferForm = (html: string): string => /<form[^>]*action="\/profile\/channels\/prefer"[\s\S]*?<\/form>/.exec(html)?.[0] ?? '';
+
+    test('with two addresses on for sign-in links, asks which to prefer, the current one selected', async () => {
+      const form = preferForm(await render({ channelSection: { ...section, rows: [section.rows[0], second], signInChannel: 'row-2' } }));
+      expect(form).toMatch(/method="POST"/i);
+      expect(form).toContain('name="_csrf" value="tok"');
+      expect(form).toMatch(/<option value="row-1"\s*>pat@example.org/);
+      expect(form).toMatch(/<option value="row-2" selected>work@example.org/);
+    });
+
+    test('a carried-over sign-in address is offered too; one that is off is not', async () => {
+      const off = { ...second, id: 'row-3', address: 'off@example.org', states: { 'signin-link': 'off', notice: 'on' } };
+      const form = preferForm(await render({ channelSection: { ...section, rows: [section.rows[0], carriedRow, off], signInChannel: null } }));
+      expect(form).toContain('value="row-old"');
+      expect(form).not.toContain('value="row-3"');
+    });
+
+    test('with one address on for sign-in links there is nothing to choose', async () => {
+      expect(preferForm(await render({ channelSection: { ...section, signInChannel: null } }))).toBe('');
+    });
+  });
+
   describe('what a confirmed address can do today (#2702)', () => {
     test('with an email address, the section says it can approve a password sign-in, whatever its sign-in setting', async () => {
       expect(await render()).toMatch(/data-approves-sign-ins[^>]*>[^<]*can also approve a password sign-in/);
