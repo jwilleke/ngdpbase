@@ -44,7 +44,7 @@ import {
   type SessionSecretOrigin
 } from './utils/sessionSecret.js';
 import { ensureInstanceEnvSecret, nodeInstanceEnvFs as instanceEnvFs } from './utils/instanceEnvSecret.js';
-import { secureExistingSecretFile } from './utils/secretFileMode.js';
+import { ENV_FILE_MODE, secureExistingSecretFile } from './utils/secretFileMode.js';
 import { becomeRunAsUser, runAsIdsFile } from './utils/runAsUser.js';
 import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
@@ -133,9 +133,10 @@ try {
  */
 export let sessionSecretOrigin: SessionSecretOrigin;
 try {
-  // #1560: the instance .env holds every generated secret. Owner-only, and
-  // owned by the account the server runs as — checked before anything reads it.
-  const tightened = secureExistingSecretFile(path.join(resolveInstanceDataDir(), '.env'));
+  // #1560: the instance .env holds every generated secret. Owned by the account
+  // the server runs as — checked before anything reads it. #2690: 640, so an
+  // operator in that account's group can read it; nothing for other accounts.
+  const tightened = secureExistingSecretFile(path.join(resolveInstanceDataDir(), '.env'), ENV_FILE_MODE);
   if (tightened) console.warn(tightened);
 
   const result = ensureSessionSecret(process.env, resolveInstanceDataDir(), instanceEnvFs);

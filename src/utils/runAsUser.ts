@@ -18,9 +18,9 @@
  *   cannot switch, so it must already BE PUID:PGID, or it refuses and says
  *   what to set. Except (#2693): when PUID/PGID come only from the instance
  *   `.env`, a mismatch is a warning and it starts as the user it is. That file
- *   is the service user's own (0600), so the operator restarting it often
- *   cannot correct it, and a value set only there is not a request from whoever
- *   started the server.
+ *   is the service user's own (0640, no group write), so the operator
+ *   restarting it often cannot correct it, and a value set only there is not a
+ *   request from whoever started the server.
  *
  * `SLOW_STORAGE` is never re-owned — it can be a NAS holding tens of thousands
  * of files — only checked, after the switch, for being writable.

@@ -89,7 +89,7 @@ The rule now: __`NGDPBASE_SESSION_SECRET` MUST be defined in `.env`__, and `boot
 
 - 1 Set and not a placeholder — used as-is, nothing written. A Kubernetes deployment injecting it from a Secret never touches the volume.
 - 2 Blank in the environment but present in `<FAST_STORAGE>/.env` — that line is used. This covers a launcher that passed the variable empty (compose `${VAR:-}`, `docker run -e VAR=`), which `dotenv` then refuses to override; without this step every such boot would generate again and sign everyone out.
-- 3 Otherwise a 32-byte random value is generated, appended as one line to `<FAST_STORAGE>/.env` (the file is created `0600` if new), and set in `process.env`. `app.ts` logs one `warn` line on that boot naming the file. Silent thereafter.
+- 3 Otherwise a 32-byte random value is generated, appended as one line to `<FAST_STORAGE>/.env` (the file is created `0600` if new; the next start sets it to `0640`, below), and set in `process.env`. `app.ts` logs one `warn` line on that boot naming the file. Silent thereafter.
 
 Two cases refuse to start, before the logger exists, with the reason on stderr: a __placeholder__ value (the shipped literal, `change-me-in-production`, and the example values older docs carried) — rewriting a line the operator wrote would be more invasive than telling them — and a __failed append__ (read-only volume, permissions), because the rule cannot be made true.
 
@@ -359,7 +359,7 @@ The user the server runs as is a setting, the same on bare metal, Docker and Kub
 | root (a plain `docker run`, the shipped Compose file, a pod without `runAsUser`) | Walks the whole of `FAST_STORAGE` on every start and gives each entry that isn't `PUID:PGID` to them, then switches to that group and user. An entry that can't be changed (a read-only ConfigMap file mounted inside, a filesystem that maps owners, such as NFS) is skipped and reported by path and error code, never the end of the walk, so an interrupted hand-over finishes on the next start ([#1695](https://github.com/jwilleke/ngdpbase/issues/1695)). Once everything is theirs, a start only reads owners. The LinuxServer.io pattern, done in the app |
 | `PUID:PGID` already (bare metal, Compose `user:`, Kubernetes `runAsUser`) | Starts |
 | any other non-root user | Refuses, naming both ids and what to set |
-| any other non-root user, with `PUID` and `PGID` set only in the instance `.env` (neither in the environment it was started with) | Warns, naming the file, its ids and the real ones, and starts as the user it is. That file is the service user's own (`0600`), so whoever restarts the server often cannot fix it ([#2693](https://github.com/jwilleke/ngdpbase/issues/2693)) |
+| any other non-root user, with `PUID` and `PGID` set only in the instance `.env` (neither in the environment it was started with) | Warns, naming the file, its ids and the real ones, and starts as the user it is. That file is the service user's own (`0640`: the group can read it, not write it), so whoever restarts the server often cannot fix it ([#2693](https://github.com/jwilleke/ngdpbase/issues/2693)) |
 
 After the switch, `SLOW_STORAGE` must be writable or the server refuses; it is never re-owned, since it can be a NAS holding tens of thousands of files.
 
@@ -368,7 +368,7 @@ Where to set them:
 - __Bare metal:__ the repo or instance `.env`, as your own ids (`id -u`, `id -g`; macOS typically `501` / `20`). `.env.example` ships `1000` / `1000`.
 - __Docker Compose:__ `docker/.env` (`PUID` / `PGID`, read by `docker-compose.yml`). To run directly as the user instead, add `user: "1000:1000"` with the same ids.
 - __Kubernetes:__ the env ConfigMap (`docker/k8s/configmap-env.yaml.example`), or `runAsUser` / `runAsGroup` with the same ids.
-- __NFS that maps every file to one owner__ (geohazardwatch: `977:988`): use that owner's ids, and set them in the launcher's environment, not the volume's `.env` — a root start may not be able to read a `0600` file another user owns.
+- __NFS that maps every file to one owner__ (geohazardwatch: `977:988`): use that owner's ids, and set them in the launcher's environment, not the volume's `.env` — a root start may not be able to read a `0600` file another user owns. The instance `.env` is `0640` (owner read-write, group read, nothing for others): every start sets it so, [#2690](https://github.com/jwilleke/ngdpbase/issues/2690), so an operator in the service account's group can run `./server.sh update all` with no sudo. It is the one secret file with group access, and the only one the server widens (from `0600`); group write and any access for others are removed.
 
 The image tests both ways in CI: as `977:988` with the versioning page provider and an instance `.env` holding secrets, once from root with `PUID`/`PGID` and once with `--user`, failing on any permission error; and it must refuse without `PUID`/`PGID`.
 
