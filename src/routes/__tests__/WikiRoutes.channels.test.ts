@@ -19,6 +19,7 @@ describe('/profile/channels routes (#2663)', () => {
     sendVerification: ReturnType<typeof vi.fn>;
     peekVerification: (t: string) => { channel: string; address: string; username: string } | null;
     confirmVerification: ReturnType<typeof vi.fn>;
+    confirmCarriedOver: ReturnType<typeof vi.fn>;
   };
   let app: express.Application;
 
@@ -29,7 +30,8 @@ describe('/profile/channels routes (#2663)', () => {
     channels = {
       sendVerification: vi.fn().mockResolvedValue('sent'),
       peekVerification: (t: string) => pending[t] ?? null,
-      confirmVerification: vi.fn().mockResolvedValue({ ok: true, id: 'row-1' })
+      confirmVerification: vi.fn().mockResolvedValue({ ok: true, id: 'row-1' }),
+      confirmCarriedOver: vi.fn().mockResolvedValue({ ok: true })
     };
     const managers: Record<string, unknown> = {
       ChannelManager: channels,
@@ -63,6 +65,7 @@ describe('/profile/channels routes (#2663)', () => {
     app.post('/profile/channels/address', (req, res) => { void routes.channelAddAddress(req, res); });
     app.get('/profile/channels/verify', (req, res) => { void routes.channelVerifyPage(req, res); });
     app.post('/profile/channels/verify', (req, res) => { void routes.channelVerifyConfirm(req, res); });
+    app.post('/profile/channels/confirm', (req, res) => { void routes.channelConfirmCarriedOver(req, res); });
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -145,6 +148,34 @@ describe('/profile/channels routes (#2663)', () => {
       fresh.delete('molly');
       expect((await request(app).post('/profile/channels/verify').type('form').send({ t: 'tok-molly', _csrf: TEST_CSRF_TOKEN })).status).toBe(403);
       expect(channels.confirmVerification).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('confirming a carried-over address', () => {
+    const confirm = (body: Record<string, string>, user = 'molly') =>
+      request(app).post('/profile/channels/confirm').set('x-test-user', user).type('form').send({ _csrf: TEST_CSRF_TOKEN, ...body });
+
+    test('passes the row, or the account email, and the wording shown', async () => {
+      for (const which of ['row-old', 'account']) {
+        const res = await confirm({ which, document: 'channel-signin-link-consent', version: '2' }).expect(302);
+        expect(res.headers.location).toMatch(/^\/profile\?success=.+#how-we-reach-you$/);
+      }
+      expect(channels.confirmCarriedOver.mock.calls.map(([ctx, which, seen]) => [(ctx as { username: string }).username, which, seen])).toEqual([
+        ['molly', 'row-old', [{ id: 'channel-signin-link-consent', version: '2' }]],
+        ['molly', 'account', [{ id: 'channel-signin-link-consent', version: '2' }]]
+      ]);
+    });
+
+    test('a refusal tells its reason', async () => {
+      channels.confirmCarriedOver.mockResolvedValue({ ok: false, reason: 'The wording changed while you were reading. Read it again.' });
+      const res = await confirm({ which: 'row-old', document: 'd', version: '1' }).expect(302);
+      expect(decodeURIComponent(res.headers.location)).toContain('error=The wording changed while you were reading. Read it again.');
+    });
+
+    test('a stale sign-in is asked to step up, and nothing is confirmed', async () => {
+      fresh.delete('molly');
+      expect((await confirm({ which: 'account', document: 'd', version: '1' })).status).toBe(403);
+      expect(channels.confirmCarriedOver).not.toHaveBeenCalled();
     });
   });
 });
