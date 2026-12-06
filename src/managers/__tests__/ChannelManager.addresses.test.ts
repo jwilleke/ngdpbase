@@ -385,6 +385,25 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(await cm.getSignInChannel('ann')).toBeNull();
     });
 
+    test('deleting the account removes its preference file and its pending verifications, and no one else\'s', async () => {
+      rows.push({ id: 'row-b', username: 'bob', kind: 'email', subject: 'bob@example.org', secret: '', label: '' });
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      await cm.setSignInChannel(person('bob'), 'row-b');
+      await cm.sendVerification(person('ann'), 'email', 'ann.new@example.org');
+      await cm.sendVerification(person('bob'), 'email', 'bob.new@example.org');
+      const [annToken, bobToken] = mailed.map(tokenOf);
+      await cm.removeAccount('ann');
+      expect(fs.existsSync(path.join(dir, 'ann.json'))).toBe(false);
+      expect(cm.peekVerification(annToken)).toBeNull();
+      expect((await cm.sectionFor(person('ann'))).waiting).toEqual([]);
+      expect(await cm.getSignInChannel('bob')).toBe('row-b');
+      expect(cm.peekVerification(bobToken)).not.toBeNull();
+    });
+
+    test('deleting an account with no preference file is not an error', async () => {
+      await expect(cm.removeAccount('ann')).resolves.toBeUndefined();
+    });
+
     test('the folder is in the backup as the optional part channels', () => {
       expect(cm.backupFolders()).toEqual([{ part: 'channels', folder: dir, optional: true }]);
     });
