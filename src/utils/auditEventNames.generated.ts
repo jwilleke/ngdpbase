@@ -209,6 +209,14 @@ export const AUDIT_EVENT = {
   SIGNINAPPROVAL_SENDFAIL: 'signinapproval-sendfail',
   /** Sign-in approval: another approval message was asked for too soon and not sent (#1532) */
   SIGNINAPPROVAL_THROTTLE: 'signinapproval-throttle',
+  /** A text message refused before the transport: none selected, not fully configured, or not an E.164 number (#1707) */
+  SMS_REFUSE: 'sms-refuse',
+  /** A text message was handed to the transport (#1707); the number is cut to its last two digits and the body is not recorded */
+  SMS_SEND: 'sms-send',
+  /** A text message the transport could not send, or threw on (#1707) */
+  SMS_SENDFAIL: 'sms-sendfail',
+  /** A text message not sent because the number was over its limit for the window (#1707) */
+  SMS_THROTTLE: 'sms-throttle',
   /** A user's private store copy created at its door (#1414) — with key material when sealed; never the words or a key in the record */
   STORE_CREATE: 'store-create',
   /** A takeout imported into its owner's private store; a bulk write — who, which store, pages and files written or skipped */
