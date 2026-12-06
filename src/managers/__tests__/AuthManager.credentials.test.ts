@@ -80,6 +80,14 @@ describe('AuthManager credentials (#1524)', () => {
     expect(audit).toContainEqual(expect.objectContaining({ eventType: 'user-edit', action: 'credential-add', user: 'molly', resource: 'molly' }));
   });
 
+  test('#2663: a channel address row is stored lower-cased and its audit event never names the address', async () => {
+    const am = await started();
+    const id = await am.addChannelAddress(subject('molly'), 'molly', 'email', ' Molly.Private@Example.org ');
+    expect(am.channelAddress(id!)).toEqual(expect.objectContaining({ username: 'molly', kind: 'email', subject: 'molly.private@example.org' }));
+    expect(audit).toContainEqual(expect.objectContaining({ action: 'credential-add', resource: 'molly' }));
+    expect(JSON.stringify(audit).toLowerCase()).not.toContain('molly.private');
+  });
+
   test('#1738: a stale sign-in still lists its own passkeys; changing them needs a fresh one', async () => {
     const fresh = await started();
     await fresh.addCredential(subject('molly'), 'molly', PASSKEY);
