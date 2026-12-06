@@ -4,7 +4,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { becomeRunAsUser } from '../runAsUser';
+import { becomeRunAsUser, runAsIdsFile } from '../runAsUser';
 
 /** A process stand-in: starts as `uid:gid`, records the switch. */
 function ids(uid: number, gid: number) {
@@ -145,6 +145,51 @@ describe('#1693 started as non-root: must already be PUID/PGID', () => {
   test('different ids refuse, naming both and what to set', () => {
     expect(() => becomeRunAsUser({ PUID: '1000', PGID: '1000' }, dir, undefined, ids(977, 988)))
       .toThrow(/running as 977:988, but PUID\/PGID say 1000:1000.*PUID=977 and PGID=988/);
+  });
+});
+
+describe('#2693 PUID/PGID only from the instance .env: a mismatch warns, it does not refuse', () => {
+  test('different ids from the file start as the real user, and the note names the file and the real ids', () => {
+    const envFile = path.join(dir, '.env');
+    const p = ids(480, 501);
+    const r = becomeRunAsUser({ PUID: '501', PGID: '20' }, dir, undefined, p, envFile);
+    expect(r).toMatchObject({ uid: 480, gid: 501 });
+    expect(p.calls).toEqual([]);
+    expect(r?.notes.join('\n')).toMatch(new RegExp(`${envFile.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*501:20.*running as 480:501`));
+  });
+
+  test('SLOW_STORAGE is checked as the real user', () => {
+    vi.spyOn(fs, 'accessSync').mockImplementation(() => { throw new Error('EACCES'); });
+    expect(() => becomeRunAsUser({ PUID: '501', PGID: '20' }, dir, dir, ids(480, 501), path.join(dir, '.env')))
+      .toThrow(/not writable as 480:501/);
+    vi.restoreAllMocks();
+  });
+
+  test('missing or root ids from the file still refuse', () => {
+    expect(() => becomeRunAsUser({ PUID: '0', PGID: '20' }, dir, undefined, ids(480, 501), path.join(dir, '.env'))).toThrow(/PUID=0 is root/);
+  });
+});
+
+describe('#2693 runAsIdsFile: is the instance .env the only source of PUID/PGID?', () => {
+  test('neither is in the process environment and the file sets both: the file', () => {
+    const envFile = path.join(dir, '.env');
+    fs.writeFileSync(envFile, 'PUID=501\nPGID=20\n');
+    expect(runAsIdsFile(new Set(['PATH']), envFile)).toBe(envFile);
+  });
+
+  test.each([
+    [['PUID'], 'PUID=501\nPGID=20\n'],
+    [['PGID'], 'PUID=501\nPGID=20\n'],
+    [[], 'PUID=501\n'],
+    [[], 'X=1\n']
+  ])('process environment %j, file %j: not only the file', (ambient, contents) => {
+    const envFile = path.join(dir, '.env');
+    fs.writeFileSync(envFile, contents);
+    expect(runAsIdsFile(new Set(ambient), envFile)).toBeUndefined();
+  });
+
+  test('a missing file: not the file', () => {
+    expect(runAsIdsFile(new Set(), path.join(dir, 'missing.env'))).toBeUndefined();
   });
 });
 
