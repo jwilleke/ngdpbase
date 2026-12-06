@@ -223,16 +223,19 @@ class ChannelManager extends BaseManager {
     const username = ctx.username;
     // Where a sign-in link may go is the person's own choice, as the preference is.
     if (delegated(ctx)) {
+      logger.warn(`[ChannelManager] verification for ${username} on ${channelId} refused: not the person themselves`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: channelId, why: 'delegated' });
       return 'refused';
     }
     const channel = this.get(channelId);
     const address = typeof rawAddress === 'string' ? rawAddress.trim().toLowerCase() : '';
     if (!channel || channel.addressKind !== 'email' || !channel.credentialKind || !EMAIL_PATTERN.test(address)) {
+      logger.info(`[ChannelManager] verification for ${username} on ${channelId} refused: not an address that channel takes`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: channelId, why: 'invalid' });
       return 'invalid';
     }
     if (!channel.state().offered) {
+      logger.info(`[ChannelManager] verification for ${username} on ${channelId} refused: the channel is not offered`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: channelId, why: 'unavailable' });
       return 'unavailable';
     }
@@ -278,6 +281,7 @@ class ChannelManager extends BaseManager {
     this.pending.delete(token);
     const channel = p ? this.get(p.channel) : null;
     if (!p || Date.now() > p.expiresAt || p.username !== ctx.username || !channel?.credentialKind || delegated(ctx)) {
+      logger.warn(`[ChannelManager] ${ctx.username} presented a verification link that is unknown, expired, used or not theirs`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: p?.channel ?? null, why: delegated(ctx) ? 'delegated' : 'bad-token' });
       return { ok: false, reason: 'This link has expired or was already used. Ask for another.' };
     }
@@ -503,6 +507,7 @@ class ChannelManager extends BaseManager {
   /** Set (or clear, with null) the person's own preferred sign-in address. */
   async setSignInChannel(ctx: ActorContext, addressId: string | null, username: string = ctx.username): Promise<void> {
     if (ctx.username !== username || delegated(ctx) || (ctx as { isAuthenticated?: boolean }).isAuthenticated === false) {
+      logger.warn(`[ChannelManager] ${ctx.username} was refused setting the sign-in channel of ${username}`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-preference' });
       throw new Error('Only the person chooses their own sign-in channel');
     }
