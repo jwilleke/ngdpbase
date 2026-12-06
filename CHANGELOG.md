@@ -13,6 +13,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.51.0] - 2026-12-06
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#1707, #2683 (part of #1549)__: a text-message channel. One `SmsChannel.send` door refuses a send when no transport is configured, limits sends per number and audits every outcome with the number cut to two digits. Nothing sends until an operator sets `ngdpbase.sms.transport`; see `docs/admin/SMS-Channel.md`.
+- __#1547, #2685__: a Twilio Messaging transport (`twilio`) for the text-message channel. Off until `ngdpbase.sms.transport` is `twilio` and the account SID, auth token and a sending number or Messaging Service are set. The auth token is a secret setting; use a `$TWILIO_AUTH_TOKEN` reference.
+- __#1548, #2684__: an Android gateway transport (`android-gateway`) that sends through a phone running SMS Gateway for Android. Off until `ngdpbase.sms.transport` is `android-gateway` and its three settings are filled; the username and password are secret settings.
+- __#2568, #2681__: the `CalendarAgenda` plugin (calendar add-on). `[{CalendarAgenda calendarId='a,b' days='7' max='5'}]` lists the next days' events from the named calendars, each with its source, "See all" and links to the calendars, and "Add an event" only for holders of that calendar's manage permission. A calendar the viewer cannot read adds nothing.
+- __#2574__: the Insert plugin takes `show='signedout'`, which shows the inserted page only to a viewer who is not signed in.
+- __#1533, #2644__: design for channel preferences and consent, in `docs/planning/channel-preferences-design.md`. No code.
+- __#2599, #2600__: a design page for running every site as one service user shared by several operators on a direct install, linked from the direct-install section.
+
+### Changed
+
+- __#2669__: on `/profile`, contact details are separate cards (Name and email, Phones, Emergency contact, Home address, Mailing address, More about you), each closed with a summary of what is set. A refused value now keeps everything typed in the form and marks the box, where it used to throw the form away.
+- __#2661, #2666__: the outbound-request guard refuses IPv4-compatible and translated IPv6 addresses and five more special ranges, by default and even with `allowedRanges` open to everything. An operator `denied-ranges` entry also matches an address as written. Public NAT64 and 6to4 addresses stay allowed.
+
+### Fixed
+
+- __#2657, #2671__: `js-yaml` is declared as a runtime dependency, so `Publish types package` builds again. It failed on the v5.49.0 and v5.50.0 tags with `pageFrontmatter.js needs js-yaml at run time`. The installed tree is unchanged.
+- __#2648, #2678__: `./server.sh` reads `data/.env` only when the user can read it and prints one warning naming the file and the user otherwise, where it printed `Permission denied`.
+- __#2642, #2673__: a link written as `[store/Title]` (for example `[default/2026-12-02 Journal]`) counts as a reference to that page, so the page lists the pages that link to it.
+
 ## [5.50.0] - 2026-12-04
 
 ### Planned
