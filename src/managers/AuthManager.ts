@@ -4600,7 +4600,6 @@ class AuthManager extends BaseManager {
     return live;
   }
 
-  /** Withdraw the "remember this browser" consent bound to `deviceId`; a failure is logged, the browser stays removed. */
   private async withdrawChannelConsents(ctx: unknown, username: string, rowId: string): Promise<void> {
     const consent = this.engine.getManager<{ withdraw(u: string, scope: string, subject: string, c: unknown, why: string): Promise<unknown> }>('ConsentManager');
     for (const scope of CHANNEL_CONSENT_SCOPES) {
@@ -4612,6 +4611,7 @@ class AuthManager extends BaseManager {
     }
   }
 
+  /** Withdraw the "remember this browser" consent bound to `deviceId`; a failure is logged, the browser stays removed. */
   private async withdrawRememberConsent(ctx: unknown, username: string, deviceId: string, why: string): Promise<void> {
     const consent = this.engine.getManager<{ withdraw(u: string, scope: string, subject: string, c: unknown, why: string): Promise<unknown> }>('ConsentManager');
     try {
