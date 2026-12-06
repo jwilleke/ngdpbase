@@ -122,6 +122,22 @@ describe('ChannelManager migration (#2663)', () => {
       expect(second.cutover()).toBe(at);
       expect(audited.filter((e) => e.eventType === 'channel-migrate')).toHaveLength(0);
     });
+
+    test('an account named cutover cannot overwrite the marker with a preference, so the next start keeps it', async () => {
+      const first = await build();
+      const at = first.cutover();
+      for (const name of ['cutover', 'Cutover']) {
+        users[name] = { username: name, createdAt: '2026-11-01T00:00:00.000Z' };
+        const id = `row-${name}`;
+        rows.push({ id, username: name, kind: 'email', subject: `${name.toLowerCase()}x@example.org`, secret: '', label: 'Email address', createdAt: BEFORE });
+        await first.setSignInChannel(person(name), id).catch(() => undefined);
+      }
+      expect((JSON.parse(fs.readFileSync(path.join(dir, 'cutover.json'), 'utf8')) as { at: string }).at).toBe(at);
+      expect(fs.readdirSync(dir).filter((f) => /^cutover\.json$/i.test(f))).toEqual(['cutover.json']);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.parse(at as string) + 60_000);
+      expect((await build()).cutover()).toBe(at);
+    });
   });
 
   describe('carried over', () => {
