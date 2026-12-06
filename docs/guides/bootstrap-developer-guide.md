@@ -359,6 +359,7 @@ The user the server runs as is a setting, the same on bare metal, Docker and Kub
 | root (a plain `docker run`, the shipped Compose file, a pod without `runAsUser`) | Walks the whole of `FAST_STORAGE` on every start and gives each entry that isn't `PUID:PGID` to them, then switches to that group and user. An entry that can't be changed (a read-only ConfigMap file mounted inside, a filesystem that maps owners, such as NFS) is skipped and reported by path and error code, never the end of the walk, so an interrupted hand-over finishes on the next start ([#1695](https://github.com/jwilleke/ngdpbase/issues/1695)). Once everything is theirs, a start only reads owners. The LinuxServer.io pattern, done in the app |
 | `PUID:PGID` already (bare metal, Compose `user:`, Kubernetes `runAsUser`) | Starts |
 | any other non-root user | Refuses, naming both ids and what to set |
+| any other non-root user, with `PUID` and `PGID` set only in the instance `.env` (neither in the environment it was started with) | Warns, naming the file, its ids and the real ones, and starts as the user it is. That file is the service user's own (`0600`), so whoever restarts the server often cannot fix it ([#2693](https://github.com/jwilleke/ngdpbase/issues/2693)) |
 
 After the switch, `SLOW_STORAGE` must be writable or the server refuses; it is never re-owned, since it can be a NAS holding tens of thousands of files.
 

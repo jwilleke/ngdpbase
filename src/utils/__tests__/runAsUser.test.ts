@@ -165,6 +165,14 @@ describe('#2693 PUID/PGID only from the instance .env: a mismatch warns, it does
     vi.restoreAllMocks();
   });
 
+  test('ids also set in the process environment still refuse, even when the file has them too', () => {
+    const envFile = path.join(dir, '.env');
+    fs.writeFileSync(envFile, 'PUID=501\nPGID=20\n');
+    const idsFile = runAsIdsFile(new Set(['PATH', 'PUID', 'PGID']), envFile);
+    expect(() => becomeRunAsUser({ PUID: '501', PGID: '20' }, dir, undefined, ids(480, 501), idsFile))
+      .toThrow(/Refusing to start: running as 480:501, but PUID\/PGID say 501:20/);
+  });
+
   test('missing or root ids from the file still refuse', () => {
     expect(() => becomeRunAsUser({ PUID: '0', PGID: '20' }, dir, undefined, ids(480, 501), path.join(dir, '.env'))).toThrow(/PUID=0 is root/);
   });

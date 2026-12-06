@@ -16,7 +16,11 @@
  *   LinuxServer.io pattern, done in the app so it is the same everywhere.
  * - Already non-root (Compose `user:`, Kubernetes `runAsUser`, bare metal): it
  *   cannot switch, so it must already BE PUID:PGID, or it refuses and says
- *   what to set.
+ *   what to set. Except (#2693): when PUID/PGID come only from the instance
+ *   `.env`, a mismatch is a warning and it starts as the user it is. That file
+ *   is the service user's own (0600), so the operator restarting it often
+ *   cannot correct it, and a value set only there is not a request from whoever
+ *   started the server.
  *
  * `SLOW_STORAGE` is never re-owned — it can be a NAS holding tens of thousands
  * of files — only checked, after the switch, for being writable.
@@ -25,6 +29,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import dotenv from 'dotenv';
 import { REQUIRED_SETTINGS_HELP } from './requiredSettings.js';
 
 /** What the run-as step needs from the process; the real one in production, a stand-in in tests. */
@@ -59,6 +64,22 @@ function idFrom(env: NodeJS.ProcessEnv, name: 'PUID' | 'PGID'): number {
     throw new Error(`Refusing to start: ${name}=0 is root, and ngdpbase never runs as root. ${HOW_TO_SET}`);
   }
   return id;
+}
+
+/**
+ * `envFile` when it is the only source of PUID and PGID (#2693): neither was
+ * in the process environment before the `.env` files were loaded, and the file
+ * sets both. Otherwise undefined: a value the launcher set is a request.
+ */
+export function runAsIdsFile(ambientNames: ReadonlySet<string>, envFile: string): string | undefined {
+  if (ambientNames.has('PUID') || ambientNames.has('PGID')) return undefined;
+  let parsed: Record<string, string>;
+  try {
+    parsed = dotenv.parse(fs.readFileSync(envFile));
+  } catch {
+    return undefined;
+  }
+  return parsed.PUID !== undefined && parsed.PGID !== undefined ? envFile : undefined;
 }
 
 /** What one walk of the data folder did (#1695). */
@@ -115,18 +136,22 @@ const FAILED_SHOWN = 5;
  * @param dataDir   - the instance data folder (FAST_STORAGE), re-owned when started as root
  * @param slowDir   - SLOW_STORAGE, checked for writability after the switch when it exists
  * @param ids       - the process's id calls (defaults to the real process)
+ * @param idsFile   - the `.env` PUID/PGID came from alone (`runAsIdsFile`); a
+ *   non-root process that is not PUID:PGID then warns and runs as itself (#2693)
  * @throws when PUID/PGID are missing or invalid, when a non-root process is not
- *   PUID:PGID, or when SLOW_STORAGE is not writable as that user
+ *   PUID:PGID and they were not from `idsFile`, or when SLOW_STORAGE is not
+ *   writable as the user it runs as
  */
 export function becomeRunAsUser(
   env: NodeJS.ProcessEnv,
   dataDir: string,
   slowDir: string | undefined,
-  ids: ProcessIds | null = typeof process.getuid === 'function' ? (process as unknown as ProcessIds) : null
+  ids: ProcessIds | null = typeof process.getuid === 'function' ? (process as unknown as ProcessIds) : null,
+  idsFile?: string
 ): RunAsResult | null {
   if (!ids) return null; // no user ids on this platform
-  const uid = idFrom(env, 'PUID');
-  const gid = idFrom(env, 'PGID');
+  let uid = idFrom(env, 'PUID');
+  let gid = idFrom(env, 'PGID');
   const notes: string[] = [];
 
   if (ids.getuid() === 0) {
@@ -150,6 +175,11 @@ export function becomeRunAsUser(
     ids.setgid(gid);
     ids.setuid(uid);
     notes.push(`👤 Running as ${uid}:${gid} (PUID/PGID), switched from root (#1693)`);
+  } else if ((ids.getuid() !== uid || ids.getgid() !== gid) && idsFile) {
+    notes.push(`⚠️  ${idsFile} says PUID=${uid} PGID=${gid} (${uid}:${gid}), but the server is running as ${ids.getuid()}:${ids.getgid()}; ` +
+      `continuing as ${ids.getuid()}:${ids.getgid()}. Set PUID=${ids.getuid()} and PGID=${ids.getgid()} in that file (#2693)`);
+    uid = ids.getuid();
+    gid = ids.getgid();
   } else if (ids.getuid() !== uid || ids.getgid() !== gid) {
     throw new Error(
       `Refusing to start: running as ${ids.getuid()}:${ids.getgid()}, but PUID/PGID say ${uid}:${gid}. ` +
