@@ -43,7 +43,8 @@ describe('ChannelManager addresses (#2663)', () => {
           rows.push(row);
           return Promise.resolve(row.id);
         },
-        channelAddress: (id: string) => rows.find((r) => r.id === id) ?? null
+        channelAddress: (id: string) => rows.find((r) => r.id === id) ?? null,
+        listCredentials: (_ctx: unknown, username: string) => Promise.resolve(rows.filter((r) => r.username === username).map(({ secret: _s, ...v }) => ({ ...v, createdAt: '2026-03-01T00:00:00.000Z' })))
       },
       ConsentManager: consent,
       AuditManager: {
@@ -152,6 +153,18 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(JSON.stringify(audited)).not.toContain('bob');
     });
 
+    test('a token, share link or proxy cannot add an address: nothing is sent and nothing is confirmed', async () => {
+      for (const via of [{ viaToken: { id: 't' } }, { viaShare: { id: 's' } }, { viaProxy: { owner: 'ann', proxy: 'bob' } }]) {
+        expect(await cm.sendVerification({ ...(person('ann') as object), ...via } as never, 'email', 'ann@example.org')).toBe('refused');
+      }
+      expect(mailed).toHaveLength(0);
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      const proxied = { ...(person('ann') as object), viaProxy: { owner: 'ann', proxy: 'bob' } } as never;
+      expect((await cm.confirmVerification(proxied, tokenOf(mailed[0]))).ok).toBe(false);
+      expect(rows).toHaveLength(0);
+      expect(audited.filter((e) => e.eventType === 'channel-refuse')).toHaveLength(4);
+    });
+
     test('a malformed address or an address-less channel is refused, and nothing is sent', async () => {
       expect(await cm.sendVerification(person('ann'), 'email', 'not-an-address')).toBe('invalid');
       expect(await cm.sendVerification(person('ann'), 'in-app', 'ann@example.org')).toBe('invalid');
@@ -182,6 +195,29 @@ describe('ChannelManager addresses (#2663)', () => {
       consent.pendingFor = () => Promise.resolve([]);
       consent.documents = () => Promise.resolve([]);
       expect(await cm.stateOf('ann', { id: 'row-1' }, 'notice')).toBe('off');
+    });
+  });
+
+  describe('the section', () => {
+    test('in-app first, each address row of the person with its state per purpose, what is waiting, and what can be added', async () => {
+      rows.push({ id: 'row-a', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: 'Email address' });
+      rows.push({ id: 'row-b', username: 'bob', kind: 'email', subject: 'bob@example.org', secret: '', label: 'Email address' });
+      rows.push({ id: 'row-p', username: 'ann', kind: 'passkey', subject: 'cred', secret: 'x', label: 'Phone' });
+      await cm.sendVerification(person('ann'), 'email', 'new@example.org');
+      const section = await cm.sectionFor(person('ann'));
+      expect(section.inApp).toBe(true);
+      expect(section.addable).toEqual([{ id: 'email', label: 'Email' }]);
+      expect(section.rows).toEqual([{
+        id: 'row-a', channel: 'email', label: 'Email', address: 'ann@example.org', createdAt: '2026-03-01T00:00:00.000Z',
+        states: { 'signin-link': 'off', notice: 'off' }
+      }]);
+      expect(section.waiting).toEqual([{ channel: 'email', label: 'Email', address: 'new@example.org' }]);
+      expect(JSON.stringify(section)).not.toMatch(/t=|token/);
+    });
+
+    test('a channel that is not offered cannot be added to', async () => {
+      config['ngdpbase.channels.email.enabled'] = false;
+      expect((await cm.sectionFor(person('ann'))).addable).toEqual([]);
     });
   });
 
