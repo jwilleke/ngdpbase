@@ -98,6 +98,7 @@ interface ConsentReader {
   documents?(scope: ConsentScope): Promise<Array<{ id: string; version: string; title?: string }>>;
   pendingFor?(username: string, scope: ConsentScope, subject?: string): Promise<unknown[]>;
   hasRecordAbout?(username: string, scope: ConsentScope, subject: string): Promise<boolean>;
+  standsAbout?(username: string, scope: ConsentScope, subject: string): Promise<boolean>;
   accept?(ctx: ActorContext, scope: ConsentScope, seen: ConsentSeen[], how: string, subject?: string): Promise<unknown[]>;
   withdrawOwn?(ctx: ActorContext, scope: ConsentScope, subject: string, how: string): Promise<unknown[]>;
 }
@@ -315,7 +316,8 @@ class ChannelManager extends BaseManager {
   /**
    * `waiting` for an address typed and not yet confirmed; for a row, `on`
    * with a standing consent at the current wording; for sign-in links,
-   * `on-carried-over` for an `email` row from before the cutover, and for the
+   * `on-carried-over` for a row accepted under earlier wording and not
+   * withdrawn, for an `email` row from before the cutover, and for the
    * account's own email while it signs in by email link; else `off`. A
    * carried-over reading never expires (Open question 2).
    */
@@ -333,9 +335,15 @@ class ChannelManager extends BaseManager {
     if (await this.consented(username, row.id, purpose)) return 'on';
     if (purpose !== 'signin-link') return 'off';
     const found = this.addressStore()?.channelAddress(row.id) ?? null;
-    if (!found || found.username !== username || found.kind !== 'email' || !this.beforeCutover(found.createdAt)) return 'off';
+    if (!found || found.username !== username) return 'off';
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    // Accepted under earlier wording and not withdrawn: still on, carried over, until the
+    // person accepts the new wording or turns it off, so a new version never silently
+    // takes away a way in.
+    if (await consent?.standsAbout?.(username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id)) return 'on-carried-over';
+    if (found.kind !== 'email' || !this.beforeCutover(found.createdAt)) return 'off';
     // Carried over only while the person has never answered for it: once confirmed or turned off, the record decides.
-    const answered = await this.engine.getManager<ConsentReader>('ConsentManager')?.hasRecordAbout?.(username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id);
+    const answered = await consent?.hasRecordAbout?.(username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id);
     return answered ? 'off' : 'on-carried-over';
   }
 

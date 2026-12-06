@@ -3,15 +3,16 @@
     (ChannelManager.sectionFor; null when it could not be read), csrfToken. %>
 <% const cs = channelSection; %>
 <% const stateLabel = { on: 'On', off: 'Off', waiting: 'Waiting', 'on-carried-over': 'On, carried over' }; %>
-<%# A carried-over sign-in address (R20, D4) is on until the person confirms it; Confirm records their consent
-    to the wording shown. `which` is the row id, or `account` for the account email. %>
+<%# A carried-over sign-in address (R20, D4), or one accepted under earlier wording, is on until the person
+    confirms it; Confirm records their consent to the wording shown. `which` is the row id, or `account` for
+    the account email. %>
 <% function confirmCarried(which) { if (!cs.signInConsent) return; %>
     <form method="POST" action="/profile/channels/confirm" class="mt-1">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <input type="hidden" name="which" value="<%= which %>">
         <input type="hidden" name="document" value="<%= cs.signInConsent.id %>">
         <input type="hidden" name="version" value="<%= cs.signInConsent.version %>">
-        <p class="small text-muted mb-1">This address could get sign-in links before this setting existed. Confirm to keep that, under <a href="/view/<%= encodeURIComponent(cs.signInConsent.id) %>" target="_blank" rel="noopener"><%= cs.signInConsent.title %></a> (version <%= cs.signInConsent.version %>).</p>
+        <p class="small text-muted mb-1">This address gets sign-in links without your agreement to the current wording. Confirm to keep that, under <a href="/view/<%= encodeURIComponent(cs.signInConsent.id) %>" target="_blank" rel="noopener"><%= cs.signInConsent.title %></a> (version <%= cs.signInConsent.version %>).</p>
         <button type="submit" class="btn btn-sm btn-outline-primary">Confirm</button>
     </form>
 <% } %>

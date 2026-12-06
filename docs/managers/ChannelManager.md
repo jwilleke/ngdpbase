@@ -36,7 +36,7 @@ A new row is `off` for every purpose.
 | --- | --- |
 | `waiting` | an address was typed and its link is not confirmed yet (no row) |
 | `on` | a standing consent for the purpose at the current wording; needs a usable consent folder and the wording page |
-| `on-carried-over` | sign-in links only: an `email` row written before the cutover, or the account email (below), with no record yet |
+| `on-carried-over` | sign-in links only: a row accepted under earlier wording and not withdrawn (below), an `email` row written before the cutover with no record yet, or the account email (below) |
 | `off` | anything else |
 
 `setConsent(ctx, rowId, purpose, on, seen)` is the person turning a purpose on or off for one of their own rows. On calls `ConsentManager.accept` with the wording shown (`how: profile`). Off calls `withdrawOwn`. Turning sign-in links off:
@@ -53,6 +53,7 @@ Nobody who signs in by email today loses that when this ships (R20, D4; Open que
 
 - __The cutover.__ At the first start, `channels/cutover.json` (owner-only) records the instant, and a `channel-migrate` audit event records it with the count of address rows. Later starts read it and write nothing. A restore without the `channels` part has no marker and runs again. With no folder to keep it in, the cutover is the current start, so no existing address stops counting.
 - __Enrolled rows.__ An `email` row written before the cutover reads `on-carried-over` for sign-in links, with its enrolment date, while the person has no record about it in `channel-signin-link` (`ConsentManager.hasRecordAbout`). It never expires. Once they confirm it or turn it off, the record decides, so one turned off stays off. Notices are never carried over.
+- __A new wording.__ Raising the sign-in wording page's `version:` does not turn off a row the person had on: one accepted at an earlier version and not withdrawn (`ConsentManager.standsAbout`) reads `on-carried-over`, keeps counting as a way in and is offered a Confirm of the new wording, until they confirm it or turn it off. Otherwise a new version would silently take away a person's only email way in. Notices are asked again: they read `off` until accepted at the new version.
 - __The account email.__ For an account that can sign in by email link now (`AuthManager.accountEmailLink`: the `magic-link` provider registered, the account allowed it, an email set), the account's own email reads `on-carried-over` for sign-in links while no row holds it.
 - __Confirm.__ `confirmCarriedOver(ctx, which, seen)` records a real `channel-signin-link` consent, `how: carried-over-confirm`. `which` is the row id, or `account` for the account email, whose row it writes first; if the consent then cannot be recorded, `AuthManager.undoChannelAddress` takes that row back, so the account email still reads carried over. Wording seen at another version, or a delegated caller, confirms nothing. Nothing is written for anyone who does not press it: a carried-over consent is derived, never recorded on a person's behalf.
 
