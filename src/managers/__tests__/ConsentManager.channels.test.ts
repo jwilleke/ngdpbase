@@ -195,6 +195,19 @@ describe('ConsentManager channel scopes (#2662)', () => {
     });
   });
 
+  test('hasRecordAbout: any acceptance or withdrawal about the row, in that scope only (#2663)', async () => {
+    const [scope] = SCOPES;
+    const seen = (await cm.documents(scope)).map((d) => ({ id: d.id, version: d.version }));
+    expect(await cm.hasRecordAbout('ann', scope, ROW)).toBe(false);
+    await cm.accept(person('ann'), scope, seen, 'profile', ROW);
+    expect(await cm.hasRecordAbout('ann', scope, ROW)).toBe(true);
+    await cm.withdrawOwn(person('ann'), scope, ROW, 'profile');
+    expect(await cm.hasRecordAbout('ann', scope, ROW)).toBe(true);
+    expect(await cm.hasRecordAbout('ann', scope, 'another-row')).toBe(false);
+    expect(await cm.hasRecordAbout('ann', SCOPES[1], ROW)).toBe(false);
+    expect(await cm.hasRecordAbout('bob', scope, ROW)).toBe(false);
+  });
+
   test('withdrawOwn is for the channel scopes only: core\'s terms and the subject-bound words are refused', async () => {
     await expect(cm.withdrawOwn(person('ann'), 'core', ROW, 'profile')).rejects.toBeInstanceOf(ConsentRefusedError);
     await expect(cm.withdrawOwn(person('ann'), 'recovery-words', ROW, 'profile')).rejects.toBeInstanceOf(ConsentRefusedError);

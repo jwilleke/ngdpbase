@@ -176,6 +176,14 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(audited.filter((e) => e.eventType === 'channel-refuse')).toHaveLength(4);
     });
 
+    test.each([
+      '"1"<victim@example.org>', 'x<victim@example.org>', 'g:victim@example.org;', 'victim@example.org, other@example.org',
+      '(c)victim@example.org', 'victim@[192.0.2.1].org'
+    ])('an address that is not one plain mailbox (%s) is refused, and nothing is sent', async (raw) => {
+      expect(await cm.sendVerification(person('ann'), 'email', raw)).toBe('invalid');
+      expect(mailed).toHaveLength(0);
+    });
+
     test('a malformed address or an address-less channel is refused, and nothing is sent', async () => {
       expect(await cm.sendVerification(person('ann'), 'email', 'not-an-address')).toBe('invalid');
       expect(await cm.sendVerification(person('ann'), 'in-app', 'ann@example.org')).toBe('invalid');
@@ -333,6 +341,10 @@ describe('ChannelManager addresses (#2663)', () => {
   });
 
   describe('preference file', () => {
+    beforeEach(() => {
+      rows.push({ id: 'row-1', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: '' });
+    });
+
     test('round-trips, bound to the account, owner-only', async () => {
       expect(await cm.getSignInChannel('ann')).toBeNull();
       await cm.setSignInChannel(person('ann'), 'row-1');
@@ -355,6 +367,15 @@ describe('ChannelManager addresses (#2663)', () => {
 
     test('only the person sets their own preference', async () => {
       await expect(cm.setSignInChannel(person('bob'), 'row-1', 'ann')).rejects.toThrow();
+    });
+
+    test('the preference names only one of the person\'s own address rows', async () => {
+      rows.push({ id: 'row-b', username: 'bob', kind: 'email', subject: 'bob@example.org', secret: '', label: '' });
+      await expect(cm.setSignInChannel(person('ann'), 'row-b')).rejects.toThrow();
+      await expect(cm.setSignInChannel(person('ann'), 'no-such-row')).rejects.toThrow();
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+      await cm.setSignInChannel(person('ann'), null);
+      expect(await cm.getSignInChannel('ann')).toBeNull();
     });
 
     test('the folder is in the backup as the optional part channels', () => {

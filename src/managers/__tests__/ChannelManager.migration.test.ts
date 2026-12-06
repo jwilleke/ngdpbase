@@ -29,6 +29,8 @@ describe('ChannelManager migration (#2663)', () => {
   let emailLink: Set<string>;
   let accepted: Array<{ scope: string; seen: unknown; how: string; subject?: string; by: string }>;
   let standing: Set<string>;
+  /** Any record, an acceptance or a withdrawal, about a scope and row. */
+  let recorded: Set<string>;
   let withdrawals: Array<{ scope: string; subject: string; how: string; by: string }>;
 
   const build = async (): Promise<ChannelManager> => {
@@ -57,6 +59,7 @@ describe('ChannelManager migration (#2663)', () => {
         keepsRecords: () => true,
         documents: () => Promise.resolve([{ id: 'channel-signin-link-consent', version: '1', title: 'Sign-in links' }]),
         pendingFor: (_u: string, scope: string, subject?: string) => Promise.resolve(subject && standing.has(`${scope}|${subject}`) ? [] : [{ id: 'channel-signin-link-consent', version: '1' }]),
+        hasRecordAbout: (_u: string, scope: string, subject: string) => Promise.resolve(recorded.has(`${scope}|${subject}`)),
         withdrawOwn: (ctx: { username: string }, scope: string, subject: string, how: string) => {
           withdrawals.push({ scope, subject, how, by: ctx.username });
           standing.delete(`${scope}|${subject}`);
@@ -64,7 +67,7 @@ describe('ChannelManager migration (#2663)', () => {
         },
         accept: (ctx: { username: string }, scope: string, seen: unknown, how: string, subject?: string) => {
           accepted.push({ scope, seen, how, subject, by: ctx.username });
-          if (subject) standing.add(`${scope}|${subject}`);
+          if (subject) { standing.add(`${scope}|${subject}`); recorded.add(`${scope}|${subject}`); }
           return Promise.resolve([{}]);
         }
       },
@@ -89,6 +92,7 @@ describe('ChannelManager migration (#2663)', () => {
     emailLink = new Set(['lin']);
     accepted = [];
     standing = new Set();
+    recorded = new Set();
     withdrawals = [];
   });
 
@@ -160,6 +164,13 @@ describe('ChannelManager migration (#2663)', () => {
       expect(await cm.setConsent(person('ann'), 'row-old', 'signin-link', false, [])).toEqual({ ok: true });
       expect(accepted).toEqual([{ scope: 'channel-signin-link', seen: SEEN, how: 'carried-over-confirm', subject: 'row-old', by: 'ann' }]);
       expect(withdrawals).toEqual([{ scope: 'channel-signin-link', subject: 'row-old', how: 'profile', by: 'ann' }]);
+    });
+
+    test('once turned off it reads off, not carried over again, and is not offered a Confirm', async () => {
+      const cm = await build();
+      await cm.setConsent(person('ann'), 'row-old', 'signin-link', false, []);
+      expect(await cm.stateOf('ann', { id: 'row-old' }, 'signin-link')).toBe('off');
+      expect((await cm.confirmCarriedOver(person('ann'), 'row-old', SEEN)).ok).toBe(false);
     });
 
     test('a row that is not carried over, or is another account\'s, cannot be confirmed this way', async () => {
