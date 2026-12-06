@@ -233,6 +233,7 @@ beforeEach(() => {
     '  cat "$PM2_JLIST_FILE"',
     '  exit 0',
     'fi',
+    'case "$cmd" in start|stop|delete|restart) echo "$cmd TMPDIR=$TMPDIR" >> "$(dirname "$0")/pm2-calls.log" ;; esac',
     'case "$cmd" in',
     '  show) if [ -f "$(dirname "$0")/pm2-show.txt" ]; then cat "$(dirname "$0")/pm2-show.txt"; else printf "%s\\n" "status online"; fi ;;',
     '  pid) printf "%s\\n" "$STUB_PID" ;;',
@@ -506,6 +507,63 @@ describe('./server.sh update all', () => {
     expect(result.out).toContain('result: failed');
     expect(git(bad, 'status', '--porcelain')).toBe('');
   }, 60000);
+
+  describe('#2690 service-account layout', () => {
+    function pm2Calls(): string[] {
+      const file = path.join(stubBin, 'pm2-calls.log');
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+    }
+
+    it('refuses before stopping anything when a data/.env is unreadable or .husky/_ is not writable', () => {
+      const unreadable = cloneFrom(primary(), 'envsite');
+      const locked = cloneFrom(primary(), 'huskysite');
+      publish(primary(), '1.1.0');
+      fs.mkdirSync(path.join(unreadable, 'data'), { recursive: true });
+      fs.writeFileSync(path.join(unreadable, 'data', '.env'), `PORT=3921\nSECRET=${SECRET}\n`);
+      fs.mkdirSync(path.join(locked, '.husky', '_'), { recursive: true });
+      writeJlist([
+        { name: 'envsite', cwd: unreadable },
+        { name: 'huskysite', cwd: locked }
+      ]);
+      try {
+        fs.chmodSync(path.join(unreadable, 'data', '.env'), 0o000);
+        fs.chmodSync(path.join(locked, '.husky', '_'), 0o555);
+        for (const args of [['update', 'all'], ['update', 'all', '--dry-run']]) {
+          const result = run(args);
+          expect(result.status, result.out).not.toBe(0);
+          expect(result.out).toContain(path.join(fs.realpathSync(unreadable), 'data', '.env'));
+          expect(result.out).toContain(path.join(fs.realpathSync(locked), '.husky', '_'));
+          expect(result.out).toContain('Nothing was stopped or updated');
+          expect(result.out).not.toContain(SECRET);
+        }
+        expect(npmLines()).toEqual([]);
+        expect(pm2Calls()).toEqual([]);
+      } finally {
+        fs.chmodSync(path.join(unreadable, 'data', '.env'), 0o600);
+        fs.chmodSync(path.join(locked, '.husky', '_'), 0o755);
+      }
+    }, 60000);
+
+    it('restarts, including the rollback restart, with TMPDIR=/tmp whatever TMPDIR the operator has', () => {
+      const bad = cloneFrom(makeOrigin('badtmp'), 'badtmp');
+      const badOrigin = path.join(tmp, 'badtmp-seed');
+      fs.writeFileSync(path.join(badOrigin, 'BREAK_BUILD'), '');
+      git(badOrigin, 'add', '-A');
+      git(badOrigin, 'commit', '-q', '-m', 'break');
+      git(badOrigin, 'push', '-q', 'origin', 'master');
+      writeJlist([{ name: 'badtmp', cwd: bad }]);
+      const operatorTmp = path.join(tmp, 'operator-var-folders');
+      fs.mkdirSync(operatorTmp);
+
+      const result = run(['update', 'all'], { TMPDIR: operatorTmp });
+
+      expect(result.status, result.out).toBe(1);
+      expect(result.out).toContain('Rolled back');
+      const starts = pm2Calls().filter((line) => line.startsWith('start '));
+      expect(starts.length).toBeGreaterThan(0);
+      for (const line of starts) expect(line).toBe('start TMPDIR=/tmp');
+    }, 60000);
+  });
 
   it('lists a checkout as unchanged, and restarts nothing, on a second run at the same commit (#2532)', () => {
     const one = cloneFrom(primary(), 'one');
