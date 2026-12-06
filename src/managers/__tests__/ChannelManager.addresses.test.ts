@@ -33,7 +33,8 @@ describe('ChannelManager addresses (#2663)', () => {
       ConfigurationManager: {
         getProperty: (k: string, d: unknown) => (k in config ? config[k] : d),
         getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.channels.storagedir' ? dir : d),
-        getBaseURL: () => 'https://wiki.example.org'
+        getBaseURL: () => 'https://wiki.example.org',
+        getApplicationName: () => String(config['ngdpbase.application-name'] ?? 'ngdpbase')
       },
       UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
       EmailManager: {
