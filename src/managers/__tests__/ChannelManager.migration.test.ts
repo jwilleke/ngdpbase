@@ -28,7 +28,10 @@ describe('ChannelManager migration (#2663)', () => {
   let users: Record<string, { username: string; email?: string; createdAt?: string }>;
   let emailLink: Set<string>;
   let accepted: Array<{ scope: string; seen: unknown; how: string; subject?: string; by: string }>;
+  /** `scope|row|version` of each acceptance not withdrawn. */
   let standing: Set<string>;
+  /** The sign-in wording's current version. */
+  let wording: string;
   /** Any record, an acceptance or a withdrawal, about a scope and row. */
   let recorded: Set<string>;
   let withdrawals: Array<{ scope: string; subject: string; how: string; by: string }>;
@@ -62,17 +65,18 @@ describe('ChannelManager migration (#2663)', () => {
       },
       ConsentManager: {
         keepsRecords: () => true,
-        documents: () => Promise.resolve([{ id: 'channel-signin-link-consent', version: '1', title: 'Sign-in links' }]),
-        pendingFor: (_u: string, scope: string, subject?: string) => Promise.resolve(subject && standing.has(`${scope}|${subject}`) ? [] : [{ id: 'channel-signin-link-consent', version: '1' }]),
+        documents: () => Promise.resolve([{ id: 'channel-signin-link-consent', version: wording, title: 'Sign-in links' }]),
+        pendingFor: (_u: string, scope: string, subject?: string) => Promise.resolve(subject && standing.has(`${scope}|${subject}|${wording}`) ? [] : [{ id: 'channel-signin-link-consent', version: wording }]),
         hasRecordAbout: (_u: string, scope: string, subject: string) => Promise.resolve(recorded.has(`${scope}|${subject}`)),
+        standsAbout: (_u: string, scope: string, subject: string) => Promise.resolve([...standing].some((k) => k.startsWith(`${scope}|${subject}|`))),
         withdrawOwn: (ctx: { username: string }, scope: string, subject: string, how: string) => {
           withdrawals.push({ scope, subject, how, by: ctx.username });
-          standing.delete(`${scope}|${subject}`);
+          for (const k of [...standing]) if (k.startsWith(`${scope}|${subject}|`)) standing.delete(k);
           return Promise.resolve([{}]);
         },
-        accept: (ctx: { username: string }, scope: string, seen: unknown, how: string, subject?: string) => {
+        accept: (ctx: { username: string }, scope: string, seen: Array<{ version: string }>, how: string, subject?: string) => {
           accepted.push({ scope, seen, how, subject, by: ctx.username });
-          if (subject) { standing.add(`${scope}|${subject}`); recorded.add(`${scope}|${subject}`); }
+          if (subject) { standing.add(`${scope}|${subject}|${seen[0].version}`); recorded.add(`${scope}|${subject}`); }
           return Promise.resolve([{}]);
         }
       },
@@ -97,6 +101,7 @@ describe('ChannelManager migration (#2663)', () => {
     emailLink = new Set(['lin']);
     accepted = [];
     standing = new Set();
+    wording = '1';
     recorded = new Set();
     withdrawals = [];
   });
@@ -215,6 +220,36 @@ describe('ChannelManager migration (#2663)', () => {
       expect(result.ok).toBe(false);
       expect(rows).toHaveLength(1);
       expect(accepted).toHaveLength(0);
+    });
+  });
+
+  describe('a new wording version (Open question 2)', () => {
+    const V2 = [{ id: 'channel-signin-link-consent', version: '2' }];
+
+    test('a confirmed carried-over address stays on, carried over, until the person accepts the new wording or turns it off', async () => {
+      const cm = await build();
+      await cm.confirmCarriedOver(person('ann'), 'row-old', SEEN);
+      wording = '2';
+      expect(await cm.stateOf('ann', { id: 'row-old' }, 'signin-link')).toBe('on-carried-over');
+      expect(await cm.confirmCarriedOver(person('ann'), 'row-old', V2)).toEqual({ ok: true });
+      expect(await cm.stateOf('ann', { id: 'row-old' }, 'signin-link')).toBe('on');
+    });
+
+    test('so does an address the person turned on after the cutover, which may be their only email way in', async () => {
+      const cm = await build();
+      rows.push({ id: 'row-new', username: 'ann', kind: 'email', subject: 'new@example.org', secret: '', label: 'Email address', createdAt: new Date(Date.now() + 1000).toISOString() });
+      await cm.setConsent(person('ann'), 'row-new', 'signin-link', true, SEEN);
+      wording = '2';
+      expect(await cm.stateOf('ann', { id: 'row-new' }, 'signin-link')).toBe('on-carried-over');
+      expect(await cm.setConsent(person('ann'), 'row-new', 'signin-link', false, [])).toEqual({ ok: true });
+      expect(await cm.stateOf('ann', { id: 'row-new' }, 'signin-link')).toBe('off');
+    });
+
+    test('one turned off stays off', async () => {
+      const cm = await build();
+      await cm.setConsent(person('ann'), 'row-old', 'signin-link', false, []);
+      wording = '2';
+      expect(await cm.stateOf('ann', { id: 'row-old' }, 'signin-link')).toBe('off');
     });
   });
 
