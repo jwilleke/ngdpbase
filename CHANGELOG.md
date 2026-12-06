@@ -13,6 +13,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.51.0] - 2026-12-06
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#1707, #2683 (part of #1549)__: a text-message channel. One `SmsChannel.send` door refuses a send when no transport is configured, limits sends per number and audits every outcome with the number cut to two digits. Nothing sends until an operator sets `ngdpbase.sms.transport`; see `docs/admin/SMS-Channel.md`.
+- __#1547, #2685__: a Twilio Messaging transport (`twilio`) for the text-message channel. Off until `ngdpbase.sms.transport` is `twilio` and the account SID, auth token and a sending number or Messaging Service are set. The auth token is a secret setting; use a `$TWILIO_AUTH_TOKEN` reference.
+- __#1548, #2684__: an Android gateway transport (`android-gateway`) that sends through a phone running SMS Gateway for Android. Off until `ngdpbase.sms.transport` is `android-gateway` and its three settings are filled; the username and password are secret settings.
+- __#2568, #2681__: the `CalendarAgenda` plugin (calendar add-on). `[{CalendarAgenda calendarId='a,b' days='7' max='5'}]` lists the next days' events from the named calendars, each with its source, "See all" and links to the calendars, and "Add an event" only for holders of that calendar's manage permission. A calendar the viewer cannot read adds nothing.
+- __#2574, #2679__: the Insert plugin takes `show='signedout'`, which shows the inserted page only to a viewer who is not signed in.
+- __#1533, #2644__: design for channel preferences and consent, in `docs/planning/channel-preferences-design.md`. No code.
+- __#2599, #2600__: a design page for running every site as one service user shared by several operators on a direct install, linked from the direct-install section.
+
+### Changed
+
+- __#2669__: on `/profile`, contact details are separate cards (Name and email, Phones, Emergency contact, Home address, Mailing address, More about you), each closed with a summary of what is set. A refused value now keeps everything typed in the form and marks the box, where it used to throw the form away.
+- __#2661, #2666__: the outbound-request guard refuses IPv4-compatible and translated IPv6 addresses and five more special ranges, by default and even with `allowedRanges` open to everything. An operator `denied-ranges` entry also matches an address as written. Public NAT64 and 6to4 addresses stay allowed.
+
+### Fixed
+
+- __#2657, #2671__: `js-yaml` is declared as a runtime dependency, so `Publish types package` builds again. It failed on the v5.49.0 and v5.50.0 tags with `pageFrontmatter.js needs js-yaml at run time`. The installed tree is unchanged.
+- __#2648, #2678__: `./server.sh` reads `data/.env` only when the user can read it and prints one warning naming the file and the user otherwise, where it printed `Permission denied`.
+- __#2642, #2673__: a link written as `[store/Title]` (for example `[default/2026-12-02 Journal]`) counts as a reference to that page, so the page lists the pages that link to it.
+
 ## [5.50.0] - 2026-12-04
 
 ### Planned
@@ -45,7 +72,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- __#2568 (slice 10 of #2391)__: `[{CalendarAgenda calendarId='association-events,clubhouse' days='7' max='5'}]` lists the next 7 days' events, at most 5, with a source line each, "See all" links and "Add an event" for holders of a managed calendar's manage permission. A signed-out viewer gets nothing, a calendar the viewer may not read contributes nothing, and a reservation shows as "Reserved" with no private detail. A page with it re-renders when an event is saved and after the day changes. A calendar's optional `label` and `page` settings name it and say where its links go.
 - __#2567 (slice 9 of #2391)__: each managed calendar has an "Add an event" form. With the forms add-on enabled, every calendar whose `workflow` is `managed` gets a form with the id `calendar-add-event-<calendarId>`, for a page such as `[{Form id='calendar-add-event-association-events'}]`. It asks for a title, date, start, end, place and description, and adds the event to that calendar. Only holders of the calendar's manage permission see it or can send it, the form cannot be pointed at another calendar, and it keeps no submission and sends no notice: the event is the record. The form's permission is set at each start, so after a calendar's `manage-permission` changes, holders of the new permission are refused until the next start. A calendar whose `manage-permission` is `form-submit`, which every role holds, is now read as naming none, like `calendar-read`. The forms add-on now rewrites an add-on's form at the same add-on version when its definition differs from the site's copy, so a form an add-on builds from the site's settings follows them at the next start; a form that has not changed is not rewritten.
 - __#2550 (slice 4 of #2391)__: `Insert` can show nothing to a viewer who may not read the inserted page. `[{Insert page='X', denied='none'}]` (also `off`, `false`, `no` or empty) shows no text, no note and no page name when the page's audience or access rules leave the viewer out, and shows the same nothing for a page that is not found, so a refusal and an absence look alike. Insert already asked the page-read decision (private, audience, policy) for the viewer before this; what was missing was a way to hide the note, which names the page, and the Insert guide wrongly said audience was not checked. Without `denied` the note is unchanged, and so is a page with no audience. One host page can now show a section to signed-in members and nothing from it to a signed-out visitor; the page cache keeps one viewer's render apart from another's.
 - __#2454 (slice 3)__: footnote sources now know which pages cite them, and a source is shown only to a person who may open at least one page that cites it. A source nobody cites yet is shown to people who may edit pages. A link saved on a footnote or a source has any `user:password@` part removed, never refused. Adding a source now needs the permission to edit pages, a source title over 300 characters, a link over 2048 characters, or a site's 2001st source is refused with a plain message, and a vault page never has its sources read. If a page's footnotes cannot be read, a source no other page is known to cite is hidden until they can, rather than shown as unused. No screen uses this yet.
