@@ -37,7 +37,15 @@ fi
 # Falls back to legacy INSTANCE_DATA_FOLDER, then ./data.
 _FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-./data}}"
 if [ -f "$_FAST/.env" ]; then
+  # PUID/PGID in data/.env are the app's to read (it warns and carries on when only that
+  # file sets them, #2693). Exporting them here would make them look ambient and the
+  # mismatch fatal (#1693), so the values from the shell and root .env are put back.
+  _had_puid="${PUID+x}"; _keep_puid="${PUID-}"
+  _had_pgid="${PGID+x}"; _keep_pgid="${PGID-}"
   _source_env "$_FAST/.env"
+  if [ -n "$_had_puid" ]; then PUID="$_keep_puid"; else unset PUID; fi
+  if [ -n "$_had_pgid" ]; then PGID="$_keep_pgid"; else unset PGID; fi
+  unset _had_puid _keep_puid _had_pgid _keep_pgid
 fi
 unset _FAST
 
