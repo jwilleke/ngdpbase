@@ -24,11 +24,11 @@ import BaseManager, { type BackupFolder } from './BaseManager.js';
 import logger from '../utils/logger.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from './ConfigurationManager.js';
+import type { PluginFormatters } from './PluginManager.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { recordAuditEvent, type AuditEventSink, type AuditEvent } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { emailDomain } from '../utils/emailForLog.js';
-import { escapeHtml } from '../utils/pluginFormatters.js';
 import { CHANNEL_NOTICE_CONSENT_SCOPE, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, type ConsentScope, type ConsentSeen } from '../types/Consent.js';
 import { systemContext } from '../context/bootActions.js';
 import EmailChannel from '../channels/EmailChannel.js';
@@ -267,11 +267,13 @@ class ChannelManager extends BaseManager {
     const url = `${base}/profile/channels/verify?t=${token}`;
     // R17: every off-site message names the site.
     const site = this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getApplicationName() || 'ngdpbase';
+    const formatters = this.engine.getManager<{ formatters?: PluginFormatters }>('PluginManager')?.formatters;
     const result = await channel.send({ id: '', kind: channel.credentialKind, subject: address }, {
       kind: 'verification',
       subject: `Confirm this address for ${site}`,
       text: [`Open this link to confirm this address for messages from ${site}:`, '', url, '', 'It works once, for 30 minutes. If you did not ask for this, ignore it.'].join('\n'),
-      html: `<p><a href="${url}">Confirm this address for messages from ${escapeHtml(site)}</a></p><p>It works once, for 30 minutes. If you did not ask for this, ignore it.</p>`
+      // With nothing to escape the site's name the message goes as text only.
+      html: formatters ? `<p><a href="${url}">Confirm this address for messages from ${formatters.escapeHtml(site)}</a></p><p>It works once, for 30 minutes. If you did not ask for this, ignore it.</p>` : undefined
     });
     if (!result.ok) {
       this.pending.delete(token);

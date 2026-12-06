@@ -37,6 +37,7 @@ describe('ChannelManager addresses (#2663)', () => {
         getApplicationName: () => String(config['ngdpbase.application-name'] ?? 'ngdpbase')
       },
       UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
+      PluginManager: { formatters: { escapeHtml: (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') } },
       EmailManager: {
         isEnabled: () => true,
         send: (m: { to: string; subject: string; text: string; html?: string }) => {
