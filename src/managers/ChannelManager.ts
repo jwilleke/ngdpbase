@@ -55,6 +55,12 @@ interface AddressStore {
   channelAddress(id: string): AddressRow | null;
 }
 
+interface ConsentReader {
+  keepsRecords?(): boolean;
+  documents?(scope: ConsentScope): Promise<unknown[]>;
+  pendingFor?(username: string, scope: ConsentScope, subject?: string): Promise<unknown[]>;
+}
+
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
 
 interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string }
@@ -208,8 +214,14 @@ class ChannelManager extends BaseManager {
         ? 'waiting'
         : 'off';
     }
-    const consent = this.engine.getManager<{ pendingFor?(u: string, s: ConsentScope, subject?: string): Promise<unknown[]> }>('ConsentManager');
-    const pendingDocs = await consent?.pendingFor?.(username, SCOPE_OF[purpose], row.id);
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    // pendingFor answers nothing both when all is accepted and when there is
+    // no consent folder or no wording, so `on` needs the other two as well.
+    if (!consent?.keepsRecords?.()) return 'off';
+    const scope = SCOPE_OF[purpose];
+    const docs = await consent.documents?.(scope);
+    if (!Array.isArray(docs) || docs.length === 0) return 'off';
+    const pendingDocs = await consent.pendingFor?.(username, scope, row.id);
     return Array.isArray(pendingDocs) && pendingDocs.length === 0 ? 'on' : 'off';
   }
 

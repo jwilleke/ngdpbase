@@ -314,6 +314,11 @@ class ConsentManager extends BaseManager {
     return (await this.engine.getManager<AccountReader>('UserManager')?.getUser(username)) ?? null;
   }
 
+  /** Whether records can be kept and read: false when there is no usable consent folder. */
+  keepsRecords(): boolean {
+    return this.provider !== null;
+  }
+
   /**
    * The documents of `scope` that `username` has not accepted at their
    * current version — what they are to be asked. Empty when there is
