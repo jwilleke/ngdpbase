@@ -46,6 +46,7 @@ import FootnoteManager from './managers/FootnoteManager.js';
 import FileManager from './managers/FileManager.js';
 import ShareManager from './managers/ShareManager.js';
 import ConsentManager from './managers/ConsentManager.js';
+import ChannelManager from './managers/ChannelManager.js';
 import SharedFolderManager from './managers/SharedFolderManager.js';
 import ReviewManager from './managers/ReviewManager.js';
 import UpgradeCheckManager from './managers/UpgradeCheckManager.js';
@@ -421,6 +422,11 @@ class WikiEngine extends Engine {
     const consentManager = new ConsentManager(this);
     this.registerManager('ConsentManager', consentManager);
     await consentManager.initialize();
+
+    // #2629: where messages to a person go — channels, verified addresses, the sign-in preference.
+    const channelManager = new ChannelManager(this);
+    this.registerManager('ChannelManager', channelManager);
+    await channelManager.initialize();
 
     // #2124 (epic #1775): the organization's shared folders — their keys and the recovery words.
     const sharedFolderManager = new SharedFolderManager(this);

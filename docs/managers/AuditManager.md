@@ -572,6 +572,13 @@ audited.
 | `signinapproval-deny` | Sign-in approval: the user pressed Deny; that sign-in will not complete (#1532) | continue | yes |
 | `signinapproval-expire` | Sign-in approval: a waiting sign-in expired before it was completed (#1532) | continue | yes |
 | `emailchange-request` | A user asked to change their own email: a confirmation link was sent to the new address (#2073). Names only, never an address | continue | yes |
+| `channel-add` | Channels: a verification message was sent to an address a user typed (#2663). Names the channel, never the address | continue | yes |
+| `channel-verify` | Channels: a user confirmed an address and its row was written (#2663); the row's own credential-add also fires. Names the row id, never the address | continue | yes |
+| `channel-send` | Channels: a message was handed to a transport (#2663): channel, kind, address row id and outcome, never the address | continue | yes |
+| `channel-sendfail` | Channels: the transport refused or failed a message (#2663). Never the address | continue | yes |
+| `channel-throttle` | Channels: a message was not sent because of a limit (#2663) | continue | yes |
+| `channel-refuse` | Channels: a request was refused: a bad or expired link, an address that cannot be used, no such address row, an unavailable channel (#2663). Never says who holds an address | continue | yes |
+| `channel-preference` | Channels: a user changed their preferred sign-in address (#2663). Names the row id, never the address | continue | yes |
 | `emailchange-confirm` | A user's new email was confirmed by its emailed link and saved (#2073). Names only, never an address | continue | yes |
 | `signinapproval-sendfail` | Sign-in approval: the approval message could not be sent (transport error, or no channel configured) (#1532) | continue | yes |
 | `signinapproval-abandon` | Sign-in approval: the browser that was waiting gave up the sign-in (#1532) | continue | yes |

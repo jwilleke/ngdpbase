@@ -594,6 +594,12 @@
     "privacy-policy"
   ],
   "ngdpbase.consent.storagedir": "${FAST_STORAGE}/consent",
+  "_comment_channels": "#2629 — where messages to a person go (ChannelManager). storagedir holds each account's preferred sign-in address, owner-only. throttle: verification messages per person and channel per minute and per hour, and per destination address (across all accounts) per day; in memory.",
+  "ngdpbase.channels.storagedir": "${FAST_STORAGE}/channels",
+  "ngdpbase.channels.email.enabled": true,
+  "ngdpbase.channels.throttle.verify-per-minute": 1,
+  "ngdpbase.channels.throttle.verify-per-hour": 5,
+  "ngdpbase.channels.throttle.verify-per-destination-per-day": 3,
   "_comment_shared_folders": "#2124 (epic #1775) — shared folders, slice 1: the keys. SharedFolderManager keeps each shared folder's own key, wrapped under the organization's NGDPBASE_SHARED_FOLDERS_KEY (instance .env) and sealed for the organization's 12 recovery words, in one owner-only file (keys.json) under storagedir, backed up with the site. words-pending-minutes: how long the recovery words an admin was shown on Admin -> Backup wait for their 'I have saved them' before they are discarded unsaved.",
   "ngdpbase.shared-folders.storagedir": "${FAST_STORAGE}/shared-folders",
   "ngdpbase.shared-folders.words-pending-minutes": 15,
@@ -2742,6 +2748,55 @@
     },
     "emailchange-request": {
       "description": "A user asked to change their own email: a confirmation link was sent to the new address (#2073). Names only, never an address",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "channel-add": {
+      "description": "Channels: a verification message was sent to an address a user typed (#2663). Names the channel, never the address",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "channel-verify": {
+      "description": "Channels: a user confirmed an address and its row was written (#2663); the row's own credential-add also fires. Names the row id, never the address",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "channel-send": {
+      "description": "Channels: a message was handed to a transport (#2663): channel, kind, address row id and outcome, never the address",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "channel-sendfail": {
+      "description": "Channels: the transport refused or failed a message (#2663). Never the address",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "channel-throttle": {
+      "description": "Channels: a message was not sent because of a limit (#2663)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "channel-refuse": {
+      "description": "Channels: a request was refused: a bad or expired link, an address that cannot be used, no such address row, an unavailable channel (#2663). Never says who holds an address",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "channel-preference": {
+      "description": "Channels: a user changed their preferred sign-in address (#2663). Names the row id, never the address",
       "grantable": false,
       "audit": {
         "on-failure": "continue"

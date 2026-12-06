@@ -10,6 +10,7 @@ const FEATURE_NAMES: Record<string, string> = {
   AuthManager: 'Sign-in',
   BackgroundJobManager: 'Scheduled jobs',
   BackupManager: 'Backups',
+  ChannelManager: 'Channels',
   CommentManager: 'Comments',
   ConfigurationManager: 'Settings',
   ConsentManager: 'Consent',

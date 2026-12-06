@@ -4811,6 +4811,27 @@ class AuthManager extends BaseManager {
   }
 
   /**
+   * Write a verified channel address row for `username` (#2663): kind `email`,
+   * the address lower-cased, no secret. Called by ChannelManager once the
+   * person confirms the verification link. Null when another account already
+   * holds the address; the caller answers neutrally, never naming the holder.
+   */
+  async addChannelAddress(ctx: PermissionSubject, username: string, kind: 'email' | 'sms', subject: string): Promise<string | null> {
+    if (!(await this.mayManageCredentials(ctx, username))) throw new Error('Permission denied');
+    if (kind !== 'email') throw new Error(`'${kind}' addresses are not added yet`);
+    const address = subject.trim().toLowerCase();
+    const store = this.requireCredentialsStore();
+    if (store.findBySubject('email', address)) return null;
+    return this.storeCredential(ctx, username, { kind: 'email', subject: address, secret: '', label: `Email: ${address}` }, 'channel-verify');
+  }
+
+  /** A channel address row (`email` or `sms`) by id, or null (#2663). */
+  channelAddress(id: string): CredentialRecord | null {
+    const row = this.credentials?.get(id) ?? null;
+    return row && (row.kind === 'email' || row.kind === 'sms') ? row : null;
+  }
+
+  /**
    * A user asks to change their own email (#2073, operator 2026-10-25): it
    * changes only when they click a link sent to the new address. Until then
    * the account keeps its old email. The link is single use, lasts

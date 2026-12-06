@@ -50,12 +50,12 @@ describe('ChannelManager addresses (#2663)', () => {
         flushAuditQueue: () => Promise.resolve()
       }
     };
-    const manager = new ChannelManager({ getManager: (n: string) => managers[n] ?? null } as never);
+    const manager = new ChannelManager({ getManager: (n: string) => managers[n] ?? null });
     await manager.initialize();
     return manager;
   };
 
-  const tokenOf = (m: { text: string }): string => /t=([A-Za-z0-9_-]+)/.exec(m.text)![1];
+  const tokenOf = (m: { text: string }): string => /t=([A-Za-z0-9_-]+)/.exec(m.text)[1];
 
   beforeEach(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'channels-2663-'));
@@ -179,7 +179,7 @@ describe('ChannelManager addresses (#2663)', () => {
       rows.push({ id: 'row-a', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: '' });
       expect((await cm.send('ann', 'row-a', { kind: 'notice', subject: 'Hi', text: 'Hello' })).ok).toBe(true);
       expect(mailed.map((m) => m.to)).toEqual(['ann@example.org']);
-      const sent = audited.find((e) => e.eventType === 'channel-send')!;
+      const sent = audited.find((e) => e.eventType === 'channel-send');
       expect(JSON.stringify(sent)).toContain('email');
       expect(JSON.stringify(audited)).not.toContain('ann@example.org');
     });
