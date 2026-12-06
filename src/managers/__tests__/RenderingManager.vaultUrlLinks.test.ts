@@ -50,4 +50,19 @@ describe('referrers of a vault page (#2642)', () => {
     const manager = await managerWith([{ name: FROM, text: 'See [x](https://example.com/vaults/jim/default/MEW%20Right%20Breast).' }]);
     expect(await manager.getReferringPagesFor(MEW, ctx)).toEqual([]);
   });
+
+  test('a [store/Title] wiki link lists the linking page, in the linking page\'s own vault', async () => {
+    const manager = await managerWith([
+      { name: JOURNAL, text: 'See [default/2026-12-02 Molly and Breast Cancer].' },
+      { name: MEW, text: 'See [the case|default/2026-12-02 Molly and Breast Cancer].' }
+    ]);
+    const referrers = await manager.getReferringPagesFor(FROM, ctx);
+    expect(referrers).toContain(JOURNAL);
+    expect(referrers).toContain(MEW);
+  });
+
+  test('a [store/Title] link resolves in the owner of the page it sits in', async () => {
+    const manager = await managerWith([{ name: 'vaults/molly/journal/Entry', text: 'See [default/2026-12-02 Molly and Breast Cancer].' }]);
+    expect(await manager.getReferringPagesFor(FROM, ctx)).toEqual([]);
+  });
 });
