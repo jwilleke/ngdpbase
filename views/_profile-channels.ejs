@@ -16,6 +16,27 @@
     </form>
 <% } %>
 <% const purposeLabel = { 'signin-link': 'Sign-in links', notice: 'Notices' }; %>
+<%# On and off (R4, R7): off is one button; on shows the wording and an agreement that is never pre-ticked. %>
+<% function consentSwitch(which, purpose, state) {
+    const doc = purpose === 'notice' ? cs.noticeConsent : cs.signInConsent;
+    const on = state === 'on' || state === 'on-carried-over';
+    if (!on && !doc) return; %>
+    <form method="POST" action="/profile/channels/consent" class="d-inline-block ms-2">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="which" value="<%= which %>">
+        <input type="hidden" name="purpose" value="<%= purpose %>">
+        <% if (on) { %>
+        <input type="hidden" name="action" value="off">
+        <button type="submit" class="btn btn-sm btn-link p-0">Turn off</button>
+        <% } else { %>
+        <input type="hidden" name="action" value="on">
+        <input type="hidden" name="document" value="<%= doc.id %>">
+        <input type="hidden" name="version" value="<%= doc.version %>">
+        <label class="small"><input type="checkbox" name="agree" value="yes" required> I agree to <a href="/view/<%= encodeURIComponent(doc.id) %>" target="_blank" rel="noopener"><%= doc.title %></a> (version <%= doc.version %>)</label>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Turn on</button>
+        <% } %>
+    </form>
+<% } %>
 <div class="row mb-4" id="how-we-reach-you">
     <div class="col-12">
         <div class="card">
@@ -53,7 +74,7 @@
                                 <td><%= r.address %> <span class="badge bg-success">Verified</span></td>
                                 <td>
                                     <% Object.keys(r.states).forEach(function (p) { %>
-                                    <div class="small"><%= purposeLabel[p] || p %>: <%= stateLabel[r.states[p]] || r.states[p] %><% if (r.states[p] === 'on-carried-over') { %> since <%= (r.createdAt || '').slice(0, 10) %><% } %></div>
+                                    <div class="small"><%= purposeLabel[p] || p %>: <%= stateLabel[r.states[p]] || r.states[p] %><% if (r.states[p] === 'on-carried-over') { %> since <%= (r.createdAt || '').slice(0, 10) %><% } %><% consentSwitch(r.id, p, r.states[p]) %></div>
                                     <% }) %>
                                     <% if (carried) confirmCarried(r.id) %>
                                 </td>

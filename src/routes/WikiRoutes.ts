@@ -7836,6 +7836,29 @@ ${panes}
     res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent('Confirmed. Sign-in links may go to that address.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
   }
 
+  /**
+   * POST /profile/channels/consent — turn one purpose on or off for one of the person's addresses (#2663, R4, R7).
+   * Notices ask profile-manage; sign-in links change where a sign-in link goes, so they ask account-security (step-up).
+   * Turning on needs the agreement ticked, and records the wording shown.
+   */
+  async channelSetConsent(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    const body = req.body as { which?: unknown; purpose?: unknown; action?: unknown; document?: unknown; version?: unknown; agree?: unknown };
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+    const purpose = str(body.purpose) === 'notice' ? 'notice' : 'signin-link';
+    if (!(await this.permitted(wikiContext, purpose === 'notice' ? 'profile-manage' : 'account-security', req, res, 'page'))) return;
+    const on = body.action === 'on';
+    if (on && body.agree !== 'yes') {
+      res.redirect(`/profile?error=${encodeURIComponent('Tick the box to agree before turning it on.')}#how-we-reach-you`);
+      return;
+    }
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    const result = channels
+      ? await channels.setConsent(wikiContext.userContext, str(body.which), purpose, on, on ? [{ id: str(body.document), version: str(body.version) }] : [])
+      : { ok: false as const, reason: 'That channel is not available on this site right now.' };
+    res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent(on ? 'Turned on.' : 'Turned off.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
+  }
+
   async processLogin(req: Request, res: Response) {
     try {
       const { username, password } = req.body;
@@ -19355,6 +19378,7 @@ ${panes}
     app.get('/profile/channels/verify', (req: Request, res: Response) => { void this.channelVerifyPage(req, res); });
     app.post('/profile/channels/verify', (req: Request, res: Response) => { void this.channelVerifyConfirm(req, res); });
     app.post('/profile/channels/confirm', (req: Request, res: Response) => { void this.channelConfirmCarriedOver(req, res); });
+    app.post('/profile/channels/consent', (req: Request, res: Response) => { void this.channelSetConsent(req, res); });
     app.get('/auth/reauth', (req: Request, res: Response) => { void this.reauthPage(req, res); });
     app.post('/auth/reauth', (req: Request, res: Response) => { void this.reauthWithPassword(req, res); });
     app.post('/auth/reauth/totp', (req: Request, res: Response) => { void this.reauthWithTotp(req, res); }); // #421 slice 2c

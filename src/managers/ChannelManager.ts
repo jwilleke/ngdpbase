@@ -64,6 +64,8 @@ export interface ChannelSection {
   account: { address: string; states: Record<Purpose, AddressState> } | null;
   /** The sign-in link wording a Confirm accepts, or null when there is none to accept. */
   signInConsent: { id: string; version: string; title: string } | null;
+  /** The notice wording turning notices on accepts, or null. */
+  noticeConsent: { id: string; version: string; title: string } | null;
 }
 
 /** A verified address row as AuthManager returns it. */
@@ -398,9 +400,15 @@ class ChannelManager extends BaseManager {
     const account = own && !rows.some((r) => r.channel === 'email' && r.address === own)
       ? { address: own, states: { 'signin-link': await this.stateOf(username, { account: true }, 'signin-link'), notice: 'off' as AddressState } }
       : null;
-    const [doc] = (await this.engine.getManager<ConsentReader>('ConsentManager')?.documents?.(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE)) ?? [];
-    const signInConsent = doc ? { id: doc.id, version: doc.version, title: doc.title ?? doc.id } : null;
-    return { inApp: true, addable, rows, waiting, account, signInConsent };
+    const wording = async (scope: ConsentScope): Promise<ChannelSection['signInConsent']> => {
+      const [doc] = (await this.engine.getManager<ConsentReader>('ConsentManager')?.documents?.(scope)) ?? [];
+      return doc ? { id: doc.id, version: doc.version, title: doc.title ?? doc.id } : null;
+    };
+    return {
+      inApp: true, addable, rows, waiting, account,
+      signInConsent: await wording(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE),
+      noticeConsent: await wording(CHANNEL_NOTICE_CONSENT_SCOPE)
+    };
   }
 
   /**

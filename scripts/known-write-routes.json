@@ -172,6 +172,7 @@
   "POST /profile/apps/:grantId/revoke",
   "POST /profile/channels/address",
   "POST /profile/channels/confirm",
+  "POST /profile/channels/consent",
   "POST /profile/channels/verify",
   "POST /profile/contact-details",
   "POST /profile/credentials/:id/remove",
