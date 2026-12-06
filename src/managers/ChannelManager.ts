@@ -39,7 +39,13 @@ const VERIFY_TTL_MS = 30 * 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/**
+ * One plain mailbox, `local@domain`. Display names, groups, comments, lists
+ * and bracketed hosts are refused: a mail relay delivers those to the address
+ * inside them, which would get past the per-destination limit and the check
+ * that one address belongs to one account.
+ */
+const EMAIL_PATTERN = /^[^\s@<>()[\]"',;:\\]+@[^\s@<>()[\]"',;:\\]+\.[^\s@<>()[\]"',;:\\]+$/;
 
 /** The only answer to an address that cannot be added: it never says who holds it. */
 export const ADDRESS_REFUSED = 'This address cannot be used. Use another.';
@@ -85,6 +91,7 @@ interface ConsentReader {
   keepsRecords?(): boolean;
   documents?(scope: ConsentScope): Promise<Array<{ id: string; version: string; title?: string }>>;
   pendingFor?(username: string, scope: ConsentScope, subject?: string): Promise<unknown[]>;
+  hasRecordAbout?(username: string, scope: ConsentScope, subject: string): Promise<boolean>;
   accept?(ctx: ActorContext, scope: ConsentScope, seen: ConsentSeen[], how: string, subject?: string): Promise<unknown[]>;
   withdrawOwn?(ctx: ActorContext, scope: ConsentScope, subject: string, how: string): Promise<unknown[]>;
 }
@@ -318,7 +325,10 @@ class ChannelManager extends BaseManager {
     if (await this.consented(username, row.id, purpose)) return 'on';
     if (purpose !== 'signin-link') return 'off';
     const found = this.addressStore()?.channelAddress(row.id) ?? null;
-    return found && found.username === username && found.kind === 'email' && this.beforeCutover(found.createdAt) ? 'on-carried-over' : 'off';
+    if (!found || found.username !== username || found.kind !== 'email' || !this.beforeCutover(found.createdAt)) return 'off';
+    // Carried over only while the person has never answered for it: once confirmed or turned off, the record decides.
+    const answered = await this.engine.getManager<ConsentReader>('ConsentManager')?.hasRecordAbout?.(username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id);
+    return answered ? 'off' : 'on-carried-over';
   }
 
   /** A standing consent for `purpose` on the row, at the current wording. */
@@ -510,6 +520,12 @@ class ChannelManager extends BaseManager {
       logger.warn(`[ChannelManager] ${ctx.username} was refused setting the sign-in channel of ${username}`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-preference' });
       throw new Error('Only the person chooses their own sign-in channel');
+    }
+    const own = addressId === null ? null : this.addressStore()?.channelAddress(addressId) ?? null;
+    if (addressId !== null && own?.username !== username) {
+      logger.warn(`[ChannelManager] ${username} was refused a sign-in channel that is not one of their addresses`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-address' });
+      throw new Error('That is not one of your addresses');
     }
     const file = this.preferencePath(username);
     if (!file) throw new Error('No channels folder is configured');

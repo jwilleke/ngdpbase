@@ -6,6 +6,7 @@
  */
 
 import ejs from 'ejs';
+import fs from 'fs';
 import path from 'path';
 
 const VIEW = path.join(process.cwd(), 'views', '_profile-channels.ejs');
@@ -152,6 +153,22 @@ describe('the How we reach you section (#2663)', () => {
     test('with no wording for a purpose it cannot be turned on', async () => {
       const html = await render({ channelSection: { ...section, noticeConsent: null } });
       expect(switchForm(html, 'row-1', 'notice')).toBe('');
+    });
+  });
+
+  describe('what a confirmed address can do today (#2702)', () => {
+    test('with an email address, the section says it can approve a password sign-in, whatever its sign-in setting', async () => {
+      expect(await render()).toMatch(/data-approves-sign-ins[^>]*>[^<]*can also approve a password sign-in/);
+    });
+
+    test('with no address there is no such note', async () => {
+      expect(await render({ channelSection: { ...section, rows: [] } })).not.toContain('data-approves-sign-ins');
+    });
+
+    test('the confirm page does not say nothing is sent to it for sign-in', () => {
+      const page = fs.readFileSync(path.join(process.cwd(), 'views', 'profile-channel-verify.ejs'), 'utf8');
+      expect(page).not.toMatch(/Nothing is sent to it for sign-in links/);
+      expect(page).toMatch(/can also approve a password sign-in/);
     });
   });
 });

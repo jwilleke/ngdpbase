@@ -314,6 +314,15 @@ class ConsentManager extends BaseManager {
     return (await this.engine.getManager<AccountReader>('UserManager')?.getUser(username)) ?? null;
   }
 
+  /**
+   * Whether `username` has any record, an acceptance or a withdrawal, in
+   * `scope` about `subject` (#2663): a carried-over channel consent applies
+   * only to an address with no history, so one turned off stays off.
+   */
+  async hasRecordAbout(username: string, scope: ConsentScope, subject: string): Promise<boolean> {
+    return (await this.recordsOf(username)).some((r) => r.scope === scope && r.subject === subject);
+  }
+
   /** Whether records can be kept and read: false when there is no usable consent folder. */
   keepsRecords(): boolean {
     return this.provider !== null;
