@@ -155,7 +155,7 @@ describe('ChannelManager addresses (#2663)', () => {
 
     test('a token, share link or proxy cannot add an address: nothing is sent and nothing is confirmed', async () => {
       for (const via of [{ viaToken: { id: 't' } }, { viaShare: { id: 's' } }, { viaProxy: { owner: 'ann', proxy: 'bob' } }]) {
-        expect(await cm.sendVerification({ ...(person('ann') as object), ...via } as never, 'email', 'ann@example.org')).toBe('refused');
+        expect(await cm.sendVerification({ ...(person('ann') as object), ...via }, 'email', 'ann@example.org')).toBe('refused');
       }
       expect(mailed).toHaveLength(0);
       await cm.sendVerification(person('ann'), 'email', 'ann@example.org');

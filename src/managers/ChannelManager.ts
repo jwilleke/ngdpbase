@@ -43,8 +43,19 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** The only answer to an address that cannot be added: it never says who holds it. */
 export const ADDRESS_REFUSED = 'This address cannot be used. Use another.';
 
-export type VerificationOutcome = 'sent' | 'invalid' | 'unavailable' | 'throttled' | 'failed';
+export type VerificationOutcome = 'sent' | 'invalid' | 'unavailable' | 'throttled' | 'failed' | 'refused';
 export type AddressState = 'off' | 'waiting' | 'on';
+
+/** What the "How we reach you" section on /profile shows; never a token. */
+export interface ChannelSection {
+  /** In-app notices: always on, no switch (R9). */
+  inApp: true;
+  /** The offered channels an address can be added to. */
+  addable: Array<{ id: string; label: string }>;
+  rows: Array<{ id: string; channel: string; label: string; address: string; createdAt: string; states: Record<Purpose, AddressState> }>;
+  /** Addresses typed whose link is not confirmed yet. */
+  waiting: Array<{ channel: string; label: string; address: string }>;
+}
 
 /** A verified address row as AuthManager returns it. */
 interface AddressRow { id: string; username: string; kind: string; subject: string }
@@ -53,6 +64,7 @@ interface AddressStore {
   /** Write a verified address row; null when the address cannot be added (another account holds it). */
   addChannelAddress(ctx: ActorContext, username: string, kind: 'email' | 'sms', subject: string): Promise<string | null>;
   channelAddress(id: string): AddressRow | null;
+  listCredentials(ctx: ActorContext, username: string): Promise<Array<{ id: string; kind: string; subject: string; createdAt: string }>>;
 }
 
 interface ConsentReader {
@@ -69,6 +81,11 @@ const SCOPE_OF: Record<Purpose, ConsentScope> = {
   'signin-link': CHANNEL_SIGNIN_LINK_CONSENT_SCOPE,
   notice: CHANNEL_NOTICE_CONSENT_SCOPE
 };
+
+/** A token, a share link or someone acting for the person: never the person themselves. */
+function delegated(ctx: ActorContext): boolean {
+  return Boolean(ctx.viaToken || ctx.viaShare || ctx.viaProxy);
+}
 
 /** Never the address: an email's domain only. */
 function forLog(address: string): string {
@@ -135,6 +152,11 @@ class ChannelManager extends BaseManager {
    */
   async sendVerification(ctx: ActorContext, channelId: string, rawAddress: string): Promise<VerificationOutcome> {
     const username = ctx.username;
+    // Where a sign-in link may go is the person's own choice, as the preference is.
+    if (delegated(ctx)) {
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: channelId, why: 'delegated' });
+      return 'refused';
+    }
     const channel = this.get(channelId);
     const address = typeof rawAddress === 'string' ? rawAddress.trim().toLowerCase() : '';
     if (!channel || channel.addressKind !== 'email' || !channel.credentialKind || !EMAIL_PATTERN.test(address)) {
@@ -186,8 +208,8 @@ class ChannelManager extends BaseManager {
     const p = this.pending.get(token);
     this.pending.delete(token);
     const channel = p ? this.get(p.channel) : null;
-    if (!p || Date.now() > p.expiresAt || p.username !== ctx.username || !channel?.credentialKind) {
-      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: p?.channel ?? null, why: 'bad-token' });
+    if (!p || Date.now() > p.expiresAt || p.username !== ctx.username || !channel?.credentialKind || delegated(ctx)) {
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: p?.channel ?? null, why: delegated(ctx) ? 'delegated' : 'bad-token' });
       return { ok: false, reason: 'This link has expired or was already used. Ask for another.' };
     }
     const store = this.addressStore();
@@ -223,6 +245,27 @@ class ChannelManager extends BaseManager {
     if (!Array.isArray(docs) || docs.length === 0) return 'off';
     const pendingDocs = await consent.pendingFor?.(username, scope, row.id);
     return Array.isArray(pendingDocs) && pendingDocs.length === 0 ? 'on' : 'off';
+  }
+
+  /** The "How we reach you" section for the person `ctx` acts as. */
+  async sectionFor(ctx: ActorContext): Promise<ChannelSection> {
+    const username = ctx.username;
+    const byKind = new Map(this.list().filter((c) => c.credentialKind).map((c) => [c.credentialKind as string, c]));
+    const credentials = (await this.addressStore()?.listCredentials(ctx, username)) ?? [];
+    const rows: ChannelSection['rows'] = [];
+    for (const r of credentials) {
+      const channel = byKind.get(r.kind);
+      if (!channel) continue;
+      const states = {} as Record<Purpose, AddressState>;
+      for (const purpose of channel.purposes) states[purpose] = await this.stateOf(username, { id: r.id }, purpose);
+      rows.push({ id: r.id, channel: channel.id, label: channel.label, address: r.subject, createdAt: r.createdAt, states });
+    }
+    const now = Date.now();
+    const waiting = [...this.pending.values()]
+      .filter((p) => p.username === username && now <= p.expiresAt)
+      .map((p) => ({ channel: p.channel, label: this.get(p.channel)?.label ?? p.channel, address: p.address }));
+    const addable = this.list().filter((c) => c.addressKind && c.state().offered).map((c) => ({ id: c.id, label: c.label }));
+    return { inApp: true, addable, rows, waiting };
   }
 
   // ── Sending ────────────────────────────────────────────────────────────
@@ -269,8 +312,7 @@ class ChannelManager extends BaseManager {
 
   /** Set (or clear, with null) the person's own preferred sign-in address. */
   async setSignInChannel(ctx: ActorContext, addressId: string | null, username: string = ctx.username): Promise<void> {
-    const subject = ctx as ActorContext & { viaToken?: unknown; viaShare?: unknown; viaProxy?: unknown; isAuthenticated?: boolean };
-    if (ctx.username !== username || subject.viaToken || subject.viaShare || subject.viaProxy || subject.isAuthenticated === false) {
+    if (ctx.username !== username || delegated(ctx) || (ctx as { isAuthenticated?: boolean }).isAuthenticated === false) {
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-preference' });
       throw new Error('Only the person chooses their own sign-in channel');
     }

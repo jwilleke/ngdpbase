@@ -40,7 +40,7 @@ describe('the How we reach you section (#2663)', () => {
 
   test('each address shows as verified, with its state for sign-in links and for notices', async () => {
     const html = await render();
-    const row = html.split('data-channel-row').find((r) => r.includes('pat@example.org'))!;
+    const row = html.split('data-channel-row').find((r) => r.includes('pat@example.org'));
     expect(row).toContain('data-verified');
     expect(row).toMatch(/Sign-in links[\s\S]*On/);
     expect(row).toMatch(/Notices[\s\S]*Off/);
@@ -48,7 +48,7 @@ describe('the How we reach you section (#2663)', () => {
 
   test('an address waiting for its link says so, and has no token', async () => {
     const html = await render();
-    const row = html.split('data-channel-row').find((r) => r.includes('new@example.org'))!;
+    const row = html.split('data-channel-row').find((r) => r.includes('new@example.org'));
     expect(row).toContain('data-waiting');
     expect(row).toMatch(/Check your inbox/);
   });

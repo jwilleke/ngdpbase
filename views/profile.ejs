@@ -83,6 +83,11 @@
                     <%- include('_profile-contact-details', { contactDetails: contactDetails, contactDetailsSaved: typeof contactDetailsSaved !== 'undefined' ? contactDetailsSaved : null, contactDetailsError: typeof contactDetailsError !== 'undefined' ? contactDetailsError : null, pendingEmail: typeof pendingEmail !== 'undefined' ? pendingEmail : null, csrfToken: csrfToken }) %>
                     <% } %>
 
+                    <!-- #2663: How we reach you -->
+                    <% if (typeof channelSection !== 'undefined') { %>
+                    <%- include('_profile-channels', { channelSection: channelSection, csrfToken: csrfToken }) %>
+                    <% } %>
+
                     <!-- #640: My Contributions card -->
                     <div class="row mb-4">
                         <div class="col-12">

@@ -1,0 +1,28 @@
+<%- include('header', { pageName: '' }) %>
+<%# #2663 — the page the link sent to a new address opens. Opening it changes nothing (mail
+    scanners open links); Confirm writes the address. Locals: token and address, both empty
+    when the link is unknown, expired, used, or another account's. %>
+<div class="container-fluid">
+  <div class="row justify-content-center">
+    <div class="col-md-6 col-lg-5">
+      <div class="card mt-5">
+        <div class="card-header text-center"><h4 class="mb-0">Confirm an address</h4></div>
+        <div class="card-body">
+          <% if (!address) { %>
+            <div class="alert alert-secondary mb-0">This link has expired or was already used. Ask for another from your profile.</div>
+          <% } else { %>
+            <p>Confirm <strong><%= address %></strong> as an address this site may reach you at?</p>
+            <p class="small text-muted">Nothing is sent to it for sign-in links or notices until you turn that on.</p>
+            <form method="POST" action="/profile/channels/verify">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <input type="hidden" name="t" value="<%= token %>">
+              <button type="submit" class="btn btn-primary w-100">Confirm</button>
+            </form>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<%- include('footer') %>
