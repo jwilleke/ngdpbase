@@ -16,10 +16,20 @@ PID_FILE="$SCRIPT_DIR/.ngdpbase.pid"
 
 # Source .env if present. Sourcing overwrites: a value in the file beats one
 # already exported in the shell or given on the command line.
-if [ -f "$SCRIPT_DIR/.env" ]; then
+# A file the invoking user cannot read (the app keeps data/.env at 600) is
+# skipped with one warning, not a shell error.
+_source_env() {
+  if [ ! -r "$1" ]; then
+    echo "server.sh: $1 is not readable by $(id -un); skipping it. A restart by a user other than the file's owner does not load its settings." >&2
+    return 0
+  fi
   set -a
-  source "$SCRIPT_DIR/.env"
+  source "$1"
   set +a
+}
+
+if [ -f "$SCRIPT_DIR/.env" ]; then
+  _source_env "$SCRIPT_DIR/.env"
 fi
 
 # Source per-instance .env from FAST_STORAGE if present.
@@ -27,9 +37,7 @@ fi
 # Falls back to legacy INSTANCE_DATA_FOLDER, then ./data.
 _FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-./data}}"
 if [ -f "$_FAST/.env" ]; then
-  set -a
-  source "$_FAST/.env"
-  set +a
+  _source_env "$_FAST/.env"
 fi
 unset _FAST
 
