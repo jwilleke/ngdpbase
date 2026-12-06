@@ -28,7 +28,8 @@ import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { recordAuditEvent, type AuditEventSink, type AuditEvent } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { emailDomain } from '../utils/emailForLog.js';
-import { CHANNEL_NOTICE_CONSENT_SCOPE, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, type ConsentScope } from '../types/Consent.js';
+import { CHANNEL_NOTICE_CONSENT_SCOPE, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, type ConsentScope, type ConsentSeen } from '../types/Consent.js';
+import { systemContext } from '../context/bootActions.js';
 import EmailChannel from '../channels/EmailChannel.js';
 import InAppChannel from '../channels/InAppChannel.js';
 import type { AddressRef, ChannelProvider, OutboundMessage, Purpose, SendResult } from '../channels/types.js';
@@ -44,7 +45,8 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const ADDRESS_REFUSED = 'This address cannot be used. Use another.';
 
 export type VerificationOutcome = 'sent' | 'invalid' | 'unavailable' | 'throttled' | 'failed' | 'refused';
-export type AddressState = 'off' | 'waiting' | 'on';
+/** `on-carried-over`: a sign-in address from before the cutover, on until the person confirms or withdraws it (R20, D4). */
+export type AddressState = 'off' | 'waiting' | 'on' | 'on-carried-over';
 
 /** What the "How we reach you" section on /profile shows; never a token. */
 export interface ChannelSection {
@@ -55,22 +57,29 @@ export interface ChannelSection {
   rows: Array<{ id: string; channel: string; label: string; address: string; createdAt: string; states: Record<Purpose, AddressState> }>;
   /** Addresses typed whose link is not confirmed yet. */
   waiting: Array<{ channel: string; label: string; address: string }>;
+  /** The account's own email, carried over for sign-in links, while it has no row (Open question 2). */
+  account: { address: string; states: Record<Purpose, AddressState> } | null;
+  /** The sign-in link wording a Confirm accepts, or null when there is none to accept. */
+  signInConsent: { id: string; version: string; title: string } | null;
 }
 
 /** A verified address row as AuthManager returns it. */
-interface AddressRow { id: string; username: string; kind: string; subject: string }
+interface AddressRow { id: string; username: string; kind: string; subject: string; createdAt?: string }
 
 interface AddressStore {
   /** Write a verified address row; null when the address cannot be added (another account holds it). */
   addChannelAddress(ctx: ActorContext, username: string, kind: 'email' | 'sms', subject: string): Promise<string | null>;
   channelAddress(id: string): AddressRow | null;
   listCredentials(ctx: ActorContext, username: string): Promise<Array<{ id: string; kind: string; subject: string; createdAt: string }>>;
+  channelAddressCount?(): number;
+  accountEmailLink?(username: string): Promise<string | null>;
 }
 
 interface ConsentReader {
   keepsRecords?(): boolean;
-  documents?(scope: ConsentScope): Promise<unknown[]>;
+  documents?(scope: ConsentScope): Promise<Array<{ id: string; version: string; title?: string }>>;
   pendingFor?(username: string, scope: ConsentScope, subject?: string): Promise<unknown[]>;
+  accept?(ctx: ActorContext, scope: ConsentScope, seen: ConsentSeen[], how: string, subject?: string): Promise<unknown[]>;
 }
 
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
@@ -100,6 +109,8 @@ class ChannelManager extends BaseManager {
   /** `username|channel` and `dest:<hash>` → send times, newest last. */
   private readonly sends = new Map<string, number[]>();
   private storageDir: string | null = null;
+  /** When the feature first ran: rows written before it are carried over (R20). */
+  private cutoverAt: string | null = null;
 
   constructor(engine: WikiEngine) {
     super(engine);
@@ -113,6 +124,7 @@ class ChannelManager extends BaseManager {
       () => this.setting<unknown>('ngdpbase.channels.email.enabled', true) !== false
     ));
     this.register(new InAppChannel());
+    await this.runCutover();
     logger.info(`📨 ChannelManager initialized (${this.list().map((c) => c.id).join(', ')})`);
   }
 
@@ -124,6 +136,56 @@ class ChannelManager extends BaseManager {
   /** The preference files are in the backup; a backup from before #2629 has none, so it is optional. */
   override backupFolders(): BackupFolder[] {
     return [{ part: 'channels', folder: this.storageDir ?? this.configuredStorageDir(), optional: true }];
+  }
+
+  /**
+   * Read the instance's cutover marker, or write it at the first start and
+   * record `channel-migrate` with the count of address rows carried over. A
+   * restore without the `channels` part has no marker and runs again. With no
+   * folder to keep it in, the cutover is this start, so nobody's existing
+   * address stops counting.
+   */
+  private async runCutover(): Promise<void> {
+    const file = this.storageDir ? path.join(this.storageDir, 'cutover.json') : null;
+    if (file) {
+      try {
+        const saved = JSON.parse(await fs.promises.readFile(file, 'utf8')) as { at?: unknown };
+        if (typeof saved.at === 'string' && !Number.isNaN(Date.parse(saved.at))) {
+          this.cutoverAt = saved.at;
+          return;
+        }
+      } catch {
+        // No marker yet: the first start, or a restore without the channels part.
+      }
+    }
+    const at = new Date().toISOString();
+    this.cutoverAt = at;
+    if (!file) {
+      logger.warn('[ChannelManager] no channels folder: the cutover is this start and is not kept');
+      return;
+    }
+    try {
+      await this.writeOwnerOnly(file, { at });
+    } catch (err) {
+      logger.warn(`[ChannelManager] could not write the cutover marker; it is this start until it can be: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    const count = this.addressStore()?.channelAddressCount?.() ?? 0;
+    logger.info(`[ChannelManager] cutover at ${at}: ${count} address row(s) carried over for sign-in links`);
+    await this.audit(systemContext(this.engine, 'channel cutover (#2663)'), AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, at });
+  }
+
+  /** The instant the feature first ran on this instance. */
+  cutover(): string | null {
+    return this.cutoverAt;
+  }
+
+  private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    await fs.promises.chmod(path.dirname(file), 0o700);
+    const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
+    await fs.promises.rename(tmp, file);
   }
 
   private setting<T>(key: string, fallback: T): T {
@@ -226,9 +288,15 @@ class ChannelManager extends BaseManager {
 
   /**
    * `waiting` for an address typed and not yet confirmed; for a row, `on`
-   * with a standing consent at the current wording, else `off`.
+   * with a standing consent at the current wording; for sign-in links,
+   * `on-carried-over` for an `email` row from before the cutover, and for the
+   * account's own email while it signs in by email link; else `off`. A
+   * carried-over reading never expires (Open question 2).
    */
-  async stateOf(username: string, row: { id?: string; channel?: string; address?: string }, purpose: Purpose): Promise<AddressState> {
+  async stateOf(username: string, row: { id?: string; channel?: string; address?: string; account?: boolean }, purpose: Purpose): Promise<AddressState> {
+    if (row.account) {
+      return purpose === 'signin-link' && (await this.addressStore()?.accountEmailLink?.(username)) ? 'on-carried-over' : 'off';
+    }
     if (!row.id) {
       const address = row.address?.trim().toLowerCase();
       const now = Date.now();
@@ -236,15 +304,71 @@ class ChannelManager extends BaseManager {
         ? 'waiting'
         : 'off';
     }
+    if (await this.consented(username, row.id, purpose)) return 'on';
+    if (purpose !== 'signin-link') return 'off';
+    const found = this.addressStore()?.channelAddress(row.id) ?? null;
+    return found && found.username === username && found.kind === 'email' && this.beforeCutover(found.createdAt) ? 'on-carried-over' : 'off';
+  }
+
+  /** A standing consent for `purpose` on the row, at the current wording. */
+  private async consented(username: string, rowId: string, purpose: Purpose): Promise<boolean> {
     const consent = this.engine.getManager<ConsentReader>('ConsentManager');
     // pendingFor answers nothing both when all is accepted and when there is
     // no consent folder or no wording, so `on` needs the other two as well.
-    if (!consent?.keepsRecords?.()) return 'off';
+    if (!consent?.keepsRecords?.()) return false;
     const scope = SCOPE_OF[purpose];
     const docs = await consent.documents?.(scope);
-    if (!Array.isArray(docs) || docs.length === 0) return 'off';
-    const pendingDocs = await consent.pendingFor?.(username, scope, row.id);
-    return Array.isArray(pendingDocs) && pendingDocs.length === 0 ? 'on' : 'off';
+    if (!Array.isArray(docs) || docs.length === 0) return false;
+    const pendingDocs = await consent.pendingFor?.(username, scope, rowId);
+    return Array.isArray(pendingDocs) && pendingDocs.length === 0;
+  }
+
+  private beforeCutover(createdAt: string | undefined): boolean {
+    const at = this.cutoverAt ? Date.parse(this.cutoverAt) : NaN;
+    const created = createdAt ? Date.parse(createdAt) : NaN;
+    return !Number.isNaN(at) && !Number.isNaN(created) && created < at;
+  }
+
+  /**
+   * The person confirms a carried-over sign-in address (D4): a real
+   * `channel-signin-link` consent, `how: carried-over-confirm`, after which
+   * the derived reading is no longer used. `which` is a row id, or `account`
+   * for the account's own email, whose row is written first. `seen` is the
+   * wording shown; another version confirms nothing.
+   */
+  async confirmCarriedOver(ctx: ActorContext, which: string, seen: ConsentSeen[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const username = ctx.username;
+    const refuse = async (why: string, reason = 'This cannot be confirmed now. Reload the page and try again.'): Promise<{ ok: false; reason: string }> => {
+      logger.info(`[ChannelManager] ${username} could not confirm a carried-over address: ${why}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why, purpose: 'signin-link' });
+      return { ok: false, reason };
+    };
+    if (delegated(ctx)) return refuse('delegated');
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    if (!consent?.keepsRecords?.() || !consent.accept) return refuse('no-consent-records');
+    const docs = (await consent.documents?.(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE)) ?? [];
+    if (docs.length === 0 || docs.some((d) => !seen.some((v) => v.id === d.id && v.version === d.version))) {
+      return refuse('wording-changed', 'The wording changed while you were reading. Read it again.');
+    }
+    let id: string;
+    if (which === 'account') {
+      const store = this.addressStore();
+      const address = await store?.accountEmailLink?.(username);
+      if (!store || !address) return refuse('not-carried-over');
+      const added = await store.addChannelAddress(ctx, username, 'email', address);
+      if (!added) return refuse('address-refused', ADDRESS_REFUSED);
+      id = added;
+    } else {
+      if ((await this.stateOf(username, { id: which }, 'signin-link')) !== 'on-carried-over') return refuse('not-carried-over');
+      id = which;
+    }
+    try {
+      await consent.accept(ctx, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, seen, 'carried-over-confirm', id);
+    } catch (err) {
+      return refuse('consent-refused', err instanceof Error ? err.message : 'This cannot be confirmed now.');
+    }
+    logger.info(`[ChannelManager] ${username} confirmed a carried-over sign-in address`);
+    return { ok: true };
   }
 
   /** The "How we reach you" section for the person `ctx` acts as. */
@@ -265,7 +389,13 @@ class ChannelManager extends BaseManager {
       .filter((p) => p.username === username && now <= p.expiresAt)
       .map((p) => ({ channel: p.channel, label: this.get(p.channel)?.label ?? p.channel, address: p.address }));
     const addable = this.list().filter((c) => c.addressKind && c.state().offered).map((c) => ({ id: c.id, label: c.label }));
-    return { inApp: true, addable, rows, waiting };
+    const own = await this.addressStore()?.accountEmailLink?.(username);
+    const account = own && !rows.some((r) => r.channel === 'email' && r.address === own)
+      ? { address: own, states: { 'signin-link': await this.stateOf(username, { account: true }, 'signin-link'), notice: 'off' as AddressState } }
+      : null;
+    const [doc] = (await this.engine.getManager<ConsentReader>('ConsentManager')?.documents?.(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE)) ?? [];
+    const signInConsent = doc ? { id: doc.id, version: doc.version, title: doc.title ?? doc.id } : null;
+    return { inApp: true, addable, rows, waiting, account, signInConsent };
   }
 
   // ── Sending ────────────────────────────────────────────────────────────
@@ -320,11 +450,7 @@ class ChannelManager extends BaseManager {
     if (!file) throw new Error('No channels folder is configured');
     const body: PreferenceFile = { account: await this.accountCreated(username), signInChannel: addressId, updatedAt: new Date().toISOString() };
     await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { address: addressId });
-    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await fs.promises.chmod(path.dirname(file), 0o700);
-    const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
-    await fs.promises.rename(tmp, file);
+    await this.writeOwnerOnly(file, body);
     logger.info(`[ChannelManager] ${username} set their sign-in channel`);
   }
 

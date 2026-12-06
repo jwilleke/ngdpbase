@@ -54,10 +54,10 @@ describe('ChannelManager migration (#2663)', () => {
       ConsentManager: {
         keepsRecords: () => true,
         documents: () => Promise.resolve([{ id: 'channel-signin-link-consent', version: '1', title: 'Sign-in links' }]),
-        pendingFor: (_u: string, _scope: string, subject?: string) => Promise.resolve(subject && standing.has(subject) ? [] : [{ id: 'channel-signin-link-consent', version: '1' }]),
+        pendingFor: (_u: string, scope: string, subject?: string) => Promise.resolve(subject && standing.has(`${scope}|${subject}`) ? [] : [{ id: 'channel-signin-link-consent', version: '1' }]),
         accept: (ctx: { username: string }, scope: string, seen: unknown, how: string, subject?: string) => {
           accepted.push({ scope, seen, how, subject, by: ctx.username });
-          if (subject) standing.add(subject);
+          if (subject) standing.add(`${scope}|${subject}`);
           return Promise.resolve([{}]);
         }
       },
@@ -188,7 +188,7 @@ describe('ChannelManager migration (#2663)', () => {
     test('confirming it writes the address row and a real record on it; the section then shows the row instead', async () => {
       const cm = await build();
       expect(await cm.confirmCarriedOver(person('lin'), 'account', SEEN)).toEqual({ ok: true });
-      const row = rows.find((r) => r.username === 'lin')!;
+      const row = rows.find((r) => r.username === 'lin');
       expect(row).toMatchObject({ kind: 'email', subject: 'lin@example.org' });
       expect(accepted).toEqual([{ scope: 'channel-signin-link', seen: SEEN, how: 'carried-over-confirm', subject: row.id, by: 'lin' }]);
       const section = await cm.sectionFor(person('lin'));

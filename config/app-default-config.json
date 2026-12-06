@@ -2802,6 +2802,13 @@
         "on-failure": "continue"
       }
     },
+    "channel-migrate": {
+      "description": "Channels: the cutover ran (#2663): the instant and how many address rows were carried over for sign-in links. Written once; again only after a restore without the channels part",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
     "emailchange-confirm": {
       "description": "A user's new email was confirmed by its emailed link and saved (#2073). Names only, never an address",
       "grantable": false,

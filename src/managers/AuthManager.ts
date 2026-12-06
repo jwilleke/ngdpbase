@@ -4831,6 +4831,24 @@ class AuthManager extends BaseManager {
     return row && (row.kind === 'email' || row.kind === 'sms') ? row : null;
   }
 
+  /** How many channel address rows (`email`, `sms`) the store holds: the count the cutover records (#2663). */
+  channelAddressCount(): number {
+    return this.credentials ? this.credentials.listKind('email').length + this.credentials.listKind('sms').length : 0;
+  }
+
+  /**
+   * The account's own email, lower-cased, when `username` can sign in by
+   * email link now: the provider registered, the account allowed it, and an
+   * email set. Null otherwise. It has no credentials row; ChannelManager
+   * carries it over as an on, confirmed channel (#2663, Open question 2).
+   */
+  async accountEmailLink(username: string): Promise<string | null> {
+    if (!this.providers.has('magic-link') || !(await this.userMayUseProvider(username, 'magic-link'))) return null;
+    const user = await this.engine.getManager<UserManager>('UserManager')?.getUser(username);
+    const address = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
+    return address || null;
+  }
+
   /**
    * A user asks to change their own email (#2073, operator 2026-10-25): it
    * changes only when they click a link sent to the new address. Until then

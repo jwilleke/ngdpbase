@@ -55,6 +55,8 @@ export const AUDIT_EVENT = {
   BACKUP_RESTORE_REPLACE: 'backup-restore-replace',
   /** Channels: a verification message was sent to an address a user typed (#2663). Names the channel, never the address */
   CHANNEL_ADD: 'channel-add',
+  /** Channels: the cutover ran (#2663): the instant and how many address rows were carried over for sign-in links. Written once; again only after a restore without the channels part */
+  CHANNEL_MIGRATE: 'channel-migrate',
   /** Channels: a user changed their preferred sign-in address (#2663). Names the row id, never the address */
   CHANNEL_PREFERENCE: 'channel-preference',
   /** Channels: a request was refused: a bad or expired link, an address that cannot be used, no such address row, an unavailable channel (#2663). Never says who holds an address */
