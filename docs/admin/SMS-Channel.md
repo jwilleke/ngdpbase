@@ -14,7 +14,7 @@ The channel is off until a transport is selected and fully configured. A site wi
 
 The limits are read on each send, so a change applies without a restart. The counts are kept in the memory of each server process: a restart clears them, and several copies of the server count separately. A message that was refused (no transport, not configured, not a valid number) does not use up a number's allowance; a message that was throttled or that failed at the provider does.
 
-The transports themselves, Twilio Messaging ([#1547](https://github.com/jwilleke/ngdpbase/issues/1547)) and the Android gateway ([#1548](https://github.com/jwilleke/ngdpbase/issues/1548)), add their own settings and are documented with them. Neither exists yet, so no transport id can be selected today.
+The transports add their own settings and are documented with them: Twilio Messaging (id `twilio`, [SMS-Twilio.md](SMS-Twilio.md), [#1547](https://github.com/jwilleke/ngdpbase/issues/1547)). The Android gateway ([#1548](https://github.com/jwilleke/ngdpbase/issues/1548)) does not exist yet.
 
 ## What is recorded
 
