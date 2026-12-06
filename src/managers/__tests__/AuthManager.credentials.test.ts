@@ -83,7 +83,7 @@ describe('AuthManager credentials (#1524)', () => {
   test('#2663: a channel address row is stored lower-cased and its audit event never names the address', async () => {
     const am = await started();
     const id = await am.addChannelAddress(subject('molly'), 'molly', 'email', ' Molly.Private@Example.org ');
-    expect(am.channelAddress(id!)).toEqual(expect.objectContaining({ username: 'molly', kind: 'email', subject: 'molly.private@example.org' }));
+    expect(am.channelAddress(id)).toEqual(expect.objectContaining({ username: 'molly', kind: 'email', subject: 'molly.private@example.org' }));
     expect(audit).toContainEqual(expect.objectContaining({ action: 'credential-add', resource: 'molly' }));
     expect(JSON.stringify(audit).toLowerCase()).not.toContain('molly.private');
   });

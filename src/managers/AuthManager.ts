@@ -4822,7 +4822,7 @@ class AuthManager extends BaseManager {
     const address = subject.trim().toLowerCase();
     const store = this.requireCredentialsStore();
     if (store.findBySubject('email', address)) return null;
-    return this.storeCredential(ctx, username, { kind: 'email', subject: address, secret: '', label: `Email: ${address}` }, 'channel-verify');
+    return this.storeCredential(ctx, username, { kind: 'email', subject: address, secret: '', label: 'Email address' }, 'channel-verify');
   }
 
   /** A channel address row (`email` or `sms`) by id, or null (#2663). */
