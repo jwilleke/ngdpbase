@@ -62,7 +62,7 @@ Nobody who signs in by email today loses that when this ships (R20, D4; Open que
 
 ## The profile section
 
-"How we reach you" on `/profile` (`views/_profile-channels.ejs`) shows `sectionFor(ctx)`. In-app comes first, always on. Then the carried-over account email, then each address row with its state per purpose and Turn on / Turn off, then anything waiting for its link, then the form to add an address.
+"How we reach you" on `/profile` (`views/_profile-channels.ejs`) shows `sectionFor(ctx)`. In-app comes first, always on. Then the carried-over account email, then each address row with its state per purpose and Turn on / Turn off, then anything waiting for its link, then the form to add an address. With more than one address on for sign-in links (on or carried over), it asks which one to prefer.
 
 | Route | Permission | What it does |
 | --- | --- | --- |
@@ -71,8 +71,9 @@ Nobody who signs in by email today loses that when this ships (R20, D4; Open que
 | `POST /profile/channels/verify` | `account-security` (step-up) | `confirmVerification` |
 | `POST /profile/channels/confirm` | `account-security` (step-up) | `confirmCarriedOver` |
 | `POST /profile/channels/consent` | `account-security` for sign-in links, `profile-manage` for notices | `setConsent`; turning on needs the agreement ticked |
+| `POST /profile/channels/prefer` | `account-security` (step-up) | `setSignInChannel` |
 
-Sign-in links ask for step-up because they change where a sign-in link goes, so a stolen session alone must not be enough. Notices do not.
+Sign-in links and the preference ask for step-up because they change where a sign-in link goes, so a stolen session alone must not be enough. Notices do not.
 
 ## Sending
 

@@ -72,6 +72,8 @@ export interface ChannelSection {
   signInConsent: { id: string; version: string; title: string } | null;
   /** The notice wording turning notices on accepts, or null. */
   noticeConsent: { id: string; version: string; title: string } | null;
+  /** The row the person prefers for sign-in links (D2), or null. */
+  signInChannel: string | null;
 }
 
 /** A verified address row as AuthManager returns it. */
@@ -421,7 +423,8 @@ class ChannelManager extends BaseManager {
     return {
       inApp: true, addable, rows, waiting, account,
       signInConsent: await wording(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE),
-      noticeConsent: await wording(CHANNEL_NOTICE_CONSENT_SCOPE)
+      noticeConsent: await wording(CHANNEL_NOTICE_CONSENT_SCOPE),
+      signInChannel: await this.getSignInChannel(username)
     };
   }
 

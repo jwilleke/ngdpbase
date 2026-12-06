@@ -89,6 +89,22 @@
                             <% }) %>
                         </tbody>
                     </table>
+                    <%# D2: with more than one address on for sign-in links, the person says which to prefer. %>
+                    <% const signInRows = cs.rows.filter(function (r) { return r.states['signin-link'] === 'on' || r.states['signin-link'] === 'on-carried-over'; }); %>
+                    <% if (signInRows.length > 1) { %>
+                    <form method="POST" action="/profile/channels/prefer" class="mb-3" style="max-width: 28rem;">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <label class="form-label small" for="channel-prefer">Send sign-in links to</label>
+                        <div class="input-group input-group-sm">
+                            <select name="which" id="channel-prefer" class="form-select">
+                                <% signInRows.forEach(function (r) { %>
+                                <option value="<%= r.id %>"<% if (r.id === cs.signInChannel) { %> selected<% } %>><%= r.address %> (<%= r.label %>)</option>
+                                <% }) %>
+                            </select>
+                            <button type="submit" class="btn btn-outline-primary">Prefer this one</button>
+                        </div>
+                    </form>
+                    <% } %>
                     <% if (cs.rows.some(function (r) { return r.channel === 'email'; })) { %>
                     <%# #2702: until the email second step reads consent, every confirmed email address approves it. %>
                     <p class="small text-muted" data-approves-sign-ins>A confirmed email address here can also approve a password sign-in (the email second step), whatever its sign-in links setting. Remove an address you no longer control.</p>

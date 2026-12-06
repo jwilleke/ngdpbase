@@ -7859,6 +7859,21 @@ ${panes}
     res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent(on ? 'Turned on.' : 'Turned off.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
   }
 
+  /** POST /profile/channels/prefer — which address sign-in links go to (#2663, D2); account-security, step-up. */
+  async channelSetPreferred(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
+    const which = (req.body as { which?: unknown }).which;
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    try {
+      if (!channels) throw new Error('That channel is not available on this site right now.');
+      await channels.setSignInChannel(wikiContext.userContext, typeof which === 'string' ? which : '');
+      res.redirect(`/profile?success=${encodeURIComponent('Saved. That address is preferred for sign-in links.')}#how-we-reach-you`);
+    } catch (err) {
+      res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
+    }
+  }
+
   async processLogin(req: Request, res: Response) {
     try {
       const { username, password } = req.body;
@@ -19379,6 +19394,7 @@ ${panes}
     app.post('/profile/channels/verify', (req: Request, res: Response) => { void this.channelVerifyConfirm(req, res); });
     app.post('/profile/channels/confirm', (req: Request, res: Response) => { void this.channelConfirmCarriedOver(req, res); });
     app.post('/profile/channels/consent', (req: Request, res: Response) => { void this.channelSetConsent(req, res); });
+    app.post('/profile/channels/prefer', (req: Request, res: Response) => { void this.channelSetPreferred(req, res); });
     app.get('/auth/reauth', (req: Request, res: Response) => { void this.reauthPage(req, res); });
     app.post('/auth/reauth', (req: Request, res: Response) => { void this.reauthWithPassword(req, res); });
     app.post('/auth/reauth/totp', (req: Request, res: Response) => { void this.reauthWithTotp(req, res); }); // #421 slice 2c
