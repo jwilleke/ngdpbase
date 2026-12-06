@@ -103,9 +103,9 @@ describe('AndroidGatewayTransport (#1548)', () => {
       const http = vi.fn<GatewayHttp>(async () => ({ status: 202, body: '{"id":"a"}' }));
       const transport = new AndroidGatewayTransport({ config: (k, d) => (k in settings ? settings[k] : d), http });
       await transport.send(NUMBER, 'one');
-      settings['ngdpbase.sms.android-gateway.url'] = 'http://192.168.0.10:8080';
+      settings['ngdpbase.sms.android-gateway.url'] = 'http://gateway.example.org:8080';
       await transport.send(NUMBER, 'two');
-      expect(http.mock.calls[1][0]).toBe('http://192.168.0.10:8080/message');
+      expect(http.mock.calls[1][0]).toBe('http://gateway.example.org:8080/message');
     });
   });
 
