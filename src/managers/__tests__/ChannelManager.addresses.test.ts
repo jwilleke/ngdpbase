@@ -18,7 +18,7 @@ const person = (username: string): never => ({ username, roles: ['reader'], isAu
 describe('ChannelManager addresses (#2663)', () => {
   let dir: string;
   let rows: Row[];
-  let mailed: Array<{ to: string; subject: string; text: string }>;
+  let mailed: Array<{ to: string; subject: string; text: string; html?: string }>;
   let mailFails: boolean;
   let audited: Array<Record<string, unknown>>;
   let config: Record<string, unknown>;
@@ -38,7 +38,7 @@ describe('ChannelManager addresses (#2663)', () => {
       UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
       EmailManager: {
         isEnabled: () => true,
-        send: (m: { to: string; subject: string; text: string }) => {
+        send: (m: { to: string; subject: string; text: string; html?: string }) => {
           if (mailFails) return Promise.reject(new Error(`relay refused ${m.to}`));
           mailed.push(m);
           return Promise.resolve();
@@ -111,6 +111,15 @@ describe('ChannelManager addresses (#2663)', () => {
       const result = await cm.confirmVerification(person('ann'), tokenOf(mailed[0]));
       expect(result).toEqual({ ok: true, id: 'row-1' });
       expect(rows[0]).toMatchObject({ username: 'ann', kind: 'email', subject: 'ann@example.org' });
+    });
+
+    test('the message names the site (R17), escaped in HTML', async () => {
+      config['ngdpbase.application-name'] = 'Pat & <Co> Wiki';
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      expect(mailed[0].subject).toContain('Pat & <Co> Wiki');
+      expect(mailed[0].text).toContain('Pat & <Co> Wiki');
+      expect(mailed[0].html).toContain('Pat &amp; &lt;Co&gt; Wiki');
+      expect(mailed[0].html).not.toContain('<Co>');
     });
 
     test('the token is single use', async () => {
