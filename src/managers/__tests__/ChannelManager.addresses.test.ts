@@ -1,0 +1,241 @@
+/**
+ * ChannelManager addresses and the preference file (#2663, slice 2 of #2629).
+ *
+ * The preference files are written to a per-test mkdtemp folder, removed
+ * afterwards. The credentials store, accounts, consent, mail and the audit
+ * sink are stand-ins.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import ChannelManager, { ADDRESS_REFUSED } from '../ChannelManager';
+
+interface Row { id: string; username: string; kind: string; subject: string; secret: string; label: string }
+
+const person = (username: string): never => ({ username, roles: ['reader'], isAuthenticated: true, ipAddress: '192.0.2.10' }) as never;
+
+describe('ChannelManager addresses (#2663)', () => {
+  let dir: string;
+  let rows: Row[];
+  let mailed: Array<{ to: string; subject: string; text: string }>;
+  let audited: Array<Record<string, unknown>>;
+  let config: Record<string, unknown>;
+  let users: Record<string, { username: string; createdAt?: string }>;
+  let cm: ChannelManager;
+
+  const build = async (): Promise<ChannelManager> => {
+    const managers: Record<string, unknown> = {
+      ConfigurationManager: {
+        getProperty: (k: string, d: unknown) => (k in config ? config[k] : d),
+        getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.channels.storagedir' ? dir : d),
+        getBaseURL: () => 'https://wiki.example.org'
+      },
+      UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
+      EmailManager: {
+        isEnabled: () => true,
+        send: (m: { to: string; subject: string; text: string }) => { mailed.push(m); return Promise.resolve(); }
+      },
+      AuthManager: {
+        addChannelAddress: (_ctx: unknown, username: string, kind: string, subject: string) => {
+          if (rows.some((r) => r.kind === kind && r.subject === subject)) return Promise.resolve(null);
+          const row = { id: `row-${rows.length + 1}`, username, kind, subject, secret: '', label: subject };
+          rows.push(row);
+          return Promise.resolve(row.id);
+        },
+        channelAddress: (id: string) => rows.find((r) => r.id === id) ?? null
+      },
+      ConsentManager: { pendingFor: () => Promise.resolve([{ id: 'doc' }]) },
+      AuditManager: {
+        logAuditEvent: (e: Record<string, unknown>) => { audited.push(e); return Promise.resolve('evt'); },
+        flushAuditQueue: () => Promise.resolve()
+      }
+    };
+    const manager = new ChannelManager({ getManager: (n: string) => managers[n] ?? null } as never);
+    await manager.initialize();
+    return manager;
+  };
+
+  const tokenOf = (m: { text: string }): string => /t=([A-Za-z0-9_-]+)/.exec(m.text)![1];
+
+  beforeEach(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'channels-2663-'));
+    rows = [];
+    mailed = [];
+    audited = [];
+    config = {};
+    users = { ann: { username: 'ann', createdAt: '2026-01-01T00:00:00.000Z' }, bob: { username: 'bob', createdAt: '2026-02-01T00:00:00.000Z' } };
+    cm = await build();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('registry', () => {
+    test('email and in-app are registered; in-app carries notices only and has no address', () => {
+      expect(cm.list().map((c) => c.id)).toEqual(['email', 'in-app']);
+      const inApp = cm.get('in-app')!;
+      expect(inApp.purposes).toEqual(['notice']);
+      expect(inApp.addressKind).toBeNull();
+      const email = cm.get('email')!;
+      expect([email.addressKind, email.credentialKind, [...email.purposes]]).toEqual(['email', 'email', ['signin-link', 'notice']]);
+      expect(email.state().offered).toBe(true);
+    });
+  });
+
+  describe('verification', () => {
+    test('sends one message with a link, and confirming writes a row with the address lower-cased', async () => {
+      expect(await cm.sendVerification(person('ann'), 'email', 'Ann@Example.org')).toBe('sent');
+      expect(mailed).toHaveLength(1);
+      expect(mailed[0].to).toBe('ann@example.org');
+      expect(mailed[0].text).toContain('https://wiki.example.org/profile/channels/verify?t=');
+      const result = await cm.confirmVerification(person('ann'), tokenOf(mailed[0]));
+      expect(result).toEqual({ ok: true, id: 'row-1' });
+      expect(rows[0]).toMatchObject({ username: 'ann', kind: 'email', subject: 'ann@example.org' });
+    });
+
+    test('the token is single use', async () => {
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      const t = tokenOf(mailed[0]);
+      expect((await cm.confirmVerification(person('ann'), t)).ok).toBe(true);
+      expect((await cm.confirmVerification(person('ann'), t)).ok).toBe(false);
+      expect(rows).toHaveLength(1);
+    });
+
+    test('the token expires after 30 minutes', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      vi.setSystemTime(Date.now() + 30 * 60_000 + 1);
+      expect((await cm.confirmVerification(person('ann'), tokenOf(mailed[0]))).ok).toBe(false);
+      expect(rows).toHaveLength(0);
+    });
+
+    test('the token binds to the account that asked', async () => {
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      const t = tokenOf(mailed[0]);
+      expect((await cm.confirmVerification(person('bob'), t)).ok).toBe(false);
+      expect(rows).toHaveLength(0);
+    });
+
+    test('a second request for the same address replaces the first token', async () => {
+      config['ngdpbase.channels.throttle.verify-per-minute'] = 10;
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      expect((await cm.confirmVerification(person('ann'), tokenOf(mailed[0]))).ok).toBe(false);
+      expect((await cm.confirmVerification(person('ann'), tokenOf(mailed[1]))).ok).toBe(true);
+    });
+
+    test('peeking at a token changes nothing', async () => {
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      const t = tokenOf(mailed[0]);
+      expect(cm.peekVerification(t)).toEqual({ channel: 'email', address: 'ann@example.org', username: 'ann' });
+      expect(cm.peekVerification(t)).not.toBeNull();
+      expect(rows).toHaveLength(0);
+      expect((await cm.confirmVerification(person('ann'), t)).ok).toBe(true);
+      expect(cm.peekVerification('nope')).toBeNull();
+    });
+
+    test('an address another account holds gives the neutral refusal, not naming the holder', async () => {
+      rows.push({ id: 'row-x', username: 'bob', kind: 'email', subject: 'shared@example.org', secret: '', label: '' });
+      expect(await cm.sendVerification(person('ann'), 'email', 'shared@example.org')).toBe('sent');
+      const result = await cm.confirmVerification(person('ann'), tokenOf(mailed[0]));
+      expect(result).toEqual({ ok: false, reason: ADDRESS_REFUSED });
+      expect(ADDRESS_REFUSED).toBe('This address cannot be used. Use another.');
+      expect(JSON.stringify(result)).not.toContain('bob');
+      expect(JSON.stringify(audited)).not.toContain('bob');
+    });
+
+    test('a malformed address or an address-less channel is refused, and nothing is sent', async () => {
+      expect(await cm.sendVerification(person('ann'), 'email', 'not-an-address')).toBe('invalid');
+      expect(await cm.sendVerification(person('ann'), 'in-app', 'ann@example.org')).toBe('invalid');
+      expect(mailed).toHaveLength(0);
+    });
+
+    test('a pending verification shows as waiting; a row with no consent is off', async () => {
+      await cm.sendVerification(person('ann'), 'email', 'ann@example.org');
+      expect(await cm.stateOf('ann', { channel: 'email', address: 'ann@example.org' }, 'notice')).toBe('waiting');
+      await cm.confirmVerification(person('ann'), tokenOf(mailed[0]));
+      expect(await cm.stateOf('ann', { id: 'row-1' }, 'notice')).toBe('off');
+      expect(await cm.stateOf('ann', { id: 'row-1' }, 'signin-link')).toBe('off');
+    });
+  });
+
+  describe('sending', () => {
+    test('nothing is sent to an address with no row; send takes a row id, never a raw address', async () => {
+      const r = await cm.send('ann', 'ann@example.org', { kind: 'notice', subject: 'Hi', text: 'Hello' });
+      expect(r.ok).toBe(false);
+      expect(mailed).toHaveLength(0);
+      expect(audited.some((e) => e.eventType === 'channel-refuse')).toBe(true);
+    });
+
+    test('a row of another account is refused', async () => {
+      rows.push({ id: 'row-b', username: 'bob', kind: 'email', subject: 'bob@example.org', secret: '', label: '' });
+      expect((await cm.send('ann', 'row-b', { kind: 'notice', subject: 'Hi', text: 'Hello' })).ok).toBe(false);
+      expect(mailed).toHaveLength(0);
+    });
+
+    test('a verified row is sent to, and the audit names the channel, never the address', async () => {
+      rows.push({ id: 'row-a', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: '' });
+      expect((await cm.send('ann', 'row-a', { kind: 'notice', subject: 'Hi', text: 'Hello' })).ok).toBe(true);
+      expect(mailed.map((m) => m.to)).toEqual(['ann@example.org']);
+      const sent = audited.find((e) => e.eventType === 'channel-send')!;
+      expect(JSON.stringify(sent)).toContain('email');
+      expect(JSON.stringify(audited)).not.toContain('ann@example.org');
+    });
+  });
+
+  describe('throttle', () => {
+    test('a second verification within a minute is throttled and audited', async () => {
+      expect(await cm.sendVerification(person('ann'), 'email', 'a1@example.org')).toBe('sent');
+      expect(await cm.sendVerification(person('ann'), 'email', 'a2@example.org')).toBe('throttled');
+      expect(mailed).toHaveLength(1);
+      expect(audited.some((e) => e.eventType === 'channel-throttle')).toBe(true);
+    });
+
+    test('the per-hour limit holds', async () => {
+      config['ngdpbase.channels.throttle.verify-per-minute'] = 100;
+      config['ngdpbase.channels.throttle.verify-per-hour'] = 2;
+      expect(await cm.sendVerification(person('ann'), 'email', 'a1@example.org')).toBe('sent');
+      expect(await cm.sendVerification(person('ann'), 'email', 'a2@example.org')).toBe('sent');
+      expect(await cm.sendVerification(person('ann'), 'email', 'a3@example.org')).toBe('throttled');
+    });
+
+    test('the per-destination limit holds across accounts', async () => {
+      config['ngdpbase.channels.throttle.verify-per-destination-per-day'] = 1;
+      expect(await cm.sendVerification(person('ann'), 'email', 'victim@example.org')).toBe('sent');
+      expect(await cm.sendVerification(person('bob'), 'email', 'Victim@example.org')).toBe('throttled');
+      expect(mailed).toHaveLength(1);
+    });
+  });
+
+  describe('preference file', () => {
+    test('round-trips, bound to the account, owner-only', async () => {
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      expect(await cm.getSignInChannel('ann')).toBe('row-1');
+      const file = path.join(dir, 'ann.json');
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      expect(saved.account).toBe('2026-01-01T00:00:00.000Z');
+      expect(saved.signInChannel).toBe('row-1');
+      expect(typeof saved.updatedAt).toBe('string');
+      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+      expect(audited.some((e) => e.eventType === 'channel-preference')).toBe(true);
+    });
+
+    test('a file from an earlier account of the same name is not read', async () => {
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      users.ann = { username: 'ann', createdAt: '2026-06-01T00:00:00.000Z' };
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
+    test('only the person sets their own preference', async () => {
+      await expect(cm.setSignInChannel(person('bob'), 'row-1', 'ann')).rejects.toThrow();
+    });
+
+    test('the folder is in the backup as the optional part channels', () => {
+      expect(cm.backupFolders()).toEqual([{ part: 'channels', folder: dir, optional: true }]);
+    });
+  });
+});
