@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AUDIT_EVENTS_KEY, bindAuditEvents } from '../../utils/auditRegistry';
 import { PERMISSIONS_KEY, shippedPermissions } from '../../__tests__/__fixtures__/shippedPermissions';
 import { jobContextFromSystem } from '../../context/JobContext';
-import { SmsChannel } from '../SmsChannel';
-import type { SmsTransport } from '../SmsTransport';
+import { SmsChannel } from '../SmsChannel.js';
+import type { SmsTransport } from '../SmsTransport.js';
 
 const NUMBER = '+14155550142';
 const ctx = jobContextFromSystem('System', 'sms test');
@@ -19,14 +19,20 @@ function fakeTransport(over: Partial<SmsTransport> = {}): SmsTransport & { send:
 
 function setup(transport: SmsTransport, settings: Record<string, unknown> = {}) {
   const events: Array<Record<string, unknown>> = [];
-  const sink = { logAuditEvent: vi.fn(async (e: Record<string, unknown>) => { events.push(e); return 'id'; }), flushAuditQueue: vi.fn(async () => undefined) };
+  const sink = {
+    logAuditEvent: vi.fn(async (e: Record<string, unknown>) => {
+      events.push(e);
+      return 'id';
+    }),
+    flushAuditQueue: vi.fn(async () => undefined)
+  };
   const config = (key: string, d?: unknown): unknown => (key in settings ? settings[key] : d);
   const channel = new SmsChannel({ transports: [transport], config, sink });
   return { channel, events };
 }
 
 const on = (id: string): Record<string, unknown> => ({ 'ngdpbase.sms.transport': id });
-const types = (events: Array<Record<string, unknown>>): unknown[] => events.map(e => e.eventType);
+const types = (events: Array<Record<string, unknown>>): unknown[] => events.map((e) => e.eventType);
 
 describe('SmsChannel (#1707)', () => {
   beforeEach(() => {
@@ -66,7 +72,11 @@ describe('SmsChannel (#1707)', () => {
     });
 
     it('catches a transport that throws; the caller never sees the error', async () => {
-      const t = fakeTransport({ send: vi.fn(async () => { throw new Error(`socket closed sending to ${NUMBER}`); }) });
+      const t = fakeTransport({
+        send: vi.fn(async () => {
+          throw new Error(`socket closed sending to ${NUMBER}`);
+        })
+      });
       const { channel, events } = setup(t, on('fake'));
       const r = await channel.send(ctx, { to: NUMBER, kind: 'notice', body: 'x' });
       expect(r.status).toBe('failed');
@@ -100,7 +110,7 @@ describe('SmsChannel (#1707)', () => {
       expect(t.send).not.toHaveBeenCalled();
     });
 
-    it.each(['4155550142', '+0155550142', '+1415', '+141555501421234', 'not a number', ''])('refuses %j as not an E.164 number', async (bad) => {
+    it.each(['4155550142', '+0155550142', '+1415', '+1415555014212345', 'not a number', ''])('refuses %j as not an E.164 number', async (bad) => {
       const t = fakeTransport();
       const { channel, events } = setup(t, on('fake'));
       expect(await channel.send(ctx, { to: bad, kind: 'notice', body: 'x' })).toMatchObject({ status: 'refused', reason: 'bad-number' });
@@ -108,7 +118,7 @@ describe('SmsChannel (#1707)', () => {
       expect(types(events)).toEqual(['sms-refuse']);
     });
 
-    it('a refused send does not use up the number\'s allowance', async () => {
+    it("a refused send does not use up the number's allowance", async () => {
       let configured = false;
       const t = fakeTransport({ state: () => ({ configured }) });
       const { channel } = setup(t, { ...on('fake'), 'ngdpbase.sms.throttle.per-number.max': 1 });

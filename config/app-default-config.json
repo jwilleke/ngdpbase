@@ -408,6 +408,10 @@
   "ngdpbase.mail.failure-notice.window-minutes": 60,
   "_comment_mail_attachments": "#1974 — the most a message's attachments may total, in bytes (default 10 MiB, under most relays' message limit). A send over it is refused before it reaches the provider, and is not a delivery failure. Read at startup.",
   "ngdpbase.mail.attachments.max-bytes": 10485760,
+  "_comment_sms": "#1707 — the text-message channel. transport names the one SmsTransport to send through (empty: none, every send is refused). A transport that is not fully configured is refused too. per-number: the most messages to one phone number in a window, counted in this server process's memory; a refused send does not count. Read on each send. See docs/admin/SMS-Channel.md",
+  "ngdpbase.sms.transport": "",
+  "ngdpbase.sms.throttle.per-number.max": 5,
+  "ngdpbase.sms.throttle.per-number.window-minutes": 60,
   "_comment_mail_smtp": "SMTP settings (provider='smtp'). Works with any relay: Gmail, Resend, SendGrid, SES, self-hosted. smtp.from overrides mail.from and allows display names.",
   "ngdpbase.mail.provider.smtp.host": "",
   "ngdpbase.mail.provider.smtp.port": 587,
@@ -2751,6 +2755,34 @@
     },
     "signinapproval-throttle": {
       "description": "Sign-in approval: another approval message was asked for too soon and not sent (#1532)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "sms-send": {
+      "description": "A text message was handed to the transport (#1707); the number is cut to its last two digits and the body is not recorded",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "sms-sendfail": {
+      "description": "A text message the transport could not send, or threw on (#1707)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "sms-throttle": {
+      "description": "A text message not sent because the number was over its limit for the window (#1707)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "sms-refuse": {
+      "description": "A text message refused before the transport: none selected, not fully configured, or not an E.164 number (#1707)",
       "grantable": false,
       "audit": {
         "on-failure": "continue"
