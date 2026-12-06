@@ -289,6 +289,13 @@ case "${1:-}" in
     # STEP 6: Delete any existing PM2 app entry (prevents duplicates)
     npx --no pm2 delete "$APP_NAME" 2>/dev/null || true
 
+    # The app creates its PID lock under TMPDIR. A restart by an operator
+    # inherits that operator's TMPDIR (macOS /var/folders/...), which the PM2
+    # daemon's user cannot write (#2690).
+    if [ -d /tmp ] && [ -w /tmp ]; then
+      export TMPDIR=/tmp
+    fi
+
     # STEP 7: Start via PM2
     echo "🚀 Starting ngdpbase in $ENV_NAME mode..."
     echo "   Base config: config/app-default-config.json"
