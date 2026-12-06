@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chmodSecretFile, ensureSecretDir, secureExistingSecretFile } from '../secretFileMode';
+import { chmodSecretFile, ENV_FILE_MODE, ensureSecretDir, secureExistingSecretFile } from '../secretFileMode';
 
 const mode = (p: string): number => fs.statSync(p).mode & 0o777;
 
@@ -58,5 +58,45 @@ describe('secret file modes (#1560)', () => {
     fs.chmodSync(f, 0o644);
     expect(chmodSecretFile(f)).toBeNull();
     expect(mode(f)).toBe(0o600);
+  });
+
+  describe('the instance .env is group-readable, never world-accessible (#2690)', () => {
+    const env = (): string => path.join(dir, '.env');
+    const put = (m: number): void => { fs.writeFileSync(env(), 'X=1\n'); fs.chmodSync(env(), m); };
+
+    test('ENV_FILE_MODE is 640: owner rw, group r, other none', () => {
+      expect(ENV_FILE_MODE).toBe(0o640);
+    });
+
+    test.each([0o644, 0o666, 0o777, 0o604])('%o is cut to 640, no world access left', (m) => {
+      put(m);
+      expect(secureExistingSecretFile(env(), ENV_FILE_MODE)).toMatch(/\.env from \d+ to 640/);
+      expect(mode(env())).toBe(0o640);
+    });
+
+    test('600 is opened to 640 so a group member can read it', () => {
+      put(0o600);
+      expect(secureExistingSecretFile(env(), ENV_FILE_MODE)).not.toBeNull();
+      expect(mode(env())).toBe(0o640);
+    });
+
+    test('group write is stripped', () => {
+      put(0o660);
+      secureExistingSecretFile(env(), ENV_FILE_MODE);
+      expect(mode(env()) & 0o027).toBe(0);
+      expect(mode(env())).toBe(0o640);
+    });
+
+    test('640 is left alone', () => {
+      put(0o640);
+      expect(secureExistingSecretFile(env(), ENV_FILE_MODE)).toBeNull();
+      expect(mode(env())).toBe(0o640);
+    });
+
+    test('other secret files still stay owner-only: no group read without the argument', () => {
+      put(0o640);
+      secureExistingSecretFile(env());
+      expect(mode(env())).toBe(0o600);
+    });
   });
 });
