@@ -88,6 +88,18 @@ describe('AuthManager credentials (#1524)', () => {
     expect(JSON.stringify(audit).toLowerCase()).not.toContain('molly.private');
   });
 
+  test('#2663: a channel address row written for a confirm that then failed is taken back, and only that kind of row', async () => {
+    const am = await started();
+    const id = (await am.addChannelAddress(subject('molly'), 'molly', 'email', 'molly@example.org'))!;
+    const passkey = await am.addCredential(subject('molly'), 'molly', PASSKEY);
+    await expect(am.undoChannelAddress(subject('bob'), 'molly', id)).rejects.toThrow(/Permission denied/);
+    expect(await am.undoChannelAddress(subject('molly'), 'molly', passkey)).toBe(false);
+    expect(await am.undoChannelAddress(subject('molly'), 'molly', id)).toBe(true);
+    expect(am.channelAddress(id)).toBeNull();
+    expect((await am.listCredentials(subject('molly'), 'molly')).map((r) => r.id)).toEqual([passkey]);
+    expect(audit).toContainEqual(expect.objectContaining({ action: 'credential-remove', resource: 'molly' }));
+  });
+
   test('#1738: a stale sign-in still lists its own passkeys; changing them needs a fresh one', async () => {
     const fresh = await started();
     await fresh.addCredential(subject('molly'), 'molly', PASSKEY);

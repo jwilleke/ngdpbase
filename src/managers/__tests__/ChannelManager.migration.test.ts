@@ -53,6 +53,11 @@ describe('ChannelManager migration (#2663)', () => {
         channelAddressCount: () => rows.filter((r) => r.kind === 'email' || r.kind === 'sms').length,
         listCredentials: (_ctx: unknown, username: string) => Promise.resolve(rows.filter((r) => r.username === username).map(({ secret: _s, ...v }) => v)),
         keepsWayInWithout: () => Promise.resolve(true),
+        undoChannelAddress: (_ctx: unknown, username: string, id: string) => {
+          const at = rows.findIndex((r) => r.id === id && r.username === username);
+          if (at >= 0) rows.splice(at, 1);
+          return Promise.resolve(at >= 0);
+        },
         accountEmailLink: (username: string) => Promise.resolve(emailLink.has(username) ? users[username]?.email?.toLowerCase() ?? null : null)
       },
       ConsentManager: {
@@ -225,6 +230,15 @@ describe('ChannelManager migration (#2663)', () => {
       const cm = await build();
       expect((await cm.sectionFor(person('ann'))).account).toBeNull();
       expect(await cm.stateOf('ann', { account: true }, 'signin-link')).toBe('off');
+    });
+
+    test('when the consent cannot be recorded, the row written for it is taken back, and it still reads carried over', async () => {
+      const cm = await build();
+      const managers = cm as unknown as { engine: { getManager(n: string): { accept: unknown } } };
+      managers.engine.getManager('ConsentManager').accept = () => Promise.reject(new Error('audit store down'));
+      expect((await cm.confirmCarriedOver(person('lin'), 'account', SEEN)).ok).toBe(false);
+      expect(rows.filter((r) => r.username === 'lin')).toEqual([]);
+      expect((await cm.sectionFor(person('lin'))).account).toEqual({ address: 'lin@example.org', states: { 'signin-link': 'on-carried-over', notice: 'off' } });
     });
 
     test('confirming it writes the address row and a real record on it; the section then shows the row instead', async () => {
