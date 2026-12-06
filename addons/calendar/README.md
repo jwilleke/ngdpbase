@@ -99,6 +99,14 @@ Each calendar's `visibility` setting (see [configuration](docs/configuration.md)
 | `weekNumbers` | `false` | Show ISO week numbers |
 | `firstDay` | `0` | `0`=Sunday, `1`=Monday |
 
+### Agenda for Home
+
+```
+[{CalendarAgenda calendarId='association-events,clubhouse' days='7' max='5'}]
+```
+
+Lists the next `days` days' events (default 7, today included) from the named calendars, at most `max` (default 5), each with a source line, "See all" links, and "Add an event" for holders of a managed calendar's manage permission. A signed-out viewer gets nothing; a calendar the viewer may not read contributes nothing; a reservation shows as "Reserved" (its title only to `calendar-manage`) with no private detail. A calendar's optional `label` names it in the source line and its optional `page` (default `Calendar`) is where the links go. See [CalendarAgendaPlugin](../../docs/plugins/CalendarAgendaPlugin.md).
+
 ## API
 
 All endpoints are under `/api/calendar`.

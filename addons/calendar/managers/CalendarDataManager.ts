@@ -87,6 +87,9 @@ export interface UserContext {
   roles?: string[];
 }
 
+/** The cache topic a render that lists events depends on; bumped after every write (#2568). */
+export const CALENDAR_DATA_TOPIC = 'CalendarDataManager';
+
 /**
  * CalendarDataManager
  *
@@ -99,6 +102,7 @@ class CalendarDataManager {
   private dataPath: string;
   private events: Map<string, CalendarEvent>;
   private readGate: ((viewer: unknown) => CalendarGate) | undefined;
+  private onChange: (() => Promise<void>) | undefined;
 
   readonly description = 'Event calendar data manager — multi-calendar, RFC 5545 fields';
 
@@ -231,6 +235,17 @@ class CalendarDataManager {
         return writeFile(filePath, JSON.stringify(events, null, 2), 'utf8');
       })
     );
+    await this.notifyChange();
+  }
+
+  /** Told after every save, so a cached page that lists events re-renders (#2568). */
+  setOnChange(callback: () => Promise<void>): void {
+    this.onChange = callback;
+  }
+
+  /** A failed notice never fails the write. */
+  private async notifyChange(): Promise<void> {
+    try { await this.onChange?.(); } catch { /* the page re-renders when its cache entry expires */ }
   }
 
   // ── Read operations ──────────────────────────────────────────────────────────
@@ -453,6 +468,11 @@ class CalendarDataManager {
    */
   setReadGate(gate: (viewer: unknown) => CalendarGate): void {
     this.readGate = gate;
+  }
+
+  /** Whether `viewer` may see each calendar's events; nobody may before `setReadGate` has been called. */
+  readGateFor(viewer: unknown): CalendarGate {
+    return this.readGate ? this.readGate(viewer) : async () => false;
   }
 
   // ── MarqueePlugin integration ────────────────────────────────────────────────
