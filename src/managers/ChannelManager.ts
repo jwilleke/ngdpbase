@@ -538,6 +538,19 @@ class ChannelManager extends BaseManager {
     logger.info(`[ChannelManager] ${username} set their sign-in channel`);
   }
 
+  /**
+   * The account `username` was deleted (`AuthManager.closeAccess`): its
+   * preference file, pending verifications and per-person send counts go. The
+   * per-destination counts stay, as they are about the address, not the account.
+   */
+  async removeAccount(username: string): Promise<void> {
+    for (const [t, p] of this.pending) if (p.username === username) this.pending.delete(t);
+    for (const key of this.sends.keys()) if (key.startsWith(`${username}|`)) this.sends.delete(key);
+    const file = this.preferencePath(username);
+    if (file) await fs.promises.rm(file, { force: true });
+    logger.info(`[ChannelManager] removed the channel data of deleted account ${username}`);
+  }
+
   private preferencePath(username: string): string | null {
     if (!this.storageDir || !username || !/^[A-Za-z0-9._@-]+$/.test(username) || username.startsWith('.')) return null;
     return path.join(this.storageDir, `${username}.json`);

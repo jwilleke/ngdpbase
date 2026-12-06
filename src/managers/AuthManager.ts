@@ -2289,6 +2289,8 @@ class AuthManager extends BaseManager {
     });
     // #1603: what the account accepted goes with it; the audit log keeps consent-withdraw.
     await step('consent records', async () => this.engine.getManager<{ removeAccount(u: string, c: PermissionSubject): Promise<void> }>('ConsentManager')?.removeAccount(username, ctx));
+    // #2663: its preferred sign-in address and pending verifications; the address rows go with the credentials below.
+    await step('channel data', async () => this.engine.getManager<{ removeAccount(u: string): Promise<void> }>('ChannelManager')?.removeAccount(username));
     await step('credentials', async () => {
       if (!this.credentials) return;
       for (const row of this.credentials.list(username)) {

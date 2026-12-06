@@ -83,6 +83,10 @@ Sign-in links and the preference ask for step-up because they change where a sig
 
 `getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused.
 
+## Deleting an account
+
+`AuthManager.closeAccess(username, 'delete', ctx)` calls `removeAccount(username)`, which deletes the account's preference file and drops its pending verifications and its per-person send counts. The per-destination counts stay, because they are about the address. The address rows go with the account's other credentials, and their consents with `ConsentManager.removeAccount`.
+
 ## Audit, logs and throttling
 
 Every send, refusal, throttle and failure has an audit event and a log line; a test walks each path. Events: `channel-add` (verification sent), `channel-verify`, `channel-send`, `channel-sendfail`, `channel-throttle`, `channel-refuse`, `channel-preference`, `channel-migrate`. Consent changes are ConsentManager's `consent-grant` and `consent-withdraw`.
