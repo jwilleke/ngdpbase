@@ -40,6 +40,7 @@ import { systemContext } from '../context/bootActions.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import {
+  CHANNEL_CONSENT_SCOPES,
   CORE_CONSENT_SCOPE,
   RESERVED_CONSENT_SCOPES,
   SUBJECT_CONSENT_DOCUMENTS,
@@ -335,14 +336,20 @@ class ConsentManager extends BaseManager {
   /**
    * "Your consents" for the person `ctx` acts as: each document of core's and
    * of each registered add-on, with their acceptance of the current version
-   * (or none) and their latest of any version.
+   * (or none) and their latest of any version; and, between them, each
+   * channel scope the person has a record in (#2629).
    */
   async statusFor(ctx: ActorContext): Promise<ConsentScopeStatus[]> {
     const records = await this.standingOf(ctx.username);
     const latestOf = (pred: (r: ConsentRecord) => boolean): ConsentRecord | null =>
       [...records].reverse().find(pred) ?? null;
     const out: ConsentScopeStatus[] = [];
-    for (const scope of [CORE_CONSENT_SCOPE, ...this.addons.keys()]) {
+    for (const scope of [CORE_CONSENT_SCOPE, ...CHANNEL_CONSENT_SCOPES, ...this.addons.keys()]) {
+      if (CHANNEL_CONSENT_SCOPES.includes(scope)) {
+        const channel = await this.channelStatus(ctx.username, scope, latestOf);
+        if (channel) out.push(channel);
+        continue;
+      }
       const docs = await this.documents(scope);
       if (docs.length === 0) continue;
       out.push({
@@ -355,6 +362,28 @@ class ConsentManager extends BaseManager {
       });
     }
     return out;
+  }
+
+  /**
+   * A channel scope in "Your consents" (#2629): one status per address row the
+   * person has a record about, with its withdrawals; null while they have none.
+   */
+  private async channelStatus(username: string, scope: ConsentScope, latestOf: (pred: (r: ConsentRecord) => boolean) => ConsentRecord | null): Promise<ConsentScopeStatus | null> {
+    const records = (await this.recordsOf(username)).filter((r) => r.scope === scope && r.subject);
+    const subjects = [...new Set(records.map((r) => r.subject as string))];
+    if (subjects.length === 0) return null;
+    const [document] = await this.documents(scope);
+    if (!document) return null;
+    return {
+      scope,
+      statuses: subjects.map((subject) => ({
+        document,
+        subject,
+        current: latestOf((r) => r.scope === scope && r.subject === subject && r.version === document.version),
+        latest: latestOf((r) => r.scope === scope && r.subject === subject),
+        withdrawals: records.filter((r) => r.kind === 'withdraw' && r.subject === subject)
+      }))
+    };
   }
 
   /**
@@ -380,20 +409,7 @@ class ConsentManager extends BaseManager {
    */
   async accept(ctx: ActorContext, scope: ConsentScope, seen: ConsentSeen[], how: string, subject?: string): Promise<ConsentRecord[]> {
     if (!this.provider) throw new ConsentRefusedError('Consent records cannot be kept on this site right now');
-    if (ctx.viaToken || ctx.viaShare || ctx.viaProxy) {
-      throw new ConsentRefusedError('Only the person themselves can accept, signed in: not a token, a share link or someone acting for them');
-    }
-    if (isJobContext(ctx) && ctx.origin !== 'request') {
-      throw new ConsentRefusedError('An acceptance comes from the person, in a request; not from a job');
-    }
-    const pdp = this.engine.getManager<{ permits(s: unknown, a: string): Promise<boolean> }>('PolicyDecisionPoint');
-    if ((!isJobContext(ctx) && !ctx.isAuthenticated) || !pdp || !(await pdp.permits(ctx, 'profile-manage'))) {
-      throw new ConsentRefusedError(`${ctx.username} may not manage their own consents (needs profile-manage)`);
-    }
-    const account = await this.accountOf(ctx.username);
-    if (!account || account.username !== ctx.username || account.isActive === false) {
-      throw new ConsentRefusedError(`No active account '${ctx.username}' to record an acceptance on`);
-    }
+    const account = await this.ownAccount(ctx, 'accept');
     const bound = SUBJECT_CONSENT_SCOPES.includes(scope);
     if (bound && !subject) throw new ConsentRefusedError(`Nothing to confirm in ${scope}: no subject named`);
 
@@ -436,6 +452,50 @@ class ConsentManager extends BaseManager {
     }
     if (written.length > 0) logger.info(`📜 [ConsentManager] ${ctx.username} accepted ${written.map((r) => `${r.document} v${r.version}`).join(', ')} (${how})`);
     return written;
+  }
+
+  /**
+   * The account of the person `ctx` acts as, when they act for themselves:
+   * signed in, holding `profile-manage`, not through a token, a share link or
+   * a proxy, and not from a job other than their own request. Refuses
+   * otherwise. Shared by `accept` and `withdrawOwn`.
+   */
+  private async ownAccount(ctx: ActorContext, verb: 'accept' | 'withdraw'): Promise<{ username?: string; createdAt?: string; isActive?: boolean }> {
+    if (ctx.viaToken || ctx.viaShare || ctx.viaProxy) {
+      throw new ConsentRefusedError(`Only the person themselves can ${verb}, signed in: not a token, a share link or someone acting for them`);
+    }
+    if (isJobContext(ctx) && ctx.origin !== 'request') {
+      throw new ConsentRefusedError(`${verb === 'accept' ? 'An acceptance' : 'A withdrawal'} comes from the person, in a request; not from a job`);
+    }
+    const pdp = this.engine.getManager<{ permits(s: unknown, a: string): Promise<boolean> }>('PolicyDecisionPoint');
+    if ((!isJobContext(ctx) && !ctx.isAuthenticated) || !pdp || !(await pdp.permits(ctx, 'profile-manage'))) {
+      throw new ConsentRefusedError(`${ctx.username} may not manage their own consents (needs profile-manage)`);
+    }
+    const account = await this.accountOf(ctx.username);
+    if (!account || account.username !== ctx.username || account.isActive === false) {
+      throw new ConsentRefusedError(`No active account '${ctx.username}' to record ${verb === 'accept' ? 'an acceptance' : 'a withdrawal'} on`);
+    }
+    return account;
+  }
+
+  /**
+   * The person `ctx` acts as withdraws their own consent in a channel scope
+   * about `subject` (#2629: turning a purpose off on /profile). The same
+   * checks as `accept`, so nobody else can withdraw it for them; then as
+   * `withdraw`: recorded first (on-failure refuse), then a `withdraw` line per
+   * standing acceptance. Only the channel scopes: core's terms are withdrawn
+   * by deleting the account, and the other subject-bound scopes by removing
+   * their subject.
+   *
+   * @param how How, for the record: `profile`
+   * @returns The `withdraw` lines written; empty when nothing was standing
+   */
+  async withdrawOwn(ctx: ActorContext, scope: ConsentScope, subject: string, how: string): Promise<ConsentRecord[]> {
+    if (!CHANNEL_CONSENT_SCOPES.includes(scope)) throw new ConsentRefusedError(`${scope} is not withdrawn this way`);
+    if (!subject) throw new ConsentRefusedError(`Nothing to withdraw in ${scope}: no subject named`);
+    if (!this.provider) throw new ConsentRefusedError('Consent records cannot be kept on this site right now');
+    await this.ownAccount(ctx, 'withdraw');
+    return this.withdraw(ctx.username, scope, subject, ctx, how);
   }
 
   /**
@@ -505,7 +565,8 @@ class ConsentManager extends BaseManager {
       resource: username,
       resourceType: 'account',
       reason: 'account-deleted',
-      metadata: { ...who.metadata, account: username, accepted: records.map((r) => ({ document: r.document, version: r.version, acceptedAt: r.acceptedAt })) }
+      // #2629: each entry names its scope and, in a scope bound to one, its subject (a channel consent's address row).
+      metadata: { ...who.metadata, account: username, accepted: records.map((r) => ({ document: r.document, scope: r.scope, version: r.version, acceptedAt: r.acceptedAt, ...(r.subject ? { subject: r.subject } : {}) })) }
     });
     await this.provider.remove(username);
   }

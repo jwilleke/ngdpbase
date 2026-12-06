@@ -1,7 +1,7 @@
 ---
 name: ConsentManager
 description: What each user has accepted — the site's terms and add-ons' documents — and asking them; append-only records per account (#1603)
-dateModified: '2026-10-29'
+dateModified: '2026-12-06'
 category: managers
 code: src/managers/ConsentManager.ts
 ---
@@ -36,8 +36,10 @@ A page that is missing, or has no `version:`, is not asked for and blocks nothin
 | --- | --- |
 | `documents(scope)` | the documents of `core` or an add-on's slug, as they stand now |
 | `pendingFor(username, scope, subject?)` | what that user has not accepted at its current version (about `subject`, in a scope bound to one): what to ask |
-| `statusFor(ctx)` | "Your consents": each document of core's and of each registered add-on, with the acceptance of the current version and the latest of any version |
+| `statusFor(ctx)` | "Your consents": each document of core's and of each registered add-on, with the acceptance of the current version and the latest of any version; and each channel scope the user has a record in ([below](#communication-channels)) |
 | `accept(ctx, scope, seen, how, subject?)` | record the acceptance of every pending document of `scope`; see below |
+| `withdrawOwn(ctx, scope, subject, how)` | the user withdraws their own consent in a channel scope ([below](#communication-channels)) |
+| `withdraw(username, scope, subject, ctx, why)` | the code that removed a consent's subject withdraws it (a remembered browser removed); never reachable from a route |
 | `registerAddonDocuments(slug, { documents, paths? })` | an add-on's documents, at load ([below](#add-ons)) |
 | `registeredAddons()`, `addonForPath(path)`, `allDocumentIds()` | for the consent gate and the profile |
 | `removeAccount(username, ctx)` | the account was deleted ([below](#deleting-an-account)) |
@@ -76,7 +78,7 @@ engine.getManager('ConsentManager')?.registerAddonDocuments('phr', {
 - __Turning it on:__ `AddonsManager`'s per-user switch (`host.setEnabledForPerson`) refuses to go from off to on while any of the add-on's documents is pending, with `ConsentRequiredError`. The profile shows the documents on the add-on's card with an "I accept" box; `POST /preferences` records that acceptance first, then runs the add-ons' saves, so the switch flips only after the record exists. A switch refused for consent is reported back to the user.
 - __A version change__ asks again when the user next uses the add-on, separately from core's terms: under a registered `path`, the consent gate sends a user who has the add-on on to `/consent?scope=<slug>`. Without `paths` they are asked when they next turn it on, and "Your consents" shows it as changed.
 - Turning the add-on off withdraws nothing; its acceptance stays recorded.
-- `core`, `recovery-words` and `shared-folders-recovery-words` are core's scopes: an add-on with any of those slugs is refused.
+- `core` and core's subject-bound scopes (`SUBJECT_CONSENT_DOCUMENTS`: the recovery words, the shared folders' words, `remember-browser`, `channel-signin-link`, `channel-notice`) are core's scopes: an add-on with any of those slugs is refused.
 
 ## The recovery words
 
@@ -98,9 +100,24 @@ An admin's confirmation that they saved the organization's 12 shared-folders rec
 - __It gates folder keys.__ `SharedFolderManager.createFolderKey` refuses until this acceptance exists for the current set at the current version (`recoveryWordsConfirmed`). While it does not, any holder of `admin-system` may discard the set and make a new one, then confirm that themselves; a confirmed set, or one protecting folder keys, cannot be discarded (operator, 2026-10-29).
 - __The banner, never the gate.__ Until the acceptance exists, holders of `admin-system` see `res.locals.sharedFoldersWordsNotice` on the home page, `/admin` and `/admin/backup` (set by the same `recoveryWordsNotice` middleware). The admin shown the words is linked to confirm (`how: reminder`); the others to Admin → Backup. Never for a token, a share link or a proxy.
 
+## Communication channels
+
+A user's consent to be reached at one of their addresses ([#2629](https://github.com/jwilleke/ngdpbase/issues/2629), design [channel-preferences-design.md](../planning/channel-preferences-design.md)) is a consent in one of two scopes, one per purpose, so consent to one never implies the other:
+
+| Scope | Document (required page) | Subject |
+| --- | --- | --- |
+| `channel-signin-link` (`CHANNEL_SIGNIN_LINK_CONSENT_SCOPE`) | `channel-signin-link-consent` (Sign-in Links by Email or Text) | the address's credentials row id |
+| `channel-notice` (`CHANNEL_NOTICE_CONSENT_SCOPE`) | `channel-notice-consent` (Notices by Email or Text) | the address's credentials row id |
+
+- __Bound to the address row.__ The subject is the row's id, never the address: the record holds no address, and a changed address is a new row, so a new consent. `pendingFor` and `accept` take the subject; with none there is nothing to ask and `accept` refuses.
+- __Granted only by `accept`__, with its checks: the user, for themselves, holding `profile-manage`; never a token, a share link, a proxy, an administrator or a job other than the user's own request. Audited first as `consent-grant` with `scope` and `subject` (on-failure refuse: nothing is stored).
+- __Withdrawn by the user with `withdrawOwn(ctx, scope, subject, how)`__ (`how: profile`). It runs the same checks as `accept`, then withdraws as `withdraw` does: `consent-withdraw` first (on-failure refuse: nothing is withdrawn), then a `withdraw` line for each standing acceptance, so the history keeps both. It refuses every scope but the two channel scopes: core's terms are withdrawn by deleting the account, and the other subject-bound scopes by removing their subject. Accepting again after a withdrawal is a new `accept` line and stands.
+- __In "Your consents".__ `statusFor` lists each channel scope the user has a record in, after core's documents and before the add-ons'. Each entry is one address row (`subject`) with `current`, `latest` and `withdrawals` (the `withdraw` lines about it, oldest first). Listing it by a label built from the row is the profile's job, not this manager's.
+- __Not built here.__ The addresses, the profile section that turns a purpose on and off, the carried-over sign-in consent and the last-way-in check are later slices of #2629.
+
 ## Deleting an account
 
-Withdrawing core's terms means deleting the account; there is no Withdraw button, and self-service account deletion is out of scope (an administrator deletes it). `AuthManager.closeAccess`, on delete, calls `removeAccount(username, ctx)`: a `consent-withdraw` record naming what the account had accepted (on-failure refuse), then the file is removed. The audit log keeps the events for its retention window. If the withdraw cannot be recorded the file stays, and the account binding keeps it from a later account of the same name.
+Withdrawing core's terms means deleting the account; there is no Withdraw button, and self-service account deletion is out of scope (an administrator deletes it). `AuthManager.closeAccess`, on delete, calls `removeAccount(username, ctx)`: a `consent-withdraw` record naming what the account had accepted, each entry with its document, scope, version and time and, in a scope bound to a subject, the subject (a channel consent's address row id) (on-failure refuse), then the file is removed. The audit log keeps the events for its retention window. If the withdraw cannot be recorded the file stays, and the account binding keeps it from a later account of the same name.
 
 ## Backup
 
@@ -116,7 +133,7 @@ The records folder is declared with `backupFolders()` as the part `consent` ([#1
 ## Later
 
 - __FHIR `Consent`:__ no mapping yet. A record holds what a FHIR `Consent` needs (who, which policy and version, when, status); a pure mapping function, and the W3C DPV purpose codes, come when an add-on needs them.
-- __Explicit consents__ (known devices, communication channels) are later slices of #1603; the record shape and the `accept` door are where they go.
+- __Explicit consents:__ known devices (`remember-browser`) and the communication channel scopes are built; the channels' addresses, sending and profile section are later slices of [#2629](https://github.com/jwilleke/ngdpbase/issues/2629).
 
 ## See also
 

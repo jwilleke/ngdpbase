@@ -1,7 +1,7 @@
 ---
 name: Security developer guide
 description: How to write a route, manager method or addon that authorizes correctly — context forwarded, allow and deny from hasPermission or canAccess, permissions and policies as configuration, and the checks that fail
-dateModified: 2026-11-08
+dateModified: 2026-12-06
 category: guides
 relatedModules: [UserManager, PolicyEvaluator, PolicyInformationPoint, WikiContext, ApiContext]
 ---
@@ -344,6 +344,7 @@ What a user accepted (the site's terms, an add-on's documents) is `ConsentManage
 - Saving the recovery words is a consent, not a preference ([#1928](https://github.com/jwilleke/ngdpbase/issues/1928)): scope `recovery-words`, bound to the set of words by `subject` (`recoveryWordsId`). A screen that shows recovery words includes `_recovery-words-consent.ejs`, refuses to finish without `WikiRoutes.recoveryWordsSaved(...) === 'ok'`, and records through `WikiRoutes.recordRecoveryWordsSaved`. Its reminder is a banner (`recoveryWordsNotice`: the home page, `/admin`, `/profile`, `/my/vaults` and the user's encrypted vaults' pages) that holds nothing; never put it behind the consent gate.
 - Saving the organization's shared-folders recovery words is the same kind of consent ([#2124](https://github.com/jwilleke/ngdpbase/issues/2124)): scope `shared-folders-recovery-words`, bound to the organization's set of words, and only the admin who was shown them can give it. Its banner (`sharedFoldersWordsNotice`) is for holders of `admin-system` and holds nothing.
 - A screen that shows new recovery words proves they were kept before anything is saved, and lets them leave the screen only from the set still waiting ([#2144](https://github.com/jwilleke/ngdpbase/issues/2144)): all 12 typed back (`_recovery-words-typeback.ejs`, `WikiRoutes.typedRecoveryWords`, compared with `sameMnemonic`) beside the tick; Download as a file and Print through `_recovery-words-show.ejs`, each recorded first as `recovery-words-export` (who, which set, how; never the words; on-failure refuse) and answered `no-store` (`WikiRoutes.sendRecoveryWords`, the sheet in `src/utils/recoveryWordsFile.ts`). The store door and the shared folders' words page both do this. Replacing the shared folders' set needs `admin-system` with a fresh sign-in (asked as `config-manage`, the step-up permission Admin → Backup's key pages ask) at the door that makes it and again at the one that saves it, and records the consent again (`how: new-words`).
+- A user's consent to be reached at an address ([#2629](https://github.com/jwilleke/ngdpbase/issues/2629)) is in the scopes `channel-signin-link` and `channel-notice`, bound to the address's credentials row id, never the address. A user turns one off only through `consentManager.withdrawOwn(ctx, scope, subject, how)`, which runs `accept`'s checks; `consentManager.withdraw` is for code that removed the subject (an address removed, a STOP reply) and is never called from a route with a user's choice.
 - Per-use consents stay with their owners (`OidcManager` for approved apps, `ShareManager` for share links). Read them from there; never copy them into consent records.
 
 ## Permissions and policies are configuration
