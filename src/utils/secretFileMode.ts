@@ -10,6 +10,8 @@
  * - owned by another account than the server runs as — the boot refuses,
  *   naming both, since the server could neither secure nor safely trust it.
  *
+ * The instance `.env` alone is `0640` (#2690), set on every start.
+ *
  * No UID is configured anywhere: the mode is set on write, so the owner is
  * whoever runs the server (a login, `node` in the image, the pod's user).
  * Permissions keep out other local accounts and processes, not root; anyone
@@ -19,6 +21,12 @@
 import fs from 'node:fs';
 
 export const SECRET_FILE_MODE = 0o600;
+/**
+ * The instance `.env` is the one exception (#2690): group-readable, so an
+ * operator in the service account's group can run `server.sh update all`
+ * without sudo. Never group-writable and never any access for others.
+ */
+export const ENV_FILE_MODE = 0o640;
 export const SECRET_DIR_MODE = 0o700;
 
 /** The server's own UID, or null where the platform has none (Windows). */
@@ -29,9 +37,11 @@ function ownUid(): number | null {
 /**
  * Check an existing secret file at boot. Missing is fine (it is created
  * owner-only on first write). Returns a line to log when it was tightened.
- * Throws, naming both UIDs, when another account owns it.
+ * Throws, naming both UIDs, when another account owns it. With `mode` the file
+ * is set to exactly that (the instance `.env`, `ENV_FILE_MODE`); without it
+ * anything with group or other access is cut to `SECRET_FILE_MODE`.
  */
-export function secureExistingSecretFile(file: string): string | null {
+export function secureExistingSecretFile(file: string, mode?: number): string | null {
   let st: fs.Stats;
   try {
     st = fs.statSync(file);
@@ -46,9 +56,15 @@ export function secureExistingSecretFile(file: string): string | null {
       'Give it to the server\'s account (chown) or start the server as its owner (#1560).'
     );
   }
+  const before = (st.mode & 0o777).toString(8);
+  if (mode !== undefined) {
+    if ((st.mode & 0o777) === mode) return null;
+    fs.chmodSync(file, mode);
+    return `🔐 Set ${file} from ${before} to ${mode.toString(8)}: it holds secrets, group-readable (#2690)`;
+  }
   if ((st.mode & 0o077) === 0) return null;
   fs.chmodSync(file, SECRET_FILE_MODE);
-  return `🔐 Tightened ${file} from ${(st.mode & 0o777).toString(8)} to 600: it holds secrets (#1560)`;
+  return `🔐 Tightened ${file} from ${before} to 600: it holds secrets (#1560)`;
 }
 
 /**

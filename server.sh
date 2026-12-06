@@ -16,7 +16,7 @@ PID_FILE="$SCRIPT_DIR/.ngdpbase.pid"
 
 # Source .env if present. Sourcing overwrites: a value in the file beats one
 # already exported in the shell or given on the command line.
-# A file the invoking user cannot read (the app keeps data/.env at 600) is
+# A file the invoking user cannot read (the app keeps data/.env at 640, group-readable) is
 # skipped with one warning, not a shell error.
 _source_env() {
   if [ ! -r "$1" ]; then
