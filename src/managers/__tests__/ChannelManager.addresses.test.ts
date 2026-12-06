@@ -21,6 +21,7 @@ describe('ChannelManager addresses (#2663)', () => {
   let audited: Array<Record<string, unknown>>;
   let config: Record<string, unknown>;
   let users: Record<string, { username: string; createdAt?: string }>;
+  let consent: Record<string, unknown>;
   let cm: ChannelManager;
 
   const build = async (): Promise<ChannelManager> => {
@@ -44,7 +45,7 @@ describe('ChannelManager addresses (#2663)', () => {
         },
         channelAddress: (id: string) => rows.find((r) => r.id === id) ?? null
       },
-      ConsentManager: { pendingFor: () => Promise.resolve([{ id: 'doc' }]) },
+      ConsentManager: consent,
       AuditManager: {
         logAuditEvent: (e: Record<string, unknown>) => { audited.push(e); return Promise.resolve('evt'); },
         flushAuditQueue: () => Promise.resolve()
@@ -64,6 +65,11 @@ describe('ChannelManager addresses (#2663)', () => {
     audited = [];
     config = {};
     users = { ann: { username: 'ann', createdAt: '2026-01-01T00:00:00.000Z' }, bob: { username: 'bob', createdAt: '2026-02-01T00:00:00.000Z' } };
+    consent = {
+      keepsRecords: () => true,
+      documents: () => Promise.resolve([{ id: 'doc', version: '1' }]),
+      pendingFor: () => Promise.resolve([{ id: 'doc' }])
+    };
     cm = await build();
   });
 
@@ -158,6 +164,24 @@ describe('ChannelManager addresses (#2663)', () => {
       await cm.confirmVerification(person('ann'), tokenOf(mailed[0]));
       expect(await cm.stateOf('ann', { id: 'row-1' }, 'notice')).toBe('off');
       expect(await cm.stateOf('ann', { id: 'row-1' }, 'signin-link')).toBe('off');
+    });
+
+    test('a row with a standing consent at the current wording is on', async () => {
+      consent.pendingFor = () => Promise.resolve([]);
+      expect(await cm.stateOf('ann', { id: 'row-1' }, 'notice')).toBe('on');
+    });
+
+    test('a row is off, not on, when the consent folder is unusable and nothing reads as pending', async () => {
+      consent.pendingFor = () => Promise.resolve([]);
+      consent.keepsRecords = () => false;
+      expect(await cm.stateOf('ann', { id: 'row-1' }, 'notice')).toBe('off');
+      expect(await cm.stateOf('ann', { id: 'row-1' }, 'signin-link')).toBe('off');
+    });
+
+    test('a row is off when the purpose has no consent wording to accept', async () => {
+      consent.pendingFor = () => Promise.resolve([]);
+      consent.documents = () => Promise.resolve([]);
+      expect(await cm.stateOf('ann', { id: 'row-1' }, 'notice')).toBe('off');
     });
   });
 
