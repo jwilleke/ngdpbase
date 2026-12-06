@@ -32,7 +32,7 @@
  * @see {@link https://github.com/jwilleke/ngdpbase/issues/396}
  */
 
-import { CONSENT_PATH, REMEMBER_BROWSER_CONSENT_SCOPE, type ConsentDocument } from '../types/Consent.js';
+import { CHANNEL_CONSENT_SCOPES, CONSENT_PATH, REMEMBER_BROWSER_CONSENT_SCOPE, type ConsentDocument } from '../types/Consent.js';
 import BaseManager from './BaseManager.js';
 import type { BackupData, BackupFolder } from './BaseManager.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
@@ -1535,9 +1535,35 @@ class AuthManager extends BaseManager {
     return null;
   }
 
-  /** Whether a credential row can start a sign-in now: an outside identity only while its provider is enabled. */
-  private isWayIn(row: CredentialRecord): boolean {
+  /**
+   * Whether a credential row can start a sign-in now: an outside identity only
+   * while its provider is enabled; an address (`email`, `sms`) only while it
+   * has a standing sign-in consent, confirmed or carried over (#2663, R14), so
+   * a notice-only address does not count. A channel that is down still counts.
+   */
+  private async isWayIn(row: CredentialRecord): Promise<boolean> {
+    if (row.kind === 'email' || row.kind === 'sms') {
+      const channels = this.engine.getManager<{ stateOf(u: string, r: { id: string }, p: 'signin-link'): Promise<string> }>('ChannelManager');
+      // Without ChannelManager nothing reads consent, and an email row approves sign-ins as before.
+      if (!channels) return row.kind === 'email';
+      const state = await channels.stateOf(row.username, { id: row.id }, 'signin-link');
+      return state === 'on' || state === 'on-carried-over';
+    }
     return WAY_IN_KINDS.has(row.kind) && (row.kind !== 'identity' || this.providerOfIdentity(row.subject) !== null);
+  }
+
+  /**
+   * Whether `username` still has a way in without the row `exceptId` (removed,
+   * or its sign-in consent withdrawn; null for none): a password, another row
+   * that is a way in, or the account email while it signs in by email link
+   * and is not a row (#2663, R14).
+   */
+  async keepsWayInWithout(username: string, exceptId: string | null): Promise<boolean> {
+    if (await this.hasPassword(username)) return true;
+    const rows = this.requireCredentialsStore().list(username);
+    for (const r of rows) if (r.id !== exceptId && (await this.isWayIn(r))) return true;
+    const accountEmail = await this.accountEmailLink(username);
+    return accountEmail !== null && !rows.some(r => r.kind === 'email' && r.subject.toLowerCase() === accountEmail);
   }
 
   /**
@@ -2195,14 +2221,13 @@ class AuthManager extends BaseManager {
     const store = this.requireCredentialsStore();
     const row = store.get(id);
     if (!row || row.username !== username || NOT_SIGN_IN_METHODS.has(row.kind)) return false;
-    if (WAY_IN_KINDS.has(row.kind)) {
-      const others = store.list(username).filter(r => r.id !== id && this.isWayIn(r)).length;
-      if (others === 0 && !(await this.hasPassword(username))) {
-        throw new Error('This is the last way into the account; add another before removing it');
-      }
+    if ((WAY_IN_KINDS.has(row.kind) || row.kind === 'sms') && !(await this.keepsWayInWithout(username, id))) {
+      throw new Error('This is the last way into the account; add another before removing it');
     }
     const removed = await store.remove(id);
     if (removed) this.auditCredentialChange(ctx, username, 'credential-remove', row);
+    // #2663: an address removed takes its channel consents with it.
+    if (removed && (row.kind === 'email' || row.kind === 'sms')) await this.withdrawChannelConsents(ctx, username, row.id);
     // Q5: removing a remembered browser withdraws the agreement to remember it.
     if (removed && row.kind === 'device') await this.withdrawRememberConsent(ctx, username, row.subject, 'removed');
     return removed;
@@ -4574,6 +4599,17 @@ class AuthManager extends BaseManager {
   }
 
   /** Withdraw the "remember this browser" consent bound to `deviceId`; a failure is logged, the browser stays removed. */
+  private async withdrawChannelConsents(ctx: unknown, username: string, rowId: string): Promise<void> {
+    const consent = this.engine.getManager<{ withdraw(u: string, scope: string, subject: string, c: unknown, why: string): Promise<unknown> }>('ConsentManager');
+    for (const scope of CHANNEL_CONSENT_SCOPES) {
+      try {
+        await consent?.withdraw(username, scope, rowId, ctx, 'address-removed');
+      } catch (err) {
+        logger.error(`[AuthManager] an address of ${username} was removed, but its ${scope} consent could not be withdrawn:`, err);
+      }
+    }
+  }
+
   private async withdrawRememberConsent(ctx: unknown, username: string, deviceId: string, why: string): Promise<void> {
     const consent = this.engine.getManager<{ withdraw(u: string, scope: string, subject: string, c: unknown, why: string): Promise<unknown> }>('ConsentManager');
     try {

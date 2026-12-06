@@ -44,6 +44,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** The only answer to an address that cannot be added: it never says who holds it. */
 export const ADDRESS_REFUSED = 'This address cannot be used. Use another.';
 
+/** Withdrawing sign-in links from the account's last way in (R14). */
+export const LAST_WAY_IN = 'This is the last way into the account; add another before turning it off.';
+
 export type VerificationOutcome = 'sent' | 'invalid' | 'unavailable' | 'throttled' | 'failed' | 'refused';
 /** `on-carried-over`: a sign-in address from before the cutover, on until the person confirms or withdraws it (R20, D4). */
 export type AddressState = 'off' | 'waiting' | 'on' | 'on-carried-over';
@@ -73,6 +76,7 @@ interface AddressStore {
   listCredentials(ctx: ActorContext, username: string): Promise<Array<{ id: string; kind: string; subject: string; createdAt: string }>>;
   channelAddressCount?(): number;
   accountEmailLink?(username: string): Promise<string | null>;
+  keepsWayInWithout?(username: string, exceptId: string | null): Promise<boolean>;
 }
 
 interface ConsentReader {
@@ -80,6 +84,7 @@ interface ConsentReader {
   documents?(scope: ConsentScope): Promise<Array<{ id: string; version: string; title?: string }>>;
   pendingFor?(username: string, scope: ConsentScope, subject?: string): Promise<unknown[]>;
   accept?(ctx: ActorContext, scope: ConsentScope, seen: ConsentSeen[], how: string, subject?: string): Promise<unknown[]>;
+  withdrawOwn?(ctx: ActorContext, scope: ConsentScope, subject: string, how: string): Promise<unknown[]>;
 }
 
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
@@ -396,6 +401,53 @@ class ChannelManager extends BaseManager {
     const [doc] = (await this.engine.getManager<ConsentReader>('ConsentManager')?.documents?.(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE)) ?? [];
     const signInConsent = doc ? { id: doc.id, version: doc.version, title: doc.title ?? doc.id } : null;
     return { inApp: true, addable, rows, waiting, account, signInConsent };
+  }
+
+  /**
+   * The person turns one purpose on or off for one of their own address rows
+   * (R4, R7). On records their consent to the wording `seen`. Off withdraws
+   * it; for sign-in links it is refused when the row is the last way in
+   * (R14), a carried-over consent is confirmed and then withdrawn so the
+   * history shows both (D4), and a preference naming the row is cleared.
+   * ConsentManager's own checks (the person, `profile-manage`, audit first)
+   * apply to both.
+   */
+  async setConsent(ctx: ActorContext, rowId: string, purpose: Purpose, on: boolean, seen: ConsentSeen[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const username = ctx.username;
+    const refuse = async (why: string, reason = 'This cannot be changed now. Reload the page and try again.'): Promise<{ ok: false; reason: string }> => {
+      logger.info(`[ChannelManager] ${username} could not turn ${String(purpose)} ${on ? 'on' : 'off'}: ${why}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why, purpose, address: rowId });
+      return { ok: false, reason };
+    };
+    if (delegated(ctx)) return refuse('delegated');
+    const row = this.addressStore()?.channelAddress(rowId) ?? null;
+    const channel = row ? this.list().find((c) => c.credentialKind === row.kind) : undefined;
+    if (!row || row.username !== username || !channel) return refuse('no-address');
+    if (!channel.purposes.includes(purpose)) return refuse('purpose');
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    if (!consent?.accept || !consent.withdrawOwn) return refuse('no-consent-records');
+    const scope = SCOPE_OF[purpose];
+    try {
+      if (on) {
+        await consent.accept(ctx, scope, seen, 'profile', rowId);
+      } else {
+        const state = await this.stateOf(username, { id: rowId }, purpose);
+        if (purpose === 'signin-link' && (state === 'on' || state === 'on-carried-over')
+          && !(await this.addressStore()?.keepsWayInWithout?.(username, rowId))) {
+          return refuse('last-way-in', LAST_WAY_IN);
+        }
+        if (state === 'on-carried-over') {
+          const current = ((await consent.documents?.(scope)) ?? []).map((d) => ({ id: d.id, version: d.version }));
+          await consent.accept(ctx, scope, current, 'carried-over-confirm', rowId);
+        }
+        await consent.withdrawOwn(ctx, scope, rowId, 'profile');
+        if (purpose === 'signin-link' && (await this.getSignInChannel(username)) === rowId) await this.setSignInChannel(ctx, null);
+      }
+    } catch (err) {
+      return refuse('consent-refused', err instanceof Error ? err.message : 'This cannot be changed now.');
+    }
+    logger.info(`[ChannelManager] ${username} turned ${purpose} ${on ? 'on' : 'off'} on ${channel.id}`);
+    return { ok: true };
   }
 
   // ── Sending ────────────────────────────────────────────────────────────
