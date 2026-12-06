@@ -3,7 +3,7 @@ import { AUDIT_EVENTS_KEY, bindAuditEvents } from '../../utils/auditRegistry';
 import { PERMISSIONS_KEY, shippedPermissions } from '../../__tests__/__fixtures__/shippedPermissions';
 import { jobContextFromSystem } from '../../context/JobContext';
 import { SmsChannel } from '../SmsChannel.js';
-import { AndroidGatewayTransport, type GatewayHttp } from '../AndroidGatewayTransport.js';
+import { AndroidGatewayTransport, guardedGatewayHttp, type GatewayHttp } from '../AndroidGatewayTransport.js';
 
 const NUMBER = '+14155550142';
 const USER = 'gw-user-7731';
@@ -47,9 +47,21 @@ describe('AndroidGatewayTransport (#1548)', () => {
       expect(http).not.toHaveBeenCalled();
     });
 
-    it('is not configured when an unexpanded ${VAR} is left in a value', () => {
+    it('is not configured when a value is empty', () => {
       const { transport } = make({ ...FULL, 'ngdpbase.sms.android-gateway.password': '' });
       expect(transport.state().configured).toBe(false);
+    });
+
+    it('is not configured, rather than throwing, when a $NAME reference to .env is unset', async () => {
+      const config = (key: string, d?: unknown): unknown => {
+        if (key.endsWith('.password')) throw new Error(`${key} references NGDPBASE_SMS_GW_PASSWORD, which is not set`);
+        return FULL[key] ?? d;
+      };
+      const http = vi.fn<GatewayHttp>();
+      const transport = new AndroidGatewayTransport({ config, http });
+      expect(transport.state()).toEqual({ configured: false, reason: 'ngdpbase.sms.android-gateway.password is not set' });
+      expect((await transport.send(NUMBER, 'hi')).accepted).toBe(false);
+      expect(http).not.toHaveBeenCalled();
     });
 
     it('refuses a url that is not http or https', () => {
@@ -71,19 +83,19 @@ describe('AndroidGatewayTransport (#1548)', () => {
       const { transport, http } = make();
       await transport.send(NUMBER, 'Approve: https://x.example/a');
       expect(http).toHaveBeenCalledTimes(1);
-      const [url, init] = http.mock.calls[0]!;
+      const [url, init] = http.mock.calls[0];
       expect(url).toBe(`${URL_BASE}/message`);
       expect(init.method).toBe('POST');
       expect(init.headers['Authorization']).toBe(`Basic ${Buffer.from(`${USER}:${PASS}`).toString('base64')}`);
       expect(init.headers['Content-Type']).toBe('application/json');
-      expect(JSON.parse(init.body!)).toEqual({ message: 'Approve: https://x.example/a', phoneNumbers: [NUMBER] });
+      expect(JSON.parse(init.body)).toEqual({ message: 'Approve: https://x.example/a', phoneNumbers: [NUMBER] });
       expect(init.timeoutMs).toBeGreaterThan(0);
     });
 
     it('tolerates a trailing slash on the url', async () => {
       const { transport, http } = make({ ...FULL, 'ngdpbase.sms.android-gateway.url': `${URL_BASE}/` });
       await transport.send(NUMBER, 'hi');
-      expect(http.mock.calls[0]![0]).toBe(`${URL_BASE}/message`);
+      expect(http.mock.calls[0][0]).toBe(`${URL_BASE}/message`);
     });
 
     it('reads settings on each send, so a change applies without a restart', async () => {
@@ -93,7 +105,7 @@ describe('AndroidGatewayTransport (#1548)', () => {
       await transport.send(NUMBER, 'one');
       settings['ngdpbase.sms.android-gateway.url'] = 'http://192.168.1.20:8080';
       await transport.send(NUMBER, 'two');
-      expect(http.mock.calls[1]![0]).toBe('http://192.168.1.20:8080/message');
+      expect(http.mock.calls[1][0]).toBe('http://192.168.1.20:8080/message');
     });
   });
 
@@ -148,13 +160,13 @@ describe('AndroidGatewayTransport (#1548)', () => {
   describe('delivery status', () => {
     const status = async (body: string, code = 200) => {
       const { transport, http } = make(FULL, { status: code, body });
-      const s = await transport.deliveryStatus!('gw-1');
+      const s = await transport.deliveryStatus('gw-1');
       return { s, http };
     };
 
     it('asks GET {url}/message/{id} with the same auth', async () => {
       const { http } = await status('{"state":"Delivered"}');
-      const [url, init] = http.mock.calls[0]!;
+      const [url, init] = http.mock.calls[0];
       expect(url).toBe(`${URL_BASE}/message/gw-1`);
       expect(init.method).toBe('GET');
       expect(init.headers['Authorization']).toMatch(/^Basic /);
@@ -162,8 +174,8 @@ describe('AndroidGatewayTransport (#1548)', () => {
 
     it('encodes the id into the path', async () => {
       const { transport, http } = make(FULL, { status: 200, body: '{"state":"Sent"}' });
-      await transport.deliveryStatus!('../x?y');
-      expect(http.mock.calls[0]![0]).toBe(`${URL_BASE}/message/..%2Fx%3Fy`);
+      await transport.deliveryStatus('../x?y');
+      expect(http.mock.calls[0][0]).toBe(`${URL_BASE}/message/..%2Fx%3Fy`);
     });
 
     it.each([
@@ -181,12 +193,12 @@ describe('AndroidGatewayTransport (#1548)', () => {
       expect((await status('{}', 500)).s).toBe('unknown');
       expect((await status('not json')).s).toBe('unknown');
       const { transport } = make(FULL, new Error('down'));
-      expect(await transport.deliveryStatus!('gw-1')).toBe('unknown');
+      expect(await transport.deliveryStatus('gw-1')).toBe('unknown');
     });
 
     it('does not call the gateway when not configured', async () => {
       const { transport, http } = make({});
-      expect(await transport.deliveryStatus!('gw-1')).toBe('unknown');
+      expect(await transport.deliveryStatus('gw-1')).toBe('unknown');
       expect(http).not.toHaveBeenCalled();
     });
   });
@@ -245,6 +257,13 @@ describe('AndroidGatewayTransport (#1548)', () => {
       const dump = JSON.stringify(events);
       expect(events.map((e) => e.eventType)).toEqual(['sms-sendfail']);
       for (const s of [NUMBER, PASS, USER, 'secret text']) expect(dump).not.toContain(s);
+    });
+  });
+
+  describe('guardedGatewayHttp', () => {
+    it('is refused by the egress guard for a loopback address, with no connection made', async () => {
+      const http = guardedGatewayHttp({ deniedRanges: [], allowedRanges: [] });
+      await expect(http('http://127.0.0.1:9/message', { method: 'GET', headers: {}, timeoutMs: 1000 })).rejects.toThrow();
     });
   });
 });
