@@ -18,7 +18,6 @@ import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import RegionCache from '../../cache/RegionCache';
 import NodeCacheAdapter from '../../cache/NodeCacheAdapter';
 import InsertPlugin from '../InsertPlugin';
-import { parsePluginParameters } from '../../utils/pluginCalls';
 
 type Meta = Record<string, unknown>;
 
@@ -152,8 +151,10 @@ describe('Insert show=\'signedout\' (#2574)', () => {
   test('a signed-out viewer is still refused a page whose own audience refuses them', async () => {
     const html = await parser.parse('[{Insert page=\'OccupantsSecret\', show=\'signedout\'}]', as(anonymous));
     expect(html).not.toContain('MEMBERS-ONLY-TEXT');
-    expect(html).not.toContain('OccupantsSecret');
-    expect(html).not.toContain('insert-plugin-placeholder');
+    // `show` does not touch `denied`: the refusal keeps its note unless asked otherwise.
+    expect(html).toContain('Insert: page not visible');
+    const quiet = await parser.parse('[{Insert page=\'OccupantsSecret\', show=\'signedout\', denied=\'none\'}]', as(anonymous));
+    expect(quiet).not.toContain('OccupantsSecret');
   });
 
   test.each([

@@ -11,7 +11,7 @@ code: src/plugins/InsertPlugin.ts
 Embed another page's content (or one section of it) into the current page at render time.
 
 __Version:__ 1.0.0
-__Issue:__ #665 (origin); #741 (`caption=`); #743 (source-page render identity + whole-page heading); #2550 (`denied=`, audience)
+__Issue:__ #665 (origin); #741 (`caption=`); #743 (source-page render identity + whole-page heading); #2550 (`denied=`, audience); #2574 (`show=`)
 
 ## Overview
 
@@ -26,6 +26,7 @@ The supported forms:
 [{Insert pagesection='Pagename?section=1', caption='My Heading'}]   override imported heading
 [{Insert pagesection='Pagename?section=1', caption='none'}]         drop imported heading
 [{Insert page='Pagename', denied='none'}]                   show nothing if the viewer may not read it
+[{Insert page='Pagename', show='signedout'}]                insert only for a signed-out viewer
 ```
 
 The `?section=N` index form mirrors the editor's section-edit URL (`/edit/Pagename?section=N`) and reuses `SectionUtils.extractSection()`. The two locators are mutually exclusive on a single target string — when both `?section=` and `#` appear, `?section=` wins because it is the unambiguous URL form.
@@ -46,6 +47,8 @@ Both section locators resolve through the same model:
 | `pagesection` | string | *(none)* | `Pagename#Heading` or `Pagename?section=N` for sectional insert; takes precedence over `page` |
 | `caption` | string | *(none)* | #741: override the imported leading heading's text (keeps its level). A suppression token — `none`, `off`, `false`, `no`, or empty — drops the imported heading entirely so only the body transcludes. Omit the param: a __section__ insert keeps the section's own heading; a __whole-page__ insert is prefixed with an `## <source page title>` heading (#743). |
 | `denied` | string | *(none)* | #2550: what a viewer sees when they may not read the page. Omit it for the `Insert: page not visible` note. A suppression token — `none`, `off`, `false`, `no`, or empty (the same tokens `caption` takes) — shows __nothing at all__: no text, no note and no page name. A page that is not found, a failed lookup and an unavailable page service show nothing too, so a refusal and an absence look the same. Any other value keeps the note. |
+
+| `show` | string | *(none)* | #2574: `signedout` inserts only for a viewer who is not signed in. Every signed-in viewer, Admin included, and a viewer whose signed-in state is unknown, gets nothing and no note, and the page is not read for them. A page `audience` cannot do this, as an Admin passes every audience. Any other value, or a `show=` garbled by the next parameter, shows nobody anything. It is independent of `denied`. Omit it for an Insert that behaves as before. |
 
 At least one of `page` or `pagesection` must be provided. An empty target renders nothing.
 

@@ -15,6 +15,10 @@
  *                                                       show nothing, not even a
  *                                                       note, when the viewer may
  *                                                       not read the page
+ *   [{Insert page='Pagename', show='signedout'}]
+ *                                                       insert only for a signed-out
+ *                                                       viewer; any signed-in viewer,
+ *                                                       Admin included, gets nothing
  *
  * `caption` (#741): with no `caption` param the inserted slice keeps the
  * source page's own heading (back-compat). `caption='Text'` replaces that
@@ -27,6 +31,10 @@
  *     visible]" placeholder.
  *   - `denied='none'` (#2550) shows nothing at all instead of that placeholder, so a
  *     viewer who may not read the page sees no text, no note and no page name.
+ *   - `show='signedout'` (#2574) inserts only for a viewer who is not signed in. A
+ *     page `audience` cannot do this, as an Admin passes every audience. Everyone
+ *     else gets nothing and no note. Any other `show` value, or one garbled by the
+ *     next parameter, shows nobody anything.
  *   - No recursion. Any `[{Insert ...}]` syntax inside an inserted page is stripped
  *     before render, so nested Insert calls do not evaluate. Other plugins (Image,
  *     MediaPlugin, etc.) inside the inserted content DO render.
@@ -71,6 +79,7 @@ interface RenderingManagerLike {
 interface UserContext {
   username?: string;
   roles?: string[];
+  isAuthenticated?: boolean;
   [key: string]: unknown;
 }
 
@@ -183,6 +192,10 @@ function applyCaption(sectionMarkdown: string, caption: string): string {
 // #2550: the same tokens `caption` uses to mean "nothing" (#741).
 const SUPPRESS_TOKEN = /^(none|off|false|no)?$/i;
 
+// #2574: only a viewer the session layer marked unauthenticated is signed out;
+// a context that does not say, or a role-less account, counts as signed in.
+const SIGNED_OUT_TOKEN = /^signedout$/i;
+
 const NO_RECURSION_PATTERN = /\[\{Insert(?:\s+[^}]*)?\}\]/g;
 
 function renderPlaceholder(f: PluginFormatters, pageName: string, reason: string): string {
@@ -213,6 +226,15 @@ const InsertPlugin: SimplePlugin = {
   async execute(context: PluginContext, params: PluginParams): Promise<string> {
     const { escapeHtml } = context.formatters;
     const ctx = context as ExtendedPluginContext;
+
+    // #2574: decided on the viewer before anything about the page is read, so
+    // nothing is rendered, noted or named for a viewer who is not meant to see it.
+    const showSwallowed = Object.values(params).some((value) => typeof value === 'string' && /\bshow\s*=/i.test(value));
+    if (params.show !== undefined || showSwallowed) {
+      const signedOut = (ctx.userContext ?? ctx.currentUser ?? ANONYMOUS_SUBJECT).isAuthenticated === false;
+      const wanted = typeof params.show === 'string' && SIGNED_OUT_TOKEN.test(params.show.trim());
+      if (showSwallowed || !wanted || !signedOut) return '';
+    }
 
     const pageParam = typeof params.page === 'string' ? params.page : '';
     const pagesectionParam = typeof params.pagesection === 'string' ? params.pagesection : '';
