@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import ChannelManager, { ADDRESS_REFUSED } from '../ChannelManager';
+import ChannelManager, { ADDRESS_REFUSED, LAST_WAY_IN } from '../ChannelManager';
 
 interface Row { id: string; username: string; kind: string; subject: string; secret: string; label: string }
 
@@ -23,6 +23,8 @@ describe('ChannelManager addresses (#2663)', () => {
   let users: Record<string, { username: string; createdAt?: string }>;
   let consent: Record<string, unknown>;
   let cm: ChannelManager;
+  /** What AuthManager answers: does the account keep a way in without this row's sign-in? */
+  let keepsWayIn: boolean;
 
   const build = async (): Promise<ChannelManager> => {
     const managers: Record<string, unknown> = {
@@ -44,7 +46,8 @@ describe('ChannelManager addresses (#2663)', () => {
           return Promise.resolve(row.id);
         },
         channelAddress: (id: string) => rows.find((r) => r.id === id) ?? null,
-        listCredentials: (_ctx: unknown, username: string) => Promise.resolve(rows.filter((r) => r.username === username).map(({ secret: _s, ...v }) => ({ ...v, createdAt: '2026-03-01T00:00:00.000Z' })))
+        listCredentials: (_ctx: unknown, username: string) => Promise.resolve(rows.filter((r) => r.username === username).map(({ secret: _s, ...v }) => ({ ...v, createdAt: '2026-03-01T00:00:00.000Z' }))),
+        keepsWayInWithout: () => Promise.resolve(keepsWayIn)
       },
       ConsentManager: consent,
       AuditManager: {
@@ -66,6 +69,7 @@ describe('ChannelManager addresses (#2663)', () => {
     audited = [];
     config = {};
     users = { ann: { username: 'ann', createdAt: '2026-01-01T00:00:00.000Z' }, bob: { username: 'bob', createdAt: '2026-02-01T00:00:00.000Z' } };
+    keepsWayIn = true;
     consent = {
       keepsRecords: () => true,
       documents: () => Promise.resolve([{ id: 'doc', version: '1' }]),
@@ -218,6 +222,57 @@ describe('ChannelManager addresses (#2663)', () => {
     test('a channel that is not offered cannot be added to', async () => {
       config['ngdpbase.channels.email.enabled'] = false;
       expect((await cm.sectionFor(person('ann'))).addable).toEqual([]);
+    });
+  });
+
+  describe('consent on and off (R4, R7, R14)', () => {
+    const SEEN = [{ id: 'doc', version: '1' }];
+    let calls: Array<[string, ...unknown[]]>;
+
+    beforeEach(() => {
+      calls = [];
+      rows.push({ id: 'row-a', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: 'Email address' });
+      consent.accept = (_ctx: unknown, scope: string, seen: unknown, how: string, subject: string) => { calls.push(['accept', scope, seen, how, subject]); return Promise.resolve([{}]); };
+      consent.withdrawOwn = (_ctx: unknown, scope: string, subject: string, how: string) => { calls.push(['withdrawOwn', scope, subject, how]); return Promise.resolve([{}]); };
+    });
+
+    test('turning a purpose on records the person\'s consent to the wording shown, about the row', async () => {
+      expect(await cm.setConsent(person('ann'), 'row-a', 'notice', true, SEEN)).toEqual({ ok: true });
+      expect(calls).toEqual([['accept', 'channel-notice', SEEN, 'profile', 'row-a']]);
+    });
+
+    test('turning notices off withdraws, and never asks about the last way in', async () => {
+      consent.pendingFor = () => Promise.resolve([]);
+      keepsWayIn = false;
+      expect(await cm.setConsent(person('ann'), 'row-a', 'notice', false, [])).toEqual({ ok: true });
+      expect(calls).toEqual([['withdrawOwn', 'channel-notice', 'row-a', 'profile']]);
+    });
+
+    test('withdrawing sign-in links on the last way in is refused, and nothing is withdrawn', async () => {
+      consent.pendingFor = () => Promise.resolve([]);
+      keepsWayIn = false;
+      const result = await cm.setConsent(person('ann'), 'row-a', 'signin-link', false, []);
+      expect(result).toEqual({ ok: false, reason: LAST_WAY_IN });
+      expect(LAST_WAY_IN).toBe('This is the last way into the account; add another before turning it off.');
+      expect(calls).toEqual([]);
+      expect(audited.some((e) => e.eventType === 'channel-refuse')).toBe(true);
+    });
+
+    test('with another way in remaining, withdrawing sign-in links is allowed and clears the preference that named it', async () => {
+      consent.pendingFor = () => Promise.resolve([]);
+      await cm.setSignInChannel(person('ann'), 'row-a');
+      expect(await cm.setConsent(person('ann'), 'row-a', 'signin-link', false, [])).toEqual({ ok: true });
+      expect(calls).toEqual([['withdrawOwn', 'channel-signin-link', 'row-a', 'profile']]);
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
+    test('another account\'s row, a purpose the channel does not carry, or a proxy is refused', async () => {
+      rows.push({ id: 'row-b', username: 'bob', kind: 'email', subject: 'bob@example.org', secret: '', label: '' });
+      expect((await cm.setConsent(person('ann'), 'row-b', 'notice', true, SEEN)).ok).toBe(false);
+      expect((await cm.setConsent(person('ann'), 'row-a', 'bogus', true, SEEN)).ok).toBe(false);
+      const proxied = { ...(person('ann') as object), viaProxy: { owner: 'ann', proxy: 'bob' } } as never;
+      expect((await cm.setConsent(proxied, 'row-a', 'notice', true, SEEN)).ok).toBe(false);
+      expect(calls).toEqual([]);
     });
   });
 

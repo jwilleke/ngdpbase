@@ -29,6 +29,7 @@ describe('ChannelManager migration (#2663)', () => {
   let emailLink: Set<string>;
   let accepted: Array<{ scope: string; seen: unknown; how: string; subject?: string; by: string }>;
   let standing: Set<string>;
+  let withdrawals: Array<{ scope: string; subject: string; how: string; by: string }>;
 
   const build = async (): Promise<ChannelManager> => {
     const managers: Record<string, unknown> = {
@@ -49,12 +50,18 @@ describe('ChannelManager migration (#2663)', () => {
         channelAddress: (id: string) => rows.find((r) => r.id === id && (r.kind === 'email' || r.kind === 'sms')) ?? null,
         channelAddressCount: () => rows.filter((r) => r.kind === 'email' || r.kind === 'sms').length,
         listCredentials: (_ctx: unknown, username: string) => Promise.resolve(rows.filter((r) => r.username === username).map(({ secret: _s, ...v }) => v)),
+        keepsWayInWithout: () => Promise.resolve(true),
         accountEmailLink: (username: string) => Promise.resolve(emailLink.has(username) ? users[username]?.email?.toLowerCase() ?? null : null)
       },
       ConsentManager: {
         keepsRecords: () => true,
         documents: () => Promise.resolve([{ id: 'channel-signin-link-consent', version: '1', title: 'Sign-in links' }]),
         pendingFor: (_u: string, scope: string, subject?: string) => Promise.resolve(subject && standing.has(`${scope}|${subject}`) ? [] : [{ id: 'channel-signin-link-consent', version: '1' }]),
+        withdrawOwn: (ctx: { username: string }, scope: string, subject: string, how: string) => {
+          withdrawals.push({ scope, subject, how, by: ctx.username });
+          standing.delete(`${scope}|${subject}`);
+          return Promise.resolve([{}]);
+        },
         accept: (ctx: { username: string }, scope: string, seen: unknown, how: string, subject?: string) => {
           accepted.push({ scope, seen, how, subject, by: ctx.username });
           if (subject) standing.add(`${scope}|${subject}`);
@@ -82,6 +89,7 @@ describe('ChannelManager migration (#2663)', () => {
     emailLink = new Set(['lin']);
     accepted = [];
     standing = new Set();
+    withdrawals = [];
   });
 
   afterEach(() => {
@@ -145,6 +153,13 @@ describe('ChannelManager migration (#2663)', () => {
       expect(await cm.confirmCarriedOver(person('ann'), 'row-old', SEEN)).toEqual({ ok: true });
       expect(accepted).toEqual([{ scope: 'channel-signin-link', seen: SEEN, how: 'carried-over-confirm', subject: 'row-old', by: 'ann' }]);
       expect(await cm.stateOf('ann', { id: 'row-old' }, 'signin-link')).toBe('on');
+    });
+
+    test('withdrawing it before confirming writes the confirm and then the withdrawal', async () => {
+      const cm = await build();
+      expect(await cm.setConsent(person('ann'), 'row-old', 'signin-link', false, [])).toEqual({ ok: true });
+      expect(accepted).toEqual([{ scope: 'channel-signin-link', seen: SEEN, how: 'carried-over-confirm', subject: 'row-old', by: 'ann' }]);
+      expect(withdrawals).toEqual([{ scope: 'channel-signin-link', subject: 'row-old', how: 'profile', by: 'ann' }]);
     });
 
     test('a row that is not carried over, or is another account\'s, cannot be confirmed this way', async () => {
