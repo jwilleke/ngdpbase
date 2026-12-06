@@ -401,6 +401,30 @@ these reasons, each printed as one line under the checkout's name:
 | `skip: cannot compare with origin/master, so local commits could not be ruled out` | `origin/master` does not exist in the checkout after the fetch, or `git rev-list` failed. |
 | `skip: N commit(s) ahead of origin/master` | The branch has commits that are not on `refs/remotes/origin/master`. The full ref name is used, so a local branch or tag named `origin/master` cannot hide them. |
 
+### Under the service account (no sudo)
+
+When PM2 and the sites run as a service account, an operator in that account's group runs the
+command with no sudo, pointing at the service account's PM2 daemon:
+
+```bash
+export PM2_HOME=/Volumes/hd2A/ngdp-pm2/home
+./server.sh update all --dry-run
+./server.sh update all
+```
+
+Before it stops anything, `update all` (a dry run too) checks every online checkout and refuses
+with a non-zero exit, naming the checkout and the file, when:
+
+- `data/.env` exists but the running user cannot read it. A restart would start the site without
+  its settings, for example on the default port.
+- `.husky/_` exists but the running user cannot write it. `npm install` would fail there after the
+  site was stopped.
+
+Nothing was stopped or updated when you see this. Fix the file's mode or group (the checkout's
+group needs read on `data/.env` and write on `.husky/_`), then run it again. Every start,
+including the rollback restart, sets `TMPDIR=/tmp` so the app can create its PID lock instead of
+using the operator's own temporary directory.
+
 A skipped checkout is not touched, so `update`'s rollback (`git checkout -f`, `git reset --hard`)
 never runs on it. It does not pull before the per-checkout `update`, which fetches and
 fast-forwards itself; it does fetch `origin/master` first, so the ahead check is current. A

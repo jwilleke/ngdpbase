@@ -454,6 +454,27 @@ ngdp_update_all() {
   fi
   echo "Found ${total} ngdpbase checkout(s)."
 
+  # Under the service-account layout (#2690) a checkout can hold files this
+  # user cannot read or write. A restart without data/.env starts the site on
+  # the wrong settings, and npm install cannot write .husky/_, so the update
+  # would stop the site and then fail. Refuse before anything is stopped.
+  local blocked=0 pre
+  for pre in "${!_UA_ROOTS[@]}"; do
+    [ "${_UA_ONLINE[$pre]}" = "1" ] || continue
+    if [ -e "${_UA_ROOTS[$pre]}/data/.env" ] && [ ! -r "${_UA_ROOTS[$pre]}/data/.env" ]; then
+      echo "❌ ${_UA_ROOTS[$pre]}: ${_UA_ROOTS[$pre]}/data/.env is not readable by $(id -un)"
+      blocked=1
+    fi
+    if [ -d "${_UA_ROOTS[$pre]}/.husky/_" ] && { [ ! -w "${_UA_ROOTS[$pre]}/.husky/_" ] || [ ! -x "${_UA_ROOTS[$pre]}/.husky/_" ]; }; then
+      echo "❌ ${_UA_ROOTS[$pre]}: ${_UA_ROOTS[$pre]}/.husky/_ is not writable by $(id -un)"
+      blocked=1
+    fi
+  done
+  if [ "$blocked" -eq 1 ]; then
+    echo "   Nothing was stopped or updated. Fix the file modes or run as the user who owns the checkouts."
+    exit 1
+  fi
+
   local self
   self="$(ngdp_update_all_canon "$SCRIPT_DIR" 2>/dev/null || true)"
   local -a order=()
