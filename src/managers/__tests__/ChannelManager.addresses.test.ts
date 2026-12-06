@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import ChannelManager, { ADDRESS_REFUSED, LAST_WAY_IN } from '../ChannelManager';
+import logger from '../../utils/logger';
 
 interface Row { id: string; username: string; kind: string; subject: string; secret: string; label: string }
 
@@ -18,6 +19,7 @@ describe('ChannelManager addresses (#2663)', () => {
   let dir: string;
   let rows: Row[];
   let mailed: Array<{ to: string; subject: string; text: string }>;
+  let mailFails: boolean;
   let audited: Array<Record<string, unknown>>;
   let config: Record<string, unknown>;
   let users: Record<string, { username: string; createdAt?: string }>;
@@ -36,7 +38,11 @@ describe('ChannelManager addresses (#2663)', () => {
       UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
       EmailManager: {
         isEnabled: () => true,
-        send: (m: { to: string; subject: string; text: string }) => { mailed.push(m); return Promise.resolve(); }
+        send: (m: { to: string; subject: string; text: string }) => {
+          if (mailFails) return Promise.reject(new Error(`relay refused ${m.to}`));
+          mailed.push(m);
+          return Promise.resolve();
+        }
       },
       AuthManager: {
         addChannelAddress: (_ctx: unknown, username: string, kind: string, subject: string) => {
@@ -66,6 +72,7 @@ describe('ChannelManager addresses (#2663)', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'channels-2663-'));
     rows = [];
     mailed = [];
+    mailFails = false;
     audited = [];
     config = {};
     users = { ann: { username: 'ann', createdAt: '2026-01-01T00:00:00.000Z' }, bob: { username: 'bob', createdAt: '2026-02-01T00:00:00.000Z' } };
@@ -352,6 +359,68 @@ describe('ChannelManager addresses (#2663)', () => {
 
     test('the folder is in the backup as the optional part channels', () => {
       expect(cm.backupFolders()).toEqual([{ part: 'channels', folder: dir, optional: true }]);
+    });
+  });
+
+  describe('audit and logs (R16)', () => {
+    const ADDRESS = 'private.person@example.org';
+    let logged: string[];
+
+    beforeEach(() => {
+      logged = [];
+      for (const level of ['info', 'warn', 'error'] as const) {
+        vi.spyOn(logger, level).mockImplementation(((...args: unknown[]) => { logged.push(args.map(String).join(' ')); return logger; }) as never);
+      }
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    /** Run one step; it must leave exactly the audit event named and at least one log line. */
+    const leaves = async (eventType: string, step: () => Promise<unknown>): Promise<void> => {
+      const [a, l] = [audited.length, logged.length];
+      await step();
+      expect(audited.slice(a).map((e) => e.eventType)).toContain(eventType);
+      expect(logged.length).toBeGreaterThan(l);
+    };
+
+    test('every send, refusal, throttle and failure has an audit event and a log line, and neither names the address', async () => {
+      consent.accept = () => Promise.resolve([{}]);
+      consent.withdrawOwn = () => Promise.resolve([{}]);
+      const proxied = { ...(person('ann') as object), viaProxy: { owner: 'ann', proxy: 'bob' } } as never;
+
+      await leaves('channel-refuse', () => cm.sendVerification(proxied, 'email', ADDRESS));
+      await leaves('channel-refuse', () => cm.sendVerification(person('ann'), 'email', 'not an address'));
+      config['ngdpbase.channels.email.enabled'] = false;
+      await leaves('channel-refuse', () => cm.sendVerification(person('ann'), 'email', ADDRESS));
+      config['ngdpbase.channels.email.enabled'] = true;
+      mailFails = true;
+      await leaves('channel-sendfail', () => cm.sendVerification(person('ann'), 'email', ADDRESS));
+      mailFails = false;
+      config['ngdpbase.channels.throttle.verify-per-minute'] = 100;
+      await leaves('channel-add', () => cm.sendVerification(person('ann'), 'email', ADDRESS));
+      config['ngdpbase.channels.throttle.verify-per-minute'] = 0;
+      await leaves('channel-throttle', () => cm.sendVerification(person('ann'), 'email', ADDRESS));
+      await leaves('channel-refuse', () => cm.confirmVerification(person('ann'), 'no-such-token'));
+      await leaves('channel-verify', () => cm.confirmVerification(person('ann'), tokenOf(mailed[mailed.length - 1])));
+      const id = rows[rows.length - 1].id;
+      rows.push({ id: 'row-other', username: 'bob', kind: 'email', subject: 'other.person@example.org', secret: '', label: '' });
+      await cm.sendVerification(person('bob'), 'email', 'x@example.org');
+
+      await leaves('channel-send', () => cm.send('ann', id, { kind: 'notice', subject: 'Hi', text: 'Hello' }));
+      mailFails = true;
+      await leaves('channel-sendfail', () => cm.send('ann', id, { kind: 'notice', subject: 'Hi', text: 'Hello' }));
+      mailFails = false;
+      await leaves('channel-refuse', () => cm.send('ann', 'row-other', { kind: 'notice', subject: 'Hi', text: 'Hello' }));
+      await leaves('channel-refuse', () => cm.setConsent(person('ann'), 'row-other', 'notice', true, []));
+      consent.pendingFor = () => Promise.resolve([]);
+      keepsWayIn = false;
+      await leaves('channel-refuse', () => cm.setConsent(person('ann'), id, 'signin-link', false, []));
+      await leaves('channel-refuse', () => cm.confirmCarriedOver(person('ann'), id, []));
+      await leaves('channel-refuse', () => cm.setSignInChannel(proxied, id).catch(() => undefined));
+      await leaves('channel-preference', () => cm.setSignInChannel(person('ann'), id));
+
+      const everything = JSON.stringify(audited) + logged.join('\n');
+      for (const address of [ADDRESS, 'other.person@example.org', 'private.person']) expect(everything).not.toContain(address);
     });
   });
 });
