@@ -52,11 +52,30 @@ export const REMEMBER_BROWSER_CONSENT_SCOPE = 'remember-browser';
 /** The page whose `version:` is the version of the "Remember this browser" wording (#1523 slice 1c). */
 export const REMEMBER_BROWSER_DOCUMENT = 'remember-browser';
 
-/** Core's scopes bound to a subject, each with its one document (#1928, #2124). */
+/**
+ * The scopes of a person's consent to be reached at one of their addresses
+ * (#2629): sign-in links, and notices. One scope per purpose, so consent to
+ * one never implies the other. Bound to a subject: the address's credentials
+ * row id, so a changed address asks again. Only the person turns them on or
+ * off (`accept`, `withdrawOwn`).
+ */
+export const CHANNEL_SIGNIN_LINK_CONSENT_SCOPE = 'channel-signin-link';
+export const CHANNEL_NOTICE_CONSENT_SCOPE = 'channel-notice';
+
+/** The pages whose `version:` is the version of each channel purpose's wording (#2629). */
+export const CHANNEL_SIGNIN_LINK_DOCUMENT = 'channel-signin-link-consent';
+export const CHANNEL_NOTICE_DOCUMENT = 'channel-notice-consent';
+
+/** The channel scopes (#2629): listed in "Your consents", and the ones a person may withdraw themselves. */
+export const CHANNEL_CONSENT_SCOPES: readonly ConsentScope[] = [CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, CHANNEL_NOTICE_CONSENT_SCOPE];
+
+/** Core's scopes bound to a subject, each with its one document (#1928, #2124, #2629). */
 export const SUBJECT_CONSENT_DOCUMENTS: Readonly<Record<ConsentScope, string>> = {
   [RECOVERY_WORDS_CONSENT_SCOPE]: RECOVERY_WORDS_DOCUMENT,
   [SHARED_FOLDERS_WORDS_CONSENT_SCOPE]: SHARED_FOLDERS_WORDS_DOCUMENT,
-  [REMEMBER_BROWSER_CONSENT_SCOPE]: REMEMBER_BROWSER_DOCUMENT
+  [REMEMBER_BROWSER_CONSENT_SCOPE]: REMEMBER_BROWSER_DOCUMENT,
+  [CHANNEL_SIGNIN_LINK_CONSENT_SCOPE]: CHANNEL_SIGNIN_LINK_DOCUMENT,
+  [CHANNEL_NOTICE_CONSENT_SCOPE]: CHANNEL_NOTICE_DOCUMENT
 };
 
 /** Scopes whose acceptance is about one thing (a subject), not the account as a whole (#1928). */
@@ -136,6 +155,10 @@ export interface ConsentStatus {
   current: ConsentRecord | null;
   /** Their latest acceptance of any version, or null. */
   latest: ConsentRecord | null;
+  /** In a channel scope (#2629): the address row this status is about. */
+  subject?: string;
+  /** In a channel scope (#2629): the withdrawals about `subject`, oldest first. */
+  withdrawals?: ConsentRecord[];
 }
 
 /** What an add-on registers at load (#1603). */

@@ -42,6 +42,7 @@ describe('shared links help pages (slice 3 of #2247)', () => {
   test('"Your Consents" points at the Shared links page', () => {
     expect(consents).toContain('Shared links');
     expect(consents).not.toContain('Share Links page');
-    expect(consents).toMatch(/^lastModified: '2026-11-25/m);
+    // At least the date slice 3 shipped it with; a later edit (#2662) moves it on.
+    expect(consents.match(/^lastModified: '([^']+)'/m)?.[1] >= '2026-11-25').toBe(true);
   });
 });
