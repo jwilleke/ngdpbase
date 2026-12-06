@@ -34,6 +34,14 @@ function setup(transport: SmsTransport, settings: Record<string, unknown> = {}) 
 const on = (id: string): Record<string, unknown> => ({ 'ngdpbase.sms.transport': id });
 const types = (events: Array<Record<string, unknown>>): unknown[] => events.map((e) => e.eventType);
 
+/**
+ * Each behaviour below was broken once on purpose and its tests went red:
+ * the sms-send and sms-sendfail records removed, the configured check and the
+ * E.164 check skipped, the throttle switched off, the number left unmasked,
+ * the transport's throw rethrown, the transport setting ignored (first
+ * registered one used), and the limit read from the default instead of
+ * settings.
+ */
 describe('SmsChannel (#1707)', () => {
   beforeEach(() => {
     bindAuditEvents((key, d) => (key === AUDIT_EVENTS_KEY ? {} : key === PERMISSIONS_KEY ? shippedPermissions : d));
