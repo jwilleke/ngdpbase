@@ -36,7 +36,7 @@ Use the app's local server (the phone answers on your network) or a private serv
 
    ```json
    "ngdpbase.sms.transport": "android-gateway",
-   "ngdpbase.sms.android-gateway.url": "http://192.168.1.20:8080",
+   "ngdpbase.sms.android-gateway.url": "http://192.168.0.10:8080",
    "ngdpbase.sms.android-gateway.username": "$NGDPBASE_SMS_GATEWAY_USERNAME",
    "ngdpbase.sms.android-gateway.password": "$NGDPBASE_SMS_GATEWAY_PASSWORD"
    ```
