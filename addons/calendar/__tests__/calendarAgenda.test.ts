@@ -46,7 +46,7 @@ let live: Record<string, unknown>;
 let engineForRun: unknown;
 
 const add = (calendarId: string, title: string, start: string, end?: string, extra: Record<string, unknown> = {}) =>
-  manager.create({ calendarId, title, start, ...(end ? { end } : {}), ...extra } as never);
+  manager.create({ calendarId, title, start, ...(end ? { end } : {}), ...extra });
 
 const itemCount = (html: string) => (html.match(/class="calendar-agenda-item"/g) ?? []).length;
 
