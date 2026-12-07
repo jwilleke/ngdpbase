@@ -396,6 +396,33 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(await cm.getSignInChannel('ann')).toBeNull();
     });
 
+    test('a row that is off for sign-in links is refused, and no file is written (#2704)', async () => {
+      consent.standsAbout = () => Promise.resolve(false);
+      await expect(cm.setSignInChannel(person('ann'), 'row-1')).rejects.toThrow();
+      expect(fs.existsSync(path.join(dir, 'ann.json'))).toBe(false);
+      expect(audited.some((e) => e.eventType === 'channel-refuse')).toBe(true);
+    });
+
+    test('a preferred row is not returned once turned off or removed (#2704)', async () => {
+      let on = true;
+      consent.standsAbout = () => Promise.resolve(on);
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      expect(await cm.getSignInChannel('ann')).toBe('row-1');
+      on = false;
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+      on = true;
+      expect(await cm.getSignInChannel('ann')).toBe('row-1');
+      rows.splice(0, rows.length);
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
+    test('a preferred row that now belongs to another account is not returned (#2704)', async () => {
+      consent.standsAbout = () => Promise.resolve(true);
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      rows[0].username = 'bob';
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
     test('deleting the account removes its preference file and its pending verifications, and no one else\'s', async () => {
       rows.push({ id: 'row-b', username: 'bob', kind: 'email', subject: 'bob@example.org', secret: '', label: '' });
       await cm.setSignInChannel(person('ann'), 'row-1');
