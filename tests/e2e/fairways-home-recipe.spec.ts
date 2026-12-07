@@ -165,6 +165,8 @@ test.describe('The Fairways Home recipe (#2570)', () => {
   test('signed out: the visitors section, and no residents section, notice, event, name or unit number', async ({ browser }) => {
     const html = await homeAs(browser, null);
     expect(mainOf(html)).toContain(built.visitorsHeadline);
+    // The photo grid's cells are its direct children: one wrapper per photo, no paragraph around them.
+    expect(mainOf(html)).toMatch(/<div class="fw-home-photos">(\s*<div><img [^>]*class="fw-home-photo"[^>]*><\/div>){3}\s*<\/div>/);
     for (const t of RESIDENT_ORDER) expect(mainOf(html)).not.toContain(t);
     for (const [what, canary] of Object.entries(CANARY)) expect(html, what).not.toContain(canary);
     expect(html).not.toContain(ACCOUNTS.occupant.username);

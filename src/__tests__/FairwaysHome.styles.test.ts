@@ -100,4 +100,41 @@ describe('Fairways Home stylesheet', () => {
     const literals = [...css().matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi)].map((m) => m[0].toLowerCase());
     expect(literals.filter((l) => l !== '#ffffff')).toEqual([]);
   });
+
+  /** [classes, attributes and pseudo-classes; element names]: enough for the plain selectors in these two files. */
+  const specificity = (selector: string): [number, number] => [
+    (selector.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) ?? []).length,
+    (selector.match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []).length
+  ];
+  const outranks = (a: [number, number], b: [number, number]): boolean => (a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1]);
+
+  /** Each selector, with its declarations, of every rule in `source`, @media blocks included. */
+  const rules = (source: string): Array<[string, string]> =>
+    [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => m[1].split(',').map((s): [string, string] => [s.trim(), m[2]]));
+
+  test("the primary button's white label outranks fairways.css's page-link color, at rest and on hover (#2570)", () => {
+    const themeLinks = rules(fs.readFileSync(path.join(themeDir, 'css/fairways.css'), 'utf8')).filter(([s, d]) => /^\.markdown-body a\b/.test(s) && /(^|[;\s])color\s*:/.test(d));
+    const white = rules(fs.readFileSync(homePath, 'utf8')).filter(([s, d]) => s.includes('.fw-home-button-primary') && /(^|[;\s])color\s*:\s*#ffffff/i.test(d));
+    for (const hover of [false, true]) {
+      const link = themeLinks.filter(([s]) => s.includes(':hover') === hover).map(([s]) => specificity(s));
+      const label = white.filter(([s]) => s.includes(':hover') === hover).map(([s]) => specificity(s));
+      expect(link.length, `fairways.css page-link rule, hover ${hover}`).toBeGreaterThan(0);
+      expect(
+        label.some((l) => link.every((k) => outranks(l, k))),
+        `a white-label rule outranks .markdown-body a${hover ? ':hover' : ''}`
+      ).toBe(true);
+    }
+  });
+
+  test('photos sit three to a row, one to a row below 768px, each filling its cell (#2570)', () => {
+    const all = rules(fs.readFileSync(homePath, 'utf8'));
+    const narrow = /@media \(max-width: 767\.98px\) \{([\s\S]*?)\n\}/.exec(css());
+    expect(narrow).not.toBeNull();
+    const below = rules(narrow?.[1] ?? '');
+    expect(all.find(([s]) => s === '.fw-home-photos')?.[1]).toMatch(/grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+    expect(below.find(([s]) => s === '.fw-home-photos')?.[1]).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\);/);
+    const fill = all.find(([s, d]) => s.endsWith('.fw-home-photo') && /width:\s*100%/.test(d));
+    expect(fill, 'a rule sets the photos to width: 100%').toBeDefined();
+    expect(outranks(specificity(fill?.[0] ?? ''), specificity('.markdown-body img')), "it outranks fairways.css's .markdown-body img").toBe(true);
+  });
 });
