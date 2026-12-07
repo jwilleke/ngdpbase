@@ -301,6 +301,16 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(await cm.getSignInChannel('ann')).toBeNull();
     });
 
+    test('the preference is cleared in the file when sign-in links are turned off, so turning them on again does not revive it (#2704)', async () => {
+      let on = true;
+      consent.pendingFor = () => Promise.resolve(on ? [] : [{ id: 'doc', version: '1' }]);
+      consent.withdrawOwn = () => { on = false; return Promise.resolve([{}]); };
+      await cm.setSignInChannel(person('ann'), 'row-a');
+      expect(await cm.setConsent(person('ann'), 'row-a', 'signin-link', false, [])).toEqual({ ok: true });
+      on = true;
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
     test('another account\'s row, a purpose the channel does not carry, or a proxy is refused', async () => {
       rows.push({ id: 'row-b', username: 'bob', kind: 'email', subject: 'bob@example.org', secret: '', label: '' });
       expect((await cm.setConsent(person('ann'), 'row-b', 'notice', true, SEEN)).ok).toBe(false);
