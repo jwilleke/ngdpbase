@@ -126,6 +126,21 @@ describe('Fairways Home stylesheet', () => {
     }
   });
 
+  test("a primary button link in a page (Post a notice) keeps Bootstrap's label color over fairways.css's page-link color (#2570)", () => {
+    const theme = rules(fs.readFileSync(path.join(themeDir, 'css/fairways.css'), 'utf8'));
+    for (const [hover, token] of [[false, '--bs-btn-color'], [true, '--bs-btn-hover-color']] as const) {
+      const link = theme.filter(([s, d]) => /^\.markdown-body a(:hover)?$/.test(s) && s.includes(':hover') === hover && /(^|[;\s])color\s*:/.test(d)).map(([s]) => specificity(s));
+      const label = theme
+        .filter(([s, d]) => /a\.btn-primary/.test(s) && s.includes(':hover') === hover && new RegExp(`(^|[;\\s])color\\s*:\\s*var\\(${token}\\)`).test(d))
+        .map(([s]) => specificity(s));
+      expect(link.length, `fairways.css page-link rule, hover ${hover}`).toBeGreaterThan(0);
+      expect(
+        label.some((l) => link.every((k) => outranks(l, k))),
+        `a rule giving a.btn-primary var(${token}) outranks .markdown-body a${hover ? ':hover' : ''}`
+      ).toBe(true);
+    }
+  });
+
   test('photos sit three to a row, one to a row below 768px, each filling its cell (#2570)', () => {
     const all = rules(fs.readFileSync(homePath, 'utf8'));
     const narrow = /@media \(max-width: 767\.98px\) \{([\s\S]*?)\n\}/.exec(css());
