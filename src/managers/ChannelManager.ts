@@ -488,7 +488,7 @@ class ChannelManager extends BaseManager {
           await consent.accept(ctx, scope, current, 'carried-over-confirm', rowId);
         }
         await consent.withdrawOwn(ctx, scope, rowId, 'profile');
-        if (purpose === 'signin-link' && (await this.getSignInChannel(username)) === rowId) await this.setSignInChannel(ctx, null);
+        if (purpose === 'signin-link' && (await this.savedSignInChannel(username)) === rowId) await this.setSignInChannel(ctx, null);
       }
     } catch (err) {
       return refuse('consent-refused', err instanceof Error ? err.message : 'This cannot be changed now.');
@@ -526,6 +526,13 @@ class ChannelManager extends BaseManager {
 
   /** The address row id the person prefers for sign-in links, or null. */
   async getSignInChannel(username: string): Promise<string | null> {
+    const saved = await this.savedSignInChannel(username);
+    // The row may have been removed or turned off since it was chosen.
+    return saved && (await this.signInUsable(username, saved)) ? saved : null;
+  }
+
+  /** The row id in the person's preference file, whether or not it is still usable. */
+  private async savedSignInChannel(username: string): Promise<string | null> {
     const file = this.preferencePath(username);
     if (!file) return null;
     let saved: PreferenceFile;
@@ -536,15 +543,13 @@ class ChannelManager extends BaseManager {
     }
     // A file from an earlier account of the same name is not this account's.
     if (saved.account !== (await this.accountCreated(username))) return null;
-    if (typeof saved.signInChannel !== 'string') return null;
-    // The row may have been removed or turned off since it was chosen.
-    return (await this.signInUsable(username, saved.signInChannel)) ? saved.signInChannel : null;
+    return typeof saved.signInChannel === 'string' ? saved.signInChannel : null;
   }
 
   /** The row exists, is the person's, and is on for sign-in links. */
   private async signInUsable(username: string, rowId: string): Promise<boolean> {
     const found = this.addressStore()?.channelAddress(rowId) ?? null;
-    if (found?.username !== username) return false;
+    if (!found || found.username !== username) return false;
     const state = await this.stateOf(username, { id: rowId }, 'signin-link');
     return state === 'on' || state === 'on-carried-over';
   }
