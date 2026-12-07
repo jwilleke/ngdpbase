@@ -241,6 +241,13 @@ describe('/profile/channels routes (#2663)', () => {
       expect(channels.setSignInChannel).not.toHaveBeenCalled();
     });
 
+    test('a row that is off for sign-in links gets an error redirect (#2704)', async () => {
+      channels.setSignInChannel.mockRejectedValue(new Error('Turn sign-in links on for that address first'));
+      const res = await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-off' }).expect(302);
+      expect(decodeURIComponent(res.headers.location)).toContain('error=Turn sign-in links on for that address first');
+      expect(res.headers.location).not.toContain('success=');
+    });
+
     test('a refusal tells its reason', async () => {
       channels.setSignInChannel.mockRejectedValue(new Error('That is not one of your addresses'));
       const res = await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-x' }).expect(302);

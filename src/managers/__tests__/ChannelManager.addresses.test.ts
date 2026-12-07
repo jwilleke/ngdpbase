@@ -247,6 +247,7 @@ describe('ChannelManager addresses (#2663)', () => {
     });
 
     test('names the preferred sign-in address, or null', async () => {
+      consent.standsAbout = () => Promise.resolve(true);
       rows.push({ id: 'row-a', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: 'Email address' });
       expect((await cm.sectionFor(person('ann'))).signInChannel).toBeNull();
       await cm.setSignInChannel(person('ann'), 'row-a');
@@ -297,6 +298,16 @@ describe('ChannelManager addresses (#2663)', () => {
       await cm.setSignInChannel(person('ann'), 'row-a');
       expect(await cm.setConsent(person('ann'), 'row-a', 'signin-link', false, [])).toEqual({ ok: true });
       expect(calls).toEqual([['withdrawOwn', 'channel-signin-link', 'row-a', 'profile']]);
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
+    test('the preference is cleared in the file when sign-in links are turned off, so turning them on again does not revive it (#2704)', async () => {
+      let on = true;
+      consent.pendingFor = () => Promise.resolve(on ? [] : [{ id: 'doc', version: '1' }]);
+      consent.withdrawOwn = () => { on = false; return Promise.resolve([{}]); };
+      await cm.setSignInChannel(person('ann'), 'row-a');
+      expect(await cm.setConsent(person('ann'), 'row-a', 'signin-link', false, [])).toEqual({ ok: true });
+      on = true;
       expect(await cm.getSignInChannel('ann')).toBeNull();
     });
 
@@ -360,6 +371,7 @@ describe('ChannelManager addresses (#2663)', () => {
 
   describe('preference file', () => {
     beforeEach(() => {
+      consent.standsAbout = () => Promise.resolve(true);
       rows.push({ id: 'row-1', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: '' });
     });
 
@@ -393,6 +405,33 @@ describe('ChannelManager addresses (#2663)', () => {
       await expect(cm.setSignInChannel(person('ann'), 'no-such-row')).rejects.toThrow();
       expect(await cm.getSignInChannel('ann')).toBeNull();
       await cm.setSignInChannel(person('ann'), null);
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
+    test('a row that is off for sign-in links is refused, and no file is written (#2704)', async () => {
+      consent.standsAbout = () => Promise.resolve(false);
+      await expect(cm.setSignInChannel(person('ann'), 'row-1')).rejects.toThrow();
+      expect(fs.existsSync(path.join(dir, 'ann.json'))).toBe(false);
+      expect(audited.some((e) => e.eventType === 'channel-refuse')).toBe(true);
+    });
+
+    test('a preferred row is not returned once turned off or removed (#2704)', async () => {
+      let on = true;
+      consent.standsAbout = () => Promise.resolve(on);
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      expect(await cm.getSignInChannel('ann')).toBe('row-1');
+      on = false;
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+      on = true;
+      expect(await cm.getSignInChannel('ann')).toBe('row-1');
+      rows.splice(0, rows.length);
+      expect(await cm.getSignInChannel('ann')).toBeNull();
+    });
+
+    test('a preferred row that now belongs to another account is not returned (#2704)', async () => {
+      consent.standsAbout = () => Promise.resolve(true);
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      rows[0].username = 'bob';
       expect(await cm.getSignInChannel('ann')).toBeNull();
     });
 
