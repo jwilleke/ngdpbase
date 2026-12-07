@@ -247,6 +247,7 @@ describe('ChannelManager addresses (#2663)', () => {
     });
 
     test('names the preferred sign-in address, or null', async () => {
+      consent.standsAbout = () => Promise.resolve(true);
       rows.push({ id: 'row-a', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: 'Email address' });
       expect((await cm.sectionFor(person('ann'))).signInChannel).toBeNull();
       await cm.setSignInChannel(person('ann'), 'row-a');
@@ -360,6 +361,7 @@ describe('ChannelManager addresses (#2663)', () => {
 
   describe('preference file', () => {
     beforeEach(() => {
+      consent.standsAbout = () => Promise.resolve(true);
       rows.push({ id: 'row-1', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: '' });
     });
 

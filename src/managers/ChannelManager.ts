@@ -536,7 +536,17 @@ class ChannelManager extends BaseManager {
     }
     // A file from an earlier account of the same name is not this account's.
     if (saved.account !== (await this.accountCreated(username))) return null;
-    return typeof saved.signInChannel === 'string' ? saved.signInChannel : null;
+    if (typeof saved.signInChannel !== 'string') return null;
+    // The row may have been removed or turned off since it was chosen.
+    return (await this.signInUsable(username, saved.signInChannel)) ? saved.signInChannel : null;
+  }
+
+  /** The row exists, is the person's, and is on for sign-in links. */
+  private async signInUsable(username: string, rowId: string): Promise<boolean> {
+    const found = this.addressStore()?.channelAddress(rowId) ?? null;
+    if (found?.username !== username) return false;
+    const state = await this.stateOf(username, { id: rowId }, 'signin-link');
+    return state === 'on' || state === 'on-carried-over';
   }
 
   /** Set (or clear, with null) the person's own preferred sign-in address. */
@@ -551,6 +561,11 @@ class ChannelManager extends BaseManager {
       logger.warn(`[ChannelManager] ${username} was refused a sign-in channel that is not one of their addresses`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-address' });
       throw new Error('That is not one of your addresses');
+    }
+    if (addressId !== null && !(await this.signInUsable(username, addressId))) {
+      logger.warn(`[ChannelManager] ${username} was refused a sign-in channel that is not on for sign-in links`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-on-for-signin' });
+      throw new Error('Turn sign-in links on for that address first');
     }
     const file = this.preferencePath(username);
     if (!file) throw new Error('This preference cannot be saved on this site.');
