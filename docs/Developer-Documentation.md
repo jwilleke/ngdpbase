@@ -62,7 +62,7 @@ Every manager class in `src/managers/`. Quick reference docs are ~100-200 lines;
 | BaseManager | 📘 [doc](managers/BaseManager.md) + [guide](managers/BaseManager-Complete-Guide.md) | Abstract base class for all managers — engine wiring, lifecycle hooks, config accessor pattern |
 | CacheManager | 📘 [doc](managers/CacheManager.md) + [guide](managers/CacheManager-Complete-Guide.md) | Centralized cache facade with pluggable backends (NodeCache, Redis, Null) and named regions per consumer |
 | CatalogManager | ✅ [doc](managers/CatalogManager.md) | Two-registry coordinator — controlled-vocabulary providers (#424) + asset-source providers (#755). Fans out term lookup and asset queries across registered providers. |
-| ChannelManager | ✅ [doc](managers/ChannelManager.md) | The ways the site reaches a person — the channel registry, verifying an address, sending to a verified row, and each account's sign-in channel (#2663) |
+| ChannelManager | ✅ [doc](managers/ChannelManager.md) | The ways the site reaches a person — the channel registry, verified addresses and their consent, the carried-over sign-in addresses, the "How we reach you" section and each account's sign-in channel (#2663) |
 | CommentManager | ✅ [doc](managers/CommentManager.md) | Per-page comment storage + CRUD; sidecar JSON keyed by page UUID |
 | ConfigurationManager | 📘 [doc](managers/ConfigurationManager.md) + [guide](managers/ConfigurationManager-Complete-Guide.md) | Loads and merges app-default-config.json + app-custom-config.json; the single source of truth for runtime config |
 | ConsentManager | ✅ [doc](managers/ConsentManager.md) | What each user has accepted — the site's terms and add-ons' documents — and asking them; append-only records per account (#1603) |
