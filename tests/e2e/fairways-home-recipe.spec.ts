@@ -16,8 +16,9 @@ import { TEST_PAGE_PREFIX, deletePage, markTestArtifact, signInWithPassword, wai
  * a resident (a notice, an event, an owner's name and a unit number), so the
  * signed-out check does not depend on the association, accommodation and
  * calendar add-ons being on the instance. Four test accounts: owner only,
- * occupant only, both roles absent (reader), and the E2E admin, who holds the
- * Admin role and no unit.
+ * occupant only, both roles absent, and the E2E admin, who holds the Admin role
+ * and no unit. Each of the first three holds `reader` too, as every account on
+ * The Fairways does: `owner` and `occupant` grant no page reading on their own.
  *
  * - Signed out: the visitors section, and nothing of the residents section.
  * - Owner only, occupant only: the residents section in item 2's order (this
@@ -37,9 +38,9 @@ const TITLES = {
   residents: `${TEST_PAGE_PREFIX}-FairwaysHomeResidents-${RUN}`
 };
 const ACCOUNTS = {
-  owner: { username: `e2e-fw-owner-${RUN}`, password: `pw-${randomUUID()}`, roles: 'owner' },
-  occupant: { username: `e2e-fw-occupant-${RUN}`, password: `pw-${randomUUID()}`, roles: 'occupant' },
-  neither: { username: `e2e-fw-reader-${RUN}`, password: `pw-${randomUUID()}`, roles: 'reader' }
+  owner: { username: `e2e-fw-owner-${RUN}`, password: `pw-${randomUUID()}`, roles: ['reader', 'owner'] },
+  occupant: { username: `e2e-fw-occupant-${RUN}`, password: `pw-${randomUUID()}`, roles: ['reader', 'occupant'] },
+  neither: { username: `e2e-fw-reader-${RUN}`, password: `pw-${randomUUID()}`, roles: ['reader'] }
 };
 const CANARY = {
   notice: `fwnotice${RUN}`,
@@ -137,8 +138,11 @@ test.describe('The Fairways Home recipe (#2570)', () => {
     await savePage(request, TITLES.residents, built.residents, ['owner', 'occupant']);
     await savePage(request, TITLES.home, built.home);
     for (const a of Object.values(ACCOUNTS)) {
+      const form = new URLSearchParams({ _csrf: await csrfFrom(request), username: a.username, email: `${a.username}@example.test`, displayName: a.username, password: a.password, isTest: 'true' });
+      for (const r of a.roles) form.append('roles', r);
       const made = await request.post('/admin/users', {
-        form: { _csrf: await csrfFrom(request), username: a.username, email: `${a.username}@example.test`, displayName: a.username, password: a.password, roles: a.roles, isTest: 'true' }
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        data: form.toString()
       });
       expect(made.ok()).toBe(true);
       expect(made.url(), a.username).not.toContain('error=');
