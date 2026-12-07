@@ -1,0 +1,131 @@
+<%# #2663: How we reach you — in-app first, always on; each verified address with its state per
+    purpose; what is waiting for its link; and the form to add an address. Locals: channelSection
+    (ChannelManager.sectionFor; null when it could not be read), csrfToken. %>
+<% const cs = channelSection; %>
+<% const stateLabel = { on: 'On', off: 'Off', waiting: 'Waiting', 'on-carried-over': 'On, carried over' }; %>
+<%# A carried-over sign-in address (R20, D4), or one accepted under earlier wording, is on until the person
+    confirms it; Confirm records their consent to the wording shown. `which` is the row id, or `account` for
+    the account email. %>
+<% function confirmCarried(which) { if (!cs.signInConsent) return; %>
+    <form method="POST" action="/profile/channels/confirm" class="mt-1">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="which" value="<%= which %>">
+        <input type="hidden" name="document" value="<%= cs.signInConsent.id %>">
+        <input type="hidden" name="version" value="<%= cs.signInConsent.version %>">
+        <p class="small text-muted mb-1">This address gets sign-in links without your agreement to the current wording. Confirm to keep that, under <a href="/view/<%= encodeURIComponent(cs.signInConsent.id) %>" target="_blank" rel="noopener"><%= cs.signInConsent.title %></a> (version <%= cs.signInConsent.version %>).</p>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Confirm</button>
+    </form>
+<% } %>
+<% const purposeLabel = { 'signin-link': 'Sign-in links', notice: 'Notices' }; %>
+<%# On and off (R4, R7): off is one button; on shows the wording and an agreement that is never pre-ticked. %>
+<% function consentSwitch(which, purpose, state) {
+    const doc = purpose === 'notice' ? cs.noticeConsent : cs.signInConsent;
+    const on = state === 'on' || state === 'on-carried-over';
+    if (!on && !doc) return; %>
+    <form method="POST" action="/profile/channels/consent" class="d-inline-block ms-2">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <input type="hidden" name="which" value="<%= which %>">
+        <input type="hidden" name="purpose" value="<%= purpose %>">
+        <% if (on) { %>
+        <input type="hidden" name="action" value="off">
+        <button type="submit" class="btn btn-sm btn-link p-0">Turn off</button>
+        <% } else { %>
+        <input type="hidden" name="action" value="on">
+        <input type="hidden" name="document" value="<%= doc.id %>">
+        <input type="hidden" name="version" value="<%= doc.version %>">
+        <label class="small"><input type="checkbox" name="agree" value="yes" required> I agree to <a href="/view/<%= encodeURIComponent(doc.id) %>" target="_blank" rel="noopener"><%= doc.title %></a> (version <%= doc.version %>)</label>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Turn on</button>
+        <% } %>
+    </form>
+<% } %>
+<div class="row mb-4" id="how-we-reach-you">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body py-2">
+                <details id="profile-how-we-reach-you">
+                    <%- include('_card-summary', { icon: 'fa-envelope', title: 'How we reach you' }) %>
+                    <div class="mt-3">
+                    <% if (!cs) { %>
+                    <div class="alert alert-warning small" role="alert">How we reach you could not be loaded just now. Nothing has been changed. Reload the page.</div>
+                    <% } else { %>
+                    <table class="table table-sm align-middle mb-3">
+                        <thead><tr><th>Channel</th><th>Address</th><th>Used for</th></tr></thead>
+                        <tbody>
+                            <tr data-channel-row>
+                                <td>In the site</td>
+                                <td class="text-muted small">Notices in the site</td>
+                                <td>Notices: always on</td>
+                            </tr>
+                            <% if (cs.account) { %>
+                            <tr data-channel-row data-carried-over>
+                                <td>Email</td>
+                                <td><%= cs.account.address %> <span class="small text-muted">Account email</span></td>
+                                <td>
+                                    <% Object.keys(cs.account.states).forEach(function (p) { %>
+                                    <div class="small"><%= purposeLabel[p] || p %>: <%= stateLabel[cs.account.states[p]] || cs.account.states[p] %></div>
+                                    <% }) %>
+                                    <% confirmCarried('account') %>
+                                </td>
+                            </tr>
+                            <% } %>
+                            <% cs.rows.forEach(function (r) { %>
+                            <% const carried = r.states['signin-link'] === 'on-carried-over'; %>
+                            <tr data-channel-row data-verified<% if (carried) { %> data-carried-over<% } %>>
+                                <td><%= r.label %></td>
+                                <td><%= r.address %> <span class="badge bg-success">Verified</span></td>
+                                <td>
+                                    <% Object.keys(r.states).forEach(function (p) { %>
+                                    <div class="small"><%= purposeLabel[p] || p %>: <%= stateLabel[r.states[p]] || r.states[p] %><% if (r.states[p] === 'on-carried-over') { %> since <%= (r.createdAt || '').slice(0, 10) %><% } %><% consentSwitch(r.id, p, r.states[p]) %></div>
+                                    <% }) %>
+                                    <% if (carried) confirmCarried(r.id) %>
+                                </td>
+                            </tr>
+                            <% }) %>
+                            <% cs.waiting.forEach(function (w) { %>
+                            <tr data-channel-row data-waiting>
+                                <td><%= w.label %></td>
+                                <td><%= w.address %></td>
+                                <td class="small text-muted">Check your inbox: open the link we sent and press Confirm.</td>
+                            </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
+                    <%# D2: with more than one address on for sign-in links, the person says which to prefer. %>
+                    <% const signInRows = cs.rows.filter(function (r) { return r.states['signin-link'] === 'on' || r.states['signin-link'] === 'on-carried-over'; }); %>
+                    <% if (signInRows.length > 1) { %>
+                    <form method="POST" action="/profile/channels/prefer" class="mb-3" style="max-width: 28rem;">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <label class="form-label small" for="channel-prefer">Send sign-in links to</label>
+                        <div class="input-group input-group-sm">
+                            <select name="which" id="channel-prefer" class="form-select">
+                                <% signInRows.forEach(function (r) { %>
+                                <option value="<%= r.id %>"<% if (r.id === cs.signInChannel) { %> selected<% } %>><%= r.address %> (<%= r.label %>)</option>
+                                <% }) %>
+                            </select>
+                            <button type="submit" class="btn btn-outline-primary">Prefer this one</button>
+                        </div>
+                    </form>
+                    <% } %>
+                    <% if (cs.rows.some(function (r) { return r.channel === 'email'; })) { %>
+                    <%# #2702: until the email second step reads consent, every confirmed email address approves it. %>
+                    <p class="small text-muted" data-approves-sign-ins>A confirmed email address here can also approve a password sign-in (the email second step), whatever its sign-in links setting. Remove an address you no longer control.</p>
+                    <% } %>
+                    <% cs.addable.forEach(function (c) { %>
+                    <form method="POST" action="/profile/channels/address" class="mb-2" style="max-width: 28rem;">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="channel" value="<%= c.id %>">
+                        <label class="form-label small" for="channel-address-<%= c.id %>">Add an address (<%= c.label %>)</label>
+                        <div class="input-group input-group-sm">
+                            <input type="email" name="address" id="channel-address-<%= c.id %>" class="form-control" required autocomplete="email">
+                            <button type="submit" class="btn btn-outline-primary">Send a confirmation link</button>
+                        </div>
+                        <p class="small text-muted mb-0">We send one link to the address. Nothing else goes to it until you confirm it.</p>
+                    </form>
+                    <% }) %>
+                    <% } %>
+                    </div>
+                </details>
+            </div>
+        </div>
+    </div>
+</div>

@@ -53,6 +53,22 @@ export const AUDIT_EVENT = {
   BACKUP_RESTORE_CANCEL: 'backup-restore-cancel',
   /** A staged database restore replaced by another before the restart applied it: which backup replaced which, and who asked; recorded first, which cannot proceed without it (#1723) */
   BACKUP_RESTORE_REPLACE: 'backup-restore-replace',
+  /** Channels: a verification message was sent to an address a user typed (#2663). Names the channel, never the address */
+  CHANNEL_ADD: 'channel-add',
+  /** Channels: the cutover ran (#2663): the instant and how many address rows were carried over for sign-in links. Written once; again only after a restore without the channels part */
+  CHANNEL_MIGRATE: 'channel-migrate',
+  /** Channels: a user changed their preferred sign-in address (#2663). Names the row id, never the address */
+  CHANNEL_PREFERENCE: 'channel-preference',
+  /** Channels: a request was refused: a bad or expired link, an address that cannot be used, no such address row, an unavailable channel (#2663). Never says who holds an address */
+  CHANNEL_REFUSE: 'channel-refuse',
+  /** Channels: a message was handed to a transport (#2663): channel, kind, address row id and outcome, never the address */
+  CHANNEL_SEND: 'channel-send',
+  /** Channels: the transport refused or failed a message (#2663). Never the address */
+  CHANNEL_SENDFAIL: 'channel-sendfail',
+  /** Channels: a message was not sent because of a limit (#2663) */
+  CHANNEL_THROTTLE: 'channel-throttle',
+  /** Channels: a user confirmed an address and its row was written (#2663); the row's own credential-add also fires. Names the row id, never the address */
+  CHANNEL_VERIFY: 'channel-verify',
   /** Comment added to a page — user content written on someone's behalf, the page-edit class (#1232) */
   COMMENT_CREATE: 'comment-create',
   /** Comment marked deleted; who removed it and whose it was (#1232) */

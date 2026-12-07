@@ -30,8 +30,8 @@ Workflow:
 <!-- AUTO:quick-nav BEGIN -->
 | Category | Count (src/) | Documented | Description |
 | ---------- | --- | --- | ------------- |
-| [Managers](#managers) | 46 | 51 | Core system managers |
-| [Plugins](#plugins) | 33 | 37 | JSPWiki-style content plugins |
+| [Managers](#managers) | 47 | 52 | Core system managers |
+| [Plugins](#plugins) | 33 | 38 | JSPWiki-style content plugins |
 | [Providers](#providers) | 47 | 52 | Storage and service providers |
 | [Architecture](#architecture) | n/a | 15+ | System design and patterns |
 | [Testing](#testing) | n/a | 3 | Testing guides and strategies |
@@ -62,6 +62,7 @@ Every manager class in `src/managers/`. Quick reference docs are ~100-200 lines;
 | BaseManager | 📘 [doc](managers/BaseManager.md) + [guide](managers/BaseManager-Complete-Guide.md) | Abstract base class for all managers — engine wiring, lifecycle hooks, config accessor pattern |
 | CacheManager | 📘 [doc](managers/CacheManager.md) + [guide](managers/CacheManager-Complete-Guide.md) | Centralized cache facade with pluggable backends (NodeCache, Redis, Null) and named regions per consumer |
 | CatalogManager | ✅ [doc](managers/CatalogManager.md) | Two-registry coordinator — controlled-vocabulary providers (#424) + asset-source providers (#755). Fans out term lookup and asset queries across registered providers. |
+| ChannelManager | ✅ [doc](managers/ChannelManager.md) | The ways the site reaches a person — the channel registry, verifying an address, sending to a verified row, and each account's sign-in channel (#2663) |
 | CommentManager | ✅ [doc](managers/CommentManager.md) | Per-page comment storage + CRUD; sidecar JSON keyed by page UUID |
 | ConfigurationManager | 📘 [doc](managers/ConfigurationManager.md) + [guide](managers/ConfigurationManager-Complete-Guide.md) | Loads and merges app-default-config.json + app-custom-config.json; the single source of truth for runtime config |
 | ConsentManager | ✅ [doc](managers/ConsentManager.md) | What each user has accepted — the site's terms and add-ons' documents — and asking them; append-only records per account (#1603) |
@@ -114,6 +115,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | AppHealthPlugin | ✅ [doc](plugins/AppHealthPlugin.md) | Deterministic app-health audit — lists orphan pages, broken/undefined links, and stale pages |
 | AttachmentsPlugin | ✅ [doc](plugins/AttachmentsPlugin.md) | Shows total attachment count or a list of attachments |
 | AttachPlugin | ✅ [doc](plugins/AttachPlugin.md) | Renders wiki attachments inline — images as clickable thumbnails, other files as download links |
+| CalendarAgendaPlugin | ✅ [doc](plugins/CalendarAgendaPlugin.md) | The next days' events from named calendars, for signed-in viewers — requires the calendar add-on |
 | CalendarPlugin | ✅ [doc](plugins/CalendarPlugin.md) | Event calendar widget powered by FullCalendar — requires the calendar add-on |
 | CommentsPlugin | ✅ [doc](plugins/CommentsPlugin.md) | Renders the page's comment list with an inline CRUD UI for authorised users |
 | ConfigAccessorPlugin | ✅ [doc](plugins/ConfigAccessorPlugin.md) | Renders configuration values inside pages — roles, features, manager settings, arbitrary config properties |
@@ -351,7 +353,7 @@ Before contributing, please review:
 Honest accounting of doc coverage. Targets are pragmatic — abstract base classes and trivial null/no-op providers don't need long-form docs, but every module should at least have a stub or appear in this index.
 
 <!-- AUTO:doc-status BEGIN -->
-__Managers:__ 46/46 with quick-reference docs (100%); 17 with Complete Guides.
+__Managers:__ 47/47 with quick-reference docs (100%); 17 with Complete Guides.
 
 __Plugins:__ 33/33 with quick-reference docs (100%).
 

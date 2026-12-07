@@ -1,0 +1,637 @@
+/**
+ * ChannelManager — where messages to a person go, and their addresses (#2663,
+ * slice 2 of #2629; design: docs/planning/channel-preferences-design.md).
+ *
+ * - __The registry.__ A channel is a provider (`src/channels/`); email and
+ *   in-app are registered at start.
+ * - __Addresses.__ A verified address is a credentials row (`email` today),
+ *   written by `AuthManager.addChannelAddress` once the person confirms the
+ *   link sent to it. `sendVerification` is the only function here that takes
+ *   an address a person typed; `send` takes a row id, so nothing but the
+ *   verification message reaches an address that has no row.
+ * - __The preference file.__ Which address the person prefers for sign-in
+ *   links, in `ngdpbase.channels.storagedir`, owner-only, bound to the
+ *   account's creation time.
+ *
+ * Pending verifications and throttle counters are in memory, as the email
+ * enrolment tokens are: a restart drops them and the person asks again.
+ * Logs name only an email's domain; audit events never name an address.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import BaseManager, { type BackupFolder } from './BaseManager.js';
+import logger from '../utils/logger.js';
+import type { WikiEngine } from '../types/WikiEngine.js';
+import type ConfigurationManager from './ConfigurationManager.js';
+import type { PluginFormatters } from './PluginManager.js';
+import { actorOf, type ActorContext } from '../context/ActorContext.js';
+import { recordAuditEvent, type AuditEventSink, type AuditEvent } from '../utils/auditEvents.js';
+import { AUDIT_EVENT } from '../utils/auditEventNames.js';
+import { emailDomain } from '../utils/emailForLog.js';
+import { CHANNEL_NOTICE_CONSENT_SCOPE, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, type ConsentScope, type ConsentSeen } from '../types/Consent.js';
+import { systemContext } from '../context/bootActions.js';
+import EmailChannel from '../channels/EmailChannel.js';
+import InAppChannel from '../channels/InAppChannel.js';
+import type { AddressRef, ChannelProvider, OutboundMessage, Purpose, SendResult } from '../channels/types.js';
+
+const STORAGE_KEY = 'ngdpbase.channels.storagedir';
+/** The marker's name in the folder of preference files, so never an account's. */
+const CUTOVER = 'cutover';
+const VERIFY_TTL_MS = 30 * 60_000;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+/**
+ * One plain mailbox, `local@domain`. Display names, groups, comments, lists
+ * and bracketed hosts are refused: a mail relay delivers those to the address
+ * inside them, which would get past the per-destination limit and the check
+ * that one address belongs to one account.
+ */
+const EMAIL_PATTERN = /^[^\s@<>()[\]"',;:\\]+@[^\s@<>()[\]"',;:\\]+\.[^\s@<>()[\]"',;:\\]+$/;
+
+/** The only answer to an address that cannot be added: it never says who holds it. */
+export const ADDRESS_REFUSED = 'This address cannot be used. Use another.';
+
+/** Withdrawing sign-in links from the account's last way in (R14). */
+export const LAST_WAY_IN = 'This is the last way into the account; add another before turning it off.';
+
+export type VerificationOutcome = 'sent' | 'invalid' | 'unavailable' | 'throttled' | 'failed' | 'refused';
+/** `on-carried-over`: a sign-in address from before the cutover, on until the person confirms or withdraws it (R20, D4). */
+export type AddressState = 'off' | 'waiting' | 'on' | 'on-carried-over';
+
+/** What the "How we reach you" section on /profile shows; never a token. */
+export interface ChannelSection {
+  /** In-app notices: always on, no switch (R9). */
+  inApp: true;
+  /** The offered channels an address can be added to. */
+  addable: Array<{ id: string; label: string }>;
+  rows: Array<{ id: string; channel: string; label: string; address: string; createdAt: string; states: Record<Purpose, AddressState> }>;
+  /** Addresses typed whose link is not confirmed yet. */
+  waiting: Array<{ channel: string; label: string; address: string }>;
+  /** The account's own email, carried over for sign-in links, while it has no row (Open question 2). */
+  account: { address: string; states: Record<Purpose, AddressState> } | null;
+  /** The sign-in link wording a Confirm accepts, or null when there is none to accept. */
+  signInConsent: { id: string; version: string; title: string } | null;
+  /** The notice wording turning notices on accepts, or null. */
+  noticeConsent: { id: string; version: string; title: string } | null;
+  /** The row the person prefers for sign-in links (D2), or null. */
+  signInChannel: string | null;
+}
+
+/** A verified address row as AuthManager returns it. */
+interface AddressRow { id: string; username: string; kind: string; subject: string; createdAt?: string }
+
+interface AddressStore {
+  /** Write a verified address row; null when the address cannot be added (another account holds it). */
+  addChannelAddress(ctx: ActorContext, username: string, kind: 'email' | 'sms', subject: string): Promise<string | null>;
+  undoChannelAddress?(ctx: ActorContext, username: string, id: string): Promise<boolean>;
+  channelAddress(id: string): AddressRow | null;
+  listCredentials(ctx: ActorContext, username: string): Promise<Array<{ id: string; kind: string; subject: string; createdAt: string }>>;
+  channelAddressCount?(): number;
+  accountEmailLink?(username: string): Promise<string | null>;
+  keepsWayInWithout?(username: string, exceptId: string | null): Promise<boolean>;
+}
+
+interface ConsentReader {
+  keepsRecords?(): boolean;
+  documents?(scope: ConsentScope): Promise<Array<{ id: string; version: string; title?: string }>>;
+  pendingFor?(username: string, scope: ConsentScope, subject?: string): Promise<unknown[]>;
+  hasRecordAbout?(username: string, scope: ConsentScope, subject: string): Promise<boolean>;
+  standsAbout?(username: string, scope: ConsentScope, subject: string): Promise<boolean>;
+  accept?(ctx: ActorContext, scope: ConsentScope, seen: ConsentSeen[], how: string, subject?: string): Promise<unknown[]>;
+  withdrawOwn?(ctx: ActorContext, scope: ConsentScope, subject: string, how: string): Promise<unknown[]>;
+}
+
+interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
+
+interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string }
+
+const SCOPE_OF: Record<Purpose, ConsentScope> = {
+  'signin-link': CHANNEL_SIGNIN_LINK_CONSENT_SCOPE,
+  notice: CHANNEL_NOTICE_CONSENT_SCOPE
+};
+
+/** A token, a share link or someone acting for the person: never the person themselves. */
+function delegated(ctx: ActorContext): boolean {
+  return Boolean(ctx.viaToken || ctx.viaShare || ctx.viaProxy);
+}
+
+/** Never the address: an email's domain only. */
+function forLog(address: string): string {
+  return `an address at ${emailDomain(address)}`;
+}
+
+class ChannelManager extends BaseManager {
+  readonly description = 'Where messages to a person go: channels, verified addresses and the sign-in preference (#2629)';
+
+  private readonly channels = new Map<string, ChannelProvider>();
+  private readonly pending = new Map<string, PendingVerification>();
+  /** `username|channel` and `dest:<hash>` → send times, newest last. */
+  private readonly sends = new Map<string, number[]>();
+  private storageDir: string | null = null;
+  /** When the feature first ran: rows written before it are carried over (R20). */
+  private cutoverAt: string | null = null;
+
+  constructor(engine: WikiEngine) {
+    super(engine);
+  }
+
+  async initialize(config: Record<string, unknown> = {}): Promise<void> {
+    await super.initialize(config);
+    this.storageDir = this.configuredStorageDir();
+    this.register(new EmailChannel(
+      () => this.engine.getManager<{ isEnabled?(): boolean; send(m: { to: string; subject: string; text: string; html?: string }): Promise<void> }>('EmailManager') ?? null,
+      () => this.setting<unknown>('ngdpbase.channels.email.enabled', true) !== false
+    ));
+    this.register(new InAppChannel());
+    await this.runCutover();
+    logger.info(`📨 ChannelManager initialized (${this.list().map((c) => c.id).join(', ')})`);
+  }
+
+  private configuredStorageDir(): string | null {
+    return this.engine.getManager<ConfigurationManager>('ConfigurationManager')
+      ?.getResolvedDataPath(STORAGE_KEY, './data/channels') ?? null;
+  }
+
+  /** The preference files are in the backup; a backup from before #2629 has none, so it is optional. */
+  override backupFolders(): BackupFolder[] {
+    return [{ part: 'channels', folder: this.storageDir ?? this.configuredStorageDir(), optional: true }];
+  }
+
+  /**
+   * Read the instance's cutover marker, or write it at the first start and
+   * record `channel-migrate` with the count of address rows carried over. A
+   * restore without the `channels` part has no marker and runs again. With no
+   * folder to keep it in, the cutover is this start, so nobody's existing
+   * address stops counting.
+   */
+  private async runCutover(): Promise<void> {
+    const file = this.storageDir ? path.join(this.storageDir, `${CUTOVER}.json`) : null;
+    if (file) {
+      try {
+        const saved = JSON.parse(await fs.promises.readFile(file, 'utf8')) as { at?: unknown };
+        if (typeof saved.at === 'string' && !Number.isNaN(Date.parse(saved.at))) {
+          this.cutoverAt = saved.at;
+          return;
+        }
+      } catch {
+        // No marker yet: the first start, or a restore without the channels part.
+      }
+    }
+    const at = new Date().toISOString();
+    this.cutoverAt = at;
+    if (!file) {
+      logger.warn('[ChannelManager] no channels folder: the cutover is this start and is not kept');
+      return;
+    }
+    try {
+      await this.writeOwnerOnly(file, { at });
+    } catch (err) {
+      logger.warn(`[ChannelManager] could not write the cutover marker; it is this start until it can be: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    const count = this.addressStore()?.channelAddressCount?.() ?? 0;
+    logger.info(`[ChannelManager] cutover at ${at}: ${count} address row(s) carried over for sign-in links`);
+    await this.audit(systemContext(this.engine, 'channel cutover (#2663)'), AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, at });
+  }
+
+  /** The instant the feature first ran on this instance. */
+  cutover(): string | null {
+    return this.cutoverAt;
+  }
+
+  private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    await fs.promises.chmod(path.dirname(file), 0o700);
+    const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
+    await fs.promises.rename(tmp, file);
+  }
+
+  private setting<T>(key: string, fallback: T): T {
+    const cm = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    return (cm?.getProperty(key, fallback) ?? fallback) as T;
+  }
+
+  register(provider: ChannelProvider): void {
+    this.channels.set(provider.id, provider);
+  }
+
+  get(id: string): ChannelProvider | null {
+    return this.channels.get(id) ?? null;
+  }
+
+  list(): ChannelProvider[] {
+    return [...this.channels.values()];
+  }
+
+  // ── Verifying an address ───────────────────────────────────────────────
+
+  /**
+   * Send the one verification message to an address the person typed. The
+   * only function that takes a raw address. A second request for the same
+   * address replaces the first token.
+   */
+  async sendVerification(ctx: ActorContext, channelId: string, rawAddress: string): Promise<VerificationOutcome> {
+    const username = ctx.username;
+    // Where a sign-in link may go is the person's own choice, as the preference is.
+    if (delegated(ctx)) {
+      logger.warn(`[ChannelManager] verification for ${username} on ${channelId} refused: not the person themselves`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: channelId, why: 'delegated' });
+      return 'refused';
+    }
+    const channel = this.get(channelId);
+    const address = typeof rawAddress === 'string' ? rawAddress.trim().toLowerCase() : '';
+    if (!channel || channel.addressKind !== 'email' || !channel.credentialKind || !EMAIL_PATTERN.test(address)) {
+      logger.info(`[ChannelManager] verification for ${username} on ${channelId} refused: not an address that channel takes`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: channelId, why: 'invalid' });
+      return 'invalid';
+    }
+    if (!channel.state().offered) {
+      logger.info(`[ChannelManager] verification for ${username} on ${channelId} refused: the channel is not offered`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: channelId, why: 'unavailable' });
+      return 'unavailable';
+    }
+    if (this.throttled(username, channelId, address)) {
+      logger.info(`[ChannelManager] verification for ${username} on ${channelId} throttled`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_THROTTLE, 'failure', { channel: channelId, kind: 'verification' });
+      return 'throttled';
+    }
+    this.sweep();
+    for (const [t, p] of this.pending) if (p.username === username && p.channel === channelId && p.address === address) this.pending.delete(t);
+    const token = randomBytes(32).toString('base64url');
+    this.pending.set(token, { username, channel: channelId, address, expiresAt: Date.now() + VERIFY_TTL_MS });
+    this.count(username, channelId, address);
+    const base = (this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getBaseURL() ?? '').replace(/\/$/, '');
+    const url = `${base}/profile/channels/verify?t=${token}`;
+    // R17: every off-site message names the site.
+    const site = this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getApplicationName() || 'ngdpbase';
+    const formatters = this.engine.getManager<{ formatters?: PluginFormatters }>('PluginManager')?.formatters;
+    const result = await channel.send({ id: '', kind: channel.credentialKind, subject: address }, {
+      kind: 'verification',
+      subject: `Confirm this address for ${site}`,
+      text: [`Open this link to confirm this address for messages from ${site}:`, '', url, '', 'It works once, for 30 minutes. If you did not ask for this, ignore it.'].join('\n'),
+      // With nothing to escape the site's name the message goes as text only.
+      html: formatters ? `<p><a href="${url}">Confirm this address for messages from ${formatters.escapeHtml(site)}</a></p><p>It works once, for 30 minutes. If you did not ask for this, ignore it.</p>` : undefined
+    });
+    if (!result.ok) {
+      this.pending.delete(token);
+      logger.warn(`[ChannelManager] verification to ${forLog(address)} for ${username} failed: ${result.reason ?? 'unknown'}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_SENDFAIL, 'failure', { channel: channelId, kind: 'verification' });
+      return 'failed';
+    }
+    logger.info(`[ChannelManager] verification sent to ${forLog(address)} for ${username}`);
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_ADD, 'success', { channel: channelId, kind: 'verification' });
+    return 'sent';
+  }
+
+  /** What a verification link is for, for the confirm page. Changes nothing. */
+  peekVerification(token: string): { channel: string; address: string; username: string } | null {
+    const p = this.pending.get(token);
+    if (!p || Date.now() > p.expiresAt) return null;
+    return { channel: p.channel, address: p.address, username: p.username };
+  }
+
+  /** Confirm a verification link, by the signed-in person who asked. Single use. */
+  async confirmVerification(ctx: ActorContext, token: string): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+    const p = this.pending.get(token);
+    this.pending.delete(token);
+    const channel = p ? this.get(p.channel) : null;
+    if (!p || Date.now() > p.expiresAt || p.username !== ctx.username || !channel?.credentialKind || delegated(ctx)) {
+      logger.warn(`[ChannelManager] ${ctx.username} presented a verification link that is unknown, expired, used or not theirs`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: p?.channel ?? null, why: delegated(ctx) ? 'delegated' : 'bad-token' });
+      return { ok: false, reason: 'This link has expired or was already used. Ask for another.' };
+    }
+    const store = this.addressStore();
+    const id = store ? await store.addChannelAddress(ctx, p.username, channel.credentialKind, p.address) : null;
+    if (!id) {
+      logger.info(`[ChannelManager] ${p.username} could not add ${forLog(p.address)} on ${p.channel}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { channel: p.channel, why: 'address-refused' });
+      return { ok: false, reason: ADDRESS_REFUSED };
+    }
+    logger.info(`[ChannelManager] ${p.username} verified ${forLog(p.address)} on ${p.channel}`);
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_VERIFY, 'success', { channel: p.channel, address: id });
+    return { ok: true, id };
+  }
+
+  /**
+   * `waiting` for an address typed and not yet confirmed; for a row, `on`
+   * with a standing consent at the current wording; for sign-in links,
+   * `on-carried-over` for a row accepted under earlier wording and not
+   * withdrawn, for an `email` row from before the cutover, and for the
+   * account's own email while it signs in by email link; else `off`. A
+   * carried-over reading never expires (Open question 2).
+   */
+  async stateOf(username: string, row: { id?: string; channel?: string; address?: string; account?: boolean }, purpose: Purpose): Promise<AddressState> {
+    if (row.account) {
+      return purpose === 'signin-link' && (await this.addressStore()?.accountEmailLink?.(username)) ? 'on-carried-over' : 'off';
+    }
+    if (!row.id) {
+      const address = row.address?.trim().toLowerCase();
+      const now = Date.now();
+      return [...this.pending.values()].some((p) => p.username === username && p.channel === row.channel && p.address === address && now <= p.expiresAt)
+        ? 'waiting'
+        : 'off';
+    }
+    if (await this.consented(username, row.id, purpose)) return 'on';
+    if (purpose !== 'signin-link') return 'off';
+    const found = this.addressStore()?.channelAddress(row.id) ?? null;
+    if (!found || found.username !== username) return 'off';
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    // Accepted under earlier wording and not withdrawn: still on, carried over, until the
+    // person accepts the new wording or turns it off, so a new version never silently
+    // takes away a way in.
+    if (await consent?.standsAbout?.(username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id)) return 'on-carried-over';
+    if (found.kind !== 'email' || !this.beforeCutover(found.createdAt)) return 'off';
+    // Carried over only while the person has never answered for it: once confirmed or turned off, the record decides.
+    const answered = await consent?.hasRecordAbout?.(username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id);
+    return answered ? 'off' : 'on-carried-over';
+  }
+
+  /** A standing consent for `purpose` on the row, at the current wording. */
+  private async consented(username: string, rowId: string, purpose: Purpose): Promise<boolean> {
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    // pendingFor answers nothing both when all is accepted and when there is
+    // no consent folder or no wording, so `on` needs the other two as well.
+    if (!consent?.keepsRecords?.()) return false;
+    const scope = SCOPE_OF[purpose];
+    const docs = await consent.documents?.(scope);
+    if (!Array.isArray(docs) || docs.length === 0) return false;
+    const pendingDocs = await consent.pendingFor?.(username, scope, rowId);
+    return Array.isArray(pendingDocs) && pendingDocs.length === 0;
+  }
+
+  private beforeCutover(createdAt: string | undefined): boolean {
+    const at = this.cutoverAt ? Date.parse(this.cutoverAt) : NaN;
+    const created = createdAt ? Date.parse(createdAt) : NaN;
+    return !Number.isNaN(at) && !Number.isNaN(created) && created < at;
+  }
+
+  /**
+   * The person confirms a carried-over sign-in address (D4): a real
+   * `channel-signin-link` consent, `how: carried-over-confirm`, after which
+   * the derived reading is no longer used. `which` is a row id, or `account`
+   * for the account's own email, whose row is written first. `seen` is the
+   * wording shown; another version confirms nothing.
+   */
+  async confirmCarriedOver(ctx: ActorContext, which: string, seen: ConsentSeen[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const username = ctx.username;
+    const refuse = async (why: string, reason = 'This cannot be confirmed now. Reload the page and try again.'): Promise<{ ok: false; reason: string }> => {
+      logger.info(`[ChannelManager] ${username} could not confirm a carried-over address: ${why}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why, purpose: 'signin-link' });
+      return { ok: false, reason };
+    };
+    if (delegated(ctx)) return refuse('delegated');
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    if (!consent?.keepsRecords?.() || !consent.accept) return refuse('no-consent-records');
+    const docs = (await consent.documents?.(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE)) ?? [];
+    if (docs.length === 0 || docs.some((d) => !seen.some((v) => v.id === d.id && v.version === d.version))) {
+      return refuse('wording-changed', 'The wording changed while you were reading. Read it again.');
+    }
+    let id: string;
+    if (which === 'account') {
+      const store = this.addressStore();
+      const address = await store?.accountEmailLink?.(username);
+      if (!store || !address) return refuse('not-carried-over');
+      const added = await store.addChannelAddress(ctx, username, 'email', address);
+      if (!added) return refuse('address-refused', ADDRESS_REFUSED);
+      id = added;
+    } else {
+      if ((await this.stateOf(username, { id: which }, 'signin-link')) !== 'on-carried-over') return refuse('not-carried-over');
+      id = which;
+    }
+    try {
+      await consent.accept(ctx, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, seen, 'carried-over-confirm', id);
+    } catch (err) {
+      // A row with no consent would end the account email's carried-over reading: take it back.
+      if (which === 'account') {
+        await this.addressStore()?.undoChannelAddress?.(ctx, username, id).catch((undoErr: unknown) => {
+          logger.error(`[ChannelManager] ${username}'s account-email row could not be taken back after a failed confirm: ${undoErr instanceof Error ? undoErr.name : 'unknown'}`);
+        });
+      }
+      return refuse('consent-refused', err instanceof Error ? err.message : 'This cannot be confirmed now.');
+    }
+    logger.info(`[ChannelManager] ${username} confirmed a carried-over sign-in address`);
+    return { ok: true };
+  }
+
+  /** The "How we reach you" section for the person `ctx` acts as. */
+  async sectionFor(ctx: ActorContext): Promise<ChannelSection> {
+    const username = ctx.username;
+    const byKind = new Map(this.list().filter((c) => c.credentialKind).map((c) => [c.credentialKind as string, c]));
+    const credentials = (await this.addressStore()?.listCredentials(ctx, username)) ?? [];
+    const rows: ChannelSection['rows'] = [];
+    for (const r of credentials) {
+      const channel = byKind.get(r.kind);
+      if (!channel) continue;
+      const states = {} as Record<Purpose, AddressState>;
+      for (const purpose of channel.purposes) states[purpose] = await this.stateOf(username, { id: r.id }, purpose);
+      rows.push({ id: r.id, channel: channel.id, label: channel.label, address: r.subject, createdAt: r.createdAt, states });
+    }
+    const now = Date.now();
+    const waiting = [...this.pending.values()]
+      .filter((p) => p.username === username && now <= p.expiresAt)
+      .map((p) => ({ channel: p.channel, label: this.get(p.channel)?.label ?? p.channel, address: p.address }));
+    const addable = this.list().filter((c) => c.addressKind && c.state().offered).map((c) => ({ id: c.id, label: c.label }));
+    const own = await this.addressStore()?.accountEmailLink?.(username);
+    const account = own && !rows.some((r) => r.channel === 'email' && r.address === own)
+      ? { address: own, states: { 'signin-link': await this.stateOf(username, { account: true }, 'signin-link'), notice: 'off' as AddressState } }
+      : null;
+    const wording = async (scope: ConsentScope): Promise<ChannelSection['signInConsent']> => {
+      const [doc] = (await this.engine.getManager<ConsentReader>('ConsentManager')?.documents?.(scope)) ?? [];
+      return doc ? { id: doc.id, version: doc.version, title: doc.title ?? doc.id } : null;
+    };
+    return {
+      inApp: true, addable, rows, waiting, account,
+      signInConsent: await wording(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE),
+      noticeConsent: await wording(CHANNEL_NOTICE_CONSENT_SCOPE),
+      signInChannel: await this.getSignInChannel(username)
+    };
+  }
+
+  /**
+   * The person turns one purpose on or off for one of their own address rows
+   * (R4, R7). On records their consent to the wording `seen`. Off withdraws
+   * it; for sign-in links it is refused when the row is the last way in
+   * (R14), a carried-over consent is confirmed and then withdrawn so the
+   * history shows both (D4), and a preference naming the row is cleared.
+   * ConsentManager's own checks (the person, `profile-manage`, audit first)
+   * apply to both.
+   */
+  async setConsent(ctx: ActorContext, rowId: string, purpose: Purpose, on: boolean, seen: ConsentSeen[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+    const username = ctx.username;
+    const refuse = async (why: string, reason = 'This cannot be changed now. Reload the page and try again.'): Promise<{ ok: false; reason: string }> => {
+      logger.info(`[ChannelManager] ${username} could not turn ${String(purpose)} ${on ? 'on' : 'off'}: ${why}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why, purpose, address: rowId });
+      return { ok: false, reason };
+    };
+    if (delegated(ctx)) return refuse('delegated');
+    const row = this.addressStore()?.channelAddress(rowId) ?? null;
+    const channel = row ? this.list().find((c) => c.credentialKind === row.kind) : undefined;
+    if (!row || row.username !== username || !channel) return refuse('no-address');
+    if (!channel.purposes.includes(purpose)) return refuse('purpose');
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    if (!consent?.accept || !consent.withdrawOwn) return refuse('no-consent-records');
+    const scope = SCOPE_OF[purpose];
+    try {
+      if (on) {
+        await consent.accept(ctx, scope, seen, 'profile', rowId);
+      } else {
+        const state = await this.stateOf(username, { id: rowId }, purpose);
+        if (purpose === 'signin-link' && (state === 'on' || state === 'on-carried-over')
+          && !(await this.addressStore()?.keepsWayInWithout?.(username, rowId))) {
+          return refuse('last-way-in', LAST_WAY_IN);
+        }
+        if (state === 'on-carried-over') {
+          const current = ((await consent.documents?.(scope)) ?? []).map((d) => ({ id: d.id, version: d.version }));
+          await consent.accept(ctx, scope, current, 'carried-over-confirm', rowId);
+        }
+        await consent.withdrawOwn(ctx, scope, rowId, 'profile');
+        if (purpose === 'signin-link' && (await this.getSignInChannel(username)) === rowId) await this.setSignInChannel(ctx, null);
+      }
+    } catch (err) {
+      return refuse('consent-refused', err instanceof Error ? err.message : 'This cannot be changed now.');
+    }
+    logger.info(`[ChannelManager] ${username} turned ${purpose} ${on ? 'on' : 'off'} on ${channel.id}`);
+    return { ok: true };
+  }
+
+  // ── Sending ────────────────────────────────────────────────────────────
+
+  /** Send one message to one of `username`'s verified address rows, by its id. */
+  async send(username: string, addressId: string, message: OutboundMessage): Promise<SendResult> {
+    const row = this.addressStore()?.channelAddress(addressId) ?? null;
+    const channel = row ? this.list().find((c) => c.credentialKind === row.kind) : undefined;
+    const sys = { username, isAuthenticated: false, roles: [] } as unknown as ActorContext;
+    if (!row || row.username !== username || !channel || (row.kind !== 'email' && row.kind !== 'sms')) {
+      logger.warn(`[ChannelManager] refused a ${message.kind} for ${username}: no such address`);
+      await this.audit(sys, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { kind: message.kind, why: 'no-address' });
+      return { ok: false, reason: 'no-address' };
+    }
+    const ref: AddressRef = { id: row.id, kind: row.kind, subject: row.subject };
+    const result = await channel.send(ref, message);
+    const meta = { channel: channel.id, kind: message.kind, address: row.id, outcome: result.ok ? 'sent' : 'failed' };
+    if (result.ok) {
+      logger.info(`[ChannelManager] ${message.kind} sent to ${username} on ${channel.id}`);
+      await this.audit(sys, AUDIT_EVENT.CHANNEL_SEND, 'success', meta);
+    } else {
+      logger.warn(`[ChannelManager] ${message.kind} to ${username} on ${channel.id} failed: ${result.reason ?? 'unknown'}`);
+      await this.audit(sys, AUDIT_EVENT.CHANNEL_SENDFAIL, 'failure', meta);
+    }
+    return result;
+  }
+
+  // ── The preference file ────────────────────────────────────────────────
+
+  /** The address row id the person prefers for sign-in links, or null. */
+  async getSignInChannel(username: string): Promise<string | null> {
+    const file = this.preferencePath(username);
+    if (!file) return null;
+    let saved: PreferenceFile;
+    try {
+      saved = JSON.parse(await fs.promises.readFile(file, 'utf8')) as PreferenceFile;
+    } catch {
+      return null;
+    }
+    // A file from an earlier account of the same name is not this account's.
+    if (saved.account !== (await this.accountCreated(username))) return null;
+    return typeof saved.signInChannel === 'string' ? saved.signInChannel : null;
+  }
+
+  /** Set (or clear, with null) the person's own preferred sign-in address. */
+  async setSignInChannel(ctx: ActorContext, addressId: string | null, username: string = ctx.username): Promise<void> {
+    if (ctx.username !== username || delegated(ctx) || (ctx as { isAuthenticated?: boolean }).isAuthenticated === false) {
+      logger.warn(`[ChannelManager] ${ctx.username} was refused setting the sign-in channel of ${username}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-preference' });
+      throw new Error('Only the person chooses their own sign-in channel');
+    }
+    const own = addressId === null ? null : this.addressStore()?.channelAddress(addressId) ?? null;
+    if (addressId !== null && own?.username !== username) {
+      logger.warn(`[ChannelManager] ${username} was refused a sign-in channel that is not one of their addresses`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-address' });
+      throw new Error('That is not one of your addresses');
+    }
+    const file = this.preferencePath(username);
+    if (!file) throw new Error('This preference cannot be saved on this site.');
+    const body: PreferenceFile = { account: await this.accountCreated(username), signInChannel: addressId, updatedAt: new Date().toISOString() };
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { address: addressId });
+    await this.writeOwnerOnly(file, body);
+    logger.info(`[ChannelManager] ${username} set their sign-in channel`);
+  }
+
+  /**
+   * The account `username` was deleted (`AuthManager.closeAccess`): its
+   * preference file, pending verifications and per-person send counts go. The
+   * per-destination counts stay, as they are about the address, not the account.
+   */
+  async removeAccount(username: string): Promise<void> {
+    for (const [t, p] of this.pending) if (p.username === username) this.pending.delete(t);
+    for (const key of this.sends.keys()) if (key.startsWith(`${username}|`)) this.sends.delete(key);
+    const file = this.preferencePath(username);
+    if (file) await fs.promises.rm(file, { force: true });
+    logger.info(`[ChannelManager] removed the channel data of deleted account ${username}`);
+  }
+
+  private preferencePath(username: string): string | null {
+    if (!this.storageDir || !username || !/^[A-Za-z0-9._@-]+$/.test(username) || username.startsWith('.')) return null;
+    // `cutover.json` is the instance's marker; on a case-insensitive disk any spelling of it is.
+    if (username.toLowerCase() === CUTOVER) return null;
+    return path.join(this.storageDir, `${username}.json`);
+  }
+
+  private async accountCreated(username: string): Promise<string | null> {
+    const user = await this.engine.getManager<{ getUser(u: string): Promise<{ createdAt?: string } | null | undefined> }>('UserManager')?.getUser(username);
+    return user?.createdAt ?? null;
+  }
+
+  // ── Throttle ───────────────────────────────────────────────────────────
+
+  private recent(key: string, windowMs: number): number {
+    const now = Date.now();
+    return (this.sends.get(key) ?? []).filter((t) => now - t < windowMs).length;
+  }
+
+  private destinationKey(address: string): string {
+    return `dest:${createHash('sha256').update(address).digest('hex')}`;
+  }
+
+  private throttled(username: string, channel: string, address: string): boolean {
+    const key = `${username}|${channel}`;
+    return this.recent(key, MINUTE_MS) >= Number(this.setting('ngdpbase.channels.throttle.verify-per-minute', 1))
+      || this.recent(key, HOUR_MS) >= Number(this.setting('ngdpbase.channels.throttle.verify-per-hour', 5))
+      || this.recent(this.destinationKey(address), DAY_MS) >= Number(this.setting('ngdpbase.channels.throttle.verify-per-destination-per-day', 3));
+  }
+
+  private count(username: string, channel: string, address: string): void {
+    const now = Date.now();
+    for (const key of [`${username}|${channel}`, this.destinationKey(address)]) {
+      this.sends.set(key, [...(this.sends.get(key) ?? []).filter((t) => now - t < DAY_MS), now]);
+    }
+  }
+
+  private sweep(): void {
+    const now = Date.now();
+    for (const [t, p] of this.pending) if (now > p.expiresAt) this.pending.delete(t);
+  }
+
+  private addressStore(): AddressStore | null {
+    return this.engine.getManager<AddressStore>('AuthManager') ?? null;
+  }
+
+  private async audit(ctx: ActorContext, eventType: AuditEvent['eventType'], result: 'success' | 'failure', metadata: Record<string, unknown>): Promise<void> {
+    const who = actorOf(ctx);
+    await recordAuditEvent(this.engine.getManager<AuditEventSink>('AuditManager'), {
+      eventType,
+      ...who,
+      action: eventType,
+      result,
+      severity: result === 'failure' ? 'medium' : 'low',
+      resource: ctx.username,
+      resourceType: 'account',
+      metadata: { ...who.metadata, ...metadata }
+    }, (err) => logger.warn(`[ChannelManager] audit ${eventType} not recorded: ${err instanceof Error ? err.message : String(err)}`));
+  }
+}
+
+export default ChannelManager;

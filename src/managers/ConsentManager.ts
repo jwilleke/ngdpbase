@@ -315,6 +315,29 @@ class ConsentManager extends BaseManager {
   }
 
   /**
+   * Whether `username` has any record, an acceptance or a withdrawal, in
+   * `scope` about `subject` (#2663): a carried-over channel consent applies
+   * only to an address with no history, so one turned off stays off.
+   */
+  async hasRecordAbout(username: string, scope: ConsentScope, subject: string): Promise<boolean> {
+    return (await this.recordsOf(username)).some((r) => r.scope === scope && r.subject === subject);
+  }
+
+  /**
+   * Whether `username` has an acceptance in `scope` about `subject` that is
+   * not withdrawn, at any version (#2663): a sign-in address accepted under
+   * earlier wording stays a way in until the person answers the new one.
+   */
+  async standsAbout(username: string, scope: ConsentScope, subject: string): Promise<boolean> {
+    return (await this.standingOf(username)).some((r) => r.scope === scope && r.subject === subject);
+  }
+
+  /** Whether records can be kept and read: false when there is no usable consent folder. */
+  keepsRecords(): boolean {
+    return this.provider !== null;
+  }
+
+  /**
    * The documents of `scope` that `username` has not accepted at their
    * current version — what they are to be asked. Empty when there is
    * nothing to ask (no documents, or no consent folder).

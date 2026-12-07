@@ -76,6 +76,8 @@ import { SimpleRateLimiter } from '../utils/SimpleRateLimiter.js';
 import type ShareManager from '../managers/ShareManager.js';
 import type ConsentManager from '../managers/ConsentManager.js';
 import { ConsentChangedError, ConsentRefusedError } from '../managers/ConsentManager.js';
+import type ChannelManager from '../managers/ChannelManager.js';
+import type { ChannelSection, VerificationOutcome } from '../managers/ChannelManager.js';
 import { CONSENT_PATH, CORE_CONSENT_SCOPE, RECOVERY_WORDS_CONSENT_SCOPE, REMEMBER_BROWSER_CONSENT_SCOPE, SHARED_FOLDERS_WORDS_CONSENT_SCOPE, type ConsentDocument, type ConsentSeen } from '../types/Consent.js';
 import { recoveryWordsPending, recoveryWordsState } from '../utils/recoveryWordsConsent.js';
 import { sharedFoldersWordsState } from '../utils/sharedFoldersWordsConsent.js';
@@ -7767,6 +7769,111 @@ ${panes}
     res.redirect(`/profile?${ok ? 'success=' + encodeURIComponent('Your email now approves your sign-ins.') : 'error=' + encodeURIComponent('That link has expired or was for another account.')}`);
   }
 
+  /** POST /profile/channels/address — send the verification link to an address the person typed (#2663; account-security, step-up). */
+  async channelAddAddress(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
+    const body = req.body as { channel?: unknown; address?: unknown };
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    const outcome = channels
+      ? await channels.sendVerification(wikiContext.userContext, typeof body.channel === 'string' ? body.channel : '', typeof body.address === 'string' ? body.address : '')
+      : 'unavailable';
+    const message: Record<VerificationOutcome, string> = {
+      sent: 'success=' + encodeURIComponent('Check your inbox and open the link to confirm the address.'),
+      invalid: 'error=' + encodeURIComponent('That is not an address we can use. Check it and try again.'),
+      unavailable: 'error=' + encodeURIComponent('That channel is not available on this site right now.'),
+      throttled: 'error=' + encodeURIComponent('Too many confirmation messages. Try again later.'),
+      failed: 'error=' + encodeURIComponent('The message could not be sent. Try again later.'),
+      refused: 'error=' + encodeURIComponent('Only you can add an address, signed in as yourself.')
+    };
+    res.redirect(`/profile?${message[outcome]}#how-we-reach-you`);
+  }
+
+  /** GET /profile/channels/verify?t= — the link sent to an address: a Confirm button, and nothing changes (#2663). */
+  async channelVerifyPage(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
+    const token = typeof req.query.t === 'string' ? req.query.t : '';
+    const found = token ? this.engine.getManager<ChannelManager>('ChannelManager')?.peekVerification(token) ?? null : null;
+    // Another account's link shows nothing of it: neither its address nor that it exists.
+    const mine = found && found.username === wikiContext.userContext.username ? found : null;
+    const commonData = await this.getCommonTemplateData(req);
+    res.set('Cache-Control', 'no-store');
+    res.render('profile-channel-verify', {
+      ...commonData,
+      title: 'Confirm an address',
+      token: mine ? token : '',
+      address: mine?.address ?? null,
+      csrfToken: req.session.csrfToken
+    });
+  }
+
+  /** POST /profile/channels/verify — Confirm: writes the address row for the signed-in person who asked (#2663). */
+  async channelVerifyConfirm(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
+    const token = typeof (req.body as { t?: unknown }).t === 'string' ? (req.body as { t: string }).t : '';
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    const result = channels
+      ? await channels.confirmVerification(wikiContext.userContext, token)
+      : { ok: false as const, reason: 'That channel is not available on this site right now.' };
+    res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent('The address is confirmed.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
+  }
+
+  /**
+   * POST /profile/channels/confirm — confirm a carried-over sign-in address (#2663, D4): a row from before
+   * the upgrade, or the account email (`which=account`), whose row this writes. account-security, step-up.
+   */
+  async channelConfirmCarriedOver(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
+    const body = req.body as { which?: unknown; document?: unknown; version?: unknown };
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    const result = channels
+      ? await channels.confirmCarriedOver(wikiContext.userContext, str(body.which), [{ id: str(body.document), version: str(body.version) }])
+      : { ok: false as const, reason: 'That channel is not available on this site right now.' };
+    res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent('Confirmed. Sign-in links may go to that address.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
+  }
+
+  /**
+   * POST /profile/channels/consent — turn one purpose on or off for one of the person's addresses (#2663, R4, R7).
+   * Notices ask profile-manage; sign-in links change where a sign-in link goes, so they ask account-security (step-up).
+   * Turning on needs the agreement ticked, and records the wording shown.
+   */
+  async channelSetConsent(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    const body = req.body as { which?: unknown; purpose?: unknown; action?: unknown; document?: unknown; version?: unknown; agree?: unknown };
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+    const purpose = str(body.purpose) === 'notice' ? 'notice' : 'signin-link';
+    if (!(await this.permitted(wikiContext, purpose === 'notice' ? 'profile-manage' : 'account-security', req, res, 'page'))) return;
+    const on = body.action === 'on';
+    if (on && body.agree !== 'yes') {
+      res.redirect(`/profile?error=${encodeURIComponent('Tick the box to agree before turning it on.')}#how-we-reach-you`);
+      return;
+    }
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    const result = channels
+      ? await channels.setConsent(wikiContext.userContext, str(body.which), purpose, on, on ? [{ id: str(body.document), version: str(body.version) }] : [])
+      : { ok: false as const, reason: 'That channel is not available on this site right now.' };
+    res.redirect(`/profile?${result.ok ? 'success=' + encodeURIComponent(on ? 'Turned on.' : 'Turned off.') : 'error=' + encodeURIComponent(result.reason)}#how-we-reach-you`);
+  }
+
+  /** POST /profile/channels/prefer — which address sign-in links go to (#2663, D2); account-security, step-up. */
+  async channelSetPreferred(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
+    const which = (req.body as { which?: unknown }).which;
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    try {
+      if (!channels) throw new Error('That channel is not available on this site right now.');
+      await channels.setSignInChannel(wikiContext.userContext, typeof which === 'string' ? which : '');
+      res.redirect(`/profile?success=${encodeURIComponent('Saved. That address is preferred for sign-in links.')}#how-we-reach-you`);
+    } catch (err) {
+      res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
+    }
+  }
+
   async processLogin(req: Request, res: Response) {
     try {
       const { username, password } = req.body;
@@ -9662,6 +9769,17 @@ ${panes}
         }
       }
 
+      // #2663: How we reach you. Null when it could not be read (#1738): not an empty list.
+      let channelSection: ChannelSection | null = null;
+      const channelManager = this.engine.getManager<ChannelManager>('ChannelManager');
+      if (channelManager && currentUser?.username) {
+        try {
+          channelSection = await channelManager.sectionFor(currentUser);
+        } catch (err) {
+          logger.warn(`[profile] Could not read how ${currentUser.username} is reached: ${getErrorMessage(err)}`);
+        }
+      }
+
       // #2073: the user's own details, from their identity record and account.
       // Null when it could not be read (#1738): not an empty record.
       let contactDetails: ContactDetailsCard | null = null;
@@ -9687,6 +9805,7 @@ ${panes}
         contactDetailsError: rejected?.error ?? (typeof req.query.contactDetailsError === 'string' ? req.query.contactDetailsError : null),
         contactDetailsInvalid: rejected?.field ?? null, // #2668
         consents, // #1603
+        channelSection, // #2663
         addonConsentPending, // #1603
         credentials, // #1524
         credentialsUnavailable, // #1738
@@ -19269,6 +19388,13 @@ ${panes}
     app.post('/login/approve', (req: Request, res: Response) => { void this.approveDecision(req, res); });
     app.post('/profile/second-factor/email', (req: Request, res: Response) => { void this.enrolEmailSecondFactor(req, res); });
     app.get('/profile/second-factor/email/confirm', (req: Request, res: Response) => { void this.confirmEmailSecondFactor(req, res); });
+    // #2663: How we reach you — add an address, and the link sent to it.
+    app.post('/profile/channels/address', (req: Request, res: Response) => { void this.channelAddAddress(req, res); });
+    app.get('/profile/channels/verify', (req: Request, res: Response) => { void this.channelVerifyPage(req, res); });
+    app.post('/profile/channels/verify', (req: Request, res: Response) => { void this.channelVerifyConfirm(req, res); });
+    app.post('/profile/channels/confirm', (req: Request, res: Response) => { void this.channelConfirmCarriedOver(req, res); });
+    app.post('/profile/channels/consent', (req: Request, res: Response) => { void this.channelSetConsent(req, res); });
+    app.post('/profile/channels/prefer', (req: Request, res: Response) => { void this.channelSetPreferred(req, res); });
     app.get('/auth/reauth', (req: Request, res: Response) => { void this.reauthPage(req, res); });
     app.post('/auth/reauth', (req: Request, res: Response) => { void this.reauthWithPassword(req, res); });
     app.post('/auth/reauth/totp', (req: Request, res: Response) => { void this.reauthWithTotp(req, res); }); // #421 slice 2c
