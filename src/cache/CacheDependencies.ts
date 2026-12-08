@@ -62,6 +62,16 @@ export default class CacheDependencies {
     return this.volatile;
   }
 
+  /**
+   * An Insert or include rendered inside this render read these topics (#2712):
+   * depend on them at the versions the nested render had, with no new snapshot.
+   */
+  adopt(versions: Record<string, string>): void {
+    for (const [topic, version] of Object.entries(versions)) {
+      if (!this.snapshots.has(topic)) this.snapshots.set(topic, Promise.resolve(version));
+    }
+  }
+
   /** Each declared topic with the version it had when declared. */
   async resolved(): Promise<Record<string, string>> {
     const out: Record<string, string> = {};

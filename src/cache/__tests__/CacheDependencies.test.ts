@@ -19,6 +19,15 @@ describe('CacheDependencies', () => {
     expect(versionOf).toHaveBeenCalledTimes(1);
   });
 
+  test('adopt takes a nested render\'s topics at its versions and keeps a topic already declared (#2712)', async () => {
+    const versionOf = vi.fn(async () => 'now');
+    const deps = new CacheDependencies(versionOf);
+    deps.dependsOn('PageManager');
+    deps.adopt({ NoticeManager: 'v1', PageManager: 'older' });
+    expect(await deps.resolved()).toEqual({ PageManager: 'now', NoticeManager: 'v1' });
+    expect(versionOf).toHaveBeenCalledTimes(1);
+  });
+
   test('volatile marks a render that must not be stored', () => {
     const deps = new CacheDependencies(async () => '0');
     expect(deps.isVolatile()).toBe(false);
