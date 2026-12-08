@@ -414,6 +414,17 @@ button:focus-visible {
   border-radius: 8px;
 }
 
+/* A primary button link in a page ("Post a notice") keeps its white label:
+   .markdown-body a outranks Bootstrap's .btn color, which left green on green. */
+.markdown-body a.btn-primary {
+  color: var(--bs-btn-color);
+  text-decoration: none;
+}
+
+.markdown-body a.btn-primary:hover {
+  color: var(--bs-btn-hover-color);
+}
+
 /* Register and "Sign up with email": centre the icon and label, as Login is. */
 .jspwiki-header a.btn-primary {
   display: inline-flex;
