@@ -41,6 +41,17 @@
   gap: 1.5rem 2.5rem;
 }
 
+.fw-home-photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+/* Two classes, so it outranks fairways.css's .markdown-body img width. */
+.fw-home-photos .fw-home-photo {
+  width: 100%;
+}
+
 .fw-home-event {
   display: flex;
   gap: 1rem;
@@ -145,12 +156,13 @@
   border-color: var(--button-primary-hover);
 }
 
-.fw-home-button-primary {
+/* Two classes, so the label outranks fairways.css's .markdown-body a (and :hover) inside a page. */
+.fw-home-button.fw-home-button-primary {
   color: #ffffff;
   background: var(--button-primary-bg);
 }
 
-.fw-home-button-primary:hover {
+.fw-home-button.fw-home-button-primary:hover {
   color: #ffffff;
   background: var(--button-primary-hover);
 }
@@ -205,7 +217,8 @@
     padding: 1.125rem 1rem;
   }
 
-  .fw-home-columns {
+  .fw-home-columns,
+  .fw-home-photos {
     grid-template-columns: minmax(0, 1fr);
   }
 

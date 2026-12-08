@@ -52,9 +52,11 @@ Sample copy. Nothing on this page names a person or a unit, and it has nothing t
 <div class="fw-home-panel">
 <h2 class="fw-home-title">A quiet place to call home in Mount Vernon</h2>
 
-[{Image src='fairways-home-1.png' alt='Sample photo: the clubhouse'}]
-[{Image src='fairways-home-2.png' alt='Sample photo: homes along the fairway'}]
-[{Image src='fairways-home-3.png' alt='Sample photo: neighbours at a summer cookout'}]
+<div class="fw-home-photos">
+<div>[{Image src='fairways-home-1.png' alt='Sample photo: the clubhouse' class='fw-home-photo'}]</div>
+<div>[{Image src='fairways-home-2.png' alt='Sample photo: homes along the fairway' class='fw-home-photo'}]</div>
+<div>[{Image src='fairways-home-3.png' alt='Sample photo: neighbours at a summer cookout' class='fw-home-photo'}]</div>
+</div>
 
 </div>
 
@@ -108,7 +110,7 @@ Residents talk things over in the residents' Google Group. Ask to join with the 
 
 ## Photos
 
-Photos are attachments on `Home Visitors`, so an administrator changes them by editing that page: upload the new file under the same name, or upload a new file and change its `src`. The three sample files, plain coloured placeholders, are in [the-fairways-home/](the-fairways-home/); replace them with real photos and real alt text before the page goes live.
+Photos are attachments on `Home Visitors`, so an administrator changes them by editing that page: upload the new file under the same name, or upload a new file and change its `src`. The three sample files, plain coloured placeholders, are in [the-fairways-home/](the-fairways-home/); replace them with real photos and real alt text before the page goes live. Keep each `[{Image}]` in its own `<div>` inside `fw-home-photos`, with `class='fw-home-photo'`: that is what puts them three to a row, and one to a row on a phone.
 
 ## Not done here
 

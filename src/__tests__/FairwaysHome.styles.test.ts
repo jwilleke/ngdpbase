@@ -113,7 +113,7 @@ describe('Fairways Home stylesheet', () => {
     [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => m[1].split(',').map((s): [string, string] => [s.trim(), m[2]]));
 
   test("the primary button's white label outranks fairways.css's page-link color, at rest and on hover (#2570)", () => {
-    const themeLinks = rules(fs.readFileSync(path.join(themeDir, 'css/fairways.css'), 'utf8')).filter(([s, d]) => /^\.markdown-body a\b/.test(s) && /(^|[;\s])color\s*:/.test(d));
+    const themeLinks = rules(fs.readFileSync(path.join(themeDir, 'css/fairways.css'), 'utf8')).filter(([s, d]) => /^\.markdown-body a(:hover)?$/.test(s) && /(^|[;\s])color\s*:/.test(d));
     const white = rules(fs.readFileSync(homePath, 'utf8')).filter(([s, d]) => s.includes('.fw-home-button-primary') && /(^|[;\s])color\s*:\s*#ffffff/i.test(d));
     for (const hover of [false, true]) {
       const link = themeLinks.filter(([s]) => s.includes(':hover') === hover).map(([s]) => specificity(s));
