@@ -21,7 +21,7 @@ Each piece decides on its own who sees it:
 
 - The calendar add-on, with the `association-events` and `clubhouse` calendars ([CalendarAgendaPlugin](../plugins/CalendarAgendaPlugin.md)).
 - The association add-on from ngdpbase-addons, for `[{AssociationNotices}]` ([ngdpbase-addons#64](https://github.com/jwilleke/ngdpbase-addons/issues/64)).
-- The accommodation add-on from ngdpbase-addons, for `[{MyUnit}]` and the daily job that keeps the `owner` and `occupant` roles current ([ngdpbase-addons#67](https://github.com/jwilleke/ngdpbase-addons/issues/67)).
+- The accommodation add-on from ngdpbase-addons, for `[{MyUnit}]` and the daily job that keeps the `owner` and `occupant` roles current ([ngdpbase-addons#67](https://github.com/jwilleke/ngdpbase-addons/issues/67)). `[{MyUnit}]` draws its own `fw-home-unit` panel from [ngdpbase-addons#81](https://github.com/jwilleke/ngdpbase-addons/pull/81) on, which is why the recipe calls it with no wrapper.
 - The `fairways` theme, whose `home.css` styles the `fw-home-*` classes used below ([#2569](https://github.com/jwilleke/ngdpbase/issues/2569)).
 
 ## Build it
