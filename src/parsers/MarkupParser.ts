@@ -875,6 +875,7 @@ class MarkupParser extends BaseManager {
           },
           {
             ttl: this.config.cache.parseResults.ttl,
+            enclosing, // #2712: the enclosing render depends on what this one read
             onResult: (fromCache) => { hit = fromCache; }
           }
         );

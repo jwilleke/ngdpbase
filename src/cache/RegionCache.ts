@@ -29,6 +29,8 @@ export type CacheFactory<T> = () => Promise<T>;
 
 /** Options for getOrSetVersioned. */
 export interface VersionedSetOptions extends CacheSetOptions {
+  /** The render this one is nested in (Insert, include); it adopts the topics this one read (#2712). */
+  enclosing?: CacheDependencies | null;
   /** Told whether the value came from the cache (true) or was computed (false); for hit/miss metrics. */
   onResult?: (hit: boolean) => void;
 }
@@ -66,14 +68,17 @@ export async function readThroughVersioned<T>(
   const entry = await store.get<unknown>(key);
   if (isVersionedEntry<T>(entry) && await stillCurrent(versionOf, entry.versions)) {
     options.onResult?.(true);
+    options.enclosing?.adopt(entry.versions);
     return entry.value;
   }
 
   const deps = new CacheDependencies(versionOf);
   const value = await factory(deps);
   options.onResult?.(false);
+  const versions = await deps.resolved();
+  options.enclosing?.adopt(versions);
   if (value !== undefined && !deps.isVolatile()) {
-    const stored: VersionedEntry<T> = { __versioned: true, value, versions: await deps.resolved() };
+    const stored: VersionedEntry<T> = { __versioned: true, value, versions };
     await store.set(key, stored, { ttl: options.ttl });
   }
   return value;
