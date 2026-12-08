@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.52.0] - 2026-12-08
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#2662, #2697 (part of #2629)__: the channel consent scopes, one for notices and one for sign-in links, with wording pages, `withdrawOwn`, and `statusFor` and `removeAccount` that show them.
+- __#2663, #2699 (part of #2629)__: a **How we reach you** section on `/profile` and the `ChannelManager` behind it: email and in-app channels, address verification, a per-account preference file, a choice of preferred sign-in address and a carry-over of existing sign-in addresses. An address counts as a way into the account only while its sign-in consent is on. See `docs/managers/ChannelManager.md`.
+- __#2570, #2710 (slice 12 of #2391)__: the Fairways Home page recipe in `docs/demo/the-fairways-home-recipe.md`, with sample copy, placeholder photos and an end-to-end test that builds Home from the recipe's page bodies. The `fairways` theme gets readable button labels and a photo grid.
+
+### Changed
+
+- __#2705__: root dependencies bumped, 21 minor and patch updates.
+
+### Fixed
+
+- __#2690, #2691__: `./server.sh update all` refuses before it stops any site when a checkout's `data/.env` is unreadable or `.husky/_` is not writable, naming the file. Restarts use `TMPDIR=/tmp` when it is writable, so a start no longer fails with `Could not create PID lock: EACCES`.
+- __#2690, #2692__: the app keeps each site's `data/.env` at mode 640 (group-readable) on every start, so operators in the service group can run `update all`. It was tightened to 600.
+- __#2693, #2696__: a PUID/PGID mismatch that comes only from `data/.env` is a warning naming the file and the real ids; a mismatch set in the process environment still refuses to start.
+- __#2700, #2701__: `server.sh` no longer exports PUID/PGID read from `data/.env`, so `update` on a site whose file differs from the pm2 user no longer hits the #1693 refusal.
+- __#2704, #2707__: `ChannelManager` refuses a preferred sign-in address whose sign-in setting is off, ignores a stored one that is no longer usable, and clears the preference when sign-in links are turned off.
+
 ## [5.51.0] - 2026-12-06
 
 ### Planned
