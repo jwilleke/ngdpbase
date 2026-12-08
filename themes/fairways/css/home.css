@@ -156,14 +156,16 @@
   border-color: var(--button-primary-hover);
 }
 
-/* Two classes, so the label outranks fairways.css's .markdown-body a (and :hover) inside a page. */
+/* Two classes, so the label (and its no-underline) outranks fairways.css's .markdown-body a (and :hover) inside a page. */
 .fw-home-button.fw-home-button-primary {
   color: #ffffff;
+  text-decoration: none;
   background: var(--button-primary-bg);
 }
 
 .fw-home-button.fw-home-button-primary:hover {
   color: #ffffff;
+  text-decoration: none;
   background: var(--button-primary-hover);
 }
 

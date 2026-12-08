@@ -418,6 +418,7 @@ button:focus-visible {
    .markdown-body a outranks Bootstrap's .btn color, which left green on green. */
 .markdown-body a.btn-primary {
   color: var(--bs-btn-color);
+  text-decoration: none;
 }
 
 .markdown-body a.btn-primary:hover {
