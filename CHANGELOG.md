@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - __#2662, #2697 (part of #2629)__: the channel consent scopes, one for notices and one for sign-in links, with wording pages, `withdrawOwn`, and `statusFor` and `removeAccount` that show them.
-- __#2663, #2699 (part of #2629)__: a **How we reach you** section on `/profile` and the `ChannelManager` behind it: email and in-app channels, address verification, a per-account preference file, a choice of preferred sign-in address and a carry-over of existing sign-in addresses. An address counts as a way into the account only while its sign-in consent is on. See `docs/managers/ChannelManager.md`.
+- __#2663, #2699 (part of #2629)__: a __How we reach you__ section on `/profile` and the `ChannelManager` behind it: email and in-app channels, address verification, a per-account preference file, a choice of preferred sign-in address and a carry-over of existing sign-in addresses. An address counts as a way into the account only while its sign-in consent is on. See `docs/managers/ChannelManager.md`.
 - __#2570, #2710 (slice 12 of #2391)__: the Fairways Home page recipe in `docs/demo/the-fairways-home-recipe.md`, with sample copy, placeholder photos and an end-to-end test that builds Home from the recipe's page bodies. The `fairways` theme gets readable button labels and a photo grid.
 
 ### Changed
