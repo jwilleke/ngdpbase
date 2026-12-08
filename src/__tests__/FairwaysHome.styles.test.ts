@@ -102,15 +102,11 @@ describe('Fairways Home stylesheet', () => {
   });
 
   /** [classes, attributes and pseudo-classes; element names]: enough for the plain selectors in these two files. */
-  const specificity = (selector: string): [number, number] => [
-    (selector.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) ?? []).length,
-    (selector.match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []).length
-  ];
+  const specificity = (selector: string): [number, number] => [(selector.match(/\.[\w-]+|\[[^\]]*\]|:(?!:)[\w-]+/g) ?? []).length, (selector.match(/(?:^|[\s>+~])[a-z][\w-]*/gi) ?? []).length];
   const outranks = (a: [number, number], b: [number, number]): boolean => (a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1]);
 
   /** Each selector, with its declarations, of every rule in `source`, @media blocks included. */
-  const rules = (source: string): Array<[string, string]> =>
-    [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => m[1].split(',').map((s): [string, string] => [s.trim(), m[2]]));
+  const rules = (source: string): Array<[string, string]> => [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap((m) => m[1].split(',').map((s): [string, string] => [s.trim(), m[2]]));
 
   test("the primary button's white label outranks fairways.css's page-link color, at rest and on hover (#2570)", () => {
     const themeLinks = rules(fs.readFileSync(path.join(themeDir, 'css/fairways.css'), 'utf8')).filter(([s, d]) => /^\.markdown-body a(:hover)?$/.test(s) && /(^|[;\s])color\s*:/.test(d));
@@ -128,17 +124,39 @@ describe('Fairways Home stylesheet', () => {
 
   test("a primary button link in a page (Post a notice) keeps Bootstrap's label color over fairways.css's page-link color (#2570)", () => {
     const theme = rules(fs.readFileSync(path.join(themeDir, 'css/fairways.css'), 'utf8'));
-    for (const [hover, token] of [[false, '--bs-btn-color'], [true, '--bs-btn-hover-color']] as const) {
+    for (const [hover, token] of [
+      [false, '--bs-btn-color'],
+      [true, '--bs-btn-hover-color']
+    ] as const) {
       const link = theme.filter(([s, d]) => /^\.markdown-body a(:hover)?$/.test(s) && s.includes(':hover') === hover && /(^|[;\s])color\s*:/.test(d)).map(([s]) => specificity(s));
-      const label = theme
-        .filter(([s, d]) => /a\.btn-primary/.test(s) && s.includes(':hover') === hover && new RegExp(`(^|[;\\s])color\\s*:\\s*var\\(${token}\\)`).test(d))
-        .map(([s]) => specificity(s));
+      const label = theme.filter(([s, d]) => /a\.btn-primary/.test(s) && s.includes(':hover') === hover && new RegExp(`(^|[;\\s])color\\s*:\\s*var\\(${token}\\)`).test(d)).map(([s]) => specificity(s));
       expect(link.length, `fairways.css page-link rule, hover ${hover}`).toBeGreaterThan(0);
       expect(
         label.some((l) => link.every((k) => outranks(l, k))),
         `a rule giving a.btn-primary var(${token}) outranks .markdown-body a${hover ? ':hover' : ''}`
       ).toBe(true);
     }
+  });
+
+  test("primary button labels are not underlined by fairways.css's page-link rule (#2570)", () => {
+    const themeLinks = rules(fs.readFileSync(path.join(themeDir, 'css/fairways.css'), 'utf8')).filter(([s, d]) => /^\.markdown-body a$/.test(s) && /text-decoration\s*:\s*underline/.test(d));
+    expect(themeLinks.length, 'fairways.css page-link rule underlines').toBeGreaterThan(0);
+    const link = themeLinks.map(([s]) => specificity(s));
+    const none = (source: string, pattern: RegExp): Array<[number, number]> =>
+      rules(fs.readFileSync(source, 'utf8'))
+        .filter(([s, d]) => pattern.test(s) && /(^|[;\s])text-decoration\s*:\s*none/.test(d))
+        .map(([s]) => specificity(s));
+    const theme = path.join(themeDir, 'css/fairways.css');
+    const homeNone = none(homePath, /^\.fw-home-button\.fw-home-button-primary$/);
+    const pageNone = none(theme, /^\.markdown-body a\.btn-primary$/);
+    expect(
+      homeNone.some((l) => link.every((k) => outranks(l, k))),
+      'a text-decoration: none rule on the Home primary button outranks .markdown-body a'
+    ).toBe(true);
+    expect(
+      pageNone.some((l) => link.every((k) => outranks(l, k))),
+      'a text-decoration: none rule on .markdown-body a.btn-primary outranks .markdown-body a'
+    ).toBe(true);
   });
 
   test('photos sit three to a row, one to a row below 768px, each filling its cell (#2570)', () => {
