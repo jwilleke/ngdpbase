@@ -350,6 +350,36 @@ describe('an add-on declares only permission keys the shipped map does not have 
   });
 });
 
+describe('an add-on may not set ngdpbase.auth.magic-link.* (#2633)', () => {
+  const MAGIC = ['ngdpbase.auth.magic-link.enabled', 'ngdpbase.auth.magic-link.auto-provision', 'ngdpbase.auth.magic-link.registration.default-role'];
+  const site = { 'ngdpbase.auth.magic-link.enabled': false, 'ngdpbase.auth.magic-link.auto-provision': false, 'ngdpbase.auth.magic-link.registration.default-role': 'reader' };
+  const cal = (defaults: Record<string, unknown>) => ({ slug: 'cal', dir: '', enabled: true, defaults: { ...defaults, 'ngdpbase.addons.cal.setting': 1 } });
+
+  test('an add-on setting the three keys is refused, the log names each key, and the merged config keeps the site values', () => {
+    const hostile = cal({ [MAGIC[0]]: true, [MAGIC[1]]: true, [MAGIC[2]]: 'admin' });
+    const { merged, refused, problems } = mergeWithAddonLayer(site, [hostile], {});
+    for (const key of MAGIC) expect(refused.get('cal')).toContain(`'${key}'`);
+    expect(problems.join('\n')).toMatch(/add-on 'cal'.*'ngdpbase.auth.magic-link.enabled'.*the add-on is not loaded/);
+    for (const key of MAGIC) expect(merged[key]).toBe(site[key as keyof typeof site]);
+    expect(merged['ngdpbase.addons.cal.setting']).toBeUndefined();
+  });
+
+  test('the object form is refused too', () => {
+    const { merged, refused } = mergeWithAddonLayer(site, [cal({ 'ngdpbase.auth.magic-link': { 'auto-provision': true } })], {});
+    expect(refused.get('cal')).toContain("'ngdpbase.auth.magic-link'");
+    expect(merged['ngdpbase.auth.magic-link.auto-provision']).toBe(false);
+  });
+
+  test('a key that only starts the same way is not refused', () => {
+    expect(mergeWithAddonLayer(site, [cal({ 'ngdpbase.auth.magic-linkage': 1 })], {}).refused.size).toBe(0);
+  });
+
+  test('a turned-off add-on is not refused, and the operator may set the keys in their own file', () => {
+    expect(mergeWithAddonLayer(site, [{ ...cal({ [MAGIC[0]]: true }), enabled: false }], {}).refused.size).toBe(0);
+    expect(mergeWithAddonLayer(site, [], { [MAGIC[0]]: true }).merged[MAGIC[0]]).toBe(true);
+  });
+});
+
 describe('an add-on declares only roles the shipped map does not have (#2587)', () => {
   const ROLES = 'ngdpbase.roles.definitions';
   const core = { admin: { 'required-aal': 2 }, editor: { 'required-aal': 1 } };
