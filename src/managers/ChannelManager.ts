@@ -244,11 +244,14 @@ class ChannelManager extends BaseManager {
     const ctx = systemContext(this.engine, 'record the sign-in consent of email second factors enrolled before #2720 (#2721)');
     let count = 0;
     let failed = 0;
+    let unresolved = 0;
     for (const row of rows) {
       if (this.beforeCutover(row.createdAt)) continue;
       try {
         if (await consent.hasRecordAbout(row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id)) continue;
-        if (!(await this.enrolledAsFactor(ctx, row))) continue;
+        const kind = await this.enrolledAsFactor(ctx, row);
+        if (kind === 'unresolved') unresolved++;
+        if (kind !== 'factor') continue;
         if ((await consent.recordEnrolmentConsent(ctx, row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id, 'second-factor-enrol')).length > 0) count++;
       } catch (err) {
         failed++;
@@ -256,7 +259,7 @@ class ChannelManager extends BaseManager {
       }
     }
     if (failed > 0) {
-      await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'failure', { count, failed, what: 'second-factor-backfill' });
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'failure', { count, failed, unresolved, what: 'second-factor-backfill' });
       return;
     }
     const at = new Date().toISOString();
@@ -267,14 +270,22 @@ class ChannelManager extends BaseManager {
       return;
     }
     logger.info(`[ChannelManager] ${count} email second factor(s) recorded as sign-in links (#2721)`);
-    await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, at, what: 'second-factor-backfill' });
+    if (unresolved > 0) logger.warn(`[ChannelManager] ${unresolved} email row(s) renamed by their owner have no credential-add entry to tell a second factor from a notice address: not recorded (#2721)`);
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, unresolved, at, what: 'second-factor-backfill' });
   }
 
-  /** Whether the person enrolled this row as a second factor: its label, or, once renamed, the label its `credential-add` entry holds. */
-  private async enrolledAsFactor(ctx: ActorContext, row: AddressRow): Promise<boolean> {
-    if (row.label === EMAIL_FACTOR_LABEL) return true;
-    const audit = this.engine.getManager<{ credentialAddLabel?(c: ActorContext, username: string, id: string): Promise<string | null> }>('AuditManager');
-    return (await audit?.credentialAddLabel?.(ctx, row.username, row.id)) === EMAIL_FACTOR_LABEL;
+  /**
+   * Whether the person enrolled this row as a second factor: its label, or,
+   * once renamed, the label its `credential-add` entry holds. `unresolved`
+   * when the row was renamed and no entry names it, so it cannot be told. A
+   * search that fails throws: the caller counts it failed, never "not a factor".
+   */
+  private async enrolledAsFactor(ctx: ActorContext, row: AddressRow): Promise<'factor' | 'notice' | 'unresolved'> {
+    const audit = this.engine.getManager<{ credentialAddEntries?(c: ActorContext, username: string): Promise<Map<string, { label: string | null; how: string | null }>> }>('AuditManager');
+    if (!audit?.credentialAddEntries) throw new Error('the audit log cannot be searched for the credential-add entry');
+    const entry = (await audit.credentialAddEntries(ctx, row.username)).get(row.id);
+    if (!entry) return row.label === EMAIL_FACTOR_LABEL ? 'factor' : 'unresolved';
+    return entry.label === EMAIL_FACTOR_LABEL ? 'factor' : 'notice';
   }
 
   private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
@@ -453,7 +464,7 @@ class ChannelManager extends BaseManager {
    * after it (a row added for notices has no record until it is turned on).
    * Null when rows or records cannot be read, so a missing store never reads as zero.
    */
-  async signInLinkGap(): Promise<{ cutover: string | null; emailRows: number; afterCutover: number; afterCutoverNoRecord: number; afterCutoverFactorNoRecord: number } | null> {
+  async signInLinkGap(): Promise<{ cutover: string | null; emailRows: number; afterCutover: number; afterCutoverNoRecord: number; afterCutoverFactorNoRecord: number; afterCutoverFactorUnresolved: number } | null> {
     const rows = this.addressStore()?.allChannelEmailRows?.();
     const consent = this.engine.getManager<ConsentReader>('ConsentManager');
     if (!rows || !consent?.keepsRecords?.() || !consent.hasRecordAbout) return null;
@@ -461,12 +472,21 @@ class ChannelManager extends BaseManager {
     const ctx = systemContext(this.engine, 'count email second factors with no sign-in link record (#2721)');
     let noRecord = 0;
     let factorNoRecord = 0;
+    let factorUnresolved = 0;
     for (const r of after) {
       if (await consent.hasRecordAbout(r.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, r.id)) continue;
       noRecord++;
-      if (await this.enrolledAsFactor(ctx, r)) factorNoRecord++;
+      let kind: 'factor' | 'notice' | 'unresolved';
+      try {
+        kind = await this.enrolledAsFactor(ctx, r);
+      } catch (err) {
+        logger.warn(`[ChannelManager] could not tell second factors from notice addresses: ${err instanceof Error ? err.message : String(err)}`);
+        return null;
+      }
+      if (kind === 'factor') factorNoRecord++;
+      else if (kind === 'unresolved') factorUnresolved++;
     }
-    return { cutover: this.cutoverAt, emailRows: rows.length, afterCutover: after.length, afterCutoverNoRecord: noRecord, afterCutoverFactorNoRecord: factorNoRecord };
+    return { cutover: this.cutoverAt, emailRows: rows.length, afterCutover: after.length, afterCutoverNoRecord: noRecord, afterCutoverFactorNoRecord: factorNoRecord, afterCutoverFactorUnresolved: factorUnresolved };
   }
 
   /**
