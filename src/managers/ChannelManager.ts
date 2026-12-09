@@ -282,9 +282,12 @@ class ChannelManager extends BaseManager {
   }
 
   /**
-   * Whether the person enrolled this row as a second factor: its label, or,
-   * once renamed, the label its `credential-add` entry holds. `unresolved`
-   * when the row was renamed and no entry names it, so it cannot be told. A
+   * Whether the person enrolled this row as a second factor. The row's label is
+   * the person's to edit (`renameCredential`), so the `credential-add` entry
+   * decides when one is found: the factor label, added some way other than
+   * `channel-verify` (the notice route). Only when no entry can be found is the
+   * row's label read: the factor label is a factor (the audit was purged), any
+   * other label is `unresolved`, not guessed. A
    * search that fails throws: the caller counts it failed, never "not a factor".
    */
   private async enrolledAsFactor(ctx: ActorContext, row: AddressRow): Promise<'factor' | 'notice' | 'unresolved'> {
@@ -292,7 +295,7 @@ class ChannelManager extends BaseManager {
     if (!audit?.credentialAddEntries) throw new Error('the audit log cannot be searched for the credential-add entry');
     const entry = (await audit.credentialAddEntries(ctx, row.username)).get(row.id);
     if (!entry) return row.label === EMAIL_FACTOR_LABEL ? 'factor' : 'unresolved';
-    return entry.label === EMAIL_FACTOR_LABEL ? 'factor' : 'notice';
+    return entry.label === EMAIL_FACTOR_LABEL && entry.how !== 'channel-verify' ? 'factor' : 'notice';
   }
 
   private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
