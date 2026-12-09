@@ -254,6 +254,37 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     expect(fs.existsSync(path.join(dir, MARKER))).toBe(true);
   });
 
+  describe('the credential-add entry decides, not the label the person can edit (#2721 review, finding 4)', () => {
+    test('a notice row renamed to the factor label is not a factor: its entry says Email address', async () => {
+      rows = [row('r1', 'ann', FACTOR)];
+      addedAs = { r1: NOTICE };
+      addedHow = { r1: 'channel-verify' };
+      await build();
+      expect(granted).toEqual([]);
+    });
+
+    test('an entry with the factor label whose how is channel-verify is a notice row, not a factor', async () => {
+      rows = [row('r1', 'ann', 'Mine')];
+      addedAs = { r1: FACTOR };
+      addedHow = { r1: 'channel-verify' };
+      await build();
+      expect(granted).toEqual([]);
+    });
+
+    test('an entry with the factor label and no channel-verify how is a factor, whatever the row is called now', async () => {
+      rows = [row('r1', 'ann', NOTICE)];
+      addedAs = { r1: FACTOR };
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+    });
+
+    test('no entry (audit purged) and the row still carries the factor label: the label is used', async () => {
+      rows = [row('r1', 'ann', FACTOR)];
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+    });
+  });
+
   describe('an inactive or missing account (#2721 review, findings 2 and 3)', () => {
     test('is skipped, not failed: the other rows are recorded and the marker is written', async () => {
       rows = [row('r1', 'suspended', FACTOR), row('r2', 'ann', FACTOR), row('r3', 'gone', FACTOR)];
