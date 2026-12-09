@@ -457,7 +457,7 @@ class ConsentManager extends BaseManager {
    * their sign-ins, in v5.52.0 or v5.52.1, before the enrolment recorded it.
    * The one door where a boot job writes an acceptance for someone, so it is
    * narrow: a boot job with no delegation, the sign-in links scope only, an
-   * active account, and only the row it is asked about. `accept` still refuses
+   * active account, and only an `email` row that account owns. `accept` still refuses
    * every job. Recorded first, then stored, like `accept`; nothing is written
    * when the row already has an acceptance at the current wording.
    */
@@ -470,6 +470,11 @@ class ConsentManager extends BaseManager {
     const account = await this.accountOf(username);
     if (!account || account.username !== username || account.isActive === false) {
       throw new ConsentRefusedError(`No active account '${username}' to record an acceptance on`, 'no-active-account');
+    }
+    // The shape of ctx is not proof of who holds it (`systemContext` is public), so the door checks the row itself.
+    const row = this.engine.getManager<{ channelAddress?(id: string): { kind: string; username: string } | null }>('AuthManager')?.channelAddress?.(subject);
+    if (!row || row.kind !== 'email' || row.username !== username) {
+      throw new ConsentRefusedError('The row is not an email address row of that account');
     }
     return this.appendAcceptances(ctx, username, account, scope, await this.pendingFor(username, scope, subject), how, subject);
   }
