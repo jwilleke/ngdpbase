@@ -40,6 +40,7 @@ import type { WikiEngine } from '../types/WikiEngine.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import { mayContainPrivateLink, parsePrivatePageName } from '../utils/privateStorePath.js';
 import { IDENTITY_ID_PREFIX } from '../utils/username.js';
+import { aalFactsOf, effectiveAal } from '../utils/policyAttributes.js';
 import { systemContext } from '../context/bootActions.js';
 import type IdentityManager from '../managers/IdentityManager.js';
 
@@ -1245,6 +1246,19 @@ class MarkupParser extends BaseManager {
     return identities.usernameOf(systemContext(this.engine, 'resolve [vault/Title] links: the page author username (#2097)'), author);
   }
 
+  /** The viewer's effective `subject:aal` and step-up freshness, read the way the PolicyDecisionPoint reads them (#2682). */
+  private signInFacts(userCtx: Record<string, unknown> | undefined): { aal: number | null; stepUpFresh: boolean | null } {
+    if (!userCtx) return { aal: null, stepUpFresh: null };
+    const facts = { ...aalFactsOf(userCtx), isAuthenticated: userCtx['isAuthenticated'] === true || userCtx['authenticated'] === true };
+    const roles = (userCtx['stepUpRoles'] ?? userCtx['roles'] ?? []) as string[];
+    const auth = this.engine?.getManager<{ signInFresh?(signIn: unknown, roles: readonly string[], delegated: boolean, now?: number, cap?: number): boolean }>('AuthManager');
+    const cap = typeof userCtx['aalCap'] === 'number' ? userCtx['aalCap'] : undefined;
+    return {
+      aal: effectiveAal(facts) ?? null,
+      stepUpFresh: auth?.signInFresh ? auth.signInFresh(userCtx['signIn'], roles, Boolean(userCtx['viaToken'] || userCtx['viaShare']), undefined, cap) : null
+    };
+  }
+
   generateCacheKey(content: string, context: ParseContextData): string {
     const contentHash = crypto.createHash('md5').update(content).digest('hex');
 
@@ -1269,10 +1283,17 @@ class MarkupParser extends BaseManager {
     // hashed identically and shared one cached render.
     const userName = (userCtx?.['username'] ?? userCtx?.['userName'] ?? pageCtx.userName ?? context.userName);
 
+    // #2682: what a policy condition reads about the sign-in, which `roles` does not carry:
+    // `subject:aal` (the level the PDP reads) and whether the sign-in is fresh enough for a
+    // `step-up: true` permission. Computed per render; never part of a shared entry across levels.
+    const signIn = this.signInFacts(userCtx);
+
     const contextHash = crypto.createHash('md5')
       .update(JSON.stringify({
         pageName: pageCtx.pageName ?? context.pageName,
         userName,
+        aal: signIn.aal,
+        stepUpFresh: signIn.stepUpFresh,
         // #1751: what the viewer may see is decided by their roles, which change
         // without the username changing (a role revoked, a weaker sign-in).
         roles: Array.isArray(userCtx?.['roles']) ? [...(userCtx['roles'] as string[])].sort() : [],
