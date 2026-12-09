@@ -121,6 +121,8 @@ export interface RequestIdentity {
   origin?: unknown;
   requestedAt?: unknown;
   aal?: unknown;
+  /** The add-on stamp of a `JobContext` handed back in: it stays on the context derived from it (#2259). */
+  addon?: unknown;
 }
 
 /**
@@ -154,6 +156,8 @@ export function jobContextFromRequest(
     ...(identity?.viaShare ? { viaShare: identity.viaShare } : {}),
     ...(identity?.viaProxy ? { viaProxy: proxyClaimForJob(identity.viaProxy) } : {}),
     ...(identity?.ipAddress ? { ipAddress: identity.ipAddress } : {}),
+    // A context an add-on's host minted stays the add-on's when work is derived from it (#2259).
+    ...(typeof identity?.addon === 'string' ? { addon: identity.addon } : {}),
     requestedAt: now.toISOString()
   };
 }
