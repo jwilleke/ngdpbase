@@ -111,6 +111,9 @@ interface ConsentReader {
   recordEnrolmentConsent?(ctx: ActorContext, username: string, scope: ConsentScope, subject: string, how: string): Promise<unknown[]>;
 }
 
+/** What an account's `credential-add` entries say, by credential id (AuditManager.credentialAddEntries). */
+type AddEntries = Map<string, { label: string | null; how: string | null }>;
+
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
 
 interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string }
@@ -247,11 +250,12 @@ class ChannelManager extends BaseManager {
     let failed = 0;
     let unresolved = 0;
     let skipped = 0;
+    const scans = new Map<string, Promise<AddEntries>>();
     for (const row of rows) {
       if (this.beforeCutover(row.createdAt)) continue;
       try {
         if (await consent.hasRecordAbout(row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id)) continue;
-        const kind = await this.enrolledAsFactor(ctx, row);
+        const kind = await this.enrolledAsFactor(ctx, row, scans);
         if (kind === 'unresolved') unresolved++;
         if (kind !== 'factor') continue;
         if ((await consent.recordEnrolmentConsent(ctx, row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id, 'second-factor-enrol')).length > 0) count++;
@@ -287,13 +291,20 @@ class ChannelManager extends BaseManager {
    * decides when one is found: the factor label, added some way other than
    * `channel-verify` (the notice route). Only when no entry can be found is the
    * row's label read: the factor label is a factor (the audit was purged), any
-   * other label is `unresolved`, not guessed. A
+   * other label is `unresolved`, not guessed. `scans` holds one search of the
+   * log per account for the caller's whole pass, a failed one included. A
    * search that fails throws: the caller counts it failed, never "not a factor".
    */
-  private async enrolledAsFactor(ctx: ActorContext, row: AddressRow): Promise<'factor' | 'notice' | 'unresolved'> {
-    const audit = this.engine.getManager<{ credentialAddEntries?(c: ActorContext, username: string): Promise<Map<string, { label: string | null; how: string | null }>> }>('AuditManager');
-    if (!audit?.credentialAddEntries) throw new Error('the audit log cannot be searched for the credential-add entry');
-    const entry = (await audit.credentialAddEntries(ctx, row.username)).get(row.id);
+  private async enrolledAsFactor(ctx: ActorContext, row: AddressRow, scans: Map<string, Promise<AddEntries>>): Promise<'factor' | 'notice' | 'unresolved'> {
+    let scan = scans.get(row.username);
+    if (!scan) {
+      const audit = this.engine.getManager<{ credentialAddEntries?(c: ActorContext, username: string): Promise<AddEntries> }>('AuditManager');
+      scan = audit?.credentialAddEntries
+        ? audit.credentialAddEntries(ctx, row.username)
+        : Promise.reject(new Error('the audit log cannot be searched for the credential-add entry'));
+      scans.set(row.username, scan);
+    }
+    const entry = (await scan).get(row.id);
     if (!entry) return row.label === EMAIL_FACTOR_LABEL ? 'factor' : 'unresolved';
     return entry.label === EMAIL_FACTOR_LABEL && entry.how !== 'channel-verify' ? 'factor' : 'notice';
   }
@@ -483,12 +494,13 @@ class ChannelManager extends BaseManager {
     let noRecord = 0;
     let factorNoRecord = 0;
     let factorUnresolved = 0;
+    const scans = new Map<string, Promise<AddEntries>>();
     for (const r of after) {
       if (await consent.hasRecordAbout(r.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, r.id)) continue;
       noRecord++;
       let kind: 'factor' | 'notice' | 'unresolved';
       try {
-        kind = await this.enrolledAsFactor(ctx, r);
+        kind = await this.enrolledAsFactor(ctx, r, scans);
       } catch (err) {
         logger.warn(`[ChannelManager] could not tell second factors from notice addresses: ${err instanceof Error ? err.message : String(err)}`);
         return null;
