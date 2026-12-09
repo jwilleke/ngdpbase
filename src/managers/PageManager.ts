@@ -3000,8 +3000,11 @@ class PageManager extends BaseManager implements CatalogSource {
     // by (decision 7) — before anything is written.
     const currentName = existingPage ? options.moveFrom ?? pageName : null;
     // Whose vault a public title goes into: its author's. Looked up only when it does.
+    // A raw save is placed by the author as typed, which the provider reads (#2258), so that is the vault checked.
     const intoVault = !parsePrivatePageName(pageName) && (enrichedMetadata as Record<string, unknown>).private === true;
-    const owner = !intoVault ? null : existingPage ? await this.authorUsername(existingPage.metadata?.author) : creator;
+    const owner = !intoVault ? null
+      : options.rawFrontmatter ? await this.authorUsername(enrichedMetadata.author)
+        : existingPage ? await this.authorUsername(existingPage.metadata?.author) : creator;
     await this.assertMaySave(
       ctx,
       existingPage && currentName ? { name: currentName, metadata: existingPage.metadata } : null,
