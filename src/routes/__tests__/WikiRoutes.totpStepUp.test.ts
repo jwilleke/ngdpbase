@@ -199,7 +199,7 @@ describe('step-up with the authenticator app (#421 slice 2c)', () => {
     // Enrolment is not the factor entry's; the app stays enrolled while the entry is off.
     const { seed } = await enrolled(am, 'jim', session);
     session.signIn = staleSignIn();
-    expect(am.stepUpTotpOffered('jim')).toBe(false);
+    expect(await am.stepUpTotpOffered('jim')).toBe(false);
     const page = res();
     await r.reauthPage(req('jim', session, { method: 'GET', originalUrl: '/auth/reauth', query: { next: '/profile' } }), page);
     expect(page.render).toHaveBeenCalledWith('reauth', expect.objectContaining({ hasTotp: false }));

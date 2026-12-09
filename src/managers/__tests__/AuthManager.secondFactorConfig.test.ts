@@ -102,8 +102,8 @@ describe('#1523 slice 1a: second factors governed by ngdpbase.auth.factors', () 
   describe('the email link is governed by its entry', () => {
     test('shipped: an enrolled email link is offered, so a password sign-in takes the second step', async () => {
       const am = await enrolled();
-      expect(am.secondFactorsFor('molly')).toEqual([{ id: 'email-link', label: 'Email link', target: 'm***@example.com' }]);
-      expect(am.needsSecondStep(FIRST)).toBe(true);
+      expect(await am.secondFactorsFor('molly')).toEqual([{ id: 'email-link', label: 'Email link', target: 'm***@example.com' }]);
+      expect(await am.needsSecondStep(FIRST)).toBe(true);
     });
 
     test.each([
@@ -111,11 +111,11 @@ describe('#1523 slice 1a: second factors governed by ngdpbase.auth.factors', () 
       ['email-link']
     ])('the %s entry enabled: false: nobody is asked for it, and a password sign-in is one step', async (id) => {
       const am0 = await enrolled();
-      expect(am0.needsSecondStep(FIRST)).toBe(true);
+      expect(await am0.needsSecondStep(FIRST)).toBe(true);
       custom['ngdpbase.auth.factors'] = [{ authproviderid: id, primary: true, enabled: false }];
       const am = await started();
-      expect(am.secondFactorsFor('molly')).toEqual([]);
-      expect(am.needsSecondStep(FIRST)).toBe(false);
+      expect(await am.secondFactorsFor('molly')).toEqual([]);
+      expect(await am.needsSecondStep(FIRST)).toBe(false);
       // Sabotage check: sendEmailApproval ignoring the entry would still mail a link.
       const handle = await am.beginTwoStep(FIRST, { binding: 'b' });
       expect(await am.sendEmailApproval(handle, 'b')).toBe('unavailable');
@@ -134,8 +134,8 @@ describe('#1523 slice 1a: second factors governed by ngdpbase.auth.factors', () 
       await enrolled();
       custom['ngdpbase.auth.factors'] = null;
       const am = await started();
-      expect(am.secondFactorsFor('molly')).toEqual([]);
-      expect(am.needsSecondStep(FIRST)).toBe(false);
+      expect(await am.secondFactorsFor('molly')).toEqual([]);
+      expect(await am.needsSecondStep(FIRST)).toBe(false);
     });
 
     test.each([
@@ -145,8 +145,8 @@ describe('#1523 slice 1a: second factors governed by ngdpbase.auth.factors', () 
       await enrolled();
       custom['ngdpbase.auth.required-factors'] = legacy;
       const am = await started();
-      expect(am.secondFactorsFor('molly').map(f => f.id)).toEqual(['email-link']);
-      expect(am.needsSecondStep(FIRST)).toBe(true);
+      expect((await am.secondFactorsFor('molly')).map(f => f.id)).toEqual(['email-link']);
+      expect(await am.needsSecondStep(FIRST)).toBe(true);
     });
 
     test.each([
@@ -271,7 +271,7 @@ describe('#1523 slice 1a: second factors governed by ngdpbase.auth.factors', () 
       expect(pending.requiredAal).toBe(1);
       expect(am.secondFactorOrder(pending.first, 2)).toEqual(['passkey', 'totp', 'magic-link']);
       // Only what the second step can run and the account has: the email link (a passkey signs in alone; no app enrolled).
-      expect(am.secondFactorsFor('molly', pending).map(f => f.id)).toEqual(['email-link']);
+      expect((await am.secondFactorsFor('molly', pending)).map(f => f.id)).toEqual(['email-link']);
     });
   });
 

@@ -89,6 +89,8 @@ interface AddressStore {
   channelAddress(id: string): AddressRow | null;
   listCredentials(ctx: ActorContext, username: string): Promise<Array<{ id: string; kind: string; subject: string; createdAt: string }>>;
   channelAddressCount?(): number;
+  /** The person's own address rows of one kind, oldest first. */
+  channelRows?(username: string, kind: 'email' | 'sms'): AddressRow[];
   accountEmailLink?(username: string): Promise<string | null>;
   keepsWayInWithout?(username: string, exceptId: string | null): Promise<boolean>;
 }
@@ -115,6 +117,11 @@ const SCOPE_OF: Record<Purpose, ConsentScope> = {
 /** A token, a share link or someone acting for the person: never the person themselves. */
 function delegated(ctx: ActorContext): boolean {
   return Boolean(ctx.viaToken || ctx.viaShare || ctx.viaProxy);
+}
+
+/** The context for something the site does for an account with nobody signed in. */
+function systemOf(username: string): ActorContext {
+  return { username, isAuthenticated: false, roles: [] };
 }
 
 /** Never the address: an email's domain only. */
@@ -414,6 +421,53 @@ class ChannelManager extends BaseManager {
     }
     logger.info(`[ChannelManager] ${username} confirmed a carried-over sign-in address`);
     return { ok: true };
+  }
+
+  /**
+   * Whether a sign-in link may be emailed to `address`, the address of
+   * `username`'s account, now (#2703, R11). An address the person has a row
+   * for needs that row's sign-in links on, confirmed or carried over; one with
+   * no row is the account email, carried over while it signs in by email link.
+   * A refusal is audited (`channel-refuse`, `signin-link-off`), never shown to
+   * whoever asked for the link.
+   */
+  async mayLinkTo(username: string, address: string): Promise<boolean> {
+    const wanted = address.trim().toLowerCase();
+    const row = this.addressStore()?.channelRows?.(username, 'email').find((r) => r.subject.toLowerCase() === wanted);
+    if (!row) return true;
+    const state = await this.stateOf(username, { id: row.id }, 'signin-link');
+    if (state === 'on' || state === 'on-carried-over') return true;
+    logger.info(`[ChannelManager] no sign-in link for ${username}: sign-in links are off for ${forLog(wanted)}`);
+    await this.audit(systemOf(username), AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'signin-link-off', purpose: 'signin-link', address: row.id });
+    return false;
+  }
+
+  /**
+   * Record the person's sign-in consent, at the current wording, for a row
+   * they have just enrolled as an email second factor (#2702): the enrolment
+   * is their own request, confirmed from the address. False, with nothing
+   * recorded, when it cannot be: delegated, not their row, or no wording.
+   */
+  async recordSignInConsent(ctx: ActorContext, rowId: string): Promise<boolean> {
+    const username = ctx.username;
+    const refuse = async (why: string): Promise<false> => {
+      logger.info(`[ChannelManager] ${username} could not record sign-in consent for a new address: ${why}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why, purpose: 'signin-link', address: rowId });
+      return false;
+    };
+    if (delegated(ctx)) return refuse('delegated');
+    const row = this.addressStore()?.channelAddress(rowId) ?? null;
+    if (!row || row.username !== username) return refuse('no-address');
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    if (!consent?.keepsRecords?.() || !consent.accept) return refuse('no-consent-records');
+    const docs = ((await consent.documents?.(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE)) ?? []).map((d) => ({ id: d.id, version: d.version }));
+    if (docs.length === 0) return refuse('no-wording');
+    try {
+      await consent.accept(ctx, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, docs, 'second-factor-enrol', rowId);
+    } catch {
+      return refuse('consent-refused');
+    }
+    return true;
   }
 
   /** The "How we reach you" section for the person `ctx` acts as. */

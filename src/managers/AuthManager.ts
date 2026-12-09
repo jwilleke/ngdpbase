@@ -1536,6 +1536,24 @@ class AuthManager extends BaseManager {
   }
 
   /**
+   * The account's `email` rows whose sign-in links are on, confirmed or
+   * carried over, oldest first (#2702, R11): the addresses that may approve a
+   * password sign-in. One added for notices only, or turned off, is not one.
+   * Without ChannelManager nothing reads consent and every row counts, as in `isWayIn`.
+   */
+  private async signInEmailRows(username: string): Promise<CredentialRecord[]> {
+    const rows = (this.credentials?.list(username) ?? []).filter((c) => c.kind === 'email');
+    const channels = this.engine.getManager<{ stateOf(u: string, r: { id: string }, p: 'signin-link'): Promise<string> }>('ChannelManager');
+    if (!channels) return rows;
+    const out: CredentialRecord[] = [];
+    for (const r of rows) {
+      const state = await channels.stateOf(username, { id: r.id }, 'signin-link');
+      if (state === 'on' || state === 'on-carried-over') out.push(r);
+    }
+    return out;
+  }
+
+  /**
    * Whether a credential row can start a sign-in now: an outside identity only
    * while its provider is enabled; an address (`email`, `sms`) only while it
    * has a standing sign-in consent, confirmed or carried over (#2663, R14), so
@@ -1663,7 +1681,7 @@ class AuthManager extends BaseManager {
       // #1021: the state is good for one sign-in; a replayed callback must not open a second session.
       if (!provider.consumeToken(state)) return { outcome: 'replayed' };
       // #1532: a provider's sign-in at AAL1 is a password elsewhere; the second step applies as after one here.
-      if (this.needsSecondStep(result)) {
+      if (await this.needsSecondStep(result)) {
         const binding = randomBytes(24).toString('base64url');
         const handle = await this.beginTwoStep(result, { binding, ip: req.ip, userAgent: req.get?.('user-agent'), location: await this.approximateLocation(req) });
         return { outcome: 'second-step', handle, binding, next: safeRedirect(redirect) };
@@ -1826,7 +1844,7 @@ class AuthManager extends BaseManager {
     const reported = reportedValues(choice.reported, this.trustsOutsideMfa(provider));
     const result: AuthenticateResult = { success: true, username: account, provider: choice.providerId, factors: this.satisfiedFactors(choice.providerId, reported), reported };
     const next = safeRedirect(choice.returnTo);
-    if (this.needsSecondStep(result)) {
+    if (await this.needsSecondStep(result)) {
       const binding = randomBytes(24).toString('base64url');
       const handle = await this.beginTwoStep(result, { binding, ip: req.ip, userAgent: req.get?.('user-agent'), location: await this.approximateLocation(req) });
       return { outcome: 'second-step', handle, binding, next };
@@ -3174,7 +3192,7 @@ class AuthManager extends BaseManager {
       addPasskey: has(offered, 'passkey') && !has(usable, 'passkey'),
       addTotp: has(offered, 'totp') && !has(usable, 'totp'),
       usePasskey: has(usable, 'passkey'),
-      useTotp: has(usable, 'totp') && this.stepUpTotpOffered(username),
+      useTotp: has(usable, 'totp') && await this.stepUpTotpOffered(username),
       password,
       outside: usable
         .filter(f => f.primary && f.aal >= 2 && f.provider !== 'passkey')
@@ -4146,12 +4164,13 @@ class AuthManager extends BaseManager {
    * email link and an authenticator app (#421) — and one that is not truly
    * available (no mail transport) is not. Empty means the sign-in is one step, as before.
    */
-  secondFactorsFor(username: string, signIn?: Pick<PendingSignIn, 'first' | 'requiredAal'>): AvailableSecondFactor[] {
+  async secondFactorsFor(username: string, signIn?: Pick<PendingSignIn, 'first' | 'requiredAal'>): Promise<AvailableSecondFactor[]> {
     const rows = this.credentials?.list(username) ?? [];
+    const emailRows = await this.signInEmailRows(username);
     const out: AvailableSecondFactor[] = [];
     for (const id of this.secondFactorOrder(signIn?.first ?? {}, signIn?.requiredAal ?? 0)) {
       if (id === EMAIL_LINK_ENTRY && this.mailForLinks()) {
-        for (const r of rows.filter((c) => c.kind === 'email')) {
+        for (const r of emailRows) {
           out.push({ id: 'email-link', label: 'Email link', target: maskEmail(r.subject) });
         }
       }
@@ -4171,10 +4190,10 @@ class AuthManager extends BaseManager {
    * already at AAL2 or above (a passkey, a provider whose second factor the
    * admin trusts).
    */
-  needsSecondStep(result: AuthenticateResult): boolean {
+  async needsSecondStep(result: AuthenticateResult): Promise<boolean> {
     const record = result.success && result.username ? this.signInRecord(result) : null;
     if (!record || record.aal >= 2 || record.amr.includes('email')) return false;
-    return this.secondFactorsFor(result.username as string, { first: result }).length > 0;
+    return (await this.secondFactorsFor(result.username as string, { first: result })).length > 0;
   }
 
   /**
@@ -4301,10 +4320,10 @@ class AuthManager extends BaseManager {
     const p = this.pendingSignIn(handle, binding);
     if (!p) return 'unavailable';
     const mail = this.emailSecondFactorAvailable() ? this.mailForLinks() : null;
-    const row = (this.credentials?.list(p.username) ?? []).find((c) => c.kind === 'email');
+    const row = (await this.signInEmailRows(p.username))[0];
     const from = AuthManager.askedFrom(p);
     if (!mail || !row) {
-      const reason = mail ? 'no email factor enrolled' : this.mailForLinks() ? 'the email link is off in ngdpbase.auth.factors' : 'mail is not configured';
+      const reason = mail ? 'no email address with sign-in links on' : this.mailForLinks() ? 'the email link is off in ngdpbase.auth.factors' : 'mail is not configured';
       await this.recordApproval(AUDIT_EVENT.SIGNINAPPROVAL_SENDFAIL, p, 'error', from, { reason });
       return 'unavailable';
     }
@@ -4431,7 +4450,7 @@ class AuthManager extends BaseManager {
   async approveByTotp(handle: string, binding: string, code: string, from: ApprovalVisitor = {}): Promise<'approved' | 'wrong' | 'unavailable'> {
     const p = this.pendingSignIn(handle, binding);
     if (!p || p.approved || p.denied) return 'unavailable';
-    if (!this.secondFactorsFor(p.username, p).some((f) => f.id === 'totp')) return 'unavailable';
+    if (!(await this.secondFactorsFor(p.username, p)).some((f) => f.id === 'totp')) return 'unavailable';
     const result = await this.authenticate('totp', { username: p.username, code }, { ipAddress: from.ip, userAgent: from.userAgent, purpose: 'sign-in' });
     const factor = result.factors?.[0];
     if (!result.success || result.username !== p.username || !factor) return 'wrong';
@@ -4446,8 +4465,8 @@ class AuthManager extends BaseManager {
    * slice 2c): as at the second step, an app enrolled and its
    * `ngdpbase.auth.factors` entry enabled.
    */
-  stepUpTotpOffered(username: string): boolean {
-    return this.secondFactorsFor(username).some((f) => f.id === 'totp');
+  async stepUpTotpOffered(username: string): Promise<boolean> {
+    return (await this.secondFactorsFor(username)).some((f) => f.id === 'totp');
   }
 
   /**
@@ -4459,7 +4478,7 @@ class AuthManager extends BaseManager {
    * offered here. The caller throttles wrong answers as it does wrong passwords.
    */
   async reauthenticateByTotp(username: string, code: string, password: string | null, attempt: AuthAttempt = {}): Promise<AuthenticateResult | 'unavailable'> {
-    if (!this.stepUpTotpOffered(username)) return 'unavailable';
+    if (!(await this.stepUpTotpOffered(username))) return 'unavailable';
     const recheck: AuthAttempt = { ...attempt, purpose: 're-check' };
     const factors: SatisfiedFactor[] = [];
     if (password !== null) {
@@ -4844,7 +4863,13 @@ class AuthManager extends BaseManager {
     const entry = this.enrolTokens.get(token);
     this.enrolTokens.delete(token);
     if (!entry || Date.now() > entry.expiresAt || entry.username !== ctx.username) return false;
-    await this.addCredential(ctx, entry.username, { kind: 'email', subject: entry.address, secret: '', label: 'Email: approve sign-ins' });
+    const id = await this.addCredential(ctx, entry.username, { kind: 'email', subject: entry.address, secret: '', label: 'Email: approve sign-ins' });
+    // #2702: a row with no sign-in consent would never approve a sign-in; the person asked for this one, so record it, or take the row back.
+    const channels = this.engine.getManager<{ recordSignInConsent?(c: PermissionSubject, rowId: string): Promise<boolean> }>('ChannelManager');
+    if (channels?.recordSignInConsent && !(await channels.recordSignInConsent(ctx, id))) {
+      await this.undoChannelAddress(ctx, entry.username, id);
+      return false;
+    }
     return true;
   }
 
@@ -4884,6 +4909,11 @@ class AuthManager extends BaseManager {
   channelAddress(id: string): CredentialRecord | null {
     const row = this.credentials?.get(id) ?? null;
     return row && (row.kind === 'email' || row.kind === 'sms') ? row : null;
+  }
+
+  /** `username`'s address rows of one kind, oldest first, for ChannelManager (#2703). */
+  channelRows(username: string, kind: 'email' | 'sms'): CredentialRecord[] {
+    return (this.credentials?.list(username) ?? []).filter((c) => c.kind === kind);
   }
 
   /** How many channel address rows (`email`, `sms`) the store holds: the count the cutover records (#2663). */
