@@ -65,12 +65,14 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
         pendingFor: (_u: string, scope: string, subject?: string) => Promise.resolve(recorded.has(`${scope}|${subject}`) ? [] : [{ id: 'channel-signin-link-consent', version: '1' }]),
         hasRecordAbout: (_u: string, scope: string, subject: string) => Promise.resolve(recorded.has(`${scope}|${subject}`)),
         standsAbout: (_u: string, scope: string, subject: string) => Promise.resolve(recorded.has(`${scope}|${subject}`)),
-        recordEnrolmentConsent: (ctx: { username: string; origin: string }, username: string, scope: string, subject: string, how: string) => {
-          if (inactive.has(username)) return Promise.reject(new ConsentRefusedError(`No active account '${username}' to record an acceptance on`, 'no-active-account'));
-          if (acceptFails) return Promise.reject(new Error('consent refused'));
+        recordEnrolmentConsent: async (ctx: { username: string; origin: string }, username: string, scope: string, subject: string, how: string) => {
+          const refusal = inactive.has(username)
+            ? new ConsentRefusedError(`No active account '${username}' to record an acceptance on`, 'no-active-account')
+            : acceptFails ? new Error('consent refused') : null;
+          if (refusal) throw refusal;
           granted.push({ username, scope, subject, how, by: ctx.username, origin: ctx.origin });
           recorded.add(`${scope}|${subject}`);
-          return Promise.resolve([{}]);
+          return [{}];
         }
       },
       AuditManager: {
