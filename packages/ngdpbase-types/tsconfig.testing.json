@@ -5,5 +5,6 @@
     "declaration": false,
     "emitDeclarationOnly": false
   },
-  "files": ["testing.ts"]
+  // The two worker files BackupManager and DatabaseManager start by URL, which no import reaches (#2725).
+  "files": ["testing.ts", "../../src/providers/sqliteBackupWorker.ts", "../../src/utils/backupVerifyWorker.ts"]
 }
