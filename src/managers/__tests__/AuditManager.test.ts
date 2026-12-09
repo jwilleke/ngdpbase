@@ -867,11 +867,11 @@ describe('#1537 restore on a database-provider site', () => {
   });
 });
 
-describe('credentialAddLabel (#2721)', () => {
+describe('credentialAddEntries (#2721)', () => {
   const boot = (over: Record<string, unknown> = {}) =>
     ({ username: 'system', origin: 'boot', requestedAt: '2026-12-09T00:00:00.000Z', reason: 'backfill (#2721)', ...over }) as never;
-  const added = (credentialId: string, label: string) => ({
-    eventType: 'user-edit', action: 'credential-add', resource: 'ann', metadata: { credentialId, kind: 'email', label }
+  const added = (credentialId: string, label: string, how?: string) => ({
+    eventType: 'user-edit', action: 'credential-add', resource: 'ann', metadata: { credentialId, kind: 'email', label, ...(how ? { how } : {}) }
   });
   const managerWith = (results: unknown[]) => {
     const am = new AuditManager(makeEngine());
@@ -880,18 +880,26 @@ describe('credentialAddLabel (#2721)', () => {
     return { am, search };
   };
 
-  test('a boot job reads the label the row was added with, for that account and credential', async () => {
-    const { am, search } = managerWith([added('r0', 'Email address'), added('r1', 'Email: approve sign-ins')]);
-    await expect(am.credentialAddLabel(boot(), 'ann', 'r1')).resolves.toBe('Email: approve sign-ins');
+  test('a boot job reads, for one account, the label and the way each credential was added, by credential id', async () => {
+    const { am, search } = managerWith([added('r0', 'Email address', 'channel-verify'), added('r1', 'Email: approve sign-ins')]);
+    const entries = await am.credentialAddEntries(boot(), 'ann');
+    expect(entries.get('r1')).toEqual({ label: 'Email: approve sign-ins', how: null });
+    expect(entries.get('r0')).toEqual({ label: 'Email address', how: 'channel-verify' });
+    expect(entries.has('r2')).toBe(false);
+    expect(search).toHaveBeenCalledTimes(1);
     expect(search).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'user-edit', action: 'credential-add', resource: 'ann' }), expect.anything());
   });
 
-  test('null when no entry names the credential, and when the search fails: absence is never a label', async () => {
+  test('a credential with no entry is absent from the map: "no entry" is an answer', async () => {
     const { am } = managerWith([added('r0', 'Email address')]);
-    await expect(am.credentialAddLabel(boot(), 'ann', 'r1')).resolves.toBeNull();
+    expect((await am.credentialAddEntries(boot(), 'ann')).has('r1')).toBe(false);
+  });
+
+  test('a search that fails, or no provider, throws: "could not look" is never read as "no entry"', async () => {
     const failing = new AuditManager(makeEngine());
     (failing as unknown as { provider: unknown }).provider = { searchAuditLogs: vi.fn().mockRejectedValue(new Error('unreadable')) };
-    await expect(failing.credentialAddLabel(boot(), 'ann', 'r1')).resolves.toBeNull();
+    await expect(failing.credentialAddEntries(boot(), 'ann')).rejects.toThrow('unreadable');
+    await expect(new AuditManager(makeEngine()).credentialAddEntries(boot(), 'ann')).rejects.toThrow();
   });
 
   test.each([
@@ -900,7 +908,7 @@ describe('credentialAddLabel (#2721)', () => {
     ['a boot job under a token', { viaToken: { id: 't1', name: 'bot', scopes: [] } }]
   ])('%s is refused: this door is the start-up backfill\'s only', async (_label, over) => {
     const { am, search } = managerWith([added('r1', 'Email: approve sign-ins')]);
-    await expect(am.credentialAddLabel(boot(over), 'ann', 'r1')).rejects.toThrow(AuditQueryForbiddenError);
+    await expect(am.credentialAddEntries(boot(over), 'ann')).rejects.toThrow(AuditQueryForbiddenError);
     expect(search).not.toHaveBeenCalled();
   });
 });

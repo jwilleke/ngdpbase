@@ -33,8 +33,13 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
   /** `scope|row` of each record, an acceptance or a withdrawal. */
   let recorded: Set<string>;
   let granted: Array<{ username: string; scope: string; subject: string; how: string; by: string; origin: string }>;
-  /** The label each row's `credential-add` audit entry holds, by row id. */
+  /** The label each row's `credential-add` audit entry holds, by row id; a row not here has no entry. */
   let addedAs: Record<string, string>;
+  /** The way each row was added (the entry's `how`), by row id. */
+  let addedHow: Record<string, string>;
+  /** Each call of the audit lookup, by account. */
+  let lookups: string[];
+  let searchFails: boolean;
   let acceptFails: boolean;
 
   const build = async (): Promise<ChannelManager> => {
@@ -65,7 +70,12 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
       AuditManager: {
         logAuditEvent: (e: Record<string, unknown>) => { audited.push(e); return Promise.resolve('evt'); },
         flushAuditQueue: () => Promise.resolve(),
-        credentialAddLabel: (_ctx: unknown, _username: string, id: string) => Promise.resolve(addedAs[id] ?? null)
+        credentialAddEntries: (_ctx: unknown, username: string) => {
+          lookups.push(username);
+          if (searchFails) return Promise.reject(new Error('audit log unreadable'));
+          return Promise.resolve(new Map(rows.filter((r) => r.username === username && addedAs[r.id] !== undefined)
+            .map((r) => [r.id, { label: addedAs[r.id], how: addedHow[r.id] ?? null }])));
+        }
       }
     };
     const manager = new ChannelManager({ getManager: (n: string) => managers[n] ?? null });
@@ -84,6 +94,9 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     recorded = new Set();
     granted = [];
     addedAs = {};
+    addedHow = {};
+    lookups = [];
+    searchFails = false;
     acceptFails = false;
   });
 
@@ -128,6 +141,59 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     rows = [row('r1', 'ann', 'My work inbox')];
     await build();
     expect(granted).toEqual([]);
+  });
+
+  describe('a renamed row the audit log cannot settle (#2721 review, finding 1)', () => {
+    test('a search that fails counts the row failed: no marker, a failure event, tried again at the next start', async () => {
+      rows = [row('r1', 'ann', 'My work inbox')];
+      searchFails = true;
+      await build();
+      expect(granted).toEqual([]);
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(false);
+      expect(migrations()).toEqual([expect.objectContaining({ result: 'failure', metadata: expect.objectContaining({ failed: 1 }) })]);
+      searchFails = false;
+      addedAs = { r1: FACTOR };
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(true);
+    });
+
+    test('an unresolved row does not hold back a factor row on the same start', async () => {
+      rows = [row('r1', 'ann', FACTOR), row('r2', 'bo', 'Renamed')];
+      addedAs = { r1: FACTOR };
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(true);
+      expect((migrations()[0].metadata as Record<string, unknown>).unresolved).toBe(1);
+    });
+
+    test('no entry on a renamed row is counted unresolved in the channel-migrate event, a count and no name; the marker is written', async () => {
+      rows = [row('row-secret-1', 'zelda', 'My work inbox'), row('row-secret-2', 'quinn', 'Other'), row('row-secret-3', 'cy', FACTOR)];
+      addedAs = { 'row-secret-3': FACTOR };
+      await build();
+      const [event] = migrations();
+      expect(event.result).toBe('success');
+      expect(event.metadata).toEqual(expect.objectContaining({ count: 1, unresolved: 2 }));
+      const text = JSON.stringify(event);
+      for (const leak of ['zelda', 'quinn', 'example.org', 'row-secret']) expect(text).not.toContain(leak);
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(true);
+    });
+
+    test('signInLinkGap reports them as their own number, not as notice rows', async () => {
+      rows = [row('r1', 'ann', 'My work inbox'), row('r2', 'bo', NOTICE)];
+      addedAs = { r2: NOTICE };
+      const cm = await build();
+      expect(await cm.signInLinkGap()).toEqual({
+        cutover: CUTOVER, emailRows: 2, afterCutover: 2, afterCutoverNoRecord: 2, afterCutoverFactorNoRecord: 0, afterCutoverFactorUnresolved: 1
+      });
+    });
+
+    test('signInLinkGap is null when the audit log cannot be searched: never a false all-clear', async () => {
+      rows = [row('r1', 'ann', 'My work inbox')];
+      const cm = await build();
+      searchFails = true;
+      expect(await cm.signInLinkGap()).toBeNull();
+    });
   });
 
   test('a row from before the cutover is left alone: it is already carried over', async () => {
@@ -192,9 +258,9 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     addedAs = { r2: NOTICE };
     acceptFails = true;
     const before = await build();
-    expect(await before.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 2, afterCutover: 2, afterCutoverNoRecord: 2, afterCutoverFactorNoRecord: 1 });
+    expect(await before.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 2, afterCutover: 2, afterCutoverNoRecord: 2, afterCutoverFactorNoRecord: 1, afterCutoverFactorUnresolved: 0 });
     acceptFails = false;
     const after = await build();
-    expect(await after.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 2, afterCutover: 2, afterCutoverNoRecord: 1, afterCutoverFactorNoRecord: 0 });
+    expect(await after.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 2, afterCutover: 2, afterCutoverNoRecord: 1, afterCutoverFactorNoRecord: 0, afterCutoverFactorUnresolved: 0 });
   });
 });

@@ -179,7 +179,7 @@ describe('an email second factor enrolled before #2720, after the #2721 backfill
         standsAbout: (_u: string, scope: string, row: string) => Promise.resolve(records.has(`${scope}|${row}`)),
         recordEnrolmentConsent: (_ctx: unknown, _u: string, scope: string, row: string) => { records.add(`${scope}|${row}`); return Promise.resolve([{}]); }
       },
-      AuditManager: { logAuditEvent: () => Promise.resolve('evt'), flushAuditQueue: () => Promise.resolve(), credentialAddLabel: () => Promise.resolve(null) }
+      AuditManager: { logAuditEvent: () => Promise.resolve('evt'), flushAuditQueue: () => Promise.resolve(), credentialAddEntries: () => Promise.resolve(new Map()) }
     });
     const engine = { getManager: (n: string) => managers[n] ?? null };
     const am = new AuthManager(engine);
