@@ -48,7 +48,7 @@ describe('ChannelManager.signInLinkGap (#2723)', () => {
       { id: 'd', username: 'di', kind: 'email', subject: 'di@example.org', createdAt: AFTER }
     ];
     const cm = await build(rows, new Set(['channel-signin-link|c']));
-    expect(await cm.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 4, afterCutover: 3, afterCutoverNoRecord: 2 });
+    expect(await cm.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 4, afterCutover: 3, afterCutoverNoRecord: 2, afterCutoverFactorNoRecord: 0 });
   });
 
   test('a record about another scope does not count, and the result holds no name, address or row id', async () => {

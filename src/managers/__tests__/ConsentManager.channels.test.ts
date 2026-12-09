@@ -195,6 +195,66 @@ describe('ConsentManager channel scopes (#2662)', () => {
     });
   });
 
+  describe('recordEnrolmentConsent: the start-up backfill of #2721', () => {
+    const boot = (over: Record<string, unknown> = {}): never =>
+      ({ username: 'system', origin: 'boot', requestedAt: new Date().toISOString(), reason: 'backfill (#2721)', ...over }) as never;
+
+    test('a boot job records the person\'s sign-in consent for the row they enrolled, audited first, by the system', async () => {
+      const [record, ...more] = await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol');
+      expect(more).toEqual([]);
+      expect(record).toMatchObject({ kind: 'accept', document: 'channel-signin-link-consent', scope: 'channel-signin-link', version: '1', subject: ROW, account: '2026-01-01T00:00:00.000Z', context: { by: 'system', how: 'second-factor-enrol', origin: 'boot' } });
+      expect(lines('ann')).toEqual([expect.objectContaining({ kind: 'accept', subject: ROW })]);
+      expect(audited).toEqual([expect.objectContaining({ eventType: 'consent-grant', user: 'system', metadata: expect.objectContaining({ scope: 'channel-signin-link', subject: ROW, how: 'second-factor-enrol', origin: 'boot' }) })]);
+      expect(await cm.pendingFor('ann', 'channel-signin-link', ROW)).toEqual([]);
+      expect(await cm.hasRecordAbout('ann', 'channel-signin-link', ROW)).toBe(true);
+    });
+
+    test('a row that already stands is not recorded twice', async () => {
+      await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol');
+      expect(await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).toEqual([]);
+      expect(lines('ann')).toHaveLength(1);
+    });
+
+    test.each([
+      ['a request', { origin: 'request' }],
+      ['a scheduled job', { origin: 'schedule' }],
+      ['a boot job under a token', { viaToken: { id: 't1', name: 'bot', scopes: [] } }],
+      ['a boot job under a share link', { viaShare: { id: 's1' } }],
+      ['a boot job under a proxy grant', { viaProxy: { grantId: 'g1', actor: 'jim' } }]
+    ])('%s is refused, and nothing is recorded', async (_label, over) => {
+      await expect(cm.recordEnrolmentConsent(boot(over), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(audited).toEqual([]);
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test('a person\'s own session is refused: this door is the boot job\'s only', async () => {
+      await expect(cm.recordEnrolmentConsent(person('ann'), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test.each(['core', 'channel-notice', 'recovery-words'])('the %s scope is refused: only sign-in links are backfilled', async (scope) => {
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', scope as never, ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test('an account that is gone or inactive is refused', async () => {
+      users.ann = { ...users.ann, isActive: false };
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      await expect(cm.recordEnrolmentConsent(boot(), 'nobody', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(audited).toEqual([]);
+    });
+
+    test('on-failure refuse: a failed audit write stores nothing', async () => {
+      auditFails = true;
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toThrow();
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test('accept itself still refuses a boot job', async () => {
+      await expect(cm.accept(boot({ username: 'ann' }), 'channel-signin-link', [{ id: 'channel-signin-link-consent', version: '1' }], 'profile', ROW)).rejects.toBeInstanceOf(ConsentRefusedError);
+    });
+  });
+
   test('hasRecordAbout: any acceptance or withdrawal about the row, in that scope only (#2663)', async () => {
     const [[scope, document], [otherScope]] = SCOPES;
     const seen = [{ id: document, version: '1' }];

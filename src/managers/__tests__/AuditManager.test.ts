@@ -866,3 +866,41 @@ describe('#1537 restore on a database-provider site', () => {
     expect(backup.note).toMatch(/application database, backed up by DatabaseManager/);
   });
 });
+
+describe('credentialAddLabel (#2721)', () => {
+  const boot = (over: Record<string, unknown> = {}) =>
+    ({ username: 'system', origin: 'boot', requestedAt: '2026-12-09T00:00:00.000Z', reason: 'backfill (#2721)', ...over }) as never;
+  const added = (credentialId: string, label: string) => ({
+    eventType: 'user-edit', action: 'credential-add', resource: 'ann', metadata: { credentialId, kind: 'email', label }
+  });
+  const managerWith = (results: unknown[]) => {
+    const am = new AuditManager(makeEngine());
+    const search = vi.fn().mockResolvedValue({ results, total: results.length, limit: 1000, offset: 0, hasMore: false });
+    (am as unknown as { provider: unknown }).provider = { searchAuditLogs: search };
+    return { am, search };
+  };
+
+  test('a boot job reads the label the row was added with, for that account and credential', async () => {
+    const { am, search } = managerWith([added('r0', 'Email address'), added('r1', 'Email: approve sign-ins')]);
+    await expect(am.credentialAddLabel(boot(), 'ann', 'r1')).resolves.toBe('Email: approve sign-ins');
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'user-edit', action: 'credential-add', resource: 'ann' }), expect.anything());
+  });
+
+  test('null when no entry names the credential, and when the search fails: absence is never a label', async () => {
+    const { am } = managerWith([added('r0', 'Email address')]);
+    await expect(am.credentialAddLabel(boot(), 'ann', 'r1')).resolves.toBeNull();
+    const failing = new AuditManager(makeEngine());
+    (failing as unknown as { provider: unknown }).provider = { searchAuditLogs: vi.fn().mockRejectedValue(new Error('unreadable')) };
+    await expect(failing.credentialAddLabel(boot(), 'ann', 'r1')).resolves.toBeNull();
+  });
+
+  test.each([
+    ['a request', { origin: 'request' }],
+    ['a scheduled job', { origin: 'schedule' }],
+    ['a boot job under a token', { viaToken: { id: 't1', name: 'bot', scopes: [] } }]
+  ])('%s is refused: this door is the start-up backfill\'s only', async (_label, over) => {
+    const { am, search } = managerWith([added('r1', 'Email: approve sign-ins')]);
+    await expect(am.credentialAddLabel(boot(over), 'ann', 'r1')).rejects.toThrow(AuditQueryForbiddenError);
+    expect(search).not.toHaveBeenCalled();
+  });
+});
