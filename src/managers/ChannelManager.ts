@@ -31,6 +31,7 @@ import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { emailDomain } from '../utils/emailForLog.js';
 import { CHANNEL_NOTICE_CONSENT_SCOPE, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, type ConsentScope, type ConsentSeen } from '../types/Consent.js';
 import { systemContext } from '../context/bootActions.js';
+import { ConsentRefusedError } from './ConsentManager.js';
 import EmailChannel from '../channels/EmailChannel.js';
 import InAppChannel from '../channels/InAppChannel.js';
 import { EMAIL_FACTOR_LABEL, type AddressRef, type ChannelProvider, type OutboundMessage, type Purpose, type SendResult } from '../channels/types.js';
@@ -245,6 +246,7 @@ class ChannelManager extends BaseManager {
     let count = 0;
     let failed = 0;
     let unresolved = 0;
+    let skipped = 0;
     for (const row of rows) {
       if (this.beforeCutover(row.createdAt)) continue;
       try {
@@ -254,12 +256,17 @@ class ChannelManager extends BaseManager {
         if (kind !== 'factor') continue;
         if ((await consent.recordEnrolmentConsent(ctx, row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id, 'second-factor-enrol')).length > 0) count++;
       } catch (err) {
+        // An inactive or missing account takes no consent and will not sign in: not a failure, or one suspended account would re-run this at every start.
+        if (err instanceof ConsentRefusedError && err.reason === 'no-active-account') {
+          skipped++;
+          continue;
+        }
         failed++;
         logger.warn(`[ChannelManager] could not record the sign-in consent of an email second factor: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     if (failed > 0) {
-      await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'failure', { count, failed, unresolved, what: 'second-factor-backfill' });
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'failure', { count, failed, skipped, unresolved, what: 'second-factor-backfill' });
       return;
     }
     const at = new Date().toISOString();
@@ -271,7 +278,7 @@ class ChannelManager extends BaseManager {
     }
     logger.info(`[ChannelManager] ${count} email second factor(s) recorded as sign-in links (#2721)`);
     if (unresolved > 0) logger.warn(`[ChannelManager] ${unresolved} email row(s) renamed by their owner have no credential-add entry to tell a second factor from a notice address: not recorded (#2721)`);
-    await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, unresolved, at, what: 'second-factor-backfill' });
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, skipped, unresolved, at, what: 'second-factor-backfill' });
   }
 
   /**

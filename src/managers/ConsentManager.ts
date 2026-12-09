@@ -63,6 +63,10 @@ const SYNC_FIX = { fixUrl: '/admin/required-pages', fixLabel: 'Open Admin → Re
 /** Refused: not this person, not signed in themselves, or not allowed. Nothing was recorded. */
 export class ConsentRefusedError extends Error {
   override readonly name = 'ConsentRefusedError';
+  /** Set when the refusal is that the account is inactive or gone (#2721), so a caller can tell it from a real error. */
+  constructor(message: string, readonly reason?: 'no-active-account') {
+    super(message);
+  }
 }
 
 /** A document changed (or appeared) after the person was shown it; show it again. Nothing was recorded. */
@@ -465,7 +469,7 @@ class ConsentManager extends BaseManager {
     if (scope !== CHANNEL_SIGNIN_LINK_CONSENT_SCOPE) throw new ConsentRefusedError(`${scope} is not backfilled`);
     const account = await this.accountOf(username);
     if (!account || account.username !== username || account.isActive === false) {
-      throw new ConsentRefusedError(`No active account '${username}' to record an acceptance on`);
+      throw new ConsentRefusedError(`No active account '${username}' to record an acceptance on`, 'no-active-account');
     }
     return this.appendAcceptances(ctx, username, account, scope, await this.pendingFor(username, scope, subject), how, subject);
   }
