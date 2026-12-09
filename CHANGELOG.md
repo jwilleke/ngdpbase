@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.52.3] - 2026-12-09
+
+### Planned
+
+- Future enhancements
+
+### Fixed
+
+- __#2682 (#2717)__: the page parse cache key now carries the viewer's effective sign-in level and whether their step-up is fresh. Two sessions of one account at different levels no longer share one cached render, so a password-only session is not served the text a passkey session was allowed to see under a `subject:aal` condition. Each level renders once per cache bucket.
+
 ## [5.52.2] - 2026-12-09
 
 ### Planned
