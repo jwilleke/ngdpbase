@@ -276,6 +276,32 @@ describe('PageManager write door (#1815)', () => {
     });
   });
 
+  // #2258: a raw save writes the frontmatter as typed, so the provider places a
+  // `private: true` page by the author typed. The door decided the vault from
+  // the stored author, or the actor for a new page, and so checked one vault
+  // while the provider wrote into another.
+  describe('a raw-frontmatter save is decided in the vault it is placed in (#2258)', () => {
+    const RAW_OPTS = { ...OPTS, rawFrontmatter: true };
+
+    test('an administrator raw-saving a new page for another user\'s vault is refused; nothing is written', async () => {
+      await expect(site.pageManager.savePage('Planted', 'x', { private: true, author: 'alice', store: 'default' }, request('bob') as never, RAW_OPTS))
+        .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-create' });
+      expect(site.saved).toEqual([]);
+    });
+
+    test('so is a raw save of an existing public page that turns it private for another user', async () => {
+      site.put('Main', { author: 'bob' });
+      await expect(site.pageManager.savePage('Main', 'x', { private: true, author: 'alice' }, request('bob') as never, RAW_OPTS))
+        .rejects.toMatchObject({ action: 'page-create' });
+      expect(site.saved).toEqual([]);
+    });
+
+    test('the same raw save for the administrator\'s own vault is written', async () => {
+      await site.pageManager.savePage('Mine', 'x', { private: true, author: 'bob', store: 'default' }, request('bob'), RAW_OPTS);
+      expect(site.saved.map((s) => s.name)).toEqual(['Mine']);
+    });
+  });
+
   describe('a proxy, within and beyond its grant', () => {
     const claim = (scopes: string[]): ProxyClaim => ({ kind: 'proxy', grantId: 'g1', actor: 'jim', scopes } as ProxyClaim);
     const forMom = (scopes: string[]) => ({ ...request('mom'), viaProxy: claim(scopes) });
