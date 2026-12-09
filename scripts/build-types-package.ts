@@ -210,6 +210,17 @@ function typecheckConsumer(): void {
   }
 }
 
+/** A backup of an add-on's database, taken from the built package alone (#2725). */
+function checkBackupRuns(): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdpbase-types-backup-'));
+  try {
+    execFileSync(process.execPath, [path.join(REPO, 'scripts', 'types-package-backup-check.mjs'), LIB, dir], { stdio: 'inherit', cwd: REPO });
+  } finally {
+    // Only the directory this check made.
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function main(): void {
   const core = readJson<{ version: string; dependencies?: Ranges; devDependencies?: Ranges; optionalDependencies?: Ranges }>(path.join(REPO, 'package.json'));
   const ranges: Ranges = { ...core.devDependencies, ...core.dependencies };
@@ -241,6 +252,8 @@ function main(): void {
   execFileSync(process.execPath, ['-e', `import(${JSON.stringify(path.join(ENTRY_DIR, 'testing.js'))}).then((m) => { for (const k of ['buildAddonHost', 'openAddonTestDatabase', 'toCsv', 'formatters']) if (!m[k]) throw new Error('missing ' + k); })`], { stdio: 'inherit', cwd: REPO });
   console.log('Check: an add-on typechecks against the built package alone');
   typecheckConsumer();
+  console.log('Check: a backup of an add-on database runs from the built package');
+  checkBackupRuns();
 
   console.log(`${String(template.name)}@${core.version}: ${declarations.length} declaration files, ${runtime.size} test-kit modules (${pruned} type-only modules' JavaScript removed), ${Object.keys(manifest.dependencies).length} dependencies`);
 }
