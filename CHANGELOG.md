@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.52.2] - 2026-12-09
+
+### Planned
+
+- Future enhancements
+
+### Fixed
+
+- __#2702, #2703 (#2720)__: email sign-in now reads the `channel-signin-link` consent. An address with sign-in links turned off, or added for notices only, no longer gets the email sign-in link, and the email second step of a password sign-in lists and sends to only addresses with links on. A refusal is written to the audit log (`channel-refuse`, `why: signin-link-off`). An account whose only email second factor was enrolled after #2663 and before this release has no consent record, so it signs in with the password alone until its holder turns the link on.
+
 ## [5.52.1] - 2026-12-09
 
 ### Planned
