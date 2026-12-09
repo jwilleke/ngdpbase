@@ -93,6 +93,14 @@ export interface JobContext {
    * the system principal's context can act as a job.
    */
   job?: string;
+  /**
+   * The add-on whose host minted this context (#2259): `host.systemContext` and
+   * `host.jobContextFromSystem` set it, nothing in core does. It is the system
+   * principal for lookups, but the page door lets it change only a page the
+   * add-on authors, never create one or act for a user, and a vault never admits
+   * it. A context carrying it is never a system job.
+   */
+  addon?: string;
 }
 
 /** The shape a request-bound context exposes; both WikiContext and ApiContext satisfy it. */

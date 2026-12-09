@@ -13,6 +13,10 @@
  * - `systemContext(reason)` is bound to the running engine, so the system
  *   principal's name comes from core (`NGDPBASE_SYSTEM_USER`), never from
  *   the add-on (#1973);
+ * - what it mints is stamped with its slug (#2259): `systemContext` and
+ *   `jobContextFromSystem` give core's system principal, never another name,
+ *   and `jobContextFromRequest` takes only a request's `ApiContext`, so it can
+ *   neither act for a user nor be the system job at the page door;
  * - `setEnabledForPerson` sets this add-on's own per-person switch (#1963),
  *   bound to its slug, so it can never set another add-on's;
  * - `registerShim`, `registerReceiver` and `registerExportSource` (#1979, #2174,
@@ -38,7 +42,7 @@ import type { Logger } from 'winston';
 import { ApiContext, ApiError, sendApiError } from '../context/ApiContext.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { jobContextFromRequest, jobContextFromSystem, type JobContext } from '../context/JobContext.js';
-import { systemContext } from '../context/bootActions.js';
+import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
 import { guardedFetch } from '../http/guardedFetch.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
 import { validateUrl } from '../http/ssrf.js';
@@ -65,13 +69,25 @@ export interface AddonHost {
   readonly recordAuditEvent: typeof recordAuditEvent;
   readonly addonAuditEventName: typeof addonAuditEventName;
   readonly actorOf: typeof actorOf;
-  readonly jobContextFromRequest: typeof jobContextFromRequest;
-  readonly jobContextFromSystem: typeof jobContextFromSystem;
+  /**
+   * #2259: a job context for the person whose request `ctx` is. Takes only an
+   * `ApiContext` (`ApiContext.from(req, engine)`), so an add-on cannot name
+   * another user; anything else throws.
+   */
+  readonly jobContextFromRequest: (ctx: ApiContext, now?: Date) => JobContext;
+  /**
+   * #2259: as `systemContext`, kept for the signature it had. The `principal`
+   * it is given is ignored: it is always core's system principal, stamped as
+   * this add-on's.
+   */
+  readonly jobContextFromSystem: (principal: string, reason: string, now?: Date) => JobContext;
   /**
    * The context the add-on's own boot work runs under (#1973): core's system
    * principal, with `reason` saying what and why, for the record. Pass it
    * where a manager door asks for a context at start, such as
-   * `FormsDataManager.registerShippedForm`.
+   * `FormsDataManager.registerShippedForm`. It is stamped as this add-on's
+   * (#2259): good for lookups and for changing a page the add-on authors,
+   * and nothing else at the page door; it creates no page and acts for no user.
    */
   readonly systemContext: (reason: string) => JobContext;
   readonly logger: Logger;
@@ -324,6 +340,9 @@ export function buildAddonHost(
     return recordAuditEvent(sink, event, onError);
   };
 
+  // #2259: what an add-on mints is stamped with its slug, so core can tell it from core's own system job.
+  const asAddon = (job: JobContext): JobContext => ({ ...job, addon: slug });
+
   return Object.freeze({
     ApiContext,
     ApiError,
@@ -331,9 +350,16 @@ export function buildAddonHost(
     recordAuditEvent: hostRecordAuditEvent,
     addonAuditEventName: hostAddonAuditEventName,
     actorOf,
-    jobContextFromRequest,
-    jobContextFromSystem,
-    systemContext: (reason: string) => systemContext(engine, reason),
+    jobContextFromRequest: (ctx: ApiContext, now?: Date) => {
+      if (!(ctx instanceof ApiContext)) {
+        const message = `Add-on '${slug}' passed something that is not a request to jobContextFromRequest. Build one with ApiContext.from(req, engine) in the route and pass that; an add-on cannot name a user or turn another context into one.`;
+        logger.error(`[addons] ${message}`);
+        throw new Error(message);
+      }
+      return jobContextFromRequest(ctx, now);
+    },
+    jobContextFromSystem: (_principal: string, reason: string, now?: Date) => asAddon(jobContextFromSystem(systemPrincipalOf(engine), reason, now)),
+    systemContext: (reason: string) => asAddon(systemContext(engine, reason)),
     logger: logger.child({ addon: slug }),
     guardedFetch,
     setEnabledForPerson,
