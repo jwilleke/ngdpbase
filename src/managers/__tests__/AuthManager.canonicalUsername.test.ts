@@ -172,8 +172,8 @@ describe('sign-in ends with the stored username (#1882)', () => {
     expect(await am.confirmEmailFactorEnrolment({ username: 'admin', roles: ['admin'], isAuthenticated: true }, enrol)).toBe(true);
 
     const first = await am.authenticate('password', { username: 'ADMIN', password: PW });
-    expect(am.secondFactorsFor(first.username)).toHaveLength(1);
-    expect(am.needsSecondStep(first)).toBe(true);
+    expect(await am.secondFactorsFor(first.username)).toHaveLength(1);
+    expect(await am.needsSecondStep(first)).toBe(true);
     const keys = await am.unlockVaults(first.username, PW);
     expect(unlocked).toEqual(['admin']);
 

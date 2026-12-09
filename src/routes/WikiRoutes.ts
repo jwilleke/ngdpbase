@@ -7562,7 +7562,7 @@ ${panes}
     res.render('login-second-factor', {
       ...commonData,
       title: 'Confirm your sign-in',
-      factors: authManager.secondFactorsFor(pending.username, pending),
+      factors: await authManager.secondFactorsFor(pending.username, pending),
       remember: consentDoc ? { version: String(consentDoc.version), page: consentDoc.id } : null,
       deviceChallenge: pending.lastSentAt ? null : authManager.knownDeviceChallenge(pending.handle, pending.binding),
       deviceUser: pending.username,
@@ -7959,7 +7959,7 @@ ${panes}
       // with the pending sign-in until the second factor completes it.
       // #1882: the stored username AuthManager returned, never the typed one.
       const signedInAs = result.username;
-      if (authManager?.needsSecondStep?.(result)) {
+      if (await authManager?.needsSecondStep?.(result)) {
         const binding = randomBytes(24).toString('base64url');
         const handle = await authManager.beginTwoStep(result, {
           binding,
@@ -9733,7 +9733,7 @@ ${panes}
       // #1523: offer the email second factor where it can work and is not enrolled yet.
       const offerEmailSecondFactor = Boolean(currentUser?.username
         && authManagerForProfile?.emailSecondFactorAvailable?.()
-        && !authManagerForProfile.secondFactorsFor?.(currentUser.username).some((f: { id: string }) => f.id === 'email-link'));
+        && !(await authManagerForProfile.secondFactorsFor?.(currentUser.username))?.some((f: { id: string }) => f.id === 'email-link'));
       // #1743: connected outside identities, and the enabled providers this account may still connect.
       const connectedIdentities = currentUser?.username && !credentialsUnavailable
         ? await authManagerForProfile?.connectedIdentities?.(currentUser as never, currentUser.username).catch(() => []) ?? []

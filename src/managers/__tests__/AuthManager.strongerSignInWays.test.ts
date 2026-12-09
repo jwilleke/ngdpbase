@@ -49,7 +49,7 @@ describe('strongerSignInWays (#2356)', () => {
     }
     // Which credentials each account holds: the store's rows, stubbed.
     vi.spyOn(am, 'hasCredential').mockImplementation((u: string, kind: string) => Boolean(accounts[u]?.has.includes(kind)));
-    vi.spyOn(am, 'stepUpTotpOffered').mockImplementation((u: string) => Boolean(accounts[u]?.has.includes('totp')));
+    vi.spyOn(am, 'stepUpTotpOffered').mockImplementation((u: string) => Promise.resolve(Boolean(accounts[u]?.has.includes('totp'))));
     return am;
   };
 

@@ -86,7 +86,7 @@ describe('two-step sign-in (#1523)', () => {
 
   test('no second factor enrolled: none offered, so the sign-in stays one step', async () => {
     const am = await started();
-    expect(am.secondFactorsFor('molly')).toEqual([]);
+    expect(await am.secondFactorsFor('molly')).toEqual([]);
   });
 
   test('enrolling: the address must answer a link, by the same person; then it is offered, masked', async () => {
@@ -95,13 +95,13 @@ describe('two-step sign-in (#1523)', () => {
     expect(sent[0].to).toBe('molly@example.com');
     const token = /confirm\?t=([\w-]+)/.exec(sent[0].text)[1];
     expect(await am.confirmEmailFactorEnrolment(subject('sam'), token)).toBe(false);
-    expect(am.secondFactorsFor('molly')).toEqual([]);
+    expect(await am.secondFactorsFor('molly')).toEqual([]);
 
     expect(await am.startEmailFactorEnrolment(subject('molly'), 'molly')).toBe('sent');
     const second = /confirm\?t=([\w-]+)/.exec(sent[1].text)[1];
     expect(await am.confirmEmailFactorEnrolment(subject('molly'), second)).toBe(true);
     expect(await am.confirmEmailFactorEnrolment(subject('molly'), second)).toBe(false);
-    expect(am.secondFactorsFor('molly')).toEqual([{ id: 'email-link', label: 'Email link', target: 'm***@example.com' }]);
+    expect(await am.secondFactorsFor('molly')).toEqual([{ id: 'email-link', label: 'Email link', target: 'm***@example.com' }]);
     expect(await am.startEmailFactorEnrolment(subject('sam'), 'sam')).toBe('no-email');
   });
 
@@ -109,8 +109,8 @@ describe('two-step sign-in (#1523)', () => {
     const am = await enrolled();
     mailOn = false;
     const off = await started();
-    expect(off.secondFactorsFor('molly')).toEqual([]);
-    expect(am.secondFactorsFor('molly')).toHaveLength(1);
+    expect(await off.secondFactorsFor('molly')).toEqual([]);
+    expect(await am.secondFactorsFor('molly')).toHaveLength(1);
   });
 
   test('approve from the link: the sign-in completes with both factors, once, for the browser that started it', async () => {
@@ -234,21 +234,21 @@ describe('two-step sign-in (#1523)', () => {
 
     test('a password, or an outside provider at AAL1: yes, when a second factor is enrolled', async () => {
       const am = await enrolled();
-      expect(am.needsSecondStep(FIRST)).toBe(true);
-      expect(am.needsSecondStep({ success: true, username: 'molly', provider: 'oidc:idp', factors: [factor('oidc:idp', [], 1)] })).toBe(true);
+      expect(await am.needsSecondStep(FIRST)).toBe(true);
+      expect(await am.needsSecondStep({ success: true, username: 'molly', provider: 'oidc:idp', factors: [factor('oidc:idp', [], 1)] })).toBe(true);
     });
 
     test('an email link, a passkey, or an outside provider at AAL2: no', async () => {
       const am = await enrolled();
-      expect(am.needsSecondStep({ success: true, username: 'molly', provider: 'magic-link', factors: [factor('magic-link', ['email'], 1)] })).toBe(false);
-      expect(am.needsSecondStep({ success: true, username: 'molly', provider: 'passkey', factors: [{ ...factor('passkey', ['hwk', 'user'], 2), acr: 'phr' as const }] })).toBe(false);
-      expect(am.needsSecondStep({ success: true, username: 'molly', provider: 'oidc:idp', factors: [factor('oidc:idp', ['pwd', 'mfa'], 2)] })).toBe(false);
+      expect(await am.needsSecondStep({ success: true, username: 'molly', provider: 'magic-link', factors: [factor('magic-link', ['email'], 1)] })).toBe(false);
+      expect(await am.needsSecondStep({ success: true, username: 'molly', provider: 'passkey', factors: [{ ...factor('passkey', ['hwk', 'user'], 2), acr: 'phr' as const }] })).toBe(false);
+      expect(await am.needsSecondStep({ success: true, username: 'molly', provider: 'oidc:idp', factors: [factor('oidc:idp', ['pwd', 'mfa'], 2)] })).toBe(false);
     });
 
     test('no second factor enrolled, or a failed first step: no', async () => {
       const am = await started();
-      expect(am.needsSecondStep(FIRST)).toBe(false);
-      expect(am.needsSecondStep({ success: false })).toBe(false);
+      expect(await am.needsSecondStep(FIRST)).toBe(false);
+      expect(await am.needsSecondStep({ success: false })).toBe(false);
     });
   });
 
@@ -336,7 +336,7 @@ describe('two-step sign-in (#1523)', () => {
   test('the approval step comes first, then the terms prompt at completion', async () => {
     consent = { pendingFor: vi.fn(async () => [{ id: 'terms-of-service', version: '1' }]) };
     const am = await enrolled();
-    expect(am.needsSecondStep(FIRST)).toBe(true);
+    expect(await am.needsSecondStep(FIRST)).toBe(true);
     const handle = await am.beginTwoStep(FIRST, { binding: 'b' });
     expect(await am.sendEmailApproval(handle, 'b')).toBe('sent');
     expect(await am.approveByToken(linkToken())).toBe('molly');

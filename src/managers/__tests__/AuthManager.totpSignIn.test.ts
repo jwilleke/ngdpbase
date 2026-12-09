@@ -88,10 +88,10 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
   test('a right code completes the pending sign-in with both factors, at AAL2', async () => {
     const am = await started();
     const seed = await enrolled(am, 'molly');
-    expect(am.needsSecondStep(first('molly'))).toBe(true);
+    expect(await am.needsSecondStep(first('molly'))).toBe(true);
     const handle = await am.beginTwoStep(first('molly'), { binding: 'b1' });
     const pending = am.pendingSignIn(handle, 'b1');
-    expect(am.secondFactorsFor('molly', pending ?? undefined)).toEqual([{ id: 'totp', label: 'Authenticator app', target: '' }]);
+    expect(await am.secondFactorsFor('molly', pending ?? undefined)).toEqual([{ id: 'totp', label: 'Authenticator app', target: '' }]);
     expect(am.completeTwoStep(handle, 'b1')).toBeNull(); // nothing entered yet
     expect(await am.approveByTotp(handle, 'b1', nextCode(seed))).toBe('approved');
     const done = am.completeTwoStep(handle, 'b1');
@@ -124,8 +124,8 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
   test('an account with no authenticator app is not asked, and a code does nothing for it', async () => {
     const am = await started();
     await enrolled(am, 'molly');
-    expect(am.secondFactorsFor('sam')).toEqual([]);
-    expect(am.needsSecondStep(first('sam'))).toBe(false);
+    expect(await am.secondFactorsFor('sam')).toEqual([]);
+    expect(await am.needsSecondStep(first('sam'))).toBe(false);
     const handle = await am.beginTwoStep(first('sam'), { binding: 'b1' });
     expect(await am.approveByTotp(handle, 'b1', '123456')).toBe('unavailable');
   });

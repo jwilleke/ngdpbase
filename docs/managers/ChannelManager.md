@@ -61,6 +61,14 @@ Nobody who signs in by email today loses that when this ships (R20, D4; Open que
 
 `AuthManager.isWayIn` counts an `email` or `sms` row only while `stateOf(…, 'signin-link')` is `on` or `on-carried-over`, so a notice-only address is not a way in. `AuthManager.keepsWayInWithout(username, rowId)` is the one check, used by `removeCredential` and by turning sign-in links off. It counts a password, another row that is a way in, and the account email while it signs in by email link and is not a row. A channel that is down still counts. Removing an address withdraws its consents with `address-removed`.
 
+## Where sign-in consent is read when a link is sent
+
+- `mayLinkTo(username, address)` is asked by `MagicLinkAuthProvider.initiate` for every account on the typed address (#2703). A row for that address needs its sign-in links on (`on` or `on-carried-over`); with no row the account email is carried over and counts. A refusal sends nothing, is audited (`channel-refuse`, `why: signin-link-off`) and looks to the caller exactly like an address nobody holds. On a shared address an account with links off is left out of the choices.
+- The email second step of a password sign-in lists and sends to only the account's `email` rows whose sign-in links are on (`AuthManager.secondFactorsFor`, `sendEmailApproval`, #2702). `secondFactorsFor`, `needsSecondStep` and `stepUpTotpOffered` are therefore asynchronous.
+- `recordSignInConsent(ctx, rowId)` records the sign-in consent (`how: second-factor-enrol`) for a row the person has just enrolled through `/profile/second-factor/email`; if it cannot be recorded, `confirmEmailFactorEnrolment` takes the row back.
+
+Not yet built: choosing the target among rows by the preferred sign-in channel (`signInTarget` of the design), and the `sms` kind.
+
 ## The profile section
 
 "How we reach you" on `/profile` (`views/_profile-channels.ejs`) shows `sectionFor(ctx)`. In-app comes first, always on. Then the carried-over account email, then each address row with its state per purpose and Turn on / Turn off, then anything waiting for its link, then the form to add an address. With more than one address on for sign-in links (on or carried over), it asks which one to prefer.
