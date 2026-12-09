@@ -285,6 +285,26 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     });
   });
 
+  describe('one audit scan per account, not per row (#2721 review, finding 7)', () => {
+    const many = (): Row[] => [row('r1', 'ann', 'A'), row('r2', 'ann', 'B'), row('r3', 'ann', 'C'), row('r4', 'bo', 'D')];
+
+    test('signInLinkGap searches the audit log once for each account that has a row with no record', async () => {
+      rows = many();
+      const cm = await build();
+      lookups = [];
+      await cm.signInLinkGap();
+      expect(lookups.sort()).toEqual(['ann', 'bo']);
+    });
+
+    test('the backfill does the same, and a failed search is not repeated for the account\'s other rows', async () => {
+      rows = many();
+      searchFails = true;
+      await build();
+      expect(lookups.sort()).toEqual(['ann', 'bo']);
+      expect(migrations()).toEqual([expect.objectContaining({ result: 'failure', metadata: expect.objectContaining({ failed: 4 }) })]);
+    });
+  });
+
   describe('an inactive or missing account (#2721 review, findings 2 and 3)', () => {
     test('is skipped, not failed: the other rows are recorded and the marker is written', async () => {
       rows = [row('r1', 'suspended', FACTOR), row('r2', 'ann', FACTOR), row('r3', 'gone', FACTOR)];
