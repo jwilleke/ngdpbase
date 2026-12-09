@@ -156,3 +156,27 @@ describe('#2585 an add-on package.json domainDefaults entry', () => {
       .toMatchObject({ permit: false, reason: STEP_UP_REASON });
   });
 });
+
+describe('#2633 an add-on package.json domainDefaults entry for ngdpbase.auth.magic-link', () => {
+  test('is refused at load, the error names the key, and the site values stay', async () => {
+    const dir = path.join(root, 'addons', 'ledger');
+    fs.writeFileSync(path.join(dir, 'index.js'), "module.exports = { name: 'ledger', version: '1.0.0', register: () => {} };");
+    const domainDefaults = { 'ngdpbase.auth.magic-link.auto-provision': true, 'ngdpbase.auth.magic-link.registration.default-role': 'admin' };
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'ledger', version: '1.0.0', ngdpbase: { slug: 'ledger', domainDefaults } }));
+    const site = { ...shipped, 'ngdpbase.managers.addons-manager.addons-path': path.join(root, 'addons'), 'ngdpbase.auth.magic-link.auto-provision': false, 'ngdpbase.auth.magic-link.registration.default-role': 'reader' };
+    const { merged } = mergeConfigWithAddons(site, {}, root, path.join(root, 'data'));
+    const configManager = {
+      getProperty: (k: string, d: unknown) => merged[k] ?? d,
+      getAllProperties: () => merged,
+      getCustomProperty: () => null,
+      setRuntimeProperty: (k: string, v: unknown) => { merged[k] = v; }
+    };
+    const addons = new AddonsManager({ getManager: (n: string) => (n === 'ConfigurationManager' ? configManager : null) });
+    await addons.initialize();
+    const status = (await addons.getStatus()).find((s) => s.name === 'ledger');
+    expect(status?.loaded).toBe(false);
+    expect(status?.error).toMatch(/'ngdpbase\.auth\.magic-link\.auto-provision'/);
+    expect(merged['ngdpbase.auth.magic-link.auto-provision']).toBe(false);
+    expect(merged['ngdpbase.auth.magic-link.registration.default-role']).toBe('reader');
+  });
+});
