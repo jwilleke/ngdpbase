@@ -57,6 +57,12 @@ Nobody who signs in by email today loses that when this ships (R20, D4; Open que
 - __The account email.__ For an account that can sign in by email link now (`AuthManager.accountEmailLink`: the `magic-link` provider registered, the account allowed it, an email set), the account's own email reads `on-carried-over` for sign-in links while no row holds it.
 - __Confirm.__ `confirmCarriedOver(ctx, which, seen)` records a real `channel-signin-link` consent, `how: carried-over-confirm`. `which` is the row id, or `account` for the account email, whose row it writes first; if the consent then cannot be recorded, `AuthManager.undoChannelAddress` takes that row back, so the account email still reads carried over. Wording seen at another version, or a delegated caller, confirms nothing. Nothing is written for anyone who does not press it: a carried-over consent is derived, never recorded on a person's behalf.
 
+## Counting rows with no sign-in link record
+
+`channels/` and `consent/` are owner-only, so a person who runs the site cannot read them to check #2720 after a release. `signInLinkGap()` answers from inside the app, counts only (#2723): `emailRows`, `afterCutover` (rows made after the cutover) and `afterCutoverNoRecord` (of those, rows with no `channel-signin-link` record, which email sign-in reads as off), plus `cutover`. It holds no name, address or row id, and is null when the rows or consent records cannot be read, so a missing store never reads as zero.
+
+An admin signed in with `admin-read` or `admin-system` opens `/api/admin/channels/signin-link-gap` on the instance (for example `https://<site>/api/admin/channels/signin-link-gap`). Anyone else gets 403; no mode or permission changes.
+
 ## The last way in
 
 `AuthManager.isWayIn` counts an `email` or `sms` row only while `stateOf(…, 'signin-link')` is `on` or `on-carried-over`, so a notice-only address is not a way in. `AuthManager.keepsWayInWithout(username, rowId)` is the one check, used by `removeCredential` and by turning sign-in links off. It counts a password, another row that is a way in, and the account email while it signs in by email link and is not a row. A channel that is down still counts. Removing an address withdraws its consents with `address-removed`.
