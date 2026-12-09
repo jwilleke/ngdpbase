@@ -15,6 +15,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import ChannelManager from '../ChannelManager';
+import { ConsentRefusedError } from '../ConsentManager';
+import logger from '../../utils/logger';
 
 interface Row { id: string; username: string; kind: string; subject: string; label: string; createdAt: string }
 
@@ -41,6 +43,9 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
   let lookups: string[];
   let searchFails: boolean;
   let acceptFails: boolean;
+  /** Accounts ConsentManager finds inactive or gone. */
+  let inactive: Set<string>;
+  let warned: string[];
 
   const build = async (): Promise<ChannelManager> => {
     const managers: Record<string, unknown> = {
@@ -61,6 +66,7 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
         hasRecordAbout: (_u: string, scope: string, subject: string) => Promise.resolve(recorded.has(`${scope}|${subject}`)),
         standsAbout: (_u: string, scope: string, subject: string) => Promise.resolve(recorded.has(`${scope}|${subject}`)),
         recordEnrolmentConsent: (ctx: { username: string; origin: string }, username: string, scope: string, subject: string, how: string) => {
+          if (inactive.has(username)) return Promise.reject(new ConsentRefusedError(`No active account '${username}' to record an acceptance on`, 'no-active-account'));
           if (acceptFails) return Promise.reject(new Error('consent refused'));
           granted.push({ username, scope, subject, how, by: ctx.username, origin: ctx.origin });
           recorded.add(`${scope}|${subject}`);
@@ -98,9 +104,13 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     lookups = [];
     searchFails = false;
     acceptFails = false;
+    inactive = new Set();
+    warned = [];
+    vi.spyOn(logger, 'warn').mockImplementation((m: unknown) => { warned.push(String(m)); return logger; });
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
@@ -242,6 +252,49 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     await build();
     expect(granted.map((g) => g.subject)).toEqual(['r1']);
     expect(fs.existsSync(path.join(dir, MARKER))).toBe(true);
+  });
+
+  describe('an inactive or missing account (#2721 review, findings 2 and 3)', () => {
+    test('is skipped, not failed: the other rows are recorded and the marker is written', async () => {
+      rows = [row('r1', 'suspended', FACTOR), row('r2', 'ann', FACTOR), row('r3', 'gone', FACTOR)];
+      inactive = new Set(['suspended', 'gone']);
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r2']);
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(true);
+      const [event] = migrations();
+      expect(event).toEqual(expect.objectContaining({ result: 'success', metadata: expect.objectContaining({ count: 1, skipped: 2 }) }));
+      expect((event.metadata as Record<string, unknown>).failed).toBeUndefined();
+    });
+
+    test('names no account in the event or in a log line', async () => {
+      rows = [row('row-secret-1', 'zelda', FACTOR)];
+      inactive = new Set(['zelda']);
+      await build();
+      const text = JSON.stringify(migrations()) + warned.join('\n');
+      for (const leak of ['zelda', 'example.org', 'row-secret']) expect(text).not.toContain(leak);
+    });
+
+    test('a real error on another row is still a failure: no marker', async () => {
+      rows = [row('r1', 'suspended', FACTOR), row('r2', 'ann', FACTOR)];
+      inactive = new Set(['suspended']);
+      acceptFails = true;
+      await build();
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(false);
+      expect(migrations()).toEqual([expect.objectContaining({ result: 'failure', metadata: expect.objectContaining({ failed: 1, skipped: 1 }) })]);
+    });
+
+    test('a second start does nothing once the marker exists, though a suspended account still has a factor row', async () => {
+      rows = [row('r1', 'suspended', FACTOR)];
+      inactive = new Set(['suspended']);
+      await build();
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(true);
+      audited = [];
+      warned = [];
+      await build();
+      expect(migrations()).toEqual([]);
+      expect(warned).toEqual([]);
+      expect(granted).toEqual([]);
+    });
   });
 
   test('an account named like the marker cannot remove or overwrite it', async () => {

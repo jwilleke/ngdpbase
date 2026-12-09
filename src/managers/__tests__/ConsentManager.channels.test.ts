@@ -244,6 +244,13 @@ describe('ConsentManager channel scopes (#2662)', () => {
       expect(audited).toEqual([]);
     });
 
+    test('an inactive or missing account is refused with the reason, so a caller can tell it from a real error (#2721 review)', async () => {
+      users.ann = { ...users.ann, isActive: false };
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toMatchObject({ reason: 'no-active-account' });
+      await expect(cm.recordEnrolmentConsent(boot(), 'nobody', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toMatchObject({ reason: 'no-active-account' });
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'core' as never, ROW, 'second-factor-enrol')).rejects.not.toMatchObject({ reason: 'no-active-account' });
+    });
+
     test('on-failure refuse: a failed audit write stores nothing', async () => {
       auditFails = true;
       await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toThrow();
