@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.52.1] - 2026-12-09
+
+### Planned
+
+- Future enhancements
+
+### Fixed
+
+- __#2712, #2715__: a plugin inside an `Insert` or `include` now passes its cache topics up to the host page, so a posted notice shows in the Notices block on a page such as The Fairways Home at once, where it used to wait for the cache entry to expire.
+
 ## [5.52.0] - 2026-12-08
 
 ### Planned
