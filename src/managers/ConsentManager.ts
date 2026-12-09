@@ -505,7 +505,7 @@ class ConsentManager extends BaseManager {
         severity: 'low',
         resource: doc.id,
         resourceType: 'consent-document',
-        metadata: { ...who.metadata, scope, version: doc.version, effective: doc.effective, how, ...(subject ? { subject } : {}) }
+        metadata: { ...who.metadata, scope, version: doc.version, effective: doc.effective, how, ...(subject ? { subject } : {}), ...(isJobContext(ctx) ? { account: username } : {}) }
       });
       this.cache.delete(username);
       await provider.append(username, record);
