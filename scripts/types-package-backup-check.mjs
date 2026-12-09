@@ -74,7 +74,7 @@ const addonCopy = fs.readdirSync(backups).find((f) => f.endsWith('.demo.db') || 
 if (!file || !addonCopy) throw new Error(`the backup has no copy of the add-on database; found: ${fs.readdirSync(backups).join(', ')}`);
 const copy = new Database(path.join(backups, addonCopy), { fileMustExist: true });
 copy.pragma("cipher='sqlcipher'");
-copy.pragma(`key='${process.env[DATABASE_KEY_ENV]}'`);
+copy.pragma(`key='${process.env[BACKUP_KEY_ENV]}'`);
 const rows = copy.prepare('SELECT body FROM demo_records').all();
 copy.close();
 if (rows.length !== 1 || rows[0].body !== 'in the backup') throw new Error(`the add-on database copy in the backup holds ${JSON.stringify(rows)}, expected the one row written`);
