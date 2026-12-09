@@ -4921,6 +4921,11 @@ class AuthManager extends BaseManager {
     return this.credentials ? this.credentials.listKind('email').length + this.credentials.listKind('sms').length : 0;
   }
 
+  /** Every `email` row, for ChannelManager's counts (#2723). */
+  allChannelEmailRows(): CredentialRecord[] {
+    return this.credentials?.listKind('email') ?? [];
+  }
+
   /**
    * The account's own email, lower-cased, when `username` can sign in by
    * email link now: the provider registered, the account allowed it, and an

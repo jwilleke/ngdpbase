@@ -89,6 +89,8 @@ interface AddressStore {
   channelAddress(id: string): AddressRow | null;
   listCredentials(ctx: ActorContext, username: string): Promise<Array<{ id: string; kind: string; subject: string; createdAt: string }>>;
   channelAddressCount?(): number;
+  /** Every `email` row, for the count in `signInLinkGap` (#2723). */
+  allChannelEmailRows?(): AddressRow[];
   /** The person's own address rows of one kind, oldest first. */
   channelRows?(username: string, kind: 'email' | 'sms'): AddressRow[];
   accountEmailLink?(username: string): Promise<string | null>;
@@ -373,6 +375,23 @@ class ChannelManager extends BaseManager {
     const at = this.cutoverAt ? Date.parse(this.cutoverAt) : NaN;
     const created = createdAt ? Date.parse(createdAt) : NaN;
     return !Number.isNaN(at) && !Number.isNaN(created) && created < at;
+  }
+
+  /**
+   * Counts only, for checking #2720 on a live instance without reading the
+   * owner-only folders (#2723): the `email` rows, those made after the
+   * cutover, and of those the ones with no `channel-signin-link` record, which
+   * email sign-in now reads as off. Null when rows or records cannot be read,
+   * so a missing store never reads as zero.
+   */
+  async signInLinkGap(): Promise<{ cutover: string | null; emailRows: number; afterCutover: number; afterCutoverNoRecord: number } | null> {
+    const rows = this.addressStore()?.allChannelEmailRows?.();
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    if (!rows || !consent?.keepsRecords?.() || !consent.hasRecordAbout) return null;
+    const after = rows.filter((r) => !this.beforeCutover(r.createdAt));
+    let noRecord = 0;
+    for (const r of after) if (!(await consent.hasRecordAbout(r.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, r.id))) noRecord++;
+    return { cutover: this.cutoverAt, emailRows: rows.length, afterCutover: after.length, afterCutoverNoRecord: noRecord };
   }
 
   /**
