@@ -157,14 +157,14 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
   });
 
   test('one channel-migrate event holds a count only, never a name, address or row id', async () => {
-    rows = [row('row-secret-1', 'ann', FACTOR), row('row-secret-2', 'bo', FACTOR), row('row-secret-3', 'cy', NOTICE)];
+    rows = [row('row-secret-1', 'zelda', FACTOR), row('row-secret-2', 'quinn', FACTOR), row('row-secret-3', 'cy', NOTICE)];
     addedAs = { 'row-secret-3': NOTICE };
     await build();
     const events = migrations();
     expect(events).toHaveLength(1);
     expect((events[0].metadata as Record<string, unknown>).count).toBe(2);
     const text = JSON.stringify(events[0]);
-    for (const leak of ['ann', 'bo-secret', 'example.org', 'row-secret']) expect(text).not.toContain(leak);
+    for (const leak of ['zelda', 'quinn', 'example.org', 'row-secret']) expect(text).not.toContain(leak);
   });
 
   test('when a consent cannot be recorded no marker is written, so the next start tries again', async () => {

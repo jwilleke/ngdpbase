@@ -187,7 +187,7 @@ describe('an email second factor enrolled before #2720, after the #2721 backfill
     await am.initialize();
     // The row v5.52.0 wrote: enrolled as a second factor, with no sign-in consent record.
     await am.addCredential(subject('ann'), 'ann', { kind: 'email', subject: 'ann@example.org', secret: '', label: 'Email: approve sign-ins' });
-    const cm = new ChannelManager(engine as never);
+    const cm = new ChannelManager(engine);
     managers.ChannelManager = cm;
 
     expect(await am.needsSecondStep(FIRST)).toBe(false);

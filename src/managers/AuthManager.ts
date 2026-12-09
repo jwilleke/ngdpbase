@@ -112,6 +112,7 @@ import { sameUsername } from '../utils/username.js';
 import { isEmail } from '../types/guards.js';
 import { jobContextFromRequestWithReason } from '../context/JobContext.js';
 import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
+import { EMAIL_FACTOR_LABEL } from '../channels/types.js';
 import type { AuthenticationRecordSummary } from './AuditManager.js';
 import type NotificationManager from './NotificationManager.js';
 import type IdentityManager from './IdentityManager.js';
@@ -4863,7 +4864,7 @@ class AuthManager extends BaseManager {
     const entry = this.enrolTokens.get(token);
     this.enrolTokens.delete(token);
     if (!entry || Date.now() > entry.expiresAt || entry.username !== ctx.username) return false;
-    const id = await this.addCredential(ctx, entry.username, { kind: 'email', subject: entry.address, secret: '', label: 'Email: approve sign-ins' });
+    const id = await this.addCredential(ctx, entry.username, { kind: 'email', subject: entry.address, secret: '', label: EMAIL_FACTOR_LABEL });
     // #2702: a row with no sign-in consent would never approve a sign-in; the person asked for this one, so record it, or take the row back.
     const channels = this.engine.getManager<{ recordSignInConsent?(c: PermissionSubject, rowId: string): Promise<boolean> }>('ChannelManager');
     if (channels?.recordSignInConsent && !(await channels.recordSignInConsent(ctx, id))) {

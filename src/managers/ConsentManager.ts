@@ -41,6 +41,7 @@ import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import {
   CHANNEL_CONSENT_SCOPES,
+  CHANNEL_SIGNIN_LINK_CONSENT_SCOPE,
   CORE_CONSENT_SCOPE,
   RESERVED_CONSENT_SCOPES,
   SUBJECT_CONSENT_DOCUMENTS,
@@ -443,6 +444,39 @@ class ConsentManager extends BaseManager {
       }
     }
 
+    return this.appendAcceptances(ctx, ctx.username, account, scope, pending, how, bound ? subject : undefined);
+  }
+
+  /**
+   * Record, from the start-up backfill of #2721, the sign-in consent a person's
+   * own enrolment stood for: they enrolled an email address as a way to approve
+   * their sign-ins, in v5.52.0 or v5.52.1, before the enrolment recorded it.
+   * The one door where a boot job writes an acceptance for someone, so it is
+   * narrow: a boot job with no delegation, the sign-in links scope only, an
+   * active account, and only the row it is asked about. `accept` still refuses
+   * every job. Recorded first, then stored, like `accept`; nothing is written
+   * when the row already has an acceptance at the current wording.
+   */
+  async recordEnrolmentConsent(ctx: ActorContext, username: string, scope: ConsentScope, subject: string, how: string): Promise<ConsentRecord[]> {
+    if (!this.provider) throw new ConsentRefusedError('Consent records cannot be kept on this site right now');
+    if (!isJobContext(ctx) || ctx.origin !== 'boot' || ctx.viaToken || ctx.viaShare || ctx.viaProxy) {
+      throw new ConsentRefusedError('An enrolment consent is backfilled by the start-up job only: not a request, a schedule, a token, a share link or a proxy');
+    }
+    if (scope !== CHANNEL_SIGNIN_LINK_CONSENT_SCOPE) throw new ConsentRefusedError(`${scope} is not backfilled`);
+    const account = await this.accountOf(username);
+    if (!account || account.username !== username || account.isActive === false) {
+      throw new ConsentRefusedError(`No active account '${username}' to record an acceptance on`);
+    }
+    return this.appendAcceptances(ctx, username, account, scope, await this.pendingFor(username, scope, subject), how, subject);
+  }
+
+  /** Audit, then store, one acceptance per document `username` is to be recorded as having accepted; `ctx` is who records it. */
+  private async appendAcceptances(
+    ctx: ActorContext, username: string, account: { createdAt?: string }, scope: ConsentScope,
+    pending: ConsentDocument[], how: string, subject?: string
+  ): Promise<ConsentRecord[]> {
+    const provider = this.provider;
+    if (!provider) throw new ConsentRefusedError('Consent records cannot be kept on this site right now');
     const sink = this.engine.getManager<AuditEventSink>('AuditManager');
     const who = actorOf(ctx);
     const written: ConsentRecord[] = [];
@@ -455,7 +489,7 @@ class ConsentManager extends BaseManager {
         effective: doc.effective,
         acceptedAt: new Date().toISOString(),
         ...(account.createdAt ? { account: account.createdAt } : {}),
-        ...(bound ? { subject } : {}),
+        ...(subject ? { subject } : {}),
         context: { by: ctx.username, how, origin: isJobContext(ctx) ? ctx.origin : 'request', ...(ctx.ipAddress ? { ipAddress: ctx.ipAddress } : {}) }
       };
       // Record first, then store: on-failure refuse throws here and nothing is stored.
@@ -467,13 +501,13 @@ class ConsentManager extends BaseManager {
         severity: 'low',
         resource: doc.id,
         resourceType: 'consent-document',
-        metadata: { ...who.metadata, scope, version: doc.version, effective: doc.effective, how, ...(bound ? { subject } : {}) }
+        metadata: { ...who.metadata, scope, version: doc.version, effective: doc.effective, how, ...(subject ? { subject } : {}) }
       });
-      this.cache.delete(ctx.username);
-      await this.provider.append(ctx.username, record);
+      this.cache.delete(username);
+      await provider.append(username, record);
       written.push(record);
     }
-    if (written.length > 0) logger.info(`📜 [ConsentManager] ${ctx.username} accepted ${written.map((r) => `${r.document} v${r.version}`).join(', ')} (${how})`);
+    if (written.length > 0) logger.info(`📜 [ConsentManager] ${username} accepted ${written.map((r) => `${r.document} v${r.version}`).join(', ')} (${how})`);
     return written;
   }
 

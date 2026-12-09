@@ -33,11 +33,13 @@ import { CHANNEL_NOTICE_CONSENT_SCOPE, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, type C
 import { systemContext } from '../context/bootActions.js';
 import EmailChannel from '../channels/EmailChannel.js';
 import InAppChannel from '../channels/InAppChannel.js';
-import type { AddressRef, ChannelProvider, OutboundMessage, Purpose, SendResult } from '../channels/types.js';
+import { EMAIL_FACTOR_LABEL, type AddressRef, type ChannelProvider, type OutboundMessage, type Purpose, type SendResult } from '../channels/types.js';
 
 const STORAGE_KEY = 'ngdpbase.channels.storagedir';
 /** The marker's name in the folder of preference files, so never an account's. */
 const CUTOVER = 'cutover';
+/** The marker of the one-time backfill of #2721, beside the cutover's. */
+const ENROL_BACKFILL = 'enrol-backfill';
 const VERIFY_TTL_MS = 30 * 60_000;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -80,7 +82,7 @@ export interface ChannelSection {
 }
 
 /** A verified address row as AuthManager returns it. */
-interface AddressRow { id: string; username: string; kind: string; subject: string; createdAt?: string }
+interface AddressRow { id: string; username: string; kind: string; subject: string; createdAt?: string; label?: string }
 
 interface AddressStore {
   /** Write a verified address row; null when the address cannot be added (another account holds it). */
@@ -105,6 +107,7 @@ interface ConsentReader {
   standsAbout?(username: string, scope: ConsentScope, subject: string): Promise<boolean>;
   accept?(ctx: ActorContext, scope: ConsentScope, seen: ConsentSeen[], how: string, subject?: string): Promise<unknown[]>;
   withdrawOwn?(ctx: ActorContext, scope: ConsentScope, subject: string, how: string): Promise<unknown[]>;
+  recordEnrolmentConsent?(ctx: ActorContext, username: string, scope: ConsentScope, subject: string, how: string): Promise<unknown[]>;
 }
 
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
@@ -155,6 +158,7 @@ class ChannelManager extends BaseManager {
     ));
     this.register(new InAppChannel());
     await this.runCutover();
+    await this.backfillEnrolledFactors();
     logger.info(`📨 ChannelManager initialized (${this.list().map((c) => c.id).join(', ')})`);
   }
 
@@ -208,6 +212,69 @@ class ChannelManager extends BaseManager {
   /** The instant the feature first ran on this instance. */
   cutover(): string | null {
     return this.cutoverAt;
+  }
+
+  /**
+   * Once per instance (#2721): an `email` second factor enrolled in v5.52.0 or
+   * v5.52.1 has no `channel-signin-link` record, which `stateOf` reads as off,
+   * so a password alone signed in. Record the `second-factor-enrol` consent
+   * `recordSignInConsent` writes today for each row made at or after the
+   * cutover that the person enrolled as a second factor and that no record
+   * is about; rows added for notices stay off. `stateOf` is not changed: a
+   * missing record is still never consent. Marked by `enrol-backfill.json`,
+   * written only once every row is done, so a failed run is tried again at
+   * the next start. One `channel-migrate` event holds the count, never a name.
+   */
+  private async backfillEnrolledFactors(): Promise<void> {
+    const file = this.storageDir ? path.join(this.storageDir, `${ENROL_BACKFILL}.json`) : null;
+    if (!file || !this.cutoverAt) return;
+    try {
+      await fs.promises.access(file);
+      return;
+    } catch {
+      // No marker yet: the first start since the fix.
+    }
+    const rows = this.addressStore()?.allChannelEmailRows?.();
+    const consent = this.engine.getManager<ConsentReader>('ConsentManager');
+    const docs = (await consent?.documents?.(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE)) ?? [];
+    if (!rows || !consent?.keepsRecords?.() || !consent.hasRecordAbout || !consent.recordEnrolmentConsent || docs.length === 0) {
+      logger.warn('[ChannelManager] cannot read the address rows or record consent yet: the email second factors are checked at the next start');
+      return;
+    }
+    const ctx = systemContext(this.engine, 'record the sign-in consent of email second factors enrolled before #2720 (#2721)');
+    let count = 0;
+    let failed = 0;
+    for (const row of rows) {
+      if (this.beforeCutover(row.createdAt)) continue;
+      try {
+        if (await consent.hasRecordAbout(row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id)) continue;
+        if (!(await this.enrolledAsFactor(ctx, row))) continue;
+        if ((await consent.recordEnrolmentConsent(ctx, row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id, 'second-factor-enrol')).length > 0) count++;
+      } catch (err) {
+        failed++;
+        logger.warn(`[ChannelManager] could not record the sign-in consent of an email second factor: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (failed > 0) {
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'failure', { count, failed, what: 'second-factor-backfill' });
+      return;
+    }
+    const at = new Date().toISOString();
+    try {
+      await this.writeOwnerOnly(file, { at, count });
+    } catch (err) {
+      logger.warn(`[ChannelManager] could not write the backfill marker; it runs again at the next start: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    logger.info(`[ChannelManager] ${count} email second factor(s) recorded as sign-in links (#2721)`);
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, at, what: 'second-factor-backfill' });
+  }
+
+  /** Whether the person enrolled this row as a second factor: its label, or, once renamed, the label its `credential-add` entry holds. */
+  private async enrolledAsFactor(ctx: ActorContext, row: AddressRow): Promise<boolean> {
+    if (row.label === EMAIL_FACTOR_LABEL) return true;
+    const audit = this.engine.getManager<{ credentialAddLabel?(c: ActorContext, username: string, id: string): Promise<string | null> }>('AuditManager');
+    return (await audit?.credentialAddLabel?.(ctx, row.username, row.id)) === EMAIL_FACTOR_LABEL;
   }
 
   private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
@@ -381,17 +448,25 @@ class ChannelManager extends BaseManager {
    * Counts only, for checking #2720 on a live instance without reading the
    * owner-only folders (#2723): the `email` rows, those made after the
    * cutover, and of those the ones with no `channel-signin-link` record, which
-   * email sign-in now reads as off. Null when rows or records cannot be read,
-   * so a missing store never reads as zero.
+   * email sign-in now reads as off, and of those the ones added by the
+   * second-factor enrolment, which the #2721 backfill records and which read 0
+   * after it (a row added for notices has no record until it is turned on).
+   * Null when rows or records cannot be read, so a missing store never reads as zero.
    */
-  async signInLinkGap(): Promise<{ cutover: string | null; emailRows: number; afterCutover: number; afterCutoverNoRecord: number } | null> {
+  async signInLinkGap(): Promise<{ cutover: string | null; emailRows: number; afterCutover: number; afterCutoverNoRecord: number; afterCutoverFactorNoRecord: number } | null> {
     const rows = this.addressStore()?.allChannelEmailRows?.();
     const consent = this.engine.getManager<ConsentReader>('ConsentManager');
     if (!rows || !consent?.keepsRecords?.() || !consent.hasRecordAbout) return null;
     const after = rows.filter((r) => !this.beforeCutover(r.createdAt));
+    const ctx = systemContext(this.engine, 'count email second factors with no sign-in link record (#2721)');
     let noRecord = 0;
-    for (const r of after) if (!(await consent.hasRecordAbout(r.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, r.id))) noRecord++;
-    return { cutover: this.cutoverAt, emailRows: rows.length, afterCutover: after.length, afterCutoverNoRecord: noRecord };
+    let factorNoRecord = 0;
+    for (const r of after) {
+      if (await consent.hasRecordAbout(r.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, r.id)) continue;
+      noRecord++;
+      if (await this.enrolledAsFactor(ctx, r)) factorNoRecord++;
+    }
+    return { cutover: this.cutoverAt, emailRows: rows.length, afterCutover: after.length, afterCutoverNoRecord: noRecord, afterCutoverFactorNoRecord: factorNoRecord };
   }
 
   /**
@@ -668,8 +743,8 @@ class ChannelManager extends BaseManager {
 
   private preferencePath(username: string): string | null {
     if (!this.storageDir || !username || !/^[A-Za-z0-9._@-]+$/.test(username) || username.startsWith('.')) return null;
-    // `cutover.json` is the instance's marker; on a case-insensitive disk any spelling of it is.
-    if (username.toLowerCase() === CUTOVER) return null;
+    // `cutover.json` and `enrol-backfill.json` are the instance's markers; on a case-insensitive disk any spelling of it is.
+    if (username.toLowerCase() === CUTOVER || username.toLowerCase() === ENROL_BACKFILL) return null;
     return path.join(this.storageDir, `${username}.json`);
   }
 
