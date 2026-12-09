@@ -19793,6 +19793,11 @@ ${panes}
       this.adminFilterChainStats(req, res)
     );
 
+    // #2723: counts of email rows with no sign-in link record, for checking #2720 without reading the owner-only data
+    app.get('/api/admin/channels/signin-link-gap', (req: Request, res: Response) =>
+      void this.adminChannelSignInLinkGap(req, res)
+    );
+
     // Cache management routes
     app.get('/api/admin/cache/stats', (req: Request, res: Response) =>
       this.adminCacheStats(req, res)
@@ -20188,6 +20193,25 @@ ${panes}
     } catch (err: unknown) {
       logger.error('Error getting cache stats:', err);
       return res.status(500).json({ error: 'Failed to get cache statistics' });
+    }
+  }
+
+  /**
+   * Admin-only counts of `email` rows made after the channels cutover with no
+   * `channel-signin-link` record (#2723). Counts only: no name, address or row id.
+   */
+  async adminChannelSignInLinkGap(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!wikiContext.userContext || !(await this.hasAdminViewAccess(wikiContext))) {
+        return res.status(403).json({ error: 'Access denied' });
+      }
+      const gap = await this.engine.getManager<ChannelManager>('ChannelManager')?.signInLinkGap();
+      if (!gap) return res.status(503).json({ error: 'The address rows or consent records cannot be read now. Check that ChannelManager and ConsentManager started, then retry.' });
+      return res.json(gap);
+    } catch (err: unknown) {
+      logger.error('Error counting email rows without a sign-in link record:', err);
+      return res.status(500).json({ error: 'Failed to count the rows. See the server log, then retry.' });
     }
   }
 
