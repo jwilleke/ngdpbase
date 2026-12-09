@@ -119,11 +119,17 @@ export class MagicLinkAuthProvider implements AuthProvider {
       if (!userManager) return;
 
       // #2073: an address may be shared; the accounts on it that may sign in.
-      const holders = await userManager.getUsersByEmail(email);
+      // #2703: an account whose sign-in links are off for this address is not sent one, nor offered on a shared address.
+      const channels = this.engine.getManager<{ mayLinkTo(u: string, a: string): Promise<boolean> }>('ChannelManager');
+      const registered = await userManager.getUsersByEmail(email);
+      const holders: typeof registered = [];
+      for (const h of registered) {
+        if (!channels || (await channels.mayLinkTo(h.username, email))) holders.push(h);
+      }
       const active = holders.filter((u) => u.isActive !== false);
       const choices = active.length > 1 ? active.map((u) => u.username) : undefined;
       const user = choices ? undefined : holders.length === 1 ? holders[0] : active[0];
-      if (!user && !choices && (holders.length > 0 || !this.isAutoProvisionEnabled())) {
+      if (!user && !choices && (registered.length > 0 || !this.isAutoProvisionEnabled())) {
         // Silent — do not reveal whether email is registered
         logger.debug(`[MagicLinkAuthProvider] No user for an address at ${emailDomain(email)} (silent)`);
         return;
