@@ -1246,16 +1246,22 @@ class MarkupParser extends BaseManager {
     return identities.usernameOf(systemContext(this.engine, 'resolve [vault/Title] links: the page author username (#2097)'), author);
   }
 
-  /** The viewer's effective `subject:aal` and step-up freshness, read the way the PolicyDecisionPoint reads them (#2682). */
+  /**
+   * The viewer's effective `subject:aal` and step-up freshness, read the way the PolicyDecisionPoint reads them (#2682).
+   * A `roles`, `stepUpRoles` or `signIn.factors` that is not an array counts as empty (and so not fresh), never a throw.
+   */
   private signInFacts(userCtx: Record<string, unknown> | undefined): { aal: number | null; stepUpFresh: boolean | null } {
     if (!userCtx) return { aal: null, stepUpFresh: null };
     const facts = { ...aalFactsOf(userCtx), isAuthenticated: userCtx['isAuthenticated'] === true || userCtx['authenticated'] === true };
-    const roles = (userCtx['stepUpRoles'] ?? userCtx['roles'] ?? []) as string[];
+    const told = userCtx['stepUpRoles'] ?? userCtx['roles'];
+    const roles = Array.isArray(told) ? (told as string[]) : [];
+    const rawSignIn = userCtx['signIn'];
+    const signIn = rawSignIn && typeof rawSignIn === 'object' && !Array.isArray((rawSignIn as { factors?: unknown }).factors) ? { ...rawSignIn, factors: [] } : rawSignIn;
     const auth = this.engine?.getManager<{ signInFresh?(signIn: unknown, roles: readonly string[], delegated: boolean, now?: number, cap?: number): boolean }>('AuthManager');
     const cap = typeof userCtx['aalCap'] === 'number' ? userCtx['aalCap'] : undefined;
     return {
       aal: effectiveAal(facts) ?? null,
-      stepUpFresh: auth?.signInFresh ? auth.signInFresh(userCtx['signIn'], roles, Boolean(userCtx['viaToken'] || userCtx['viaShare']), undefined, cap) : null
+      stepUpFresh: auth?.signInFresh ? auth.signInFresh(signIn, roles, Boolean(userCtx['viaToken'] || userCtx['viaShare']), undefined, cap) : null
     };
   }
 
@@ -1286,7 +1292,17 @@ class MarkupParser extends BaseManager {
     // #2682: what a policy condition reads about the sign-in, which `roles` does not carry:
     // `subject:aal` (the level the PDP reads) and whether the sign-in is fresh enough for a
     // `step-up: true` permission. Computed per render; never part of a shared entry across levels.
-    const signIn = this.signInFacts(userCtx);
+    // When the sign-in cannot be read the key is unique to this call: a render that cannot say which
+    // level it was made for must not be stored where another viewer can find it.
+    let signIn: { aal: number | null; stepUpFresh: boolean | null };
+    let volatile: string | undefined;
+    try {
+      signIn = this.signInFacts(userCtx);
+    } catch (error) {
+      logger.warn('Parse cache key: could not read the sign-in facts, using a one-off key (#2682):', getErrorMessage(error));
+      signIn = { aal: null, stepUpFresh: null };
+      volatile = crypto.randomUUID();
+    }
 
     const contextHash = crypto.createHash('md5')
       .update(JSON.stringify({
@@ -1294,6 +1310,7 @@ class MarkupParser extends BaseManager {
         userName,
         aal: signIn.aal,
         stepUpFresh: signIn.stepUpFresh,
+        volatile,
         // #1751: what the viewer may see is decided by their roles, which change
         // without the username changing (a role revoked, a weaker sign-in).
         roles: Array.isArray(userCtx?.['roles']) ? [...(userCtx['roles'] as string[])].sort() : [],
