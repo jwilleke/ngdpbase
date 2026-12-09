@@ -5,9 +5,11 @@
  * - The declarations: `tsc --declaration --emitDeclarationOnly` from the
  *   explicit entry (`index.ts`) and the test kit (`testing.ts`), so the
  *   published surface is what those files name and what their types reach.
- * - The test kit's JavaScript: a second `tsc` run over `testing.ts`, then
- *   every emitted `.js` the kit does not import at run time is removed (tsc
- *   emits a file for every type it reaches; only the ones the kit runs ship).
+ * - The test kit's JavaScript: a second `tsc` run over `testing.ts` and the
+ *   two backup workers, then every emitted `.js` the kit and the workers do
+ *   not import at run time is removed (tsc emits a file for every type it
+ *   reaches; only the ones that run ship). The workers are named by URL, not
+ *   imported, so they are listed as roots (#2725).
  * - Core's ambient module declarations (`src/types/*.d.ts`), which tsc never
  *   emits, are copied beside the output, and both entries reference the
  *   copies.
@@ -65,10 +67,13 @@ function walk(dir: string, suffix: string): string[] {
   return out;
 }
 
-/** The JS files `start` loads at run time, following relative imports. */
-function reachableJs(start: string): Set<string> {
-  const seen = new Set([start]);
-  const queue = [start];
+/** Files a manager starts by URL (`new Worker(new URL(...))`), which no import reaches, so they are roots too (#2725). */
+const WORKER_ROOTS = ['src/providers/sqliteBackupWorker.js', 'src/utils/backupVerifyWorker.js'];
+
+/** The JS files `starts` load at run time, following relative imports. */
+function reachableJs(...starts: string[]): Set<string> {
+  const seen = new Set(starts);
+  const queue = [...starts];
   while (queue.length) {
     const file = queue.shift() as string;
     for (const s of specifiersIn(fs.readFileSync(file, 'utf8'))) {
@@ -210,6 +215,17 @@ function typecheckConsumer(): void {
   }
 }
 
+/** A backup of an add-on's database, taken from the built package alone (#2725). */
+function checkBackupRuns(): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdpbase-types-backup-'));
+  try {
+    execFileSync(process.execPath, [path.join(REPO, 'scripts', 'types-package-backup-check.mjs'), LIB, dir], { stdio: 'inherit', cwd: REPO });
+  } finally {
+    // Only the directory this check made.
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function main(): void {
   const core = readJson<{ version: string; dependencies?: Ranges; devDependencies?: Ranges; optionalDependencies?: Ranges }>(path.join(REPO, 'package.json'));
   const ranges: Ranges = { ...core.devDependencies, ...core.dependencies };
@@ -221,7 +237,7 @@ function main(): void {
   tsc('tsconfig.testing.json');
 
   if (fs.existsSync(path.join(ENTRY_DIR, 'index.js'))) throw new Error('the main entry emitted JavaScript; it must be types only');
-  const runtime = reachableJs(path.join(ENTRY_DIR, 'testing.js'));
+  const runtime = reachableJs(path.join(ENTRY_DIR, 'testing.js'), ...WORKER_ROOTS.map((f) => path.join(LIB, f)));
   let pruned = 0;
   for (const file of walk(LIB, '.js')) {
     if (!runtime.has(file)) { fs.rmSync(file); pruned++; }
@@ -241,6 +257,8 @@ function main(): void {
   execFileSync(process.execPath, ['-e', `import(${JSON.stringify(path.join(ENTRY_DIR, 'testing.js'))}).then((m) => { for (const k of ['buildAddonHost', 'openAddonTestDatabase', 'toCsv', 'formatters']) if (!m[k]) throw new Error('missing ' + k); })`], { stdio: 'inherit', cwd: REPO });
   console.log('Check: an add-on typechecks against the built package alone');
   typecheckConsumer();
+  console.log('Check: a backup of an add-on database runs from the built package');
+  checkBackupRuns();
 
   console.log(`${String(template.name)}@${core.version}: ${declarations.length} declaration files, ${runtime.size} test-kit modules (${pruned} type-only modules' JavaScript removed), ${Object.keys(manifest.dependencies).length} dependencies`);
 }
