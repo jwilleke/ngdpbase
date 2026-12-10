@@ -130,7 +130,7 @@ On this setup every operator in `SHARED_GROUP` can read and write the sites' dat
 
 `ngdpbase.security.shared-group` in the instance's `app-custom-config.json`, off by default ([#2747](https://github.com/jwilleke/ngdpbase/issues/2747)). It decides the modes of the files that hold secrets: the user and credentials stores, backups, restore records, channel and consent records, and shared-folder keys.
 
-- __Off:__ those files are `0600` in `0700` folders, owner only. At start a secret file with group or other access is cut back to `0600`, and a secret folder to `0700`.
+- __Off:__ those files are `0600` in `0700` folders, owner only. At start a secret file with group or other access is cut back to `0600`.
 - __On:__ those files are `0660` in `2770` folders (setgid, so a new file takes the folder's group). At start a secret file loses access for others only; its group access is kept. A file already on disk changes to `0660` when it is next written.
 - __Either way:__ the server refuses to start if a secret file is owned by another account, and the instance `.env` stays `0640`.
 
