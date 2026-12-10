@@ -5,8 +5,8 @@
  * - Append only: an acceptance adds a line and nothing is rewritten, so the
  *   file is the history of what the person accepted. The only other change
  *   is removing the whole file, when the account is deleted.
- * - Owner-only (`0600` in a `0700` folder, #1560): a record names a person,
- *   what they agreed to and from where.
+ * - Default mode: the folder and files take the site's umask, like the rest
+ *   of FAST_STORAGE; who can read them is the install's choice (#2744).
  * - Each line is written and flushed to the device before the call returns,
  *   so an acceptance the person was told about is on disk.
  *
@@ -15,17 +15,15 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureSecretDir, secureExistingSecretFile, SECRET_FILE_MODE } from '../utils/secretFileMode.js';
 import logger from '../utils/logger.js';
 import type { ConsentRecord } from '../types/Consent.js';
 
 class FileConsentProvider {
   constructor(private readonly dir: string) {}
 
-  /** Create the folder owner-only; tighten one that is wider. */
+  /** Create the folder if it is missing. */
   initialize(): void {
-    const warning = ensureSecretDir(this.dir);
-    if (warning) logger.warn(`[FileConsentProvider] ${warning}`);
+    fs.mkdirSync(this.dir, { recursive: true });
   }
 
   /** The folder the records live in: what a backup copies. */
@@ -44,8 +42,6 @@ class FileConsentProvider {
     const file = this.fileFor(username);
     let text: string;
     try {
-      const tightened = secureExistingSecretFile(file);
-      if (tightened) logger.warn(tightened);
       text = await fs.promises.readFile(file, 'utf8');
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
@@ -65,7 +61,7 @@ class FileConsentProvider {
 
   /** Add one record to `username`'s file, flushed to the device before returning. */
   async append(username: string, record: ConsentRecord): Promise<void> {
-    const handle = await fs.promises.open(this.fileFor(username), 'a', SECRET_FILE_MODE);
+    const handle = await fs.promises.open(this.fileFor(username), 'a');
     try {
       await handle.write(`${JSON.stringify(record)}\n`);
       await handle.sync();

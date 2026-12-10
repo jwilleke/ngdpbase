@@ -186,7 +186,7 @@ Storage and service providers in `src/providers/`. Each provider implements a `B
 | ElasticsearchSearchProvider | 📘 [doc](providers/ElasticsearchSearchProvider.md) + [guide](providers/ElasticsearchSearchProvider-Complete-Guide.md) | Elasticsearch backend for SearchManager — full-text and (optionally) vector search over pages |
 | FileAuditProvider | ✅ [doc](providers/FileAuditProvider.md) | Appends audit events to JSONL files on local disk — the default backend |
 | FileBackupProvider | ✅ [doc](providers/FileBackupProvider.md) | Default backup storage provider — local filesystem against ngdpbase.backup.directory (#170) |
-| FileConsentProvider | ✅ [doc](providers/FileConsentProvider.md) | Consent records — one append-only, owner-only JSONL file per account under the consent folder (#1603) |
+| FileConsentProvider | ✅ [doc](providers/FileConsentProvider.md) | Consent records — one append-only JSONL file per account under the consent folder (#1603) |
 | FileCredentialsProvider | ✅ [doc](providers/FileCredentialsProvider.md) | The credentials store as one signed JSON file beside the user store, written owner-only (#1524) |
 | FileJobStateProvider | ✅ [doc](providers/FileJobStateProvider.md) | Scheduled-job state, run history, checkpoints and slot locks as files in FAST_STORAGE; atomic fsynced writes, exclusive-create locks, refuses NFS/SMB (#1714) |
 | FileLoggingProvider | ✅ [doc](providers/FileLoggingProvider.md) | Default logging provider — winston console + rotating-file transports (#169) |

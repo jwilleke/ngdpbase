@@ -10,7 +10,7 @@
  *   an address a person typed; `send` takes a row id, so nothing but the
  *   verification message reaches an address that has no row.
  * - __The preference file.__ Which address the person prefers for sign-in
- *   links, in `ngdpbase.channels.storagedir`, owner-only, bound to the
+ *   links, in `ngdpbase.channels.storagedir`, bound to the
  *   account's creation time.
  *
  * Pending verifications and throttle counters are in memory, as the email
@@ -195,7 +195,7 @@ class ChannelManager extends BaseManager {
       return;
     }
     try {
-      await this.writeOwnerOnly(file, { at });
+      await this.writeFileAtomic(file, { at });
     } catch (err) {
       logger.warn(`[ChannelManager] could not write the cutover marker; it is this start until it can be: ${err instanceof Error ? err.message : String(err)}`);
       return;
@@ -210,11 +210,10 @@ class ChannelManager extends BaseManager {
     return this.cutoverAt;
   }
 
-  private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await fs.promises.chmod(path.dirname(file), 0o700);
+  private async writeFileAtomic(file: string, body: unknown): Promise<void> {
+    await fs.promises.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
+    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`);
     await fs.promises.rename(tmp, file);
   }
 
@@ -379,7 +378,7 @@ class ChannelManager extends BaseManager {
 
   /**
    * Counts only, for checking #2720 on a live instance without reading the
-   * owner-only folders (#2723): the `email` rows, those made after the
+   * channels and consent folders (#2723): the `email` rows, those made after the
    * cutover, and of those the ones with no `channel-signin-link` record, which
    * email sign-in now reads as off. Null when rows or records cannot be read,
    * so a missing store never reads as zero.
@@ -649,7 +648,7 @@ class ChannelManager extends BaseManager {
     if (!file) throw new Error('This preference cannot be saved on this site.');
     const body: PreferenceFile = { account: await this.accountCreated(username), signInChannel: addressId, updatedAt: new Date().toISOString() };
     await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { address: addressId });
-    await this.writeOwnerOnly(file, body);
+    await this.writeFileAtomic(file, body);
     logger.info(`[ChannelManager] ${username} set their sign-in channel`);
   }
 

@@ -51,7 +51,7 @@ ConsentManager's own checks apply to both directions: only the person, signed in
 
 Nobody who signs in by email today loses that when this ships (R20, D4; Open question 2).
 
-- __The cutover.__ At the first start, `channels/cutover.json` (owner-only) records the instant, and a `channel-migrate` audit event records it with the count of address rows. Later starts read it and write nothing. A restore without the `channels` part has no marker and runs again. With no folder to keep it in, the cutover is the current start, so no existing address stops counting.
+- __The cutover.__ At the first start, `channels/cutover.json` records the instant, and a `channel-migrate` audit event records it with the count of address rows. Later starts read it and write nothing. A restore without the `channels` part has no marker and runs again. With no folder to keep it in, the cutover is the current start, so no existing address stops counting.
 - __Enrolled rows.__ An `email` row written before the cutover reads `on-carried-over` for sign-in links, with its enrolment date, while the person has no record about it in `channel-signin-link` (`ConsentManager.hasRecordAbout`). It never expires. Once they confirm it or turn it off, the record decides, so one turned off stays off. Notices are never carried over.
 - __A new wording.__ Raising the sign-in wording page's `version:` does not turn off a row the person had on: one accepted at an earlier version and not withdrawn (`ConsentManager.standsAbout`) reads `on-carried-over`, keeps counting as a way in and is offered a Confirm of the new wording, until they confirm it or turn it off. Otherwise a new version would silently take away a person's only email way in. Notices are asked again: they read `off` until accepted at the new version.
 - __The account email.__ For an account that can sign in by email link now (`AuthManager.accountEmailLink`: the `magic-link` provider registered, the account allowed it, an email set), the account's own email reads `on-carried-over` for sign-in links while no row holds it.
@@ -59,7 +59,7 @@ Nobody who signs in by email today loses that when this ships (R20, D4; Open que
 
 ## Counting rows with no sign-in link record
 
-`channels/` and `consent/` are owner-only, so a person who runs the site cannot read them to check #2720 after a release. `signInLinkGap()` answers from inside the app, counts only (#2723): `emailRows`, `afterCutover` (rows made after the cutover) and `afterCutoverNoRecord` (of those, rows with no `channel-signin-link` record, which email sign-in reads as off), plus `cutover`. It holds no name, address or row id, and is null when the rows or consent records cannot be read, so a missing store never reads as zero.
+`channels/` and `consent/` can be unreadable to a person who runs the site, on a site whose folders were made owner-only before #2744, so they cannot read them to check #2720 after a release. `signInLinkGap()` answers from inside the app, counts only (#2723): `emailRows`, `afterCutover` (rows made after the cutover) and `afterCutoverNoRecord` (of those, rows with no `channel-signin-link` record, which email sign-in reads as off), plus `cutover`. It holds no name, address or row id, and is null when the rows or consent records cannot be read, so a missing store never reads as zero.
 
 An admin signed in with `admin-read` or `admin-system` opens `/api/admin/channels/signin-link-gap` on the instance (for example `https://<site>/api/admin/channels/signin-link-gap`). Anyone else gets 403; no mode or permission changes.
 
@@ -96,7 +96,7 @@ Sign-in links and the preference ask for step-up because they change where a sig
 
 ## The preference file
 
-`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused. An account named `cutover`, in any case, has no preference file, because that name is the cutover marker's.
+`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file takes the site's umask like the rest of FAST_STORAGE, is written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused. An account named `cutover`, in any case, has no preference file, because that name is the cutover marker's.
 
 ## Deleting an account
 

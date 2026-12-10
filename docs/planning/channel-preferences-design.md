@@ -54,7 +54,7 @@ flowchart LR
     IN["Inbound text webhook: signature checked"]
   end
 
-  subgraph HOST["Owner-only files on the host"]
+  subgraph HOST["Files on the host"]
     CR[("credentials store: address rows, signed with NGDPBASE_CREDENTIALS_KEY")]
     CO[("consent records, one file per account")]
     PF[("channel preference file, one per account")]
@@ -189,7 +189,7 @@ The wording pages say what will be sent, to which kind of address, how often at 
 
 ### The preference file (D2)
 
-The one fact that is neither an address nor a consent is which sign-in channel the person prefers. `ChannelManager` keeps it in `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`), owner-only, the same shape and care as a consent file:
+The one fact that is neither an address nor a consent is which sign-in channel the person prefers. `ChannelManager` keeps it in `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`), with the same permissions as the rest of FAST_STORAGE (the process umask), the same shape as a consent file:
 
 ```json
 {

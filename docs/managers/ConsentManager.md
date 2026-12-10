@@ -10,7 +10,7 @@ code: src/managers/ConsentManager.ts
 
 ConsentManager owns two facts ([#1603](https://github.com/jwilleke/ngdpbase/issues/1603)):
 
-- __The records:__ what each user accepted. One append-only file per account under `ngdpbase.consent.storagedir` (default `${FAST_STORAGE}/consent`), owner-only, through [FileConsentProvider](../providers/FileConsentProvider.md).
+- __The records:__ what each user accepted. One append-only file per account under `ngdpbase.consent.storagedir` (default `${FAST_STORAGE}/consent`), through [FileConsentProvider](../providers/FileConsentProvider.md).
 - __The prompts:__ which documents a user still has to accept, and asking them.
 
 It asks for everything else. The documents are pages. The account is `UserManager`'s. The permission is the PDP's. Per-use consents stay with their owners: apps approved through `/oidc` are `OidcManager`'s, share links `ShareManager`'s. "Your consents" on `/profile` reads those from their owners and lists them beside ConsentManager's own.

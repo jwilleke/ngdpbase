@@ -588,13 +588,13 @@
   "ngdpbase.audit.chain-witness.destination": "",
   "ngdpbase.audit.chain-witness.interval-minutes": 60,
   "ngdpbase.audit.retentiondays": 90,
-  "_comment_consent": "#1603 — consent to the site's terms. ConsentManager asks each person to accept the documents named here, by page slug, when they sign up and at their first interactive sign-in after a document's version changes. Each is a page in the system category (admin-edit only) whose front matter carries version: (what people accept; change it, with Admin → Edit raw, to ask everyone again; an ordinary edit does not) and effective: (a date). Core ships terms-of-service and privacy-policy, version 1, as templates for the operator to review. A document whose page is missing, or has no version, is not asked for, and ConsentManager shows as needing attention on the admin dashboard. Add-ons register their own documents with ConsentManager. storagedir: one append-only file per account, owner-only, backed up with the site.",
+  "_comment_consent": "#1603 — consent to the site's terms. ConsentManager asks each person to accept the documents named here, by page slug, when they sign up and at their first interactive sign-in after a document's version changes. Each is a page in the system category (admin-edit only) whose front matter carries version: (what people accept; change it, with Admin → Edit raw, to ask everyone again; an ordinary edit does not) and effective: (a date). Core ships terms-of-service and privacy-policy, version 1, as templates for the operator to review. A document whose page is missing, or has no version, is not asked for, and ConsentManager shows as needing attention on the admin dashboard. Add-ons register their own documents with ConsentManager. storagedir: one append-only file per account, with the same permissions as the rest of FAST_STORAGE, backed up with the site.",
   "ngdpbase.consent.documents": [
     "terms-of-service",
     "privacy-policy"
   ],
   "ngdpbase.consent.storagedir": "${FAST_STORAGE}/consent",
-  "_comment_channels": "#2629 — where messages to a person go (ChannelManager). storagedir holds each account's preferred sign-in address, owner-only, and cutover.json, the instant the feature first ran (addresses enrolled before it are carried over for sign-in links). throttle: verification messages per person and channel per minute and per hour, and per destination address (across all accounts) per day; in memory.",
+  "_comment_channels": "#2629 — where messages to a person go (ChannelManager). storagedir holds each account's preferred sign-in address, with the same permissions as the rest of FAST_STORAGE, and cutover.json, the instant the feature first ran (addresses enrolled before it are carried over for sign-in links). throttle: verification messages per person and channel per minute and per hour, and per destination address (across all accounts) per day; in memory.",
   "ngdpbase.channels.storagedir": "${FAST_STORAGE}/channels",
   "ngdpbase.channels.email.enabled": true,
   "ngdpbase.channels.throttle.verify-per-minute": 1,

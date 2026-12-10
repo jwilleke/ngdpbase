@@ -4,7 +4,7 @@
  * It owns two things and asks for everything else:
  *
  * - __The records.__ One append-only file per account
- *   (`ngdpbase.consent.storagedir`, `FileConsentProvider`), owner-only: which
+ *   (`ngdpbase.consent.storagedir`, `FileConsentProvider`): which
  *   document, which version, its effective date, when, and who and how.
  * - __The prompts.__ Which documents a person still has to accept: core's
  *   (`ngdpbase.consent.documents`, asked at sign-up and at an interactive
