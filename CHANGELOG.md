@@ -13,6 +13,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.54.0] - 2026-12-10
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#2747 (#2749)__: a `ngdpbase.security.shared-group` setting, off by default. On, secret files are written `0660` in `2770` folders and start-up stops cutting group access, so operators who share the server's service-account group can read, list and clean its private files. Off keeps every mode as before. With it on, group members can replace sign-in data, so the risk is written in the setting's comment and in `docs/security-posture.md`.
+
+### Fixed
+
+- __#2721 (#2735)__: a start-up backfill records the `second-factor-enrol` consent for email second factors enrolled in v5.52.0 or v5.52.1, so those accounts need their second step again instead of signing in with a password alone.
+- __#2259 (#2740)__: an add-on's host context can no longer write pages as the system job or as another user. Every context the host mints for an add-on carries the add-on's slug, and the page door refuses such a context everything but the add-on's own pages.
+- __#2746 (#2748)__: an install reset writes its copies of user files to the backup folder, one per file, and start-up removes the five named leftover `users.json` copies that sat beside the live file.
+- __#2751 (#2752)__: an existing `data/channels` folder follows the shared-group setting at start, so the group can read it after a restart without waiting for the next save.
+
+### Security
+
+- __#2742__: `css-what` 8.0.0 to 8.1.0 (`parse()` no longer overflows the stack on deeply nested selectors).
+
+### Changed
+
+- __#2743, #2750__: the agent kit synced to v1.15.0.
+
 ## [5.53.0] - 2026-12-10
 
 ### Planned
