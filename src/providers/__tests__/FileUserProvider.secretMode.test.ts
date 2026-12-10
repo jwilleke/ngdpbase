@@ -48,46 +48,6 @@ describe('FileUserProvider keeps the user store owner-only (#1560)', () => {
   });
 });
 
-describe('a data folder shared with its group opens the user store folder to it (#2746)', () => {
-  beforeEach(async () => { dir = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'ngdpbase-2746-u-')), 'users'); });
-  afterEach(async () => {
-    // Only the per-test temp directory — never a live data tree.
-    await fs.rm(path.dirname(dir), { recursive: true, force: true });
-  });
-  const fullMode = async (p: string): Promise<number> => (await fs.stat(p)).mode & 0o7777;
-  const closedStore = async (): Promise<void> => {
-    await fs.mkdir(dir, { recursive: true });
-    await fs.chmod(dir, 0o700);
-    for (const file of ['users.json', 'credentials.json']) {
-      await fs.writeFile(path.join(dir, file), '{}');
-      await fs.chmod(path.join(dir, file), 0o600);
-    }
-  };
-
-  test('at start, users gets the data folder\'s group mode: group rwx, setgid', async () => {
-    await fs.chmod(path.dirname(dir), 0o2770);
-    await closedStore();
-    await new FileUserProvider(engine()).initialize();
-    expect(await fullMode(dir)).toBe(0o2770);
-  });
-
-  test('users.json and credentials.json are never group-writable', async () => {
-    await fs.chmod(path.dirname(dir), 0o2770);
-    await closedStore();
-    await fs.chmod(path.join(dir, 'users.json'), 0o660);
-    await new FileUserProvider(engine()).initialize();
-    for (const file of ['users.json', 'credentials.json']) expect(await mode(path.join(dir, file)) & 0o022).toBe(0);
-  });
-
-  test('a single-account data folder keeps users owner-only', async () => {
-    await fs.chmod(path.dirname(dir), 0o700);
-    await closedStore();
-    await fs.chmod(dir, 0o2770);
-    await new FileUserProvider(engine()).initialize();
-    expect(await mode(dir)).toBe(0o700);
-  });
-});
-
 describe('the five leftover copies in the user store folder are removed by name (#2746)', () => {
   const leftovers = [
     'users.json.backup-1775468157626',

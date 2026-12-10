@@ -30,7 +30,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { GROUP_READ_FILE_MODE, groupSharedDirMode, SECRET_DIR_MODE, SECRET_FILE_MODE } from './secretFileMode.js';
+import { secretDirMode, secretFileMode, shareWithGroup } from './secretFileMode.js';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -206,31 +206,6 @@ export function readSignInDone(folder: string): Set<string> | null {
   }
 }
 
-/** The record's mode: group-read in a data folder shared with its group, owner-only otherwise (#2746). */
-function signInDoneMode(folder: string): number {
-  return groupSharedDirMode(folder) === null ? SECRET_FILE_MODE : GROUP_READ_FILE_MODE;
-}
-
-/**
- * At start, open an existing record to group read when `folder` is shared with
- * its group (#2746), so an operator can read it without sudo. Returns a line to
- * log when it changed the mode. Throws when it cannot, and the caller logs it.
- */
-export function shareSignInDoneWithGroup(folder: string): string | null {
-  if (groupSharedDirMode(folder) === null) return null;
-  const file = path.join(folder, SIGN_IN_DONE_FILE);
-  let before: number;
-  try {
-    before = fs.statSync(file).mode & 0o777;
-  } catch (err) {
-    if ((err as { code?: unknown }).code === 'ENOENT') return null;
-    throw err;
-  }
-  if (before === GROUP_READ_FILE_MODE) return null;
-  fs.chmodSync(file, GROUP_READ_FILE_MODE);
-  return `🔐 Set ${file} from ${before.toString(8)} to ${GROUP_READ_FILE_MODE.toString(8)}: its data folder is shared with the group (#2746)`;
-}
-
 /**
  * Write the record of who is done (#2466): the whole file to a new one beside
  * it, then renamed over the old, so a crash leaves one or the other. Throws
@@ -239,10 +214,9 @@ export function shareSignInDoneWithGroup(folder: string): string | null {
 export function writeSignInDone(folder: string, users: ReadonlySet<string>): void {
   const file = path.join(folder, SIGN_IN_DONE_FILE);
   const next = `${file}.${process.pid}.${Date.now()}.tmp`;
-  const mode = signInDoneMode(folder);
   try {
-    fs.writeFileSync(next, `${JSON.stringify({ users: [...users].sort() }, null, 2)}\n`, { flag: 'wx', mode });
-    fs.chmodSync(next, mode); // the mode above is filtered by the umask
+    fs.writeFileSync(next, `${JSON.stringify({ users: [...users].sort() }, null, 2)}\n`, { flag: 'wx', mode: secretFileMode() });
+    shareWithGroup(next, 'file');
     fs.renameSync(next, file);
   } catch (err) {
     fs.rmSync(next, { force: true });
@@ -260,11 +234,12 @@ export function writeSignInDone(folder: string, users: ReadonlySet<string>): voi
  * @returns The path of the copy
  */
 export function backUpBeforeRewrite(folder: string, name: string, content: string | Buffer, now: Date = new Date()): string {
-  fs.mkdirSync(folder, { recursive: true, mode: SECRET_DIR_MODE });
+  fs.mkdirSync(folder, { recursive: true, mode: secretDirMode() });
   // A folder that was there already keeps its own mode through mkdir; the copies can hold secrets.
-  if (process.platform !== 'win32') fs.chmodSync(folder, SECRET_DIR_MODE);
+  if (process.platform !== 'win32') fs.chmodSync(folder, secretDirMode());
   const safe = name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 80) || 'file';
   const file = path.join(folder, `${now.toISOString().replace(/[:.]/g, '-')}-${safe}`);
-  fs.writeFileSync(file, content, { flag: 'wx', mode: SECRET_FILE_MODE });
+  fs.writeFileSync(file, content, { flag: 'wx', mode: secretFileMode() });
+  shareWithGroup(file, 'file');
   return file;
 }

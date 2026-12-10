@@ -31,6 +31,7 @@ import { pipeline } from 'node:stream/promises';
 import { create as createTar, extract as extractTar, list as listTar, type ReadEntry } from 'tar';
 import { decryptBuffer, decryptStream, encryptBuffer, encryptStream, fileIsEncrypted } from './backupCrypto.js';
 import { BACKUP_KEY_ENV } from './backupKey.js';
+import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 
 export interface TreeArchiveOutcome {
   /** Regular files written. */
@@ -100,7 +101,8 @@ async function writeTreeArchiveOnce(target: string, root: string, options: TreeA
     .filter((e) => !options.exclude?.(toPosix(e)))
     .sort();
   if (entries.length === 0) {
-    writeFileSync(target, options.backupKey ? await encryptBuffer(EMPTY_TAR, options.backupKey) : EMPTY_TAR, { mode: 0o600, flag: 'wx' });
+    writeFileSync(target, options.backupKey ? await encryptBuffer(EMPTY_TAR, options.backupKey) : EMPTY_TAR, { mode: secretFileMode(), flag: 'wx' });
+    shareWithGroup(target, 'file');
     return outcome;
   }
   try {
@@ -125,10 +127,11 @@ async function writeTreeArchiveOnce(target: string, root: string, options: TreeA
     };
     if (options.backupKey) {
       const pack = Readable.fromWeb(createTar(tarOptions, entries));
-      await pipeline(pack, encryptStream(options.backupKey), createWriteStream(target, { flags: 'wx', mode: 0o600 }));
+      await pipeline(pack, encryptStream(options.backupKey), createWriteStream(target, { flags: 'wx', mode: secretFileMode() }));
     } else {
-      await createTar({ ...tarOptions, file: target, mode: 0o600 }, entries);
+      await createTar({ ...tarOptions, file: target, mode: secretFileMode() }, entries);
     }
+    shareWithGroup(target, 'file');
   } catch (err) {
     rmSync(target, { force: true });
     throw err;

@@ -22,7 +22,7 @@ import logger from '../utils/logger.js';
 import writeFileAtomic from '../utils/atomicWrite.js';
 import { KeyedSerial } from '../utils/keyedSerial.js';
 import type { Adapter as OidcAdapter, AdapterPayload as OidcAdapterPayload } from 'oidc-provider';
-import { ensureSecretDir, SECRET_FILE_MODE, secureExistingSecretFile } from '../utils/secretFileMode.js';
+import { ensureSecretDir, secretFileMode, secureExistingSecretFile } from '../utils/secretFileMode.js';
 
 interface Row {
   payload: OidcAdapterPayload;
@@ -171,7 +171,7 @@ export class FileOidcAdapterStore {
         if (row.expiresAt === null || row.expiresAt > now) out[id] = row;
         else rows.delete(id);
       }
-      await writeFileAtomic(this.file(name), JSON.stringify(out), 'utf8', { mode: SECRET_FILE_MODE });
+      await writeFileAtomic(this.file(name), JSON.stringify(out), 'utf8', { mode: secretFileMode() });
     });
   }
 }

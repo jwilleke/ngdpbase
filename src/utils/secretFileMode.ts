@@ -10,9 +10,15 @@
  * - owned by another account than the server runs as — the boot refuses,
  *   naming both, since the server could neither secure nor safely trust it.
  *
- * The instance `.env` alone is `0640` (#2690), set on every start. Where the
- * data folder is shared with its group, the user store folder takes its group
- * mode and the sign-in record is `0640` (#2746); the files in that folder stay `0600`.
+ * The instance `.env` alone is `0640` (#2690), set on every start.
+ *
+ * With `ngdpbase.security.shared-group` on (#2747) they are group read-write
+ * instead: files `0660`, directories `2770` (setgid, so a new file takes the
+ * directory's group). Boot then cuts only access for others and still refuses
+ * a file another account owns. Any member of the group can then replace the
+ * user and credentials stores — sign-in data — so it is off by default. The
+ * setting is read when the configuration loads; a file written before that
+ * (the instance `.env` at bootstrap) gets the owner-only mode.
  *
  * No UID is configured anywhere: the mode is set on write, so the owner is
  * whoever runs the server (a login, `node` in the image, the pod's user).
@@ -21,18 +27,48 @@
  * backup encryption, an optional setting still to be built (#1561), is for that.
  */
 import fs from 'node:fs';
-import path from 'node:path';
 
-export const SECRET_FILE_MODE = 0o600;
+/** The setting that makes secrets group read-write (#2747). */
+export const SHARED_GROUP_KEY = 'ngdpbase.security.shared-group';
+
+const OWNER_FILE_MODE = 0o600;
+const OWNER_DIR_MODE = 0o700;
+const GROUP_FILE_MODE = 0o660;
+const GROUP_DIR_MODE = 0o2770;
+
+let sharedGroup = false;
+
+/** Read the shared-group setting; ConfigurationManager calls this each time it loads. */
+export function readSharedGroupSetting(getProperty: (key: string, fallback: unknown) => unknown): void {
+  sharedGroup = getProperty(SHARED_GROUP_KEY, false) === true;
+}
+
+/** The mode for a file that holds secrets: `0600`, or `0660` with the shared-group setting on. */
+export function secretFileMode(): number {
+  return sharedGroup ? GROUP_FILE_MODE : OWNER_FILE_MODE;
+}
+
+/** The mode for a directory that holds secrets: `0700`, or `2770` with the shared-group setting on. */
+export function secretDirMode(): number {
+  return sharedGroup ? GROUP_DIR_MODE : OWNER_DIR_MODE;
+}
+
+/**
+ * With the shared-group setting on, set `p` to the group mode exactly: a mode
+ * given when a file or directory is made is filtered by the umask, and a new
+ * directory does not take setgid from it. Off, nothing: the mode given when it
+ * was made is the owner-only one.
+ */
+export function shareWithGroup(p: string, kind: 'file' | 'dir'): void {
+  if (sharedGroup) fs.chmodSync(p, kind === 'dir' ? GROUP_DIR_MODE : GROUP_FILE_MODE);
+}
+
 /**
  * The instance `.env` is the one exception (#2690): group-readable, so an
  * operator in the service account's group can run `server.sh update all`
  * without sudo. Never group-writable and never any access for others.
  */
 export const ENV_FILE_MODE = 0o640;
-export const SECRET_DIR_MODE = 0o700;
-/** A record in a data folder shared with its group that operators need to read (#2746). */
-export const GROUP_READ_FILE_MODE = 0o640;
 
 /** The server's own UID, or null where the platform has none (Windows). */
 function ownUid(): number | null {
@@ -40,49 +76,12 @@ function ownUid(): number | null {
 }
 
 /**
- * The mode a folder inside `dataDir` takes when the instance runs with a shared
- * group (#2746): `dataDir` itself is group rwx, as the service-account setup
- * makes it (docs/installation/bare-metal-service-account.md). Group rwx, plus
- * `dataDir`'s setgid bit, so a new entry keeps the group. Null for a
- * single-account install, a platform with no modes, or a folder that can't be read.
- */
-export function groupSharedDirMode(dataDir: string): number | null {
-  if (ownUid() === null) return null;
-  try {
-    const st = fs.statSync(dataDir);
-    return (st.mode & 0o070) === 0o070 ? 0o770 | (st.mode & 0o2000) : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The user store folder (#2746). Owner-only, as `ensureSecretDir`, unless the
- * folder holding it is shared with its group: then it takes that folder's
- * group mode, so a group member can manage the folder without sudo. The
- * files in it keep their own owner-only check; group write on the folder never
- * reaches them. Returns a line to log when it changed the mode or could not.
- */
-export function ensureUserStoreDir(dir: string): string | null {
-  const shared = groupSharedDirMode(path.dirname(path.resolve(dir)));
-  if (shared === null) return ensureSecretDir(dir);
-  fs.mkdirSync(dir, { recursive: true, mode: shared & 0o777 });
-  try {
-    const before = fs.statSync(dir).mode & 0o7777;
-    if (before === shared) return null;
-    fs.chmodSync(dir, shared);
-    return `🔐 Set ${dir} from ${before.toString(8)} to ${shared.toString(8)}: its data folder is shared with the group (#2746)`;
-  } catch (err) {
-    return `Could not set ${dir} to ${shared.toString(8)} (${(err as Error).message}); its filesystem may not support permissions (#2746)`;
-  }
-}
-
-/**
  * Check an existing secret file at boot. Missing is fine (it is created
  * owner-only on first write). Returns a line to log when it was tightened.
  * Throws, naming both UIDs, when another account owns it. With `mode` the file
  * is set to exactly that (the instance `.env`, `ENV_FILE_MODE`); without it
- * anything with group or other access is cut to `SECRET_FILE_MODE`.
+ * anything with group or other access is cut to `0600`; with the shared-group
+ * setting on, only access for others is cut and the group's is kept.
  */
 export function secureExistingSecretFile(file: string, mode?: number): string | null {
   let st: fs.Stats;
@@ -105,8 +104,14 @@ export function secureExistingSecretFile(file: string, mode?: number): string | 
     fs.chmodSync(file, mode);
     return `🔐 Set ${file} from ${before} to ${mode.toString(8)}: it holds secrets, group-readable (#2690)`;
   }
+  if (sharedGroup) {
+    if ((st.mode & 0o007) === 0) return null;
+    const next = st.mode & 0o770;
+    fs.chmodSync(file, next);
+    return `🔐 Tightened ${file} from ${before} to ${next.toString(8)}: it holds secrets, shared with the group only (#2747)`;
+  }
   if ((st.mode & 0o077) === 0) return null;
-  fs.chmodSync(file, SECRET_FILE_MODE);
+  fs.chmodSync(file, OWNER_FILE_MODE);
   return `🔐 Tightened ${file} from ${before} to 600: it holds secrets (#1560)`;
 }
 
@@ -117,10 +122,11 @@ export function secureExistingSecretFile(file: string, mode?: number): string | 
  * over it would be worse than writing it with the share's permissions.
  */
 export function ensureSecretDir(dir: string): string | null {
-  fs.mkdirSync(dir, { recursive: true, mode: SECRET_DIR_MODE });
+  fs.mkdirSync(dir, { recursive: true, mode: secretDirMode() });
   try {
     const st = fs.statSync(dir);
-    if ((st.mode & 0o077) !== 0) fs.chmodSync(dir, SECRET_DIR_MODE);
+    if (sharedGroup) shareWithGroup(dir, 'dir');
+    else if ((st.mode & 0o077) !== 0) fs.chmodSync(dir, OWNER_DIR_MODE);
     return null;
   } catch (err) {
     return `Could not make ${dir} owner-only (${(err as Error).message}); its filesystem may not support permissions (#1560)`;
@@ -145,7 +151,7 @@ export function secretDirIsOwnerOnly(dir: string): boolean | null {
 /** After writing a secret file directly (not through writeFileAtomic's mode), make it owner-only. */
 export function chmodSecretFile(file: string): string | null {
   try {
-    fs.chmodSync(file, SECRET_FILE_MODE);
+    fs.chmodSync(file, secretFileMode());
     return null;
   } catch (err) {
     return `Could not make ${file} owner-only (${(err as Error).message}); its filesystem may not support permissions (#1560)`;

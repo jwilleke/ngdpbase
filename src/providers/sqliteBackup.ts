@@ -32,6 +32,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type DatabaseConstructor from 'better-sqlite3-multiple-ciphers';
+import { secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 /**
  * The SQLite driver, handed in rather than imported: the worker loads it from
@@ -213,7 +214,7 @@ export function exportDatabasesSync(Database: Driver, exports: DatabaseExport[],
       db.close();
       const check = openKeyed(Database, job.target, backupKey);
       try { requireIntegrity(check, `the backup of ${job.name}`); } finally { check.close(); }
-      chmodSync(job.target, 0o600);
+      chmodSync(job.target, secretFileMode());
       outcome.written.push({ name: job.name, target: job.target, sizeBytes: statSync(job.target).size, tables });
     } catch (err) {
       try { if (db.inTransaction) db.exec('ROLLBACK'); } catch { /* closing anyway */ }
@@ -262,7 +263,7 @@ export function stageDatabasesSync(Database: Driver, stages: DatabaseStage[], ba
       }
       const check = openKeyed(Database, staged, stage.targetKey);
       try { requireIntegrity(check, `the staged copy of ${stage.name}`); } finally { check.close(); }
-      chmodSync(staged, 0o600);
+      chmodSync(staged, secretFileMode());
       outcome.staged.push({ name: stage.name, staged, live: stage.live, tables });
     }
     return outcome;
@@ -323,7 +324,8 @@ export const manifestPath = (applicationFile: string): string => `${applicationF
 
 export function writeManifest(file: string, manifest: StagedRestoreManifest): void {
   const tmp = `${file}.tmp`;
-  writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+  writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', { mode: secretFileMode() });
+  shareWithGroup(tmp, 'file');
   renameSync(tmp, file);
 }
 

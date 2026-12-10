@@ -48,6 +48,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { SiteRestoreStaging, StagedRestoreAtStart, StagedSwap } from '../managers/BaseManager.js';
+import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 
 /** The config key naming the site restore manifest. */
 export const SITE_RESTORE_MANIFEST_KEY = 'ngdpbase.backup.restore-manifest';
@@ -114,7 +115,8 @@ export function readSiteRestore(file: string): SiteRestoreManifest | null {
 function writeSiteRestore(file: string, manifest: SiteRestoreManifest): void {
   mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
-  writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
+  writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n', { mode: secretFileMode() });
+  shareWithGroup(tmp, 'file');
   renameSync(tmp, file);
 }
 
