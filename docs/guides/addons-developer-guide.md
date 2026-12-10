@@ -602,8 +602,8 @@ async register(engine, config) {
 | `ApiContext`, `ApiError`, `sendApiError` | Requests and refusals ([ApiContext](#apicontext--authentication-and-authorisation)) |
 | `recordAuditEvent`, `addonAuditEventName` | Audit, limited to this addon's own events (below) |
 | `actorOf` | The "who" of an audit record, from a context |
-| `jobContextFromRequest`, `jobContextFromSystem` | Contexts for [Background Jobs](#8-background-jobs) |
-| `systemContext(reason)` | The context your own start-up work runs under: core's system principal (`NGDPBASE_SYSTEM_USER`, never a name you choose), with `reason` for the record ([#1973](https://github.com/jwilleke/ngdpbase/issues/1973)) |
+| `jobContextFromRequest(ctx)` | A context for [Background Jobs](#8-background-jobs), for the person whose request `ctx` is. Takes only the `ApiContext` your route built with `ApiContext.from(req, engine)`; anything else throws ([#2259](https://github.com/jwilleke/ngdpbase/issues/2259)) |
+| `systemContext(reason)`, `jobContextFromSystem(principal, reason)` | The context your own start-up work runs under: core's system principal (`NGDPBASE_SYSTEM_USER`, never a name you choose; `jobContextFromSystem` ignores the `principal` it is given), with `reason` for the record ([#1973](https://github.com/jwilleke/ngdpbase/issues/1973)). It is stamped as your add-on's: use it for lookups and to change a page your add-on authors (`addon:<slug>`). It creates no page, changes no other page, and acts for no user or vault ([#2259](https://github.com/jwilleke/ngdpbase/issues/2259)) |
 | `logger` | Core's logger, every line tagged `addon=<slug>` |
 | `guardedFetch` | Outbound HTTP through the egress guard, with the site's default User-Agent when the request names none |
 | `setEnabledForPerson` | Turn this add-on on or off for a user, when it is [per-user](#per-user-add-ons-and-their-switch) |
@@ -1871,7 +1871,7 @@ jobManager.registerJob({
 });
 
 // From a route, as the user asking:
-const runId = await jobManager.enqueue('my-addon.reindex', jobContextFromRequest(req.userContext));
+const runId = await jobManager.enqueue('my-addon.reindex', host.jobContextFromRequest(ApiContext.from(req, engine)));
 ```
 
 `enqueue` returns at once; `getStatus(runId)` gives progress. A job enqueued again while it runs returns the run already going.

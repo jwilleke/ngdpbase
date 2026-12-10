@@ -2220,6 +2220,8 @@ class PageManager extends BaseManager implements CatalogSource {
   ): Promise<boolean> {
     const pip = this.engine.getManager<PolicyInformationPoint>('PolicyInformationPoint');
     if (!pip || !metadata) return false;
+    // #2259: a context an add-on's host minted changes only a page that add-on authors.
+    if (isJobContext(ctx) && ctx.addon !== undefined && metadata.author !== addonAuthor(ctx.addon)) return false;
     const decided = metadataForDecision(metadata);
     const name = canonicalPageName(identifier, decided);
     // The PIP's subject type has an index signature a PermissionSubject lacks;
@@ -2244,6 +2246,8 @@ class PageManager extends BaseManager implements CatalogSource {
   private async decideCreateAt(ctx: ActorContext, destination: string): Promise<{ permit: boolean; policyIds: string[]; conditionNotMet?: string[] }> {
     const pdp = this.engine.getManager<VaultDecider>('PolicyDecisionPoint');
     if (!pdp) return { permit: false, policyIds: [] };
+    // #2259: a context an add-on's host minted creates no page; core seeds an add-on's pages.
+    if (isJobContext(ctx) && ctx.addon !== undefined) return { permit: false, policyIds: [] };
     const vault = parsePrivatePageName(destination);
     if (vault) return { permit: await permitsInVault(pdp, ctx, 'page-create', { owner: vault.owner, vault: vault.store, resource: destination }), policyIds: [] };
     // #2255: the PDP reads what it needs about the page from the PIP; a page
@@ -2371,7 +2375,8 @@ class PageManager extends BaseManager implements CatalogSource {
   /** Is `ctx` a job of the system principal (#631) — the only context that may make a page for someone else (#1815)? */
   private isSystemJob(ctx: ActorContext): boolean {
     const pip = this.engine.getManager<PolicyInformationPoint>('PolicyInformationPoint');
-    return isJobContext(ctx) && !ctx.viaToken && !ctx.viaShare && !ctx.viaProxy && pip?.isSystemPrincipal(ctx.username) === true;
+    // #2259: a context an add-on's host minted is the principal for lookups, never the system job.
+    return isJobContext(ctx) && ctx.addon === undefined && !ctx.viaToken && !ctx.viaShare && !ctx.viaProxy && pip?.isSystemPrincipal(ctx.username) === true;
   }
 
   /**

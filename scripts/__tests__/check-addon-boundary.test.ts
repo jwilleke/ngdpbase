@@ -71,3 +71,32 @@ describe('#1813 lint:addons — add-ons reach core through the host, not ../../d
     });
   });
 });
+
+describe('#2259 lint:addons: an add-on never takes the page provider', () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'addon-provider-'));
+    const plant = (rel: string, text: string): void => {
+      const file = path.join(root, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    };
+    plant('src/placeholder.ts', 'export {};\n');
+    plant('addons/planted/index.ts', [
+      'export default { register(engine: any) {',
+      "  const provider = engine.getManager('PageManager').getCurrentPageProvider();",
+      '  return provider;',
+      '} };',
+      ''
+    ].join('\n'));
+    plant('addons/planted/__tests__/index.test.ts', 'export const t = (pm: any) => pm.getCurrentPageProvider();\n');
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  test('a runtime call is a finding that says to use the page door; a test is not', () => {
+    const found = scan(root).findings;
+    expect(found.map((f) => `${f.file}:${f.line}`)).toEqual(['addons/planted/index.ts:2']);
+    expect(found[0].detail).toMatch(/savePage/);
+    expect(found[0].detail).toMatch(/#2259/);
+  });
+});

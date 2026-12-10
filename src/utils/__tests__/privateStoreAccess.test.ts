@@ -26,6 +26,11 @@ describe('mayActInPrivateContainer', () => {
     expect(mayActInPrivateContainer(job('System'), 'alice')).toBe(false);
   });
 
+  test('a job an add-on minted never passes, whoever it names (#2259)', () => {
+    const job = (username: string) => ({ username, origin: 'boot', requestedAt: '2026-09-15T00:00:00Z', addon: 'ledger' }) as never;
+    expect(mayActInPrivateContainer(job('alice'), 'alice')).toBe(false);
+  });
+
   test('a share link gets in only to a vault its owner shared through it (#1388)', () => {
     expect(mayActInPrivateContainer(share('alice', wholeVault('alice', 'journal')), 'alice', { vault: 'journal' })).toBe(true);
     expect(mayActInPrivateContainer(share('alice', onePage('alice', 'journal', 'u1')), 'alice', { vault: 'journal' })).toBe(true);

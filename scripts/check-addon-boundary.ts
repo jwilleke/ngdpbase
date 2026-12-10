@@ -50,6 +50,9 @@
  *    allowed; tests are exempt (they run against a core checkout and may
  *    build core's own values, such as `buildAddonHost`).
  *
+ * 6. (#2259) No addon runtime file calls `getCurrentPageProvider()`: the
+ *    provider skips the page write door. Tests are exempt.
+ *
  * 4. (#1861) No addon runtime file value-imports `express`. An addon installed
  *    into `<data>/addons` resolves imports from its own folder, where there is
  *    no Express and no npm at runtime; a bundled copy would miss core's
@@ -209,6 +212,20 @@ export function scan(repo: string = REPO_ROOT): { findings: Finding[]; addonFile
           'or ask its manager through engine.getManager; `import type` stays allowed.'
       });
     }
+  }
+
+  // 6. An add-on never takes the page provider (#2259): it skips the write door.
+  for (const file of addonFiles) {
+    if (isTestFile(file)) continue;
+    readFileSync(file, 'utf8').split('\n').forEach((text, i) => {
+      if (!text.includes('getCurrentPageProvider')) return;
+      findings.push({
+        file: path.relative(REPO, file),
+        line: i + 1,
+        detail: 'calls getCurrentPageProvider (#2259). The provider skips the page write door. Read and write pages ' +
+          "through `engine.getManager('PageManager')`: getPage, savePage and deletePage decide for the context you give."
+      });
+    });
   }
 
   return { findings, addonFiles: addonFiles.length, srcFiles: srcFiles.length };

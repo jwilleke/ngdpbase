@@ -357,6 +357,50 @@ describe('PageManager write door (#1815)', () => {
     });
   });
 
+  // #2259: a context an add-on minted (`addon: <slug>`) is the system principal for lookups,
+  // but at the page door it may change only the page its own add-on authors.
+  describe('a context an add-on minted (#2259)', () => {
+    const asAddon = (slug: string) => ({ ...jobContextFromSystem('system', `${slug}: a test`), addon: slug }) as never;
+
+    beforeEach(() => {
+      site.put('Accounting Home', { author: 'addon:accounting', addon: 'accounting', 'system-category': 'addon' });
+    });
+
+    test('changes a page its own add-on authors, as the accounting add-ons do', async () => {
+      await site.pageManager.savePage('Accounting Home', 'new', {}, asAddon('accounting'), OPTS);
+      expect(site.saved.map((s) => s.name)).toEqual(['Accounting Home']);
+    });
+
+    test('cannot change or delete the page of another add-on', async () => {
+      await expect(site.pageManager.savePage('Accounting Home', 'new', {}, asAddon('journal'), OPTS)).rejects.toBeInstanceOf(PageWriteRefusedError);
+      await expect(site.pageManager.deletePage('Accounting Home', asAddon('journal'))).rejects.toBeInstanceOf(PageWriteRefusedError);
+    });
+
+    test('cannot change or delete a page nobody gave the add-on, though the system principal is admin', async () => {
+      await expect(site.pageManager.savePage('Main', 'new', {}, asAddon('accounting'), OPTS)).rejects.toBeInstanceOf(PageWriteRefusedError);
+      await expect(site.pageManager.deletePage('Main', asAddon('accounting'))).rejects.toBeInstanceOf(PageWriteRefusedError);
+      expect(site.saved).toEqual([]);
+      expect(site.deleted).toEqual([]);
+    });
+
+    test('cannot create a page, for itself or for a user', async () => {
+      await expect(site.pageManager.savePage('Brand New', 'new', {}, asAddon('accounting'), OPTS)).rejects.toBeInstanceOf(PageWriteRefusedError);
+      await expect(site.pageManager.savePage('Profile: Rita', 'new', {}, asAddon('accounting'), { ...OPTS, createdFor: 'rita' })).rejects.toBeInstanceOf(PageWriteRefusedError);
+      expect(site.saved).toEqual([]);
+    });
+
+    test('cannot claim a shipped author', async () => {
+      await expect(site.pageManager.savePage('Brand New', 'new', {}, asAddon('accounting'), { ...OPTS, shippedAuthor: 'addon:accounting', shippedSeed: true })).rejects.toBeInstanceOf(PageWriteRefusedError);
+      expect(site.saved).toEqual([]);
+    });
+
+    test('cannot enter a user\'s vault as that user', async () => {
+      const asAlice = { ...jobContextForOwner('alice', 'ledger: a job for alice'), addon: 'ledger' } as never;
+      await expect(site.pageManager.savePage(ALICE_DIARY, 'new', { private: true }, asAlice, OPTS)).rejects.toBeInstanceOf(PageWriteRefusedError);
+      expect(site.saved).toEqual([]);
+    });
+  });
+
   describe('a page the system makes for a user (decision 3)', () => {
     const SYSTEM = jobContextFromSystem('system', 'create a profile page');
 

@@ -110,15 +110,15 @@ describe('AddonsManager — host passed to register (#1813)', () => {
     expect(Object.keys(host).sort()).toEqual(HOST_KEYS);
 
     const ctx = await import('../../context/ApiContext');
-    const jobs = await import('../../context/JobContext');
     const actor = await import('../../context/ActorContext');
     const http = await import('../../http/guardedFetch');
     expect(host.ApiContext).toBe(ctx.ApiContext);
     expect(host.ApiError).toBe(ctx.ApiError);
     expect(host.sendApiError).toBe(ctx.sendApiError);
     expect(host.actorOf).toBe(actor.actorOf);
-    expect(host.jobContextFromRequest).toBe(jobs.jobContextFromRequest);
-    expect(host.jobContextFromSystem).toBe(jobs.jobContextFromSystem);
+    // #2259: these two are core's functions behind this add-on's guards, not core's own values.
+    expect(typeof host.jobContextFromRequest).toBe('function');
+    expect(host.jobContextFromSystem('someone', 'why')).toMatchObject({ origin: 'boot', reason: 'why', addon: 'ledger' });
     expect(host.guardedFetch).toBe(http.guardedFetch);
     // #1813: the egress tools and the version check are core's own functions, unchanged.
     const egress = await import('../../http/egressPolicy');

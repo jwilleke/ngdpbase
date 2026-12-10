@@ -51,6 +51,17 @@ describe('#631 — derived from the request that triggered the work', () => {
     expect(ctx.viaToken).toEqual(token);
   });
 
+  test('the add-on stamp SURVIVES the reduction (#2259)', () => {
+    // ImportManager derives its job context from the one it is handed. A stamped
+    // system context that lost its stamp here would come back as the system job.
+    const stamped = { ...jobContextFromSystem(SYSTEM, 'x', at), addon: 'ledger' };
+    expect(jobContextFromRequest(stamped, at).addon).toBe('ledger');
+  });
+
+  test('a request that no add-on touched carries no stamp (#2259)', () => {
+    expect('addon' in jobContextFromRequest({ username: 'jim' }, at)).toBe(false);
+  });
+
   test('a request without a token carries none, rather than an empty one', () => {
     const ctx = jobContextFromRequest({ username: 'jim' }, at);
     expect('viaToken' in ctx).toBe(false);

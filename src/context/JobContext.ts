@@ -93,6 +93,14 @@ export interface JobContext {
    * the system principal's context can act as a job.
    */
   job?: string;
+  /**
+   * The add-on whose host minted this context (#2259): `host.systemContext` and
+   * `host.jobContextFromSystem` set it, nothing in core does. It is the system
+   * principal for lookups, but the page door lets it change only a page the
+   * add-on authors, never create one or act for a user, and a vault never admits
+   * it. A context carrying it is never a system job.
+   */
+  addon?: string;
 }
 
 /** The shape a request-bound context exposes; both WikiContext and ApiContext satisfy it. */
@@ -113,6 +121,8 @@ export interface RequestIdentity {
   origin?: unknown;
   requestedAt?: unknown;
   aal?: unknown;
+  /** The add-on stamp of a `JobContext` handed back in: it stays on the context derived from it (#2259). */
+  addon?: unknown;
 }
 
 /**
@@ -146,6 +156,8 @@ export function jobContextFromRequest(
     ...(identity?.viaShare ? { viaShare: identity.viaShare } : {}),
     ...(identity?.viaProxy ? { viaProxy: proxyClaimForJob(identity.viaProxy) } : {}),
     ...(identity?.ipAddress ? { ipAddress: identity.ipAddress } : {}),
+    // A context an add-on's host minted stays the add-on's when work is derived from it (#2259).
+    ...(typeof identity?.addon === 'string' ? { addon: identity.addon } : {}),
     requestedAt: now.toISOString()
   };
 }

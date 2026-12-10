@@ -84,6 +84,8 @@ export function mayActInPrivateContainer(
       && ctx.viaShare.issuer === owner
       && shareNamesVault(ctx.viaShare.resources, owner, opts.vault);
   }
+  // #2259: a context an add-on's host minted is nobody's owner, whatever name it carries.
+  if (isJobContext(ctx) && ctx.addon !== undefined) return false;
   // A request must be an authenticated session of the owner: an anonymous
   // visitor never matches, even a page whose recorded owner is `Anonymous`.
   // A job carries who asked for it.
