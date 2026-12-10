@@ -19,6 +19,7 @@
 import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
+import { secretFileMode } from './secretFileMode.js';
 
 /** Filesystem seams, injected so the backfill is testable in a scratch dir. */
 export interface InstanceEnvFs {
@@ -66,7 +67,7 @@ export function ensureInstanceEnvSecret(
   const needsLeadingNewline = existing !== null && existing !== '' && !existing.endsWith('\n');
   const line = (needsLeadingNewline ? '\n' : '') + `# ${spec.comment}\n${spec.name}=${secret}\n`;
   try {
-    fs.appendFile(envPath, line, 0o600);
+    fs.appendFile(envPath, line, secretFileMode());
   } catch (err) {
     throw spec.refusal(envPath, err as Error);
   }

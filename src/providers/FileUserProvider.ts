@@ -4,7 +4,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { normalizeUsername } from '../utils/username.js';
 import { writeFileAtomic } from '../utils/atomicWrite.js';
-import { ensureSecretDir, secureExistingSecretFile, SECRET_FILE_MODE } from '../utils/secretFileMode.js';
+import { ensureSecretDir, secureExistingSecretFile, secretFileMode } from '../utils/secretFileMode.js';
 import logger from '../utils/logger.js';
 import { User, UserUpdateData, UserSession } from '../types/index.js';
 
@@ -35,6 +35,21 @@ interface FileUserProviderBackupData extends BackupData {
 interface NodeError extends Error {
   code?: string;
 }
+
+/**
+ * Copies of the user store left in its folder on The Fairways (#2746): one by
+ * an install reset (a `Date.now()` stamp), two of unknown origin and two made
+ * by hand. They hold password hashes. Each start removes any still there, by
+ * name; once they are gone this does nothing. Any other stray copy is left for
+ * an admin to judge.
+ */
+const LEFTOVER_COPIES = [
+  'users.json.backup-1775468157626',
+  'users.json.backup-1791449490',
+  'users.json.backup-1791449505',
+  'users.json.bak-20261128-claraall',
+  'merge-backup-jim-20261027'
+];
 
 /**
  * FileUserProvider - JSON file-based user and session storage
@@ -88,6 +103,7 @@ class FileUserProvider extends BaseUserProvider {
       const tightened = secureExistingSecretFile(path.join(this.usersDirectory, file));
       if (tightened) logger.warn(tightened);
     }
+    await this.removeLeftoverCopies();
 
     // Load users and sessions
     await this.loadUsers();
@@ -95,6 +111,22 @@ class FileUserProvider extends BaseUserProvider {
 
     this.initialized = true;
     logger.info(`📁 FileUserProvider initialized with ${this.users.size} users`);
+  }
+
+  /**
+   * Remove the copies of the user store named in `LEFTOVER_COPIES` (#2746),
+   * logging each name. Nothing else in the folder is touched.
+   */
+  private async removeLeftoverCopies(): Promise<void> {
+    for (const name of LEFTOVER_COPIES) {
+      const file = path.join(this.usersDirectory as string, name);
+      try {
+        await fs.rm(file, { recursive: true });
+        logger.info(`🧹 Removed ${file}: a leftover copy of the user store (#2746)`);
+      } catch (err) {
+        if ((err as NodeError).code !== 'ENOENT') logger.warn(`Could not remove ${file}, a leftover copy of the user store (#2746): ${(err as Error).message}`);
+      }
+    }
   }
 
   /**
@@ -175,7 +207,7 @@ class FileUserProvider extends BaseUserProvider {
       //
       // fsync deliberately off, per atomicWrite's default: the failure here is
       // a process dying or two processes racing, and rename alone covers both.
-      await writeFileAtomic(usersFilePath, JSON.stringify(users, null, 2), 'utf8', { mode: SECRET_FILE_MODE }); // #1560
+      await writeFileAtomic(usersFilePath, JSON.stringify(users, null, 2), 'utf8', { mode: secretFileMode() }); // #1560
       logger.debug(`📁 Saved ${this.users.size} users to ${usersFilePath}`);
     } catch (err) {
       logger.error('Error saving users:', err);
@@ -239,7 +271,7 @@ class FileUserProvider extends BaseUserProvider {
       await fs.mkdir(path.dirname(sessionsFilePath), { recursive: true });
       // #1438: same reason as the user store, though this one fails softly —
       // a corrupt sessions file costs everyone their login, not the site.
-      await writeFileAtomic(sessionsFilePath, JSON.stringify(sessionsObject, null, 2), 'utf8', { mode: SECRET_FILE_MODE }); // #1560
+      await writeFileAtomic(sessionsFilePath, JSON.stringify(sessionsObject, null, 2), 'utf8', { mode: secretFileMode() }); // #1560
       logger.debug(`📁 Saved ${this.sessions.size} sessions to ${sessionsFilePath}`);
     } catch (err) {
       logger.error(`Error saving sessions to ${sessionsFilePath}:`, err);

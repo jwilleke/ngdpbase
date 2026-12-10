@@ -34,6 +34,7 @@ import { systemContext } from '../context/bootActions.js';
 import EmailChannel from '../channels/EmailChannel.js';
 import InAppChannel from '../channels/InAppChannel.js';
 import type { AddressRef, ChannelProvider, OutboundMessage, Purpose, SendResult } from '../channels/types.js';
+import { ensureSecretDir, secretDirMode, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 const STORAGE_KEY = 'ngdpbase.channels.storagedir';
 /** The marker's name in the folder of preference files, so never an account's. */
@@ -154,8 +155,25 @@ class ChannelManager extends BaseManager {
       () => this.setting<unknown>('ngdpbase.channels.email.enabled', true) !== false
     ));
     this.register(new InAppChannel());
+    this.secureStorageDir();
     await this.runCutover();
     logger.info(`📨 ChannelManager initialized (${this.list().map((c) => c.id).join(', ')})`);
+  }
+
+  /**
+   * Set the channels folder's mode at start, as `FileConsentProvider` does for
+   * its folder (#2749): an existing one follows the shared-group setting now
+   * instead of at the next write (#2751). A failure is a warning: the writes
+   * after it set the mode again and report their own errors.
+   */
+  private secureStorageDir(): void {
+    if (!this.storageDir) return;
+    try {
+      const warning = ensureSecretDir(this.storageDir);
+      if (warning) logger.warn(`[ChannelManager] ${warning}`);
+    } catch (err) {
+      logger.warn(`[ChannelManager] could not set the mode of ${this.storageDir}: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   private configuredStorageDir(): string | null {
@@ -211,10 +229,11 @@ class ChannelManager extends BaseManager {
   }
 
   private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await fs.promises.chmod(path.dirname(file), 0o700);
+    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: secretDirMode() });
+    await fs.promises.chmod(path.dirname(file), secretDirMode());
     const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
+    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: secretFileMode() });
+    shareWithGroup(tmp, 'file');
     await fs.promises.rename(tmp, file);
   }
 

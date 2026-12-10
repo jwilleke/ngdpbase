@@ -4,6 +4,8 @@ import type { ActorContext } from '../context/ActorContext.js';
 import path from 'path';
 import crypto from 'crypto';
 import logger from '../utils/logger.js';
+import { chmodSecretFile, ensureSecretDir } from '../utils/secretFileMode.js';
+import { ensureBackupFolder } from '../utils/backupFolder.js';
 import { filenameFromOrg } from '../utils/orgFilename.js';
 import { SEEDED_SHIPPED_PAGES_FILE, SeededShippedPages } from '../utils/seededShippedPages.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
@@ -303,6 +305,27 @@ class InstallService {
   }
 
   /**
+   * Keep a copy of `file` before an install reset removes or rewrites it
+   * (#2746): in `install-reset/` under the backup folder
+   * (`ngdpbase.backup.directory`), owner-only, named as the file. Removal rule:
+   * a reset replaces the copy the previous reset left, so there is only ever
+   * the newest copy of each file, and nothing is left beside live data.
+   */
+  async #keepResetCopy(file: string): Promise<void> {
+    const backups = this.configManager.getResolvedDataPath('ngdpbase.backup.directory', './data/backups');
+    ensureBackupFolder(backups); // a folder the site can't reach stops the reset before anything is removed
+    const dir = path.join(backups, 'install-reset');
+    const warning = ensureSecretDir(dir);
+    if (warning) logger.warn(warning);
+    const copy = path.join(dir, path.basename(file));
+    const next = `${copy}.${process.pid}.tmp`;
+    await fs.copy(file, next);
+    const notOwnerOnly = chmodSecretFile(next);
+    if (notOwnerOnly) logger.warn(notOwnerOnly);
+    await fs.rename(next, copy);
+  }
+
+  /**
    * Reset partial installation to allow retry
    *
    * @async
@@ -325,8 +348,7 @@ class InstallService {
       const customConfigPath = this.configManager.getCustomConfigPath();
       if (await fs.pathExists(customConfigPath)) {
         // Backup before deleting
-        const backupPath = customConfigPath + '.backup-' + Date.now();
-        await fs.copy(customConfigPath, backupPath);
+        await this.#keepResetCopy(customConfigPath);
         await fs.remove(customConfigPath);
         resetSteps.push('Removed custom config (backup created)');
       }
@@ -351,8 +373,7 @@ class InstallService {
       const usersDir = this.configManager.getResolvedDataPath('ngdpbase.user.provider.storagedir', './data/users');
       const legacyOrgPath = path.join(usersDir, 'organizations.json');
       if (await fs.pathExists(legacyOrgPath)) {
-        const backupPath = legacyOrgPath + '.backup-' + Date.now();
-        await fs.copy(legacyOrgPath, backupPath);
+        await this.#keepResetCopy(legacyOrgPath);
         await fs.remove(legacyOrgPath);
         resetSteps.push('Removed legacy organizations.json (backup created)');
       }
@@ -364,8 +385,7 @@ class InstallService {
         // Get the users file path
         const usersPath = path.join(usersDir, 'users.json');
         if (await fs.pathExists(usersPath)) {
-          const backupPath = usersPath + '.backup-' + Date.now();
-          await fs.copy(usersPath, backupPath);
+          await this.#keepResetCopy(usersPath);
 
           // Read, remove admin, write back
           const usersData = await fs.readJson(usersPath) as Record<string, unknown>;

@@ -20,7 +20,7 @@ import BaseBackupProvider, {
   BackupObjectInfo,
   BackupProviderInfo
 } from './BaseBackupProvider.js';
-import { chmodSecretFile, ensureSecretDir, SECRET_FILE_MODE } from '../utils/secretFileMode.js';
+import { chmodSecretFile, ensureSecretDir, secretFileMode } from '../utils/secretFileMode.js';
 import logger from '../utils/logger.js';
 
 class FileBackupProvider extends BaseBackupProvider {
@@ -59,7 +59,7 @@ class FileBackupProvider extends BaseBackupProvider {
 
   async writeBackup(filename: string, data: string | Buffer): Promise<string> {
     const target = path.join(this.backupDirectory, filename);
-    await fs.writeFile(target, data, { mode: SECRET_FILE_MODE });
+    await fs.writeFile(target, data, { mode: secretFileMode() });
     const warning = chmodSecretFile(target); // #1560: the mode above is filtered by the umask
     if (warning) logger.warn(warning);
     return target;
