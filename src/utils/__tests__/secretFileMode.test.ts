@@ -5,7 +5,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { chmodSecretFile, ENV_FILE_MODE, ensureSecretDir, secureExistingSecretFile } from '../secretFileMode';
+import {
+  chmodSecretFile, ENV_FILE_MODE, ensureSecretDir, readSharedGroupSetting, secretDirMode, secretFileMode,
+  secureExistingSecretFile, shareWithGroup, SHARED_GROUP_KEY
+} from '../secretFileMode';
 
 const mode = (p: string): number => fs.statSync(p).mode & 0o777;
 
@@ -97,6 +100,92 @@ describe('secret file modes (#1560)', () => {
       put(0o640);
       secureExistingSecretFile(env());
       expect(mode(env())).toBe(0o600);
+    });
+  });
+
+  describe('the shared-group setting (#2747)', () => {
+    const on = (): void => readSharedGroupSetting((key, fallback) => (key === SHARED_GROUP_KEY ? true : fallback));
+    afterEach(() => readSharedGroupSetting((_key, fallback) => fallback));
+
+    test('it is off in the shipped defaults', () => {
+      const defaults = JSON.parse(fs.readFileSync(path.join('config', 'app-default-config.json'), 'utf8')) as Record<string, unknown>;
+      expect(defaults[SHARED_GROUP_KEY]).toBe(false);
+    });
+
+    test('off, the modes are owner-only, and shareWithGroup changes nothing', () => {
+      expect(secretFileMode()).toBe(0o600);
+      expect(secretDirMode()).toBe(0o700);
+      const f = path.join(dir, 'x.json');
+      fs.writeFileSync(f, '{}');
+      fs.chmodSync(f, 0o600);
+      shareWithGroup(f, 'file');
+      expect(mode(f)).toBe(0o600);
+    });
+
+    test('on, files are 660 and folders 2770', () => {
+      on();
+      expect(secretFileMode()).toBe(0o660);
+      expect(secretDirMode()).toBe(0o2770);
+    });
+
+    test('on, shareWithGroup sets the group mode exactly, whatever the umask took', () => {
+      on();
+      const f = path.join(dir, 'x.json');
+      fs.writeFileSync(f, '{}', { mode: 0o600 });
+      shareWithGroup(f, 'file');
+      expect(mode(f)).toBe(0o660);
+      const d = path.join(dir, 'folder');
+      fs.mkdirSync(d, { mode: 0o700 });
+      shareWithGroup(d, 'dir');
+      expect(fs.statSync(d).mode & 0o7777).toBe(0o2770);
+    });
+
+    test('on, a secret folder is made 2770 and chmodSecretFile makes a file 660', () => {
+      on();
+      const d = path.join(dir, 'users');
+      expect(ensureSecretDir(d)).toBeNull();
+      expect(fs.statSync(d).mode & 0o7777).toBe(0o2770);
+      const f = path.join(d, 'backup.json.gz');
+      fs.writeFileSync(f, 'x', { mode: 0o600 });
+      expect(chmodSecretFile(f)).toBeNull();
+      expect(mode(f)).toBe(0o660);
+    });
+
+    test.each([0o660, 0o640, 0o600])('on, boot leaves %o alone: group access is not cut', (m) => {
+      on();
+      const f = path.join(dir, 'users.json');
+      fs.writeFileSync(f, '{}');
+      fs.chmodSync(f, m);
+      expect(secureExistingSecretFile(f)).toBeNull();
+      expect(mode(f)).toBe(m);
+    });
+
+    test('on, boot still cuts access for others, keeping the group\'s', () => {
+      on();
+      const f = path.join(dir, 'users.json');
+      fs.writeFileSync(f, '{}');
+      fs.chmodSync(f, 0o664);
+      expect(secureExistingSecretFile(f)).toMatch(/users\.json from 664 to 660/);
+      expect(mode(f)).toBe(0o660);
+    });
+
+    test('on, a file owned by another account still refuses', () => {
+      on();
+      const f = path.join(dir, 'users.json');
+      fs.writeFileSync(f, '{}');
+      if (typeof process.getuid !== 'function') return;
+      const real = fs.statSync;
+      vi.spyOn(fs, 'statSync').mockImplementation(((p: fs.PathLike) => Object.assign(real(p), { uid: process.getuid() + 1 })));
+      expect(() => secureExistingSecretFile(f)).toThrow(/Refusing to start/);
+    });
+
+    test('on, the instance .env stays 640: never group-writable (#2690)', () => {
+      on();
+      const f = path.join(dir, '.env');
+      fs.writeFileSync(f, 'X=1\n');
+      fs.chmodSync(f, 0o660);
+      secureExistingSecretFile(f, ENV_FILE_MODE);
+      expect(mode(f)).toBe(0o640);
     });
   });
 });
