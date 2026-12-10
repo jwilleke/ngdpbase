@@ -27,7 +27,7 @@ describe('ChannelManager start with the shared-group setting (#2751)', () => {
       AuthManager: { channelAddressCount: () => 0 },
       AuditManager: { logAuditEvent: () => Promise.resolve('evt'), flushAuditQueue: () => Promise.resolve() }
     };
-    await new ChannelManager({ getManager: (n: string) => managers[n] ?? null } as never).initialize();
+    await new ChannelManager({ getManager: (n: string) => managers[n] ?? null }).initialize();
   };
 
   const modeOf = (p: string): number => fs.statSync(p).mode & 0o7777;
