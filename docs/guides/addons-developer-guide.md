@@ -609,6 +609,7 @@ async register(engine, config) {
 | `setEnabledForPerson` | Turn this add-on on or off for a user, when it is [per-user](#per-user-add-ons-and-their-switch) |
 | `registerShim`, `registerReceiver` | Register an import shim or receiver under this addon's slug, only the names its manifest declares ([Import shims and receivers](#import-shims-and-receivers-ice-1979)) |
 | `registerExportSource` | Register an export source (your list's door for the Export action) under this addon's slug, only the names its manifest's `exportSources` declares ([Export sources](#export-sources-your-lists-export-action-2174)) |
+| `registerJob`, `registerMaintenance` | Register a [background job](#8-background-jobs) on `BackgroundJobManager`. A run the server starts gets a context stamped as your add-on's; a run a person starts keeps theirs. `lint:addons` refuses a registration on the manager itself ([#2737](https://github.com/jwilleke/ngdpbase/issues/2737)) |
 | `resolveEgressPolicy`, `validateUrl` | The site's egress policy, read through a `getProperty` reader at each call, and whether a URL may be fetched under it (before any socket) |
 | `createGuardedElasticsearchClient`, `refusedNodeMessage` | An Elasticsearch client whose every connection the egress policy judges (the only way to build one), and the one boot line for a refused node |
 | `isAtLeast` | Whether an `x.y.z` version is at least another; throws on anything else |
@@ -1494,7 +1495,9 @@ You do not build an upload screen. Core's import screen, `/import` ([#2021](http
 - __What the screen does:__ the user picks files or a zip, and the original-file choice your `originals` allows. The upload goes to `enqueueUpload` with the request's context (the run gets the user's own job context) and returns at once, except into a `writesEncrypted` receiver, whose run ends before the answer; the screen then shows each file's status from `getImportRun`, refreshing until the run is done, and "Your recent imports", read from the engine's ledger, so it survives a restart. For a receiver with `targets`, the run's status and each recent import name the place. Users see only their own runs and files. Limits are `ngdpbase.import.engine.upload-max-files` and `upload-max-bytes`.
 - __Label__ your receiver (`label: 'Health records'`): that is what the screen shows. Without one it shows the id.
 
-__A URL on a schedule__ ([#2109](https://github.com/jwilleke/ngdpbase/issues/2109)): register a scheduled job (`registerMaintenance` for a routine tick), and from its run call `engine.getManager('ImportManager').runImport({ source: { type: 'url', url, headers, timeoutMs, metadata }, receiver, shim, scope, options }, ctx)` with the job's context, adding your own `reason`. The engine fetches the URL through `guardedFetch` (on a receiver's no, nothing is fetched); `headers` and `timeoutMs` apply to the shim's follow-up fetches too; `metadata` rides on every item, so your receiver knows which of your sources it came from. Core's record shims (`core.csv`, `core.geojson`, `core.rest-json`, `core.xml`, `core.rss-atom`, `core.xml-index`) read the common structured formats into `record` items for any receiver that takes `record`; do not write your own CSV or XML shim. The feeds addon (`addons/feeds/src/FeedManager.ts`) is the worked example: it registers only its receiver and names `core.<adapter>` per source.
+__A URL on a schedule__ ([#2109](https://github.com/jwilleke/ngdpbase/issues/2109)): register a scheduled job (`host.registerMaintenance` for a routine tick), and from its run call `engine.getManager('ImportManager').runImport({ source: { type: 'url', url, headers, timeoutMs, metadata }, receiver, shim, scope, options }, ctx)` with the job's context, adding your own `reason`. The engine fetches the URL through `guardedFetch` (on a receiver's no, nothing is fetched); `headers` and `timeoutMs` apply to the shim's follow-up fetches too; `metadata` rides on every item, so your receiver knows which of your sources it came from. Core's record shims (`core.csv`, `core.geojson`, `core.rest-json`, `core.xml`, `core.rss-atom`, `core.xml-index`) read the common structured formats into `record` items for any receiver that takes `record`; do not write your own CSV or XML shim. The feeds addon (`addons/feeds/src/FeedManager.ts`) is the worked example: it registers only its receiver and names `core.<adapter>` per source.
+
+Register the job through `host.registerJob` or `host.registerMaintenance`, never on `BackgroundJobManager` itself ([#2737](https://github.com/jwilleke/ngdpbase/issues/2737)). On the manager, a scheduled run's `ctx` is core's own system job, which may create a page for a user (`createdFor`), claim a shipped author and delete any page. Through the host, a run the server starts (origin `schedule` or `boot`) gets the `ctx` stamped as your add-on's, as `host.systemContext` is: it still acts as its job and as the system principal for lookups, and the import engine takes it, but at the page door it changes only a page your add-on authors. A run a person starts (Run now, `enqueue`) keeps that person's context. `lint:addons` fails an add-on that calls `registerJob` or `registerMaintenance` on anything but `host`.
 
 Start an import from your own route instead only when the upload is not a user's files, with `engine.getManager('ImportManager').enqueueImport({ source: { type: 'upload', files }, receiver: '<slug>.<receiver>', original }, jobContextFromRequest(req.userContext))`. Never pass a `scope` a client sent ([#2013](https://github.com/jwilleke/ngdpbase/issues/2013)). The engine binds every run's ledger scope to the receiver and to the user it runs as (their identity `@id`); a `scope` you pass (your own source id) only narrows within that user's. For a user's own upload from a request, call `enqueueUpload(request, req.userContext)` instead: it keeps a `keepsEncrypted` receiver's originals with the request's context first, then queues the run as `jobContextFromRequest(req.userContext)`; a `writesEncrypted` receiver's run it carries out there and then. A receiver with `targets` takes a `target` in the request; the engine binds every run's scope to it as well. A refusal throws `ImportUploadRefused` (its `message` is for the user) with nothing queued. It returns a run id at once; `getImportRun(runId, ctx)` gives that user the per-file report. The worked example is the test fixture addon `src/managers/__tests__/__fixtures__/ice-fixture-addon`, shaped like yourPHR's C-CDA and FHIR readers.
 
@@ -1855,12 +1858,12 @@ There is no `hasRole` / `requireRole`, and no `requireAuthenticated`: a role nam
 
 ## 8. Background Jobs
 
-`BackgroundJobManager` runs two kinds of job: one that runs when something asks for it, and one that runs by itself on a schedule. Register both in `register()`. The design and its decisions are on [#1611](https://github.com/jwilleke/ngdpbase/issues/1611); the manager's reference is [BackgroundJobManager.md](../managers/BackgroundJobManager.md).
+`BackgroundJobManager` runs two kinds of job: one that runs when something asks for it, and one that runs by itself on a schedule. Register both in `register()`, through `host.registerJob` (`host.registerMaintenance` for a routine tick), never on the manager: a run the server starts then runs as your add-on, not as core's system job ([#2737](https://github.com/jwilleke/ngdpbase/issues/2737)). The design and its decisions are on [#1611](https://github.com/jwilleke/ngdpbase/issues/1611); the manager's reference is [BackgroundJobManager.md](../managers/BackgroundJobManager.md).
 
 ### A job that runs when asked
 
 ```javascript
-jobManager.registerJob({
+host.registerJob({
   id: 'my-addon.reindex',
   displayName: 'My Addon — Reindex',
   async run(reportProgress, ctx) {
@@ -1881,7 +1884,7 @@ __If the server restarts mid-run__ the run is never lost silently. By default it
 ### A job that runs on a schedule
 
 ```javascript
-jobManager.registerJob({
+host.registerJob({
   id: 'my-addon.month-close',
   displayName: 'My Addon — Month close',
   schedule: 'end-of-month 06:00',          // or { rrule: 'FREQ=MONTHLY;BYMONTHDAY=-1;BYHOUR=6;BYMINUTE=0', tz: 'America/New_York' }
@@ -1950,7 +1953,7 @@ __What the run is handed__ (`ctx`, a `JobRunContext`):
 
 | Field | |
 |---|---|
-| `username`, `origin`, `reason`, `job` | Who it runs as. A scheduled run is the system principal with origin `schedule` and `job` set to the job's id: it acts as the job when a policy names the job ([A permission your scheduled job needs](#permissions)), else with the system principal's roles. An admin's "run now" or rerun is that admin, with no `job`. Permission checks the job makes ask with this, as in [security-developer-guide.md](security-developer-guide.md). |
+| `username`, `origin`, `reason`, `job`, `addon` | Who it runs as. A scheduled run is the system principal with origin `schedule` and `job` set to the job's id: it acts as the job when a policy names the job ([A permission your scheduled job needs](#permissions)), else with the system principal's roles. It also carries `addon`, your slug, which keeps it to your own pages at the page door ([#2737](https://github.com/jwilleke/ngdpbase/issues/2737)). An admin's "run now" or rerun is that admin, with no `job` and no `addon`. Permission checks the job makes ask with this, as in [security-developer-guide.md](security-developer-guide.md). |
 | `slot` | The slot's instant (ISO, UTC), or `null` for a run nobody scheduled. Key your work on it. |
 | `signal` | Aborted at the timeout and at shutdown. A long job checks it and stops. |
 | `resume` | `null` on a first attempt; on a later one `{ attempt, checkpoint, reason }`. |

@@ -53,6 +53,10 @@
  * 6. (#2259) No addon runtime file calls `getCurrentPageProvider()`: the
  *    provider skips the page write door. Tests are exempt.
  *
+ * 7. (#2737) No addon runtime file calls `registerJob` or `registerMaintenance`
+ *    on anything but `host`: on the BackgroundJobManager a scheduled run gets
+ *    core's system job, unstamped. Tests are exempt.
+ *
  * 4. (#1861) No addon runtime file value-imports `express`. An addon installed
  *    into `<data>/addons` resolves imports from its own folder, where there is
  *    no Express and no npm at runtime; a bundled copy would miss core's
@@ -224,6 +228,22 @@ export function scan(repo: string = REPO_ROOT): { findings: Finding[]; addonFile
         line: i + 1,
         detail: 'calls getCurrentPageProvider (#2259). The provider skips the page write door. Read and write pages ' +
           "through `engine.getManager('PageManager')`: getPage, savePage and deletePage decide for the context you give."
+      });
+    });
+  }
+
+  // 7. An add-on registers its jobs through the host (#2737): on the manager a scheduled run is core's system job.
+  const managerRegistration = /(?<!\bhost\s*\??)\.\s*(registerJob|registerMaintenance)\s*\(/;
+  for (const file of addonFiles) {
+    if (isTestFile(file)) continue;
+    readFileSync(file, 'utf8').split('\n').forEach((text, i) => {
+      const m = managerRegistration.exec(text);
+      if (!m) return;
+      findings.push({
+        file: path.relative(REPO, file),
+        line: i + 1,
+        detail: `calls ${m[1]} on something other than host (#2737). A scheduled run registered on the BackgroundJobManager ` +
+          `runs as core's system job. Register it with \`host.${m[1]}\`, which runs it as your add-on.`
       });
     });
   }
