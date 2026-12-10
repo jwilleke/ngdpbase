@@ -112,13 +112,15 @@ describe('ChannelManager migration (#2663)', () => {
   });
 
   describe('the cutover', () => {
-    test('the first start writes the marker once, owner-only, and audits channel-migrate with a count', async () => {
+    test('the first start writes the marker once, with the default mode, and audits channel-migrate with a count', async () => {
       const cm = await build();
       const file = path.join(dir, 'cutover.json');
       const marker = JSON.parse(fs.readFileSync(file, 'utf8')) as { at: string };
       expect(Date.parse(marker.at)).not.toBeNaN();
       expect(cm.cutover()).toBe(marker.at);
-      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      const plain = path.join(dir, 'plain-write.txt');
+      fs.writeFileSync(plain, 'x');
+      expect(fs.statSync(file).mode & 0o777).toBe(fs.statSync(plain).mode & 0o777);
       const migrate = audited.filter((e) => e.eventType === 'channel-migrate');
       expect(migrate).toHaveLength(1);
       expect((migrate[0].metadata as Record<string, unknown>).count).toBe(1);

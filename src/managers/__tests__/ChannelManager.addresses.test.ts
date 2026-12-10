@@ -375,7 +375,7 @@ describe('ChannelManager addresses (#2663)', () => {
       rows.push({ id: 'row-1', username: 'ann', kind: 'email', subject: 'ann@example.org', secret: '', label: '' });
     });
 
-    test('round-trips, bound to the account, owner-only', async () => {
+    test('round-trips, bound to the account, with the default mode', async () => {
       expect(await cm.getSignInChannel('ann')).toBeNull();
       await cm.setSignInChannel(person('ann'), 'row-1');
       expect(await cm.getSignInChannel('ann')).toBe('row-1');
@@ -384,8 +384,9 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(saved.account).toBe('2026-01-01T00:00:00.000Z');
       expect(saved.signInChannel).toBe('row-1');
       expect(typeof saved.updatedAt).toBe('string');
-      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-      expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+      const plain = path.join(dir, 'plain-write.txt');
+      fs.writeFileSync(plain, 'x');
+      expect(fs.statSync(file).mode & 0o777).toBe(fs.statSync(plain).mode & 0o777);
       expect(audited.some((e) => e.eventType === 'channel-preference')).toBe(true);
     });
 

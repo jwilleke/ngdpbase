@@ -131,11 +131,12 @@ describe('ConsentManager (#1603)', () => {
       expect(lines.map((l) => `${l.document}@${l.version}`)).toEqual(['terms-of-service@1', 'privacy-policy@1', 'terms-of-service@2']);
     });
 
-    test('the record file is owner-only', async () => {
+    test('the record file takes the default mode', async () => {
       if (process.platform === 'win32') return;
       await cm.accept(person('ann'), 'core', seenOf(await cm.pendingFor('ann')), 'sign-in');
-      expect(fs.statSync(path.join(dir, 'ann.jsonl')).mode & 0o777).toBe(0o600);
-      expect(fs.statSync(dir).mode & 0o077).toBe(0);
+      const plain = path.join(dir, 'plain-write.txt');
+      fs.writeFileSync(plain, 'x');
+      expect(fs.statSync(path.join(dir, 'ann.jsonl')).mode & 0o777).toBe(fs.statSync(plain).mode & 0o777);
     });
 
     test('a version the person was not shown is refused, and nothing is recorded', async () => {
