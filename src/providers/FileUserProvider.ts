@@ -4,7 +4,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { normalizeUsername } from '../utils/username.js';
 import { writeFileAtomic } from '../utils/atomicWrite.js';
-import { ensureSecretDir, secureExistingSecretFile, SECRET_FILE_MODE } from '../utils/secretFileMode.js';
+import { ensureUserStoreDir, secureExistingSecretFile, SECRET_FILE_MODE } from '../utils/secretFileMode.js';
 import logger from '../utils/logger.js';
 import { User, UserUpdateData, UserSession } from '../types/index.js';
 
@@ -35,6 +35,21 @@ interface FileUserProviderBackupData extends BackupData {
 interface NodeError extends Error {
   code?: string;
 }
+
+/**
+ * Copies of the user store left in its folder on The Fairways (#2746): one by
+ * an install reset (a `Date.now()` stamp), two of unknown origin and two made
+ * by hand. They hold password hashes. Each start removes any still there, by
+ * name; once they are gone this does nothing. Any other stray copy is left for
+ * an admin to judge.
+ */
+const LEFTOVER_COPIES = [
+  'users.json.backup-1775468157626',
+  'users.json.backup-1791449490',
+  'users.json.backup-1791449505',
+  'users.json.bak-20261128-claraall',
+  'merge-backup-jim-20261027'
+];
 
 /**
  * FileUserProvider - JSON file-based user and session storage
@@ -81,13 +96,16 @@ class FileUserProvider extends BaseUserProvider {
       'sessions.json'
     ) as string;
 
-    // Create storage directory — owner-only: it holds password hashes (#1560)
-    const dirWarning = ensureSecretDir(this.usersDirectory);
+    // Create storage directory — owner-only: it holds password hashes (#1560).
+    // In a data folder shared with its group, the folder takes the group's mode;
+    // the files below stay owner-only (#2746).
+    const dirWarning = ensureUserStoreDir(this.usersDirectory);
     if (dirWarning) logger.warn(dirWarning);
     for (const file of [this.usersFile, this.sessionsFile]) {
       const tightened = secureExistingSecretFile(path.join(this.usersDirectory, file));
       if (tightened) logger.warn(tightened);
     }
+    await this.removeLeftoverCopies();
 
     // Load users and sessions
     await this.loadUsers();
@@ -95,6 +113,22 @@ class FileUserProvider extends BaseUserProvider {
 
     this.initialized = true;
     logger.info(`📁 FileUserProvider initialized with ${this.users.size} users`);
+  }
+
+  /**
+   * Remove the copies of the user store named in `LEFTOVER_COPIES` (#2746),
+   * logging each name. Nothing else in the folder is touched.
+   */
+  private async removeLeftoverCopies(): Promise<void> {
+    for (const name of LEFTOVER_COPIES) {
+      const file = path.join(this.usersDirectory as string, name);
+      try {
+        await fs.rm(file, { recursive: true });
+        logger.info(`🧹 Removed ${file}: a leftover copy of the user store (#2746)`);
+      } catch (err) {
+        if ((err as NodeError).code !== 'ENOENT') logger.warn(`Could not remove ${file}, a leftover copy of the user store (#2746): ${(err as Error).message}`);
+      }
+    }
   }
 
   /**

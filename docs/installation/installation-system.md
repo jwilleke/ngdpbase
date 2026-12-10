@@ -63,7 +63,7 @@ Key Methods:
 - `detectPartialInstallation()` - Detects incomplete setups
 - `#validateInstallData()` - Validates form submission (private)
 - `processInstallation()` - Main handler (supports retry)
-- `resetInstallation()` - Clears partial state
+- `resetInstallation()` - Clears partial state. Its safety copies of the custom config, `organizations.json` and `users.json` go to `install-reset/` in the backup folder (`ngdpbase.backup.directory`), owner-only, one per file: each reset replaces the copy the previous one left ([#2746](https://github.com/jwilleke/ngdpbase/issues/2746))
 - `getInstanceConfigDir()` - Returns resolved instance config directory
 - `getInstallCompleteFilePath()` - Returns path to `.install-complete` marker
 

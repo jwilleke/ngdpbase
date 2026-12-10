@@ -10,7 +10,9 @@
  * - owned by another account than the server runs as — the boot refuses,
  *   naming both, since the server could neither secure nor safely trust it.
  *
- * The instance `.env` alone is `0640` (#2690), set on every start.
+ * The instance `.env` alone is `0640` (#2690), set on every start. Where the
+ * data folder is shared with its group, the user store folder takes its group
+ * mode and the sign-in record is `0640` (#2746); the files in that folder stay `0600`.
  *
  * No UID is configured anywhere: the mode is set on write, so the owner is
  * whoever runs the server (a login, `node` in the image, the pod's user).
@@ -19,6 +21,7 @@
  * backup encryption, an optional setting still to be built (#1561), is for that.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 
 export const SECRET_FILE_MODE = 0o600;
 /**
@@ -28,10 +31,50 @@ export const SECRET_FILE_MODE = 0o600;
  */
 export const ENV_FILE_MODE = 0o640;
 export const SECRET_DIR_MODE = 0o700;
+/** A record in a data folder shared with its group that operators need to read (#2746). */
+export const GROUP_READ_FILE_MODE = 0o640;
 
 /** The server's own UID, or null where the platform has none (Windows). */
 function ownUid(): number | null {
   return typeof process.getuid === 'function' ? process.getuid() : null;
+}
+
+/**
+ * The mode a folder inside `dataDir` takes when the instance runs with a shared
+ * group (#2746): `dataDir` itself is group rwx, as the service-account setup
+ * makes it (docs/installation/bare-metal-service-account.md). Group rwx, plus
+ * `dataDir`'s setgid bit, so a new entry keeps the group. Null for a
+ * single-account install, a platform with no modes, or a folder that can't be read.
+ */
+export function groupSharedDirMode(dataDir: string): number | null {
+  if (ownUid() === null) return null;
+  try {
+    const st = fs.statSync(dataDir);
+    return (st.mode & 0o070) === 0o070 ? 0o770 | (st.mode & 0o2000) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The user store folder (#2746). Owner-only, as `ensureSecretDir`, unless the
+ * folder holding it is shared with its group: then it takes that folder's
+ * group mode, so a group member can manage the folder without sudo. The
+ * files in it keep their own owner-only check; group write on the folder never
+ * reaches them. Returns a line to log when it changed the mode or could not.
+ */
+export function ensureUserStoreDir(dir: string): string | null {
+  const shared = groupSharedDirMode(path.dirname(path.resolve(dir)));
+  if (shared === null) return ensureSecretDir(dir);
+  fs.mkdirSync(dir, { recursive: true, mode: shared & 0o777 });
+  try {
+    const before = fs.statSync(dir).mode & 0o7777;
+    if (before === shared) return null;
+    fs.chmodSync(dir, shared);
+    return `🔐 Set ${dir} from ${before.toString(8)} to ${shared.toString(8)}: its data folder is shared with the group (#2746)`;
+  } catch (err) {
+    return `Could not set ${dir} to ${shared.toString(8)} (${(err as Error).message}); its filesystem may not support permissions (#2746)`;
+  }
 }
 
 /**

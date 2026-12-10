@@ -50,6 +50,7 @@ import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
 import { applyInstanceEnvAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
+import { shareSignInDoneWithGroup } from './utils/upgradeLeftovers.js';
 
 const rootEnvPath = path.join(process.cwd(), '.env');
 
@@ -118,6 +119,18 @@ try {
 } catch (err) {
   console.error('🔥🔥🔥 FATAL: the staged restore of the instance .env could not be checked: ' + (err as Error).message);
   process.exit(1);
+}
+
+/**
+ * #2746: in a data folder shared with its group, the record of whose private
+ * pages were checked at sign-in is group-readable. Not a secret, so a failure
+ * is a warning, never a refusal to start.
+ */
+try {
+  const opened = shareSignInDoneWithGroup(resolveInstanceDataDir());
+  if (opened) console.warn(opened);
+} catch (err) {
+  console.warn(`[startup] Could not open the sign-in record to the group: ${(err as Error).message} (#2746)`);
 }
 
 /**
