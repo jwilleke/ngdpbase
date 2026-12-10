@@ -36,7 +36,7 @@ import type ConfigurationManager from '../../dist/src/managers/ConfigurationMana
 import type { AddonStatusDetails } from '../../dist/src/managers/AddonsManager.js';
 import type { AddonHost } from '../../dist/src/utils/addonHost.js';
 import type { ActorContext } from '../../dist/src/context/ActorContext.js';
-import { FeedManager, type FeedImporter, type FeedJobs } from './src/FeedManager.js';
+import { FeedManager, type FeedImporter } from './src/FeedManager.js';
 import { parseSourceConfigs, readFeedSettings } from './src/config.js';
 import { createDataFeedPlugin } from './src/DataFeedPlugin.js';
 
@@ -120,9 +120,9 @@ const feedsAddon = {
     const notify = (n: { level: string; title: string; message: string }): void => {
       if (nm?.notifyAdmins) nm.notifyAdmins(n).catch(() => { /* ignore */ });
     };
-    const jobs = engine.getManager<FeedJobs>('BackgroundJobManager');
-    if (typeof jobs?.registerMaintenance === 'function') {
-      feedManager.startScheduler(jobs, { notify, maxConcurrent: settings.maxConcurrentIngests });
+    // #2737: through the host, so each scheduled poll runs as this add-on, not as core's system job.
+    if (engine.getManager('BackgroundJobManager')) {
+      feedManager.startScheduler({ notify, maxConcurrent: settings.maxConcurrentIngests });
     } else {
       logger.error('[feeds addon] BackgroundJobManager not available — feeds are not scheduled');
     }
