@@ -15,6 +15,7 @@ import {
   exactReplacement,
   failureForLog,
   readSignInDone,
+  shareSignInDoneWithGroup,
   SIGN_IN_DONE_FILE,
   writeSignInDone,
   stripPolicyPriority,
@@ -210,5 +211,30 @@ describe('readSignInDone', () => {
   test('a path that is a folder cannot be read: null', () => {
     fs.mkdirSync(path.join(folder, SIGN_IN_DONE_FILE));
     expect(readSignInDone(folder)).toBeNull();
+  });
+});
+
+describe('the sign-in record in a data folder shared with its group (#2746)', () => {
+  let folder: string;
+  beforeEach(() => { folder = fs.mkdtempSync(path.join(os.tmpdir(), 'signin-done-2746-')); });
+  afterEach(() => { fs.rmSync(folder, { recursive: true, force: true }); });
+  const recordMode = (): number => fs.statSync(path.join(folder, SIGN_IN_DONE_FILE)).mode & 0o777;
+
+  test('at start an owner-only record is opened to group read', () => {
+    fs.chmodSync(folder, 0o2770);
+    fs.writeFileSync(path.join(folder, SIGN_IN_DONE_FILE), '{"users":[]}\n', { mode: 0o600 });
+    expect(shareSignInDoneWithGroup(folder)).toMatch(/640/);
+    expect(recordMode()).toBe(0o640);
+  });
+  test('a record written there is group-readable', () => {
+    fs.chmodSync(folder, 0o2770);
+    writeSignInDone(folder, new Set(['ann']));
+    expect(recordMode()).toBe(0o640);
+  });
+  test('a single-account folder keeps it owner-only', () => {
+    fs.chmodSync(folder, 0o700);
+    writeSignInDone(folder, new Set(['ann']));
+    expect(shareSignInDoneWithGroup(folder)).toBeNull();
+    expect(recordMode()).toBe(0o600);
   });
 });
