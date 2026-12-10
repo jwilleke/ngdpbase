@@ -34,6 +34,8 @@ describe('ConsentManager channel scopes (#2662)', () => {
   let auditFails: boolean;
   let perPerson: Set<string>;
   let cm: ConsentManager;
+  /** The address rows the credentials store holds. */
+  let rows: Array<{ id: string; username: string; kind: string }>;
 
   const file = (u: string): string => path.join(dir, `${u}.jsonl`);
   const lines = (u: string): Array<{ kind: string; scope: string; subject?: string }> =>
@@ -55,6 +57,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
     audited = [];
     auditFails = false;
     perPerson = new Set();
+    rows = [{ id: ROW, username: 'ann', kind: 'email' }];
     const managers: Record<string, unknown> = {
       ConfigurationManager: {
         getProperty: (_k: string, d: unknown) => d,
@@ -62,6 +65,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
       },
       PageManager: { getPageMetadata: (id: string) => Promise.resolve(pages[id] ?? null) },
       UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
+      AuthManager: { channelAddress: (id: string) => rows.find((r) => r.id === id) ?? null },
       PolicyDecisionPoint: { permits: (s: Subj, a: string) => Promise.resolve(a === 'profile-manage' && (isJobContext(s as never) || s.isAuthenticated) && holdsProfileManage.has(s.username)) },
       AddonsManager: { isPerPerson: (slug: string) => perPerson.has(slug) },
       AuditManager: {
@@ -192,6 +196,95 @@ describe('ConsentManager channel scopes (#2662)', () => {
       auditFails = false;
       expect(lines('ann').map((l) => l.kind)).toEqual(['accept']);
       expect(await cm.pendingFor('ann', scope, ROW)).toEqual([]);
+    });
+  });
+
+  describe('recordEnrolmentConsent: the start-up backfill of #2721', () => {
+    const boot = (over: Record<string, unknown> = {}): never =>
+      ({ username: 'system', origin: 'boot', requestedAt: new Date().toISOString(), reason: 'backfill (#2721)', ...over }) as never;
+
+    test('a boot job records the person\'s sign-in consent for the row they enrolled, audited first, by the system', async () => {
+      const [record, ...more] = await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol');
+      expect(more).toEqual([]);
+      expect(record).toMatchObject({ kind: 'accept', document: 'channel-signin-link-consent', scope: 'channel-signin-link', version: '1', subject: ROW, account: '2026-01-01T00:00:00.000Z', context: { by: 'system', how: 'second-factor-enrol', origin: 'boot' } });
+      expect(lines('ann')).toEqual([expect.objectContaining({ kind: 'accept', subject: ROW })]);
+      expect(audited).toEqual([expect.objectContaining({ eventType: 'consent-grant', user: 'system', metadata: expect.objectContaining({ scope: 'channel-signin-link', subject: ROW, how: 'second-factor-enrol', origin: 'boot' }) })]);
+      expect(await cm.pendingFor('ann', 'channel-signin-link', ROW)).toEqual([]);
+      expect(await cm.hasRecordAbout('ann', 'channel-signin-link', ROW)).toBe(true);
+    });
+
+    test('the consent-grant event names the account the job recorded it for, and no address (#2721 review, finding 5)', async () => {
+      await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol');
+      expect(audited).toEqual([expect.objectContaining({ user: 'system', metadata: expect.objectContaining({ account: 'ann', subject: ROW }) })]);
+      expect(JSON.stringify(audited)).not.toMatch(/@/);
+    });
+
+    test('a person\'s own acceptance adds no account to its event: the user already is the person', async () => {
+      await cm.accept(person('ann'), 'channel-signin-link', [{ id: 'channel-signin-link-consent', version: '1' }], 'profile', ROW);
+      expect((audited[0].metadata as Record<string, unknown>).account).toBeUndefined();
+    });
+
+    test.each([
+      ['another account\'s row', [{ id: ROW, username: 'bob', kind: 'email' }]],
+      ['a row that is not an email row', [{ id: ROW, username: 'ann', kind: 'sms' }]],
+      ['a row that does not exist', []]
+    ])('%s is refused: the door checks the row itself, whoever calls it (#2721 review, finding 6)', async (_label, held) => {
+      rows = held;
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(audited).toEqual([]);
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test('a row that already stands is not recorded twice', async () => {
+      await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol');
+      expect(await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).toEqual([]);
+      expect(lines('ann')).toHaveLength(1);
+    });
+
+    test.each([
+      ['a request', { origin: 'request' }],
+      ['a scheduled job', { origin: 'schedule' }],
+      ['a boot job under a token', { viaToken: { id: 't1', name: 'bot', scopes: [] } }],
+      ['a boot job under a share link', { viaShare: { id: 's1' } }],
+      ['a boot job under a proxy grant', { viaProxy: { grantId: 'g1', actor: 'jim' } }]
+    ])('%s is refused, and nothing is recorded', async (_label, over) => {
+      await expect(cm.recordEnrolmentConsent(boot(over), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(audited).toEqual([]);
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test('a person\'s own session is refused: this door is the boot job\'s only', async () => {
+      await expect(cm.recordEnrolmentConsent(person('ann'), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test.each(['core', 'channel-notice', 'recovery-words'])('the %s scope is refused: only sign-in links are backfilled', async (scope) => {
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', scope as never, ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test('an account that is gone or inactive is refused', async () => {
+      users.ann = { ...users.ann, isActive: false };
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      await expect(cm.recordEnrolmentConsent(boot(), 'nobody', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      expect(audited).toEqual([]);
+    });
+
+    test('an inactive or missing account is refused with the reason, so a caller can tell it from a real error (#2721 review)', async () => {
+      users.ann = { ...users.ann, isActive: false };
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toMatchObject({ reason: 'no-active-account' });
+      await expect(cm.recordEnrolmentConsent(boot(), 'nobody', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toMatchObject({ reason: 'no-active-account' });
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'core', ROW, 'second-factor-enrol')).rejects.not.toMatchObject({ reason: 'no-active-account' });
+    });
+
+    test('on-failure refuse: a failed audit write stores nothing', async () => {
+      auditFails = true;
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol')).rejects.toThrow();
+      expect(lines('ann')).toEqual([]);
+    });
+
+    test('accept itself still refuses a boot job', async () => {
+      await expect(cm.accept(boot({ username: 'ann' }), 'channel-signin-link', [{ id: 'channel-signin-link-consent', version: '1' }], 'profile', ROW)).rejects.toBeInstanceOf(ConsentRefusedError);
     });
   });
 

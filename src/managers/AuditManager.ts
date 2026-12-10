@@ -39,7 +39,7 @@ export class AuditQueryForbiddenError extends Error {
  */
 import BaseManager, { type BackupData, type BackupPartRecord, type ManagerBackupOptions, type ManagerRestoreOptions, type SiteRestoreStaging } from './BaseManager.js';
 import { attributedTo, drainBootActions, systemContext, systemPrincipalOf } from '../context/bootActions.js';
-import { actorOf, type ActorContext } from '../context/ActorContext.js';
+import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
 import type { PermissionSubject } from './UserManager.js';
 import type { ProviderInfo } from '../types/Provider.js';
 import logger from '../utils/logger.js';
@@ -742,6 +742,39 @@ class AuditManager extends BaseManager {
       ...(typeof context.loginMethod === 'string' ? { loginMethod: context.loginMethod } : {}),
       ...(Array.isArray(context.amr) ? { amr: context.amr.map(String) } : {})
     };
+  }
+
+  /**
+   * What each of one account's credentials was added with, from its
+   * `credential-add` entries, by credential id: the label and `how` (the way
+   * it was added, null when the entry names none) (#2721). For the start-up
+   * backfill, which must tell a second-factor enrolment from an address added
+   * for notices after the person renamed the row. A credential with no entry
+   * in the log is absent from the map; a log that cannot be searched throws,
+   * so "no entry" and "could not look" are never the same answer. Not an
+   * audit query for a caller: it answers labels to the boot job and nothing
+   * else, and refuses every other context, so it is not a way to read the log.
+   */
+  async credentialAddEntries(ctx: ActorContext, username: string): Promise<Map<string, { label: string | null; how: string | null }>> {
+    if (!isJobContext(ctx) || ctx.origin !== 'boot' || ctx.viaToken || ctx.viaShare || ctx.viaProxy) {
+      throw new AuditQueryForbiddenError('A credential\'s added label is read by the start-up job only (#2721)');
+    }
+    if (!this.provider) throw new Error('Audit provider not initialized');
+    const entries = new Map<string, { label: string | null; how: string | null }>();
+    if (!username) return entries;
+    const found = await this.provider.searchAuditLogs(
+      { eventType: AUDIT_EVENT.USER_EDIT, action: 'credential-add', resource: username },
+      { limit: 10000 }
+    );
+    for (const entry of found.results ?? []) {
+      const metadata = (entry as { metadata?: { credentialId?: unknown; label?: unknown; how?: unknown } }).metadata;
+      if (typeof metadata?.credentialId !== 'string' || entries.has(metadata.credentialId)) continue;
+      entries.set(metadata.credentialId, {
+        label: typeof metadata.label === 'string' ? metadata.label : null,
+        how: typeof metadata.how === 'string' ? metadata.how : null
+      });
+    }
+    return entries;
   }
 
   /**
