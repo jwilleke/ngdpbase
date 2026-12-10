@@ -20,6 +20,7 @@ import type { JobContext } from '../context/JobContext.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import type { BackupPartRecord, ManagerBackupOptions, ManagerRestoreOptions, SiteRestoreStaging } from '../managers/BaseManager.js';
 import { extractTreeArchive, listTreeArchive, writeTreeArchive } from '../utils/treeArchive.js';
+import { secretDirMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 /** The stored record shape, shared with every storing provider (#1537). */
 type ExtendedAuditEvent = StoredAuditRecord;
@@ -910,7 +911,8 @@ class FileAuditProvider extends BaseAuditProvider {
         const foreign = names.filter((n) => !this.isAuditFileName(n));
         if (foreign.length > 0) throw new Error(`the staged audit log holds files that are not audit files: ${foreign.slice(0, 5).join(', ')}`);
         fs.rmSync(kept, { recursive: true, force: true });
-        fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
+        fs.mkdirSync(kept, { recursive: true, mode: secretDirMode() });
+        shareWithGroup(kept, 'dir');
         for (const name of fs.readdirSync(config.logDirectory).filter((n) => this.isAuditFileName(n))) {
           fs.renameSync(path.join(config.logDirectory, name), path.join(kept, name));
         }

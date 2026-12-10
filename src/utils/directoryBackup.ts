@@ -32,6 +32,7 @@ import { extractTreeArchive, vanishedNote, writeTreeArchive } from './treeArchiv
 import { applyPartAtStart, readSiteRestore, siteRestoreFile, stagedPathFor } from './siteRestore.js';
 import { BACKUP_KEY_ENV, backupKeyFingerprint, currentBackupKey, LEFT_OUT_FOR_NO_KEY } from './backupKey.js';
 import { ENCRYPTED_SUFFIX } from './backupCrypto.js';
+import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 
 /** A folder or file part's record in the backup document (the name every backup since v5.21 used). */
 export type DirectoryBackupData = BackupPartRecord;
@@ -267,7 +268,10 @@ async function stageOneFile(file: string, archive: string, backupKey: string | u
     const { files } = await extractTreeArchive(archive, tmp, { backupKey, select: (rel) => rel === name });
     rmSync(staged, { force: true });
     if (files === 1) renameSync(path.join(tmp, name), staged);
-    else writeFileSync(staged, whenAbsent, { mode: 0o600 });
+    else {
+      writeFileSync(staged, whenAbsent, { mode: secretFileMode() });
+      shareWithGroup(staged, 'file');
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

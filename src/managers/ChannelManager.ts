@@ -34,6 +34,7 @@ import { systemContext } from '../context/bootActions.js';
 import EmailChannel from '../channels/EmailChannel.js';
 import InAppChannel from '../channels/InAppChannel.js';
 import type { AddressRef, ChannelProvider, OutboundMessage, Purpose, SendResult } from '../channels/types.js';
+import { secretDirMode, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 const STORAGE_KEY = 'ngdpbase.channels.storagedir';
 /** The marker's name in the folder of preference files, so never an account's. */
@@ -211,10 +212,11 @@ class ChannelManager extends BaseManager {
   }
 
   private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await fs.promises.chmod(path.dirname(file), 0o700);
+    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: secretDirMode() });
+    await fs.promises.chmod(path.dirname(file), secretDirMode());
     const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
+    await fs.promises.writeFile(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: secretFileMode() });
+    shareWithGroup(tmp, 'file');
     await fs.promises.rename(tmp, file);
   }
 

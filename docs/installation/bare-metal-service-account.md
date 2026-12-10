@@ -122,6 +122,30 @@ A person with `sudo` runs these.
 5. Set `PUID` and `PGID` in every `.env`. Remove the old PM2 startup entry.
 6. Start PM2 as `SVC_USER`. Run any repair script as `SVC_USER` with the site stopped.
 
+## Recommended security improvement
+
+On this setup every operator in `SHARED_GROUP` can read and write the sites' data folders. Folders and files open to the group stay open: the server does not close them at start, and nothing here asks you to. Close them yourself where the group should not have access.
+
+### The setting
+
+`ngdpbase.security.shared-group` in the instance's `app-custom-config.json`, off by default ([#2747](https://github.com/jwilleke/ngdpbase/issues/2747)). It decides the modes of the files that hold secrets: the user and credentials stores, backups, restore records, channel and consent records, and shared-folder keys.
+
+- __Off:__ those files are `0600` in `0700` folders, owner only. At start a secret file with group or other access is cut back to `0600`.
+- __On:__ those files are `0660` in `2770` folders (setgid, so a new file takes the folder's group). At start a secret file loses access for others only; its group access is kept. A file already on disk changes to `0660` when it is next written.
+- __Either way:__ the server refuses to start if a secret file is owned by another account, and the instance `.env` stays `0640`.
+
+With the setting on, the group can read and write sign-in data: password hashes, passkeys, TOTP seeds and sessions. Any member of `SHARED_GROUP` can then replace them and sign in as anyone, an administrator included. Turn it on only where every member of the group is trusted as an administrator.
+
+### Closing a folder to the group
+
+Where the group should not have access, the owner closes it and turns the setting off:
+
+1. Set `ngdpbase.security.shared-group` to `false`, or remove it, so the server writes secret files owner-only again.
+2. Close the folder: `sudo -u SVC_USER chmod -R u=rwX,go= PATH`. That leaves folders `0700` and files `0600`.
+3. Restart the site and check with `ls -l PATH`.
+
+Operators who need that folder then go through `sudo -u SVC_USER`.
+
 ## What could go wrong
 
 | Symptom | Cause and fix |

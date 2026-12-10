@@ -22,7 +22,7 @@ import BaseCredentialsProvider, {
 } from './BaseCredentialsProvider.js';
 import type { ProviderDurability } from './BaseProvider.js';
 import { writeFileAtomic } from '../utils/atomicWrite.js';
-import { secureExistingSecretFile } from '../utils/secretFileMode.js';
+import { secretDirMode, secretFileMode, secureExistingSecretFile } from '../utils/secretFileMode.js';
 import logger from '../utils/logger.js';
 
 interface StoredFile {
@@ -188,8 +188,8 @@ class FileCredentialsProvider extends BaseCredentialsProvider {
         ...this.quarantine.map(q => q.raw)
       ]
     };
-    await fs.ensureDir(path.dirname(this.file), { mode: 0o700 });
-    await writeFileAtomic(this.file, JSON.stringify(out, null, 2), 'utf8', { fsync: true, mode: 0o600 });
+    await fs.ensureDir(path.dirname(this.file), { mode: secretDirMode() });
+    await writeFileAtomic(this.file, JSON.stringify(out, null, 2), 'utf8', { fsync: true, mode: secretFileMode() });
   }
 }
 
