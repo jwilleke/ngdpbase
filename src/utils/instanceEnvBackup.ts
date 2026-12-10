@@ -31,6 +31,7 @@ import { BACKUP_KEY_ENV } from './backupKey.js';
 import { DATABASE_KEY_ENV } from './databaseKey.js';
 import { configFilePaths, readConfigFilesSync } from './configFiles.js';
 import { applyPartAtStart, gatePart, SITE_RESTORE_MANIFEST_KEY, stagedPathFor } from './siteRestore.js';
+import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 
 /** The part's name in the site restore manifest: BackupManager owns the `.env` part. */
 export const INSTANCE_ENV_PART = 'BackupManager';
@@ -134,7 +135,8 @@ export function applyInstanceEnvAtStart(instanceDataDir: string, siteFile: strin
   const gate = gatePart(siteFile, INSTANCE_ENV_PART);
   const before = existsSync(live) ? readFileSync(live, 'utf8') : '';
   if (gate.decision === 'apply' && gate.part.swaps.length === 1 && path.resolve(gate.part.swaps[0].live) === path.resolve(live) && existsSync(staged)) {
-    writeFileSync(staged, mergeRestoredEnv(readFileSync(staged, 'utf8'), before), { mode: 0o600 });
+    writeFileSync(staged, mergeRestoredEnv(readFileSync(staged, 'utf8'), before), { mode: secretFileMode() });
+    shareWithGroup(staged, 'file');
   }
   const outcome = applyPartAtStart(siteFile, INSTANCE_ENV_PART, {
     allowed: (swap) => path.resolve(swap.live) === path.resolve(live),

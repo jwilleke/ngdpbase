@@ -39,7 +39,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { mkdir, readFile as readFileAsync, writeFile as writeFileAsync } from 'node:fs/promises';
 import type NotificationManager from './NotificationManager.js';
 import { BackupFolderError, ensureBackupFolder, isSystemError, runningAccount } from '../utils/backupFolder.js';
-import { secretDirIsOwnerOnly } from '../utils/secretFileMode.js';
+import { secretDirIsOwnerOnly, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 const gzip = promisify(zlib.gzip);
 
@@ -1120,7 +1120,7 @@ class BackupManager extends BaseManager {
     const scratch = mkdtempSync(path.join(this.backupDirectory!, '.env-part-'));
     try {
       const entries = file && existsSync(file) ? ['.env'] : [];
-      if (file && entries.length > 0) writeFileSync(path.join(scratch, '.env'), envForBackup(readFileSync(file, 'utf8')), { mode: 0o600 });
+      if (file && entries.length > 0) writeFileSync(path.join(scratch, '.env'), envForBackup(readFileSync(file, 'utf8')), { mode: secretFileMode() });
       const outcome = await writeTreeArchive(path.join(this.backupDirectory!, target.archive), scratch, { entries, backupKey: target.backupKey });
       slot({ format: 1, archive: target.archive, files: outcome.files, bytes: outcome.bytes, ...(target.keyFingerprint ? { keyFingerprint: target.keyFingerprint } : {}) });
       return {};
@@ -1425,7 +1425,8 @@ class BackupManager extends BaseManager {
     if (!file) return;
     try {
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFileAsync(file, JSON.stringify(record, null, 2) + '\n', { mode: 0o600 });
+      await writeFileAsync(file, JSON.stringify(record, null, 2) + '\n', { mode: secretFileMode() });
+      shareWithGroup(file, 'file');
     } catch (err) {
       // The outage still shows until the restart; it just isn't kept across one.
       logger.error(`❌ The backup health record ${file} could not be written:`, err);
@@ -2039,7 +2040,8 @@ class BackupManager extends BaseManager {
     }
     const notRestored = notStaged.filter((name) => !NO_SITE_DATA.has(name) && slotHoldsData(backupData.managers[name]));
     const report: RestoreReport = { version: 1, source: path.basename(backupPath), backup: since, notRestored, jobRuns, stagedBy };
-    writeFileSync(this.restoreReportPath(), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+    writeFileSync(this.restoreReportPath(), JSON.stringify(report, null, 2) + '\n', { mode: secretFileMode() });
+    shareWithGroup(this.restoreReportPath(), 'file');
   }
 
   /**

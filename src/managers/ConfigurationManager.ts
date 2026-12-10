@@ -38,6 +38,7 @@ import { hideDeclaredPaths, NO_SECRETS, secretKeys, valueLevels } from '../utils
 import { envRefName, mapConfigValue, pathString } from '../utils/configPaths.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { CONFIG_DATA_TOPIC } from '../cache/CacheDependencies.js';
+import { readSharedGroupSetting } from '../utils/secretFileMode.js';
 
 /** The config key naming which other keys hold secrets (#1030). */
 import {
@@ -502,6 +503,7 @@ class ConfigurationManager extends BaseManager {
     // #1860: so is ngdpbase.addons.<slug>.database, kept apart from the merge.
     const { merged, declared, addons, problems, refused, databases, siteCritical } = mergeConfigWithAddons(this.defaultConfig, this.customConfig, process.cwd(), this.instanceDataFolder);
     this.mergedConfig = merged;
+    readSharedGroupSetting((key, fallback) => this.getProperty(key, fallback)); // #2747
     this.declaredConfig = declared;
     this.stripPolicyPriorityFromMerged();
     this.applyNarrowedRoleWrites(detected);

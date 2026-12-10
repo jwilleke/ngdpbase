@@ -15,7 +15,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { ensureSecretDir, secureExistingSecretFile, SECRET_FILE_MODE } from '../utils/secretFileMode.js';
+import { ensureSecretDir, secureExistingSecretFile, secretFileMode } from '../utils/secretFileMode.js';
 import logger from '../utils/logger.js';
 import type { ConsentRecord } from '../types/Consent.js';
 
@@ -65,7 +65,7 @@ class FileConsentProvider {
 
   /** Add one record to `username`'s file, flushed to the device before returning. */
   async append(username: string, record: ConsentRecord): Promise<void> {
-    const handle = await fs.promises.open(this.fileFor(username), 'a', SECRET_FILE_MODE);
+    const handle = await fs.promises.open(this.fileFor(username), 'a', secretFileMode());
     try {
       await handle.write(`${JSON.stringify(record)}\n`);
       await handle.sync();
