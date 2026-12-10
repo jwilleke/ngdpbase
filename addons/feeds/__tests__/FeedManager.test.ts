@@ -16,7 +16,7 @@ import { FeedCatalogSource } from '../src/FeedCatalogSource';
 import { RecordStore } from '../src/RecordStore';
 import { getByPath } from '../../../dist/src/ice/shims/dotpath.js';
 import { recordToArticle } from '../src/normalize';
-import { FEED_PERMISSION, FEED_POLL_JOB, type FeedJobs } from '../src/FeedManager';
+import { FEED_PERMISSION, FEED_POLL_JOB } from '../src/FeedManager';
 import MarqueePluginModule from '../../../dist/src/plugins/MarqueePlugin';
 import { asExecuted } from '../../../dist/src/test-support/plugins.js';
 import type { FeedSourceConfig } from '../src/types';
@@ -337,51 +337,60 @@ describe('existing feed records carry over onto the engine (#2109)', () => {
 });
 
 describe('FeedManager.startScheduler — the poll is a background job (#2109)', () => {
-  function jobsStub() {
-    const registered: Array<Parameters<FeedJobs['registerMaintenance']>[0]> = [];
-    return { registered, jobs: { registerMaintenance: (spec: Parameters<FeedJobs['registerMaintenance']>[0]) => { registered.push(spec); } } };
+  /** The feeds wired to core's job scheduler, with a clock the test moves. */
+  async function scheduled(sources: FeedSourceConfig[]) {
+    let clock = Date.parse('2026-12-10T12:00:00Z');
+    const site = await feedEngine(sources, TMP, { now: () => new Date(clock) });
+    /** Let the scheduler run the poll's next slot. */
+    const nextSlot = async (): Promise<void> => {
+      await site.jobs.tick();
+      clock += 61_000;
+      await site.jobs.tick();
+      await site.jobs.whenIdle();
+    };
+    return { ...site, nextSlot };
   }
 
   it('registers the routine job feeds.poll, every minute, and no timer of its own', async () => {
     const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
-    const { fm } = await feedEngine([{ ...quakeCfg, sourceId: 'j1' }], TMP);
-    const { jobs, registered } = jobsStub();
-    fm.startScheduler(jobs);
-    expect(registered).toHaveLength(1);
-    expect(registered[0]).toMatchObject({ id: 'feeds.poll', everyMs: 60_000 });
+    const { fm, jobs } = await scheduled([{ ...quakeCfg, sourceId: 'j1' }]);
+    const registerJob = vi.spyOn(jobs, 'registerJob');
+    fm.startScheduler();
+    expect(registerJob).toHaveBeenCalledTimes(1);
+    expect(registerJob.mock.calls[0][0]).toMatchObject({ id: 'feeds.poll', schedule: 'every 1m', routine: true });
     expect(setIntervalSpy).not.toHaveBeenCalled();
     setIntervalSpy.mockRestore();
   });
 
-  it('a job run fetches each due source with the job\'s context and a stated reason, end to end into the store', async () => {
+  it('on its schedule, fetches each due source with the job\'s context, stamped as the add-on\'s (#2737), end to end into the store', async () => {
     stubFetch(collection(feature('a', 5, 'Alpha', 1)));
-    const { fm, permits } = await feedEngine([{ ...quakeCfg, sourceId: 'j2' }], TMP);
+    const { fm, permits, nextSlot } = await scheduled([{ ...quakeCfg, sourceId: 'j2' }]);
     const ingest = vi.spyOn(fm, 'ingest');
-    const { jobs, registered } = jobsStub();
-    fm.startScheduler(jobs);
-    const summary = await registered[0].run(POLL_CTX as never);
-    expect(summary).toBe('started j2');
-    await vi.waitFor(async () => expect(await fm.getRecords('j2')).toHaveLength(1));
+    fm.startScheduler();
+    await nextSlot();
+    // The job does not wait for the fetch: wait for it here, before reading the store.
+    await vi.waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    await ingest.mock.results[0].value;
+    expect(await fm.getRecords('j2')).toHaveLength(1);
     expect(ingest).toHaveBeenCalledWith('j2', expect.objectContaining({
-      username: POLL_CTX.username, job: 'feeds.poll', reason: "fetch feed 'j2' on its schedule (#2109)"
+      username: POLL_CTX.username, origin: 'schedule', job: 'feeds.poll', addon: 'feeds', reason: "fetch feed 'j2' on its schedule (#2109)"
     }));
     expect(permits).toHaveBeenCalledWith(expect.objectContaining({ reason: "fetch feed 'j2' on its schedule (#2109)" }), FEED_PERMISSION);
     // Not due again within its interval.
-    expect(await registered[0].run(POLL_CTX as never)).toBeUndefined();
+    await nextSlot();
+    expect(ingest).toHaveBeenCalledTimes(1);
   });
 
   it('after stopScheduler the job does nothing; with no sources none is registered', async () => {
-    const { fm } = await feedEngine([{ ...quakeCfg, sourceId: 'j3' }], TMP);
-    const { jobs, registered } = jobsStub();
-    fm.startScheduler(jobs);
+    const { fm, nextSlot } = await scheduled([{ ...quakeCfg, sourceId: 'j3' }]);
+    fm.startScheduler();
     fm.stopScheduler();
-    expect(await registered[0].run(POLL_CTX as never)).toBe('feeds stopped');
+    await nextSlot();
     expect(mockGuardedFetch).not.toHaveBeenCalled();
 
-    const empty = await feedEngine([], TMP);
-    const none = jobsStub();
-    empty.fm.startScheduler(none.jobs);
-    expect(none.registered).toEqual([]);
+    const empty = await scheduled([]);
+    empty.fm.startScheduler();
+    expect(empty.jobs.getRegisteredJobIds()).not.toContain(FEED_POLL_JOB);
   });
 });
 

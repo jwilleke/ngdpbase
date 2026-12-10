@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { vi } from 'vitest';
 import ImportManager from '../../../../dist/src/managers/ImportManager.js';
+import BackgroundJobManager from '../../../../dist/src/managers/BackgroundJobManager.js';
 import { MemoryIceLedger } from '../../../../dist/src/ice/ledger.js';
 import { buildAddonHost } from '../../../../dist/src/utils/addonHost.js';
 import { jobContextFromSchedule } from '../../../../dist/src/context/JobContext.js';
@@ -20,14 +21,16 @@ import type { AddonManifest } from '../../../../dist/src/managers/AddonsManager.
 import { FeedManager } from '../../src/FeedManager';
 import type { FeedSourceConfig } from '../../src/types';
 
-/** A scheduled run's context, as the job `feeds.poll` would hand it. */
-export const POLL_CTX = { ...jobContextFromSchedule('system', 'test: the feeds poll'), job: 'feeds.poll' };
+/** A scheduled run's context, as the job `feeds.poll` would hand it: stamped as the add-on's (#2737). */
+export const POLL_CTX = { ...jobContextFromSchedule('system', 'test: the feeds poll'), job: 'feeds.poll', addon: 'feeds' };
 
 export interface FeedEngineOptions {
   /** Configuration keys the engine reads (egress ranges, shim switches); everything else is its default. */
   config?: Record<string, unknown>;
   /** The PDP's answer; default yes. */
   permit?: (ctx: ActorContext, permission: string) => boolean;
+  /** The job scheduler's clock; default the real one. */
+  now?: () => Date;
 }
 
 export async function feedEngine(sources: FeedSourceConfig[], baseDir: string, opts: FeedEngineOptions = {}) {
@@ -41,6 +44,8 @@ export async function feedEngine(sources: FeedSourceConfig[], baseDir: string, o
   const im = new ImportManager(engine as never);
   managers.set('ImportManager', im);
   await im.initialize();
+  const jobs = new BackgroundJobManager(engine as never, { now: opts.now });
+  managers.set('BackgroundJobManager', jobs);
   const ledger = new MemoryIceLedger();
   im.setImportLedger(ledger);
 
@@ -49,6 +54,6 @@ export async function feedEngine(sources: FeedSourceConfig[], baseDir: string, o
   const permits = vi.fn(async (ctx: ActorContext, permission: string) => (opts.permit ? opts.permit(ctx, permission) : true));
   const fm = new FeedManager(host, sources, baseDir, im, permits);
   host.registerReceiver(fm.receiver());
-  return { fm, im, ledger, permits, host };
+  return { fm, im, ledger, permits, host, jobs };
 }
 
