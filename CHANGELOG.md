@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.53.0] - 2026-12-10
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#2723 (#2732)__: an admin-only report that counts email rows with no sign-in link record, with no names, addresses or row ids, so the third check of #2720 can be run on a live instance without reading the owner-only channels and consent folders.
+
+### Fixed
+
+- __#2725 (#2730)__: the `@jwilleke/ngdpbase-types` package ships `sqliteBackupWorker.js` and `backupVerifyWorker.js`, so an add-on's test can call `createBackup` instead of failing with `Cannot find module .../sqliteBackupWorker.js`. The types build now takes a backup of an add-on database from the built package.
+- __#2258 (#2731)__: an administrator's raw-frontmatter save is decided in the vault the provider will place the page in, so a save that names another user as author is refused by the container rule and no longer lands in that user's vault.
+- __#2733__: an add-on can no longer set `ngdpbase.auth.magic-link` keys, `.enabled`, `.auto-provision` and `.registration.default-role` included, in its `config/default-config.json` or its `package.json` `domainDefaults`. They are site-owned like the other auth keys.
+
 ## [5.52.3] - 2026-12-09
 
 ### Planned
