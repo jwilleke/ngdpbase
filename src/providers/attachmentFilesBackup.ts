@@ -44,6 +44,7 @@ import {
   storeFileIndexPath,
   type PrivateStoreLayout
 } from '../utils/privateStorePath.js';
+import { secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 /** Where the attachment files live on this site. */
 export interface AttachmentFilePlaces {
@@ -204,10 +205,12 @@ export async function stageAttachmentFiles(
     if (!metadataRel.startsWith('..') && !path.isAbsolute(metadataRel)) {
       const target = path.join(poolStaged, metadataRel);
       mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, metadataJson, { mode: 0o600 });
+      writeFileSync(target, metadataJson, { mode: secretFileMode() });
+      shareWithGroup(target, 'file');
     } else {
       const staged = siteRestore.stagedPathFor(places.metadataFile);
-      writeFileSync(staged, metadataJson, { mode: 0o600 });
+      writeFileSync(staged, metadataJson, { mode: secretFileMode() });
+      shareWithGroup(staged, 'file');
       swaps.push({ live: places.metadataFile, staged });
     }
 

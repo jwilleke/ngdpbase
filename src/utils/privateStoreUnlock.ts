@@ -44,7 +44,7 @@ import { emptyUserCatalog, readUserCatalog, type UserCatalog } from './privateSt
 import { isJobContext, type ActorContext } from '../context/ActorContext.js';
 import type { PermissionSubject } from '../managers/UserManager.js';
 import { writeFileAtomic } from './atomicWrite.js';
-import { SECRET_FILE_MODE } from './secretFileMode.js';
+import { secretFileMode } from './secretFileMode.js';
 import { mixesProxyWithDelegation, proxyCarries } from './proxyClaim.js';
 import { sharedFolderKeyFor } from './sharedFolderAccess.js';
 import type { LinkPublicKey, Lockbox } from './shareLockbox.js';
@@ -100,7 +100,7 @@ export function getSessionUserIndex(sessionId: string): UserCatalog | undefined 
  * owner-only and flushed to the device.
  */
 async function writeUserKeyEnvelope(file: string, envelope: unknown): Promise<void> {
-  await writeFileAtomic(file, JSON.stringify(envelope), 'utf8', { mode: SECRET_FILE_MODE, fsync: true });
+  await writeFileAtomic(file, JSON.stringify(envelope), 'utf8', { mode: secretFileMode(), fsync: true });
 }
 
 function wipeCopy(bag: UnlockedBag): void {

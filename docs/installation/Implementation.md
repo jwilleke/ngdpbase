@@ -53,6 +53,7 @@ Also called a bare-metal or host install. This repository is cloned, dependencie
 - __Several instances on one machine.__ Each is its own clone with its own `.env`, `PORT`, `FAST_STORAGE` and `SLOW_STORAGE`. jimstest and The Fairways share this Mac that way.
 
 - __Several operators.__ To run every site and PM2 as one service user, with the operators sharing a group, see [bare-metal-service-account.md](./bare-metal-service-account.md). It was verified on one macOS host; the Linux steps were not run.
+- __Permissions on secrets.__ Closing folders to the group, and the `ngdpbase.security.shared-group` setting: [Recommended security improvement](./bare-metal-service-account.md#recommended-security-improvement).
 
 Detail pages: [SETUP.md](../../SETUP.md) for the first-time walkthrough, [SERVER-MANAGEMENT.md](../SERVER-MANAGEMENT.md) for `server.sh` and PM2, [bootstrap-developer-guide.md](../guides/bootstrap-developer-guide.md) for `.env` handling, [bare-metal-service-account.md](./bare-metal-service-account.md) for a shared service user.
 

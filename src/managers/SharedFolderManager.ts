@@ -81,6 +81,7 @@ import {
   sharedFoldersKeyFingerprint,
   sharedFoldersWrapKey
 } from '../utils/sharedFoldersKey.js';
+import { secretDirMode, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 const STORAGE_KEY = 'ngdpbase.shared-folders.storagedir';
 const PENDING_MINUTES_KEY = 'ngdpbase.shared-folders.words-pending-minutes';
@@ -1038,9 +1039,11 @@ class SharedFolderManager extends BaseManager {
   /** Owner-only, written whole and renamed into place, so a crash never leaves half a file. */
   private async writeKeysFile(next: KeysFile): Promise<void> {
     const p = this.keysPath();
-    await fsp.mkdir(path.dirname(p), { recursive: true, mode: 0o700 });
+    await fsp.mkdir(path.dirname(p), { recursive: true, mode: secretDirMode() });
+    shareWithGroup(path.dirname(p), 'dir');
     const tmp = `${p}.${process.pid}.tmp`;
-    await fsp.writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+    await fsp.writeFile(tmp, JSON.stringify(next, null, 2), { mode: secretFileMode() });
+    shareWithGroup(tmp, 'file');
     await fsp.rename(tmp, p);
     this.file = next;
   }
