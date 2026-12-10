@@ -29,9 +29,12 @@
  * - `keyedSerial()` returns a new `KeyedSerial`, core's own per-key queue, so
  *   an add-on's manager changes each of its records one at a time (#2065);
  * - `registerJob` and `registerMaintenance` (#2737) register on
- *   BackgroundJobManager, and a run the server starts (origin `schedule` or
- *   `boot`) gets its context stamped with the slug, as `systemContext` is; a
- *   run a person starts keeps that person's context;
+ *   BackgroundJobManager only a new id starting `<slug>.`, from a slug that is
+ *   not one of core's prefixes, so an add-on never takes a core job and the
+ *   context of whoever starts it; a run the server starts (origin `schedule`
+ *   or `boot`) gets its context stamped with the slug, as `systemContext` is;
+ *   a run a person starts keeps that person's context. What the host stamps
+ *   is frozen, so the stamp cannot be deleted;
  * - `reviews` is ReviewManager's door (#2072), with `fileRequest` held to this
  *   add-on's own `<slug>.` kinds and handlers, and `registerReviewHandler`
  *   registers only `<slug>.<name>` handlers, so one add-on can never file for,
@@ -62,7 +65,7 @@ import type { IceExportSource, IceReceiver, IceShim } from '../ice/types.js';
 import type { AddonReviews, ReviewHandler } from '../types/Review.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import type { JobDefinition, JobRunContext } from '../managers/BackgroundJobManager.js';
-import { declareAddonSignedOutWrite, type SignedOutWriteRoute } from '../security/signedOutWrites.js';
+import { declareAddonSignedOutWrite, RESERVED_ADDON_SLUGS, type SignedOutWriteRoute } from '../security/signedOutWrites.js';
 import type { AddonManifest } from '../managers/AddonsManager.js';
 import type { Decision } from '../types/Policy.js';
 import type { OwnedListAsk, OwnedListDecision, OwnedRecordAsk } from '../security/ownedRecords.js';
@@ -198,6 +201,9 @@ export interface AddonHost {
    * and as the system principal for lookups, but at the page door it changes
    * only a page this add-on authors. A run a person starts (`enqueue`, Run
    * now) keeps that person's context. Register an add-on's jobs only here.
+   * The id must start `<slug>.` and not be registered yet, and a slug that is
+   * one of core's prefixes (`RESERVED_ADDON_SLUGS`) registers none; else this
+   * throws.
    */
   readonly registerJob: (def: JobDefinition) => void;
   /** #2737: `BackgroundJobManager.registerMaintenance`, for this add-on, stamped as `registerJob` is. */
@@ -208,7 +214,7 @@ export interface AddonHost {
 export type MaintenanceSpec = Parameters<BackgroundJobManager['registerMaintenance']>[0];
 
 /** BackgroundJobManager, as the host reaches it (#2737). */
-type JobRegistry = Pick<BackgroundJobManager, 'registerJob' | 'registerMaintenance'>;
+type JobRegistry = Pick<BackgroundJobManager, 'registerJob' | 'registerMaintenance' | 'getRegisteredJobIds'>;
 
 /** What the host may register for an add-on: the shim, receiver and export source names its manifest declares (#1979, #2174). */
 export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'exportSources'>;
@@ -364,16 +370,26 @@ export function buildAddonHost(
   };
 
   // #2259: what an add-on mints is stamped with its slug, so core can tell it from core's own system job.
-  const asAddon = (job: JobContext): JobContext => ({ ...job, addon: slug });
+  // Frozen (#2737), so add-on code (strict mode) cannot delete the stamp.
+  const asAddon = (job: JobContext): JobContext => Object.freeze({ ...job, addon: slug });
 
   // #2737: a run the server starts for an add-on's job is the add-on's, as what it mints is.
   const asAddonRun = (ctx: JobRunContext): JobRunContext =>
-    ctx.origin === 'schedule' || ctx.origin === 'boot' ? { ...ctx, addon: slug } : ctx;
-  const jobRegistry = (): JobRegistry => {
+    ctx.origin === 'schedule' || ctx.origin === 'boot' ? Object.freeze({ ...ctx, addon: slug }) : ctx;
+  // A job id taken from core or another add-on would run this add-on's code with the context of whoever starts it.
+  const jobRegistry = (id: unknown): JobRegistry => {
+    const refuse = (why: string): never => {
+      const message = `Add-on '${slug}' may register only its own new jobs: ${why}`;
+      logger.error(`[addons] ${message}`);
+      throw new Error(message);
+    };
+    if (RESERVED_ADDON_SLUGS.has(slug.toLowerCase())) refuse(`'${slug}' is one of core's own prefixes`);
+    if (typeof id !== 'string' || !id.startsWith(`${slug}.`)) refuse(`a job id starts '${slug}.'; '${String(id)}' does not`);
     const jobs = engine?.getManager('BackgroundJobManager') as Partial<JobRegistry> | null | undefined;
-    if (typeof jobs?.registerJob !== 'function' || typeof jobs.registerMaintenance !== 'function') {
+    if (typeof jobs?.registerJob !== 'function' || typeof jobs.registerMaintenance !== 'function' || typeof jobs.getRegisteredJobIds !== 'function') {
       throw new Error('jobs are not available: this host was built without a site\'s BackgroundJobManager');
     }
+    if (jobs.getRegisteredJobIds().includes(id as string)) refuse(`'${String(id)}' is already registered`);
     return jobs as JobRegistry;
   };
 
@@ -400,8 +416,8 @@ export function buildAddonHost(
     registerShim: (shim: IceShim) => iceRegistry('shim', shim?.name).registerShim(slug, shim),
     registerReceiver: (receiver: IceReceiver) => iceRegistry('receiver', receiver?.name).registerReceiver(slug, receiver),
     registerExportSource: (source: IceExportSource) => iceRegistry('exportSource', source?.name).registerExportSource(slug, source),
-    registerJob: (def: JobDefinition) => jobRegistry().registerJob({ ...def, run: (progress, ctx) => def.run(progress, asAddonRun(ctx)) }),
-    registerMaintenance: (spec: MaintenanceSpec) => jobRegistry().registerMaintenance({ ...spec, run: (ctx) => spec.run(asAddonRun(ctx)) }),
+    registerJob: (def: JobDefinition) => jobRegistry(def?.id).registerJob({ ...def, run: (progress, ctx) => def.run(progress, asAddonRun(ctx)) }),
+    registerMaintenance: (spec: MaintenanceSpec) => jobRegistry(spec?.id).registerMaintenance({ ...spec, run: (ctx) => spec.run(asAddonRun(ctx)) }),
     resolveEgressPolicy,
     validateUrl,
     createGuardedElasticsearchClient,

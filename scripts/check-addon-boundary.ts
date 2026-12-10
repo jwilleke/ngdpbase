@@ -53,9 +53,15 @@
  * 6. (#2259) No addon runtime file calls `getCurrentPageProvider()`: the
  *    provider skips the page write door. Tests are exempt.
  *
- * 7. (#2737) No addon runtime file calls `registerJob` or `registerMaintenance`
- *    on anything but `host`: on the BackgroundJobManager a scheduled run gets
- *    core's system job, unstamped. Tests are exempt.
+ * 7. (#2737) No addon runtime file reaches `registerJob` or
+ *    `registerMaintenance` on anything but `host`: on the BackgroundJobManager
+ *    a scheduled run gets core's system job, unstamped. It flags a member
+ *    access (`jobs.registerJob`, whatever follows: a call, a newline before
+ *    `(`, `.call`, `.bind`, `Reflect.apply`), a bracket access
+ *    (`jobs['registerJob']`) and a destructuring (`const { registerJob } =`).
+ *    Advisory: a text match is an early warning that a renamed variable (one
+ *    called `host`) gets past. The control is the host, which refuses a job id
+ *    outside the add-on's slug. Tests are exempt.
  *
  * 4. (#1861) No addon runtime file value-imports `express`. An addon installed
  *    into `<data>/addons` resolves imports from its own folder, where there is
@@ -233,19 +239,33 @@ export function scan(repo: string = REPO_ROOT): { findings: Finding[]; addonFile
   }
 
   // 7. An add-on registers its jobs through the host (#2737): on the manager a scheduled run is core's system job.
-  const managerRegistration = /(?<!\bhost\s*\??)\.\s*(registerJob|registerMaintenance)\s*\(/;
+  const JOB_DOOR = '(registerJob|registerMaintenance)';
+  const jobDoorUses = [
+    new RegExp(`\\.\\s*${JOB_DOOR}\\b`, 'g'),
+    new RegExp(`\\[\\s*['"\`]${JOB_DOOR}['"\`]\\s*\\]`, 'g'),
+    new RegExp(`\\{[^{}]*\\b${JOB_DOOR}\\b[^{}]*\\}\\s*=(?!=)`, 'g')
+  ];
+  const onHost = (source: string, at: number): boolean => /\bhost\s*[?!]?\s*$/.test(source.slice(Math.max(0, at - 40), at));
   for (const file of addonFiles) {
     if (isTestFile(file)) continue;
-    readFileSync(file, 'utf8').split('\n').forEach((text, i) => {
-      const m = managerRegistration.exec(text);
-      if (!m) return;
+    const source = readFileSync(file, 'utf8');
+    const lines = new Map<number, string>();
+    for (const re of jobDoorUses) {
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(source)) !== null) {
+        if (m[0].startsWith('.') && onHost(source, m.index)) continue;
+        const line = source.slice(0, m.index).split('\n').length;
+        if (!lines.has(line)) lines.set(line, m[1]);
+      }
+    }
+    for (const [line, door] of [...lines].sort(([a], [b]) => a - b)) {
       findings.push({
         file: path.relative(REPO, file),
-        line: i + 1,
-        detail: `calls ${m[1]} on something other than host (#2737). A scheduled run registered on the BackgroundJobManager ` +
-          `runs as core's system job. Register it with \`host.${m[1]}\`, which runs it as your add-on.`
+        line,
+        detail: `reaches ${door} on something other than host (#2737). A scheduled run registered on the BackgroundJobManager ` +
+          `runs as core's system job. Register it with \`host.${door}\`, which runs it as your add-on.`
       });
-    });
+    }
   }
 
   return { findings, addonFiles: addonFiles.length, srcFiles: srcFiles.length };
