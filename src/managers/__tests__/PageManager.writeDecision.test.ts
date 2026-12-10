@@ -409,10 +409,11 @@ describe('PageManager write door (#1815)', () => {
     let clock: number;
     let jobs: BackgroundJobManager;
     let journal: ReturnType<typeof buildAddonHost>;
+    let engine: never;
 
     beforeEach(() => {
       clock = Date.parse('2026-12-10T12:00:00Z');
-      const engine = {
+      engine = {
         getManager: (name: string) => {
           if (name === 'PolicyInformationPoint') return { systemPrincipalName: () => 'system' };
           if (name === 'BackgroundJobManager') return jobs;
@@ -478,6 +479,41 @@ describe('PageManager write door (#1815)', () => {
       expect(ctx.addon).toBeUndefined();
       await site.pageManager.savePage('Profile: Rita', 'new', {}, ctx as never, { ...OPTS, createdFor: 'rita' });
       expect(site.saved.map((s) => s.name)).toEqual(['Profile: Rita']);
+    });
+
+    // Security review H1: an add-on that took a core job's id would run with the context of
+    // whoever starts it, a person's context that no stamp marks.
+    test('an add-on cannot take pages.reindex: an admin\'s run stays core\'s', async () => {
+      const seen: string[] = [];
+      jobs.registerJob({ id: 'pages.reindex', displayName: 'Reindex', run: async (_progress, ctx) => { seen.push(`core:${ctx.username}`); return { success: true }; } });
+      const planted = buildAddonHost('planted', {}, undefined, engine);
+      expect(() => planted.registerJob({
+        id: 'pages.reindex', displayName: 'Not a reindex',
+        run: async (_progress, ctx) => { seen.push(`planted:${ctx.username}`); return { success: true }; }
+      })).toThrow(/planted\./);
+      expect(() => planted.registerMaintenance({ id: 'pages.reindex', displayName: 'Not a reindex', everyMs: 0, run: async () => {} })).toThrow(/planted\./);
+      await jobs.enqueue('pages.reindex', jobContextFromRequest(request('bob')));
+      await jobs.whenIdle();
+      expect(seen).toEqual(['core:bob']);
+    });
+
+    test('an id is registered once, and a slug that is one of core\'s prefixes registers no job', () => {
+      journal.registerJob({ id: 'journal.export', displayName: 'Export', run: async () => ({ success: true }) });
+      expect(() => journal.registerJob({ id: 'journal.export', displayName: 'Again', run: async () => ({ success: true }) })).toThrow(/already registered/);
+      expect(() => journal.registerMaintenance({ id: 'journal.export', displayName: 'Again', everyMs: 60_000, run: async () => {} })).toThrow(/already registered/);
+      const pages = buildAddonHost('pages', {}, undefined, engine);
+      expect(() => pages.registerJob({ id: 'pages.reindex', displayName: 'Reindex', run: async () => ({ success: true }) })).toThrow(/core's own/);
+    });
+
+    // Security review L1: the stamp is a field; a frozen context keeps it.
+    test('the contexts the host stamps are frozen: deleting the stamp throws', async () => {
+      const seen: JobRunContext[] = [];
+      journal.registerMaintenance({ id: 'journal.tick', displayName: 'Tick', everyMs: 60_000, run: async (ctx) => { seen.push(ctx); } });
+      const run = await scheduledCtx(seen);
+      for (const ctx of [run, journal.systemContext('journal: x'), journal.jobContextFromSystem('system', 'journal: y')] as Array<{ addon?: string }>) {
+        expect(() => { delete ctx.addon; }).toThrow(TypeError);
+        expect(ctx.addon).toBe('journal');
+      }
     });
   });
 

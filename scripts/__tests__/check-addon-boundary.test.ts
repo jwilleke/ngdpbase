@@ -132,4 +132,27 @@ describe('#2737 lint:addons: an add-on registers its jobs through the host', () 
     expect(found[1].detail).toMatch(/host\.registerMaintenance/);
     expect(found[0].detail).toMatch(/#2737/);
   });
+
+  // Security review M1: the spellings a text match on `.registerJob(` missed, one per line.
+  test('the bracket, destructured, call, bind, Reflect.apply and next-line forms are findings too; host! is not', () => {
+    fs.writeFileSync(path.join(root, 'addons/planted/forms.ts'), [
+      'export function forms(engine: any, host: any): void {',
+      "  const jobs = engine.getManager('BackgroundJobManager');",
+      "  jobs['registerJob']({ id: 'planted.e' });",
+      '  const { registerMaintenance } = jobs;',
+      "  jobs.registerJob.call(jobs, { id: 'planted.f' });",
+      '  const bound = jobs.registerMaintenance.bind(jobs);',
+      "  Reflect.apply(jobs.registerJob, jobs, [{ id: 'planted.g' }]);",
+      '  jobs.registerMaintenance',
+      "    ({ id: 'planted.h' });",
+      "  host!.registerMaintenance({ id: 'planted.i' });",
+      '  host',
+      "    .registerJob({ id: 'planted.j' });",
+      '  void registerMaintenance; void bound;',
+      '}',
+      ''
+    ].join('\n'));
+    const found = scan(root).findings.filter((f) => f.file === 'addons/planted/forms.ts');
+    expect(found.map((f) => f.line)).toEqual([3, 4, 5, 6, 7, 8]);
+  });
 });
