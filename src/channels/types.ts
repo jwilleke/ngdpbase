@@ -4,6 +4,13 @@
  * change the consent rules or the choice code.
  */
 
+/**
+ * The label of an `email` row added by the second-factor enrolment (#2702), so
+ * it can be told from one added for notices, which is labelled `Email address`
+ * (#2721). AuthManager writes it; ChannelManager's backfill reads it.
+ */
+export const EMAIL_FACTOR_LABEL = 'Email: approve sign-ins';
+
 /** What a message is for. One consent scope per purpose. */
 export type Purpose = 'signin-link' | 'notice';
 

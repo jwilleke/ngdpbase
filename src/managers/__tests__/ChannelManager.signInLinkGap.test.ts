@@ -32,7 +32,13 @@ describe('ChannelManager.signInLinkGap (#2723)', () => {
       EmailManager: { isEnabled: () => true, send: () => Promise.resolve() },
       AuthManager: { channelAddress: () => null, channelAddressCount: () => rows.length, allChannelEmailRows: () => rows },
       ConsentManager: { keepsRecords: () => true, hasRecordAbout: (_u: string, scope: string, subject: string) => Promise.resolve(recorded.has(`${scope}|${subject}`)) },
-      AuditManager: { logAuditEvent: () => Promise.resolve('evt'), flushAuditQueue: () => Promise.resolve() },
+      // Every row was added for notices: its credential-add entry says so.
+      AuditManager: {
+        logAuditEvent: () => Promise.resolve('evt'),
+        flushAuditQueue: () => Promise.resolve(),
+        credentialAddEntries: (_ctx: unknown, username: string) =>
+          Promise.resolve(new Map(rows.filter((r) => r.username === username).map((r) => [r.id, { label: 'Email address', how: 'channel-verify' }])))
+      },
       ...extra
     };
     const manager = new ChannelManager({ getManager: (n: string) => managers[n] ?? null });
@@ -48,7 +54,7 @@ describe('ChannelManager.signInLinkGap (#2723)', () => {
       { id: 'd', username: 'di', kind: 'email', subject: 'di@example.org', createdAt: AFTER }
     ];
     const cm = await build(rows, new Set(['channel-signin-link|c']));
-    expect(await cm.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 4, afterCutover: 3, afterCutoverNoRecord: 2 });
+    expect(await cm.signInLinkGap()).toEqual({ cutover: CUTOVER, emailRows: 4, afterCutover: 3, afterCutoverNoRecord: 2, afterCutoverFactorNoRecord: 0, afterCutoverFactorUnresolved: 0 });
   });
 
   test('a record about another scope does not count, and the result holds no name, address or row id', async () => {

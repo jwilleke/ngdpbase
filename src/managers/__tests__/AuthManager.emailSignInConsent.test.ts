@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import AuthManager from '../AuthManager';
+import ChannelManager from '../ChannelManager';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
 import { CREDENTIALS_KEY_ENV } from '../../providers/BaseCredentialsProvider';
 
@@ -132,5 +133,66 @@ describe('the email second step and sign-in consent (#2702)', () => {
     const token = /confirm\?t=([\w-]+)/.exec(sent.at(-1).text)[1];
     expect(await am.confirmEmailFactorEnrolment(subject('ann'), token)).toBe(false);
     expect((await am.listCredentials(subject('ann'), 'ann')).filter((c) => c.kind === 'email')).toEqual([]);
+  });
+});
+
+describe('an email second factor enrolled before #2720, after the #2721 backfill', () => {
+  let dir: string;
+  const savedKey = process.env[CREDENTIALS_KEY_ENV];
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdpbase-2721-'));
+    process.env[CREDENTIALS_KEY_ENV] = 'test-credentials-key-not-a-secret';
+    fs.mkdirSync(path.join(dir, 'channels'));
+    fs.writeFileSync(path.join(dir, 'channels', 'cutover.json'), JSON.stringify({ at: '2020-01-01T00:00:00.000Z' }));
+  });
+
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env[CREDENTIALS_KEY_ENV]; else process.env[CREDENTIALS_KEY_ENV] = savedKey;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('a password alone signed in; once the backfill has run the account needs a second step', async () => {
+    const records = new Set<string>();
+    const managers: Record<string, unknown> = {};
+    Object.assign(managers, {
+      ConfigurationManager: {
+        getProperty: (k: string, d: unknown) => (k === 'ngdpbase.auth.factors' ? [{ authproviderid: 'password' }, { authproviderid: 'magic-link' }] : d),
+        getCustomProperty: () => undefined,
+        getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.auth.credentials.file' ? path.join(dir, 'users', 'credentials.json') : k === 'ngdpbase.channels.storagedir' ? path.join(dir, 'channels') : d),
+        isBaseUrlExplicit: () => true,
+        getBaseURL: () => 'https://wiki.example.com',
+        getApplicationName: () => 'Willeke Family'
+      },
+      PolicyDecisionPoint: { permits: (_s: unknown, action: string) => Promise.resolve(action === 'account-security') },
+      UserManager: {
+        getUser: (u: string) => Promise.resolve(u === 'ann' ? { username: 'ann', email: 'ann@example.org', preferences: {} } : null),
+        hasPassword: () => Promise.resolve(true)
+      },
+      EmailManager: { isEnabled: () => true, send: () => Promise.resolve(), getProviderName: () => 'test' },
+      PluginManager: TEST_PLUGIN_MANAGER,
+      ConsentManager: {
+        keepsRecords: () => true,
+        documents: () => Promise.resolve([{ id: 'channel-signin-link-consent', version: '1', title: 'Sign-in links' }]),
+        pendingFor: (_u: string, scope: string, row?: string) => Promise.resolve(records.has(`${scope}|${row}`) ? [] : [{ id: 'channel-signin-link-consent', version: '1' }]),
+        hasRecordAbout: (_u: string, scope: string, row: string) => Promise.resolve(records.has(`${scope}|${row}`)),
+        standsAbout: (_u: string, scope: string, row: string) => Promise.resolve(records.has(`${scope}|${row}`)),
+        recordEnrolmentConsent: (_ctx: unknown, _u: string, scope: string, row: string) => { records.add(`${scope}|${row}`); return Promise.resolve([{}]); }
+      },
+      AuditManager: { logAuditEvent: () => Promise.resolve('evt'), flushAuditQueue: () => Promise.resolve(), credentialAddEntries: () => Promise.resolve(new Map()) }
+    });
+    const engine = { getManager: (n: string) => managers[n] ?? null };
+    const am = new AuthManager(engine);
+    managers.AuthManager = am;
+    await am.initialize();
+    // The row v5.52.0 wrote: enrolled as a second factor, with no sign-in consent record.
+    await am.addCredential(subject('ann'), 'ann', { kind: 'email', subject: 'ann@example.org', secret: '', label: 'Email: approve sign-ins' });
+    const cm = new ChannelManager(engine);
+    managers.ChannelManager = cm;
+
+    expect(await am.needsSecondStep(FIRST)).toBe(false);
+    await cm.initialize();
+    expect(await am.needsSecondStep(FIRST)).toBe(true);
+    expect(await am.secondFactorsFor('ann')).toEqual([{ id: 'email-link', label: 'Email link', target: 'a***@example.org' }]);
   });
 });
