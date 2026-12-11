@@ -43,6 +43,11 @@ export function readSharedGroupSetting(getProperty: (key: string, fallback: unkn
   sharedGroup = getProperty(SHARED_GROUP_KEY, false) === true;
 }
 
+/** Whether the shared-group setting is on, as last read; a worker thread is handed this (#2759). */
+export function isSharedGroup(): boolean {
+  return sharedGroup;
+}
+
 /** The mode for a file that holds secrets: `0600`, or `0660` with the shared-group setting on. */
 export function secretFileMode(): number {
   return sharedGroup ? GROUP_FILE_MODE : OWNER_FILE_MODE;
