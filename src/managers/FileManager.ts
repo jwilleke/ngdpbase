@@ -395,7 +395,7 @@ class FileManager extends BaseManager {
   }
 
   /** The words the user reads for a place. */
-  private placeLabel(place: FilePlace): string {
+  placeLabel(place: FilePlace): string {
     if (place.kind === 'public') return 'Public files';
     if (place.kind === 'shared-folder') return `Shared folder: ${place.folder}`;
     if (place.vault === this.storeLayout().defaultStoreId) return 'Your private files';

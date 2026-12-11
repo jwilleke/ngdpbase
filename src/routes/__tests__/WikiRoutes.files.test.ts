@@ -90,10 +90,11 @@ describe('GET /files lists the places a user can open and what is in one (#2150)
     expect(asked).toEqual([]);
   });
 
-  test('a signed-out visitor is refused (401) and FileManager is not asked', async () => {
+  test('a signed-out visitor is sent to sign in and FileManager is not asked', async () => {
     user = { username: 'Anonymous', isAuthenticated: false };
     const res = await request(appFor()).get('/files');
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toMatch(/^\/login/);
     expect(filesManager?.placesReadableBy).not.toHaveBeenCalled();
   });
 

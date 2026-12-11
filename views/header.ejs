@@ -107,6 +107,8 @@
                     <ul class="dropdown-menu dropdown-menu-end">
                         <li><a class="dropdown-item" href="/profile"><i class="fas fa-user-cog me-2"></i><%= currentUser.displayName || currentUser.username %></a></li>
                         <%# #2149: Upload file, for anyone signed in; the dialog offers only the places they may upload to. %>
+                        <%# #2150: Files, the places this user can open; FileManager decides which. %>
+                        <li><a class="dropdown-item" href="/files"><i class="fas fa-folder-open me-2"></i>Files</a></li>
                         <li><a class="dropdown-item" href="#" onclick="showUploadFile(); return false;"><i class="fas fa-upload me-2"></i>Upload file</a></li>
                         <%# #1029: permission, not role name — a read-only admin role must see this too %>
                         <% if (typeof canViewAdmin !== 'undefined' && canViewAdmin) { %>
@@ -160,6 +162,8 @@
                         <div class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
                             <a class="dropdown-item" href="/profile"><i class="fas fa-user-cog"></i> Profile</a>
                             <%# #2149: Upload file, for anyone signed in; the dialog offers only the places they may upload to. %>
+                            <%# #2150: Files, the places this user can open; FileManager decides which. %>
+                            <a class="dropdown-item" href="/files"><i class="fas fa-folder-open"></i> Files</a>
                             <a class="dropdown-item" href="#" id="userMenuUploadFile" onclick="showUploadFile(); return false;"><i class="fas fa-upload"></i> Upload file</a>
                             <% if (typeof can === 'function' && can('executive-read')) { %>
                                 <a class="dropdown-item" href="/executive"><i class="fas fa-landmark"></i> Executive Hub</a>
