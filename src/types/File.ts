@@ -84,6 +84,20 @@ export type FileRecord = Pick<AssetRecord,
  * only what is on disk is counted (bytes as stored, sealed) and its clashes
  * are unknown (`null`).
  */
+/**
+ * One thing in a place, as /files lists it (#2150): a page (a file of type
+ * `text/markdown`, named `pageName`) or a file (its record in `file`).
+ */
+export interface PlaceEntry {
+  type: 'page' | 'file';
+  title: string;
+  url: string;
+  encodingFormat: string;
+  place: FilePlace;
+  pageName?: string;
+  file?: FileRecord;
+}
+
 export interface VaultFileSummary {
   owner: string;
   vault: string;
