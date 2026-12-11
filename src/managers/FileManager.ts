@@ -33,9 +33,10 @@ import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
 import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type AuditEventSink } from '../utils/auditEvents.js';
 import { UNKNOWN_UPLOADER, type AssetRecord } from '../types/Asset.js';
-import type { FileInventory, FilePlace, FileRecord } from '../types/File.js';
+import type { FileInventory, FilePlace, FileRecord, PlaceEntry } from '../types/File.js';
+import { pageUrl } from '../utils/pageUrl.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
-import { isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStoreLayoutFromConfig, systemCategoryVaults, type PrivateStoreLayout } from '../utils/privateStorePath.js';
+import { isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStoreLayoutFromConfig, SHARED_FOLDER_OWNER, systemCategoryVaults, type PrivateStoreLayout } from '../utils/privateStorePath.js';
 import { privateStoreIdsOf } from '../utils/privateStoreFiles.js';
 import { planClashRenames, planFileMigration, type FileMigrationReport } from '../utils/fileMigrationPlan.js';
 import logger from '../utils/logger.js';
@@ -159,6 +160,68 @@ class FileManager extends BaseManager {
       }
     }
     return out.sort((a, b) => (b.dateCreated ?? '').localeCompare(a.dateCreated ?? ''));
+  }
+
+  // ── The read side of /files (#2150) ──────────────────────────────────────
+
+  /**
+   * The places `ctx` can open now (#2150): the public place when the PDP
+   * grants `asset-read`; each of the user's own vaults the container rule
+   * lets them read and whose key this context holds (a locked sealed vault is
+   * left out, never shown empty); each shared folder they may read
+   * (`shared-folder-read`). Another user's vault is never one. Every vault
+   * kind is a place, an add-on's (`phr`) included (operator, 2026-12-11). An
+   * affordance: nothing is recorded.
+   */
+  async placesReadableBy(ctx: ActorContext): Promise<FilePlace[]> {
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    if (!ctx || !attachments) return [];
+    const out: FilePlace[] = (await this.mayReadPublic(ctx)) ? [{ kind: 'public' }] : [];
+    const vaults = await attachments.readableVaultAssetRecords(ctx);
+    for (const v of vaults.sort((a, b) => a.vault.localeCompare(b.vault))) out.push({ kind: 'vault', owner: v.owner, vault: v.vault });
+    const folders = await this.engine.getManager<SharedFolderManager>('SharedFolderManager')?.foldersReadableBy(ctx) ?? [];
+    for (const folder of [...folders].sort()) out.push({ kind: 'shared-folder', folder });
+    return out;
+  }
+
+  /**
+   * What is in `place`, as `ctx` may see it (#2150): its pages and its files
+   * in one list, by title. Empty for a place {@link placesReadableBy} does not
+   * offer `ctx`, whatever the caller asked for. `type` is `page`, `file` or
+   * the start of a media type (`image`, `application/pdf`); `name` matches any
+   * part of a title or file name, any case.
+   *
+   * Public pages come through `PageManager.listPageRefs`, kept as the
+   * reader's own page rules allow (`filterPagesFor`); a vault's or folder's
+   * through `listVaultPages`.
+   */
+  async contents(ctx: ActorContext, place: FilePlace, filter: { type?: string; name?: string } = {}): Promise<PlaceEntry[]> {
+    if (!FileManager.isPlace(place)) return [];
+    if (!(await this.placesReadableBy(ctx)).some((p) => samePlace(p, place))) return [];
+    const pageManager = this.engine.getManager<PageManager>('PageManager');
+    const pages: Array<{ name: string; title: string }> = !pageManager ? []
+      : place.kind === 'public'
+        ? (await pageManager.filterPagesFor(ctx, (await pageManager.listPageRefs()).map((p) => p.name).filter((name) => !parsePrivatePageName(name))))
+          .map((name) => ({ name, title: name }))
+        : await pageManager.listVaultPages(ctx, place.kind === 'vault' ? place.owner : SHARED_FOLDER_OWNER, place.kind === 'vault' ? place.vault : place.folder);
+    const entries: PlaceEntry[] = [
+      ...pages.map((p) => ({ type: 'page' as const, title: p.title, url: pageUrl(p.name), encodingFormat: 'text/markdown', place, pageName: p.name })),
+      ...(await this.filesIn(ctx, place)).map((f) => ({ type: 'file' as const, title: f.filename, url: f.url, encodingFormat: f.encodingFormat, place, file: f }))
+    ];
+    const type = filter.type ?? '';
+    const name = (filter.name ?? '').toLowerCase();
+    return entries
+      .filter((e) => !type || e.type === type || (type !== 'page' && type !== 'file' && e.encodingFormat.startsWith(type)))
+      .filter((e) => !name || e.title.toLowerCase().includes(name))
+      .sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  /** The files in one place `ctx` may read: the public pool and own vaults through {@link list}, a shared folder's through its store. */
+  private async filesIn(ctx: ActorContext, place: FilePlace): Promise<FileRecord[]> {
+    if (place.kind !== 'shared-folder') return this.list(ctx, { place });
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    const found = (await attachments?.readableFolderAssetRecords(ctx))?.find((f) => f.folder === place.folder);
+    return (found?.files ?? []).map((asset) => FileManager.toFileRecord(asset, place, null, null));
   }
 
   /** `asset-read` for the public place, from the PDP. No PDP, no answer: closed. */

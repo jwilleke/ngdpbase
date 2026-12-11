@@ -1608,6 +1608,20 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
+   * The files of each shared folder `ctx` may open (#2150), kept apart by
+   * folder: the folders `sharedFolderStores` opens (`shared-folder-read`),
+   * and nothing from one whose key cannot be used.
+   */
+  async readableFolderAssetRecords(ctx: ActorContext): Promise<Array<{ folder: string; files: AssetRecord[] }>> {
+    if (!this.attachmentProvider) return [];
+    const out: Array<{ folder: string; files: AssetRecord[] }> = [];
+    for (const location of await this.sharedFolderStores(ctx)) {
+      out.push({ folder: location.store, files: await this.attachmentProvider.searchFilesInStore(location, {}) });
+    }
+    return out;
+  }
+
+  /**
    * The shared pool as asset records (#1852), every one of them: the
    * provider's own mapping, so the files layer and asset search show a
    * public file the same way. Whether the requester may read the pool is the
