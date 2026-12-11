@@ -99,8 +99,10 @@ describe('FileManager: the places a user can open, and what is in one (#2150)', 
       ImportManager: coreVetting,
       PageManager: {
         getPrivatePageOwner: () => Promise.resolve(null),
-        // The public pages any reader is shown: every page whose name is no vault's or folder's.
-        listPagesFor: () => Promise.resolve(pages.filter((n) => !n.startsWith('vaults/') && !n.startsWith('shared/'))),
+        // Every page there is, vault and folder pages too: FileManager must keep only the public ones.
+        listPageRefs: () => Promise.resolve(pages.map((name, i) => ({ name, uuid: `p${i}` }))),
+        // The reader's page rules: everyone here may open every public page.
+        filterPagesFor: (_ctx: ActorContext, names: string[]) => Promise.resolve(names),
         // Answers for any place, whoever asks: the place check is FileManager's job here.
         listVaultPages: (_ctx: ActorContext, owner: string, vault: string) => {
           const prefix = formatPrivatePageName(owner, vault, '');
@@ -181,7 +183,7 @@ describe('FileManager: the places a user can open, and what is in one (#2150)', 
   const titles = (entries: Array<{ type: string; title: string }>) => entries.map((e) => `${e.type}:${e.title}`).sort();
 
   test('a user is offered exactly the places they can open: public, their own vaults, the folders they read', async () => {
-    expect(await files.placesReadableBy(MOLLY)).toEqual([PUBLIC, MOLLY_DEFAULT, MOLLY_PHR, EXECUTIVE]);
+    expect(await files.placesReadableBy(MOLLY)).toEqual([PUBLIC, MOLLY_DEFAULT, { kind: 'vault', owner: 'molly', vault: 'diary' }, MOLLY_PHR, EXECUTIVE]);
     expect(await files.placesReadableBy(BOB)).toEqual([PUBLIC, BOB_PHR, FINANCE]);
   });
 
@@ -262,10 +264,12 @@ describe('FileManager: the places a user can open, and what is in one (#2150)', 
     expect(await files.contents(MOLLY, MOLLY_PHR, { name: 'nothing like it' })).toEqual([]);
   });
 
-  // Open question on #2150: whether a vault kind an add-on declares is a place in /files.
-  // Until Jim answers, listsVaultInFiles keeps it out; flipping that answer is this one test.
-  test('a vault kind an add-on declares is not a place until that is decided', async () => {
-    expect((await files.placesReadableBy(MOLLY)).some((p) => p.kind === 'vault' && p.vault === 'diary')).toBe(false);
-    expect(await files.contents(MOLLY, { kind: 'vault', owner: 'molly', vault: 'diary' })).toEqual([]);
+  // Operator, 2026-12-11 15:30 ET (#2150): an add-on's vault (phr on yourPHR) is a place like any other.
+  test('a vault kind an add-on declares is a place, for its owner only', async () => {
+    const DIARY: FilePlace = { kind: 'vault', owner: 'molly', vault: 'diary' };
+    await put(MOLLY, DIARY, PDF, 'entry.pdf', 'application/pdf');
+    expect(await files.placesReadableBy(MOLLY)).toContainEqual(DIARY);
+    expect(titles(await files.contents(MOLLY, DIARY))).toEqual(['file:entry.pdf']);
+    expect(await files.contents(BOB, DIARY)).toEqual([]);
   });
 });
