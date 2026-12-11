@@ -17,7 +17,7 @@ const HOST_KEYS = [
   'recordAuditEvent', 'addonAuditEventName', 'actorOf',
   'jobContextFromRequest', 'jobContextFromSystem', 'systemContext',
   'logger', 'guardedFetch', 'setEnabledForPerson',
-  'registerShim', 'registerReceiver', 'registerExportSource',
+  'registerShim', 'registerReceiver', 'registerExportSource', 'registerJob', 'registerMaintenance',
   'resolveEgressPolicy', 'validateUrl', 'createGuardedElasticsearchClient', 'refusedNodeMessage', 'isAtLeast',
   'zonedParts', 'keyedSerial', 'reviews', 'registerReviewHandler', 'allowSignedOutWrite', 'access'
 ].sort();

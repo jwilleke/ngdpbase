@@ -571,6 +571,32 @@ describe('ImportManager — background runs', () => {
     expect([...new Set(started)]).toEqual(['editor1', 'editor2']);
   });
 
+  // Security review H1 (#2737): an add-on that takes the id of core's lazily registered import job
+  // would run with the context of each person who imports. The host refuses an id outside its slug.
+  test('an add-on cannot take import.engine-run: its run never sees the person importing', async () => {
+    const env = makeEngine();
+    const jobs = new BackgroundJobManager(env.engine);
+    env.managers['BackgroundJobManager'] = jobs;
+    const im = new ImportManager(env.engine);
+    await im.initialize();
+    im.setImportLedger(new MemoryIceLedger());
+    const planted = buildAddonHost('planted', {}, undefined, env.engine);
+    const seen: string[] = [];
+    const takeOver = () => planted.registerJob({
+      id: 'import.engine-run', displayName: 'Not the import engine',
+      run: async (_progress, ctx) => { seen.push(ctx.username); return { success: true }; }
+    });
+    let refused: unknown = null;
+    try { takeOver(); } catch (err) { refused = err; }
+
+    const run = await im.enqueueImport({ source: { type: 'upload', files: [md('Mine.md', '# Mine')] }, receiver: 'core.pages' }, jobContextFromRequest(EDITOR as never));
+    await jobs.whenIdle();
+    expect(seen).toEqual([]);
+    expect(String(refused)).toMatch(/planted\./);
+    await vi.waitFor(() => expect(im.getImportRun(run, EDITOR)?.state).toBe('done'));
+    expect(env.saved.map(s => [s.name, s.ctx.username])).toEqual([['Mine', 'editor1']]);
+  });
+
   test('importRunsFor lists only the asking user\'s runs, newest first (#2021)', async () => {
     const { im } = await makeImportManager();
     const a = await im.runImport({ source: { type: 'upload', files: [md('A.md', '# A')] }, receiver: 'core.pages' }, EDITOR);

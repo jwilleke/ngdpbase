@@ -1,6 +1,5 @@
 import type { ActorContext } from '../../../dist/src/context/ActorContext.js';
 import type { JobContext } from '../../../dist/src/context/JobContext.js';
-import type { JobRunContext } from '../../../dist/src/managers/BackgroundJobManager.js';
 import type { FileDoneInfo, IceItem, IceReceiver, IceRecordData, IceRunReport, IceRunRequest, ReceiveOutcome } from '../../../dist/src/ice/types.js';
 import type { AddonHost } from '../../../dist/src/utils/addonHost.js';
 /**
@@ -48,11 +47,6 @@ export interface FeedImporter {
 
 /** A permission asked of the PDP with a context (P2): how the receiver checks its existing permission. */
 export type FeedPermits = (ctx: ActorContext, permission: string) => Promise<boolean>;
-
-/** Where the poll job is registered: BackgroundJobManager's routine door (#1721). */
-export interface FeedJobs {
-  registerMaintenance(spec: { id: string; displayName: string; everyMs: number; run: (ctx: JobRunContext) => Promise<string | void> }): void;
-}
 
 /** Core's generic record kind (#2109): what the record shims produce, `data: { id, properties }`. */
 const RECORD_KIND = 'record';
@@ -112,12 +106,12 @@ export class FeedManager {
   private readonly runAllowed = new Map<string, Promise<boolean>>();
 
   /**
-   * @param host      What core handed the feeds add-on (#1813): its logger.
+   * @param host      What core handed the feeds add-on (#1813): its logger, and where the poll job is registered (#2737).
    * @param importer  The import engine (ImportManager): every fetch and parse goes through it.
    * @param permits   The PDP's `permits`, for the receiver's existing permission (D5, P2).
    */
   constructor(
-    private readonly host: Pick<AddonHost, 'logger'>,
+    private readonly host: Pick<AddonHost, 'logger' | 'registerMaintenance'>,
     sourceConfigs: FeedSourceConfig[],
     baseDir: string,
     private readonly importer: FeedImporter,
@@ -149,15 +143,15 @@ export class FeedManager {
   /**
    * Schedule the feeds (#685 slice 6) as the routine background job
    * `feeds.poll` (#2109): each run looks for the sources that are due and
-   * starts their fetches, each under the job's context. No-op when no
-   * sources are configured.
+   * starts their fetches, each under the job's context, which the host
+   * stamps as the add-on's (#2737). No-op when no sources are configured.
    */
-  startScheduler(jobs: FeedJobs, opts: FeedSchedulerOptions = {}): void {
+  startScheduler(opts: FeedSchedulerOptions = {}): void {
     this.stopScheduler();
     const configs = [...this.feeds.values()].map(e => e.config);
     if (configs.length === 0) return;
     this.scheduler = new FeedScheduler(configs, (id, ctx) => this.ingest(id, ctx), this.host.logger, opts);
-    jobs.registerMaintenance({
+    this.host.registerMaintenance({
       id: FEED_POLL_JOB,
       displayName: 'Feeds: fetch the sources that are due',
       everyMs: FEED_POLL_EVERY_MS,

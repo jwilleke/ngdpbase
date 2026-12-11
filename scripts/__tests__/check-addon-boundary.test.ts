@@ -100,3 +100,59 @@ describe('#2259 lint:addons: an add-on never takes the page provider', () => {
     expect(found[0].detail).toMatch(/#2259/);
   });
 });
+
+describe('#2737 lint:addons: an add-on registers its jobs through the host', () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'addon-jobs-'));
+    const plant = (rel: string, text: string): void => {
+      const file = path.join(root, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    };
+    plant('src/placeholder.ts', 'export {};\n');
+    plant('addons/planted/index.ts', [
+      'export default { register(engine: any, _config: any, host: any) {',
+      "  const jobs = engine.getManager('BackgroundJobManager');",
+      "  jobs.registerJob({ id: 'planted.a', displayName: 'A', run: async () => ({ success: true }) });",
+      "  jobs?.registerMaintenance({ id: 'planted.b', displayName: 'B', everyMs: 60_000, run: async () => {} });",
+      "  host.registerJob({ id: 'planted.c', displayName: 'C', run: async () => ({ success: true }) });",
+      "  host.registerMaintenance({ id: 'planted.d', displayName: 'D', everyMs: 60_000, run: async () => {} });",
+      '} };',
+      ''
+    ].join('\n'));
+    plant('addons/planted/__tests__/index.test.ts', 'export const t = (jobs: any) => jobs.registerJob({});\n');
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  test('a call on the manager is a finding that names the host member; a call on host and a test are not', () => {
+    const found = scan(root).findings;
+    expect(found.map((f) => `${f.file}:${f.line}`)).toEqual(['addons/planted/index.ts:3', 'addons/planted/index.ts:4']);
+    expect(found[0].detail).toMatch(/host\.registerJob/);
+    expect(found[1].detail).toMatch(/host\.registerMaintenance/);
+    expect(found[0].detail).toMatch(/#2737/);
+  });
+
+  // Security review M1: the spellings a text match on `.registerJob(` missed, one per line.
+  test('the bracket, destructured, call, bind, Reflect.apply and next-line forms are findings too; host! is not', () => {
+    fs.writeFileSync(path.join(root, 'addons/planted/forms.ts'), [
+      'export function forms(engine: any, host: any): void {',
+      "  const jobs = engine.getManager('BackgroundJobManager');",
+      "  jobs['registerJob']({ id: 'planted.e' });",
+      '  const { registerMaintenance } = jobs;',
+      "  jobs.registerJob.call(jobs, { id: 'planted.f' });",
+      '  const bound = jobs.registerMaintenance.bind(jobs);',
+      "  Reflect.apply(jobs.registerJob, jobs, [{ id: 'planted.g' }]);",
+      '  jobs.registerMaintenance',
+      "    ({ id: 'planted.h' });",
+      "  host!.registerMaintenance({ id: 'planted.i' });",
+      '  host',
+      "    .registerJob({ id: 'planted.j' });",
+      '  void registerMaintenance; void bound;',
+      '}',
+      ''
+    ].join('\n'));
+    const found = scan(root).findings.filter((f) => f.file === 'addons/planted/forms.ts');
+    expect(found.map((f) => f.line)).toEqual([3, 4, 5, 6, 7, 8]);
+  });
+});
