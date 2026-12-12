@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { extractPdfText, readerLaunch, residentMb, type PdfTextLimits } from '../pdfText';
 import logger from '../../utils/logger';
 import { pdfWithPages } from '../../test-support/pdfFixtures';
+import { hasProc, isRunning as running } from '../../test-support/procReaders';
 
 const LIMITS: PdfTextLimits = {
   maxBytes: 50_000_000, maxPages: 50, timeoutMs: 20_000, minPageChars: 30, maxChars: 1000, maxMemoryMb: 4000, memoryCheckMs: 20,
@@ -18,21 +19,11 @@ const LIMITS: PdfTextLimits = {
 };
 const PROBE = fileURLToPath(new URL('../../test-support/pdfParentProbe.ts', import.meta.url));
 
-/** Is process `pid` still running? A zombie has ended and only waits for its exit to be collected. */
-function running(pid: number): boolean {
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2)[0] !== 'Z';
-  } catch {
-    return false;
-  }
-}
-
 async function until(done: () => boolean, ms: number): Promise<void> {
   for (let waited = 0; !done() && waited < ms; waited += 25) await new Promise(resolve => setTimeout(resolve, 25));
 }
 
-describe('the reader ends with its parent (#2773)', () => {
+describe.skipIf(!hasProc())('the reader ends with its parent (#2773)', () => {
   test.each([
     ['is killed (SIGKILL)', 'wait', 'SIGKILL'],
     ['calls process.exit()', 'exit', null],

@@ -4,27 +4,15 @@
  * stalls the parser, tells its caller the reader's process ids, then ends the
  * way its first argument says: `exit`, `throw`, or `wait` (to be signalled).
  */
-import fs from 'node:fs';
 import { extractPdfText, type PdfTextLimits } from '../ice/pdfText.js';
 import { rawPdf, stallPage } from './pdfFixtures.js';
+import { readerPids } from './procReaders.js';
 
 const limits = JSON.parse(process.argv[3]) as PdfTextLimits;
 
-function readers(): number[] {
-  const found: number[] = [];
-  for (const pid of fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))) {
-    try {
-      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-      if (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) !== process.pid) continue;
-      if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('pdfTextChild')) found.push(Number(pid));
-    } catch { /* gone */ }
-  }
-  return found;
-}
-
 void extractPdfText(rawPdf([stallPage(5_000_000)]), limits);
 const watch = setInterval(() => {
-  const pids = readers();
+  const pids = readerPids(process.pid);
   if (pids.length === 0) return;
   clearInterval(watch);
   process.stdout.write(`READER ${pids.join(',')}\n`, () => {

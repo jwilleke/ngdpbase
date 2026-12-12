@@ -1,9 +1,20 @@
 import fs from 'node:fs';
 
+/** Is there a /proc to read? Not on macOS. */
+export function hasProc(): boolean {
+  return fs.existsSync('/proc/self');
+}
+
 /** The PDF reader processes of `parent`, found through /proc (Linux). */
 export function readerPids(parent: number): number[] {
   const found: number[] = [];
-  for (const pid of fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))) {
+  let names: string[];
+  try {
+    names = fs.readdirSync('/proc');
+  } catch {
+    return found;
+  }
+  for (const pid of names.filter(n => /^\d+$/.test(n))) {
     try {
       const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
       if (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) !== parent) continue;

@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'fs-extra';
 import { extractPdfText, type PdfTextLimits } from '../pdfText';
+import { hasProc, readerPids } from '../../test-support/procReaders';
 import { deflateBombPage, encryptedPdf, operatorFloodPage, rawPdf, textPage, type RawPage } from '../../test-support/pdfFixtures';
 
 const LIMITS: PdfTextLimits = {
@@ -36,14 +37,10 @@ async function timed<T>(work: () => Promise<T>): Promise<{ out: T; ms: number; m
 /** How many reader processes this process has, and the resident memory of them all in MB (Linux). */
 function children(): { count: number; mb: number } {
   let kb = 0;
-  let count = 0;
-  for (const pid of fs.readdirSync('/proc').filter(n => /^\d+$/.test(n))) {
+  const pids = readerPids(process.pid);
+  const count = pids.length;
+  for (const pid of pids) {
     try {
-      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-      if (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]) !== process.pid) continue;
-      // Only the readers: the `ps` the memory watch runs when a process has just gone is a child too, and a zombie has no command line.
-      if (!fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('pdfTextChild')) continue;
-      count++;
       kb += Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0);
     } catch { /* gone between listing and reading */ }
   }
@@ -84,7 +81,7 @@ describe('a PDF that takes too long (#2770)', () => {
   }, 30_000);
 });
 
-describe('a PDF that expands without end (#2770)', () => {
+describe.skipIf(!hasProc())('a PDF that expands without end (#2770)', () => {
   let bomb: Buffer;
   beforeAll(async () => { bomb = rawPdf([await deflateBombPage(1024)]); }, 30_000);
 
@@ -115,7 +112,7 @@ describe('an encrypted PDF (#2770)', () => {
   });
 });
 
-describe('how many PDFs are read at once (#2772)', () => {
+describe.skipIf(!hasProc())('how many PDFs are read at once (#2772)', () => {
   let flood: RawPage;
   let plain: Buffer;
   beforeAll(() => {
