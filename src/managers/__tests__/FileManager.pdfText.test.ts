@@ -168,19 +168,28 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
     expect(lines.some(l => l.includes('my-private-scan'))).toBe(false);
   });
 
-  test('a PDF that takes too long, or outgrows the memory allowed, is saved anyway: no text, the reason logged', async () => {
+  test('a PDF that takes too long is saved anyway: no text, the reason logged', async () => {
+    // The memory limit is lifted so that only the time can stop it, whatever the speed of the machine.
     overrides['ngdpbase.import.engine.pdf-text.timeout-ms'] = 1500;
-    overrides['ngdpbase.import.engine.pdf-text.max-memory-mb'] = 400;
+    overrides['ngdpbase.import.engine.pdf-text.max-memory-mb'] = 8000;
     const slow = await put(PUBLIC, 'slow.pdf', rawPdf([operatorFloodPage(2_000_000)]));
-    const bomb = await put(PUBLIC, 'bomb.pdf', rawPdf([await deflateBombPage(1024)]));
     expect(slow.identifier).toBeTruthy();
-    expect(bomb.identifier).toBeTruthy();
     expect(await publicHits('slow')).toEqual(['slow.pdf']);
-    expect(await publicHits('bomb')).toEqual(['bomb.pdf']);
     const lines = vi.mocked(logger.warn).mock.calls.map(c => String(c[0]));
     expect(lines.some(l => /PDF text.*took longer than the 1500 ms/.test(l))).toBe(true);
+    expect(lines.some(l => /slow/.test(l))).toBe(false);
+  }, 60_000);
+
+  test('a PDF that outgrows the memory allowed is saved anyway: no text, the reason logged', async () => {
+    // The time limit is far off so that only the memory can stop it, whatever the speed of the machine.
+    overrides['ngdpbase.import.engine.pdf-text.timeout-ms'] = 50_000;
+    overrides['ngdpbase.import.engine.pdf-text.max-memory-mb'] = 400;
+    const bomb = await put(PUBLIC, 'bomb.pdf', rawPdf([await deflateBombPage(1024)]));
+    expect(bomb.identifier).toBeTruthy();
+    expect(await publicHits('bomb')).toEqual(['bomb.pdf']);
+    const lines = vi.mocked(logger.warn).mock.calls.map(c => String(c[0]));
     expect(lines.some(l => /PDF text.*more memory than the 400 MB/.test(l))).toBe(true);
-    expect(lines.some(l => /slow|bomb/.test(l))).toBe(false);
+    expect(lines.some(l => /bomb/.test(l))).toBe(false);
   }, 60_000);
 
   describe('the total of stored text (#2771)', () => {
