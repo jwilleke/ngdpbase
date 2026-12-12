@@ -182,4 +182,46 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
     expect(lines.some(l => /PDF text.*more memory than the 400 MB/.test(l))).toBe(true);
     expect(lines.some(l => /slow|bomb/.test(l))).toBe(false);
   }, 60_000);
+
+  describe('the total of stored text (#2771)', () => {
+    const KEY = 'ngdpbase.import.engine.pdf-text.max-total-chars';
+    const wordPdf = (word: string) => pdfWithPages([`Report ${word} with a body of sixty characters, give or take a few`]);
+    const warned = (re: RegExp) => vi.mocked(logger.warn).mock.calls.some(c => re.test(String(c[0])));
+
+    test('PDFs are stored until the total is reached; the next is kept with no text and a logged reason', async () => {
+      overrides[KEY] = 150;
+      await put(PUBLIC, 'one.pdf', await wordPdf('alphaword'));
+      await put(PUBLIC, 'two.pdf', await wordPdf('bravoword'));
+      expect(warned(/PDF text.*total/)).toBe(false);
+      const third = await put(PUBLIC, 'three.pdf', await wordPdf('charlieword'));
+      expect(third.identifier).toBeTruthy();
+      expect(await publicHits('alphaword')).toEqual(['one.pdf']);
+      expect(await publicHits('bravoword')).toEqual(['two.pdf']);
+      expect(await publicHits('charlieword')).toEqual([]);
+      expect(await publicHits('three')).toEqual(['three.pdf']);
+      expect(warned(/PDF text not kept.*total.*150/)).toBe(true);
+      expect(vi.mocked(logger.warn).mock.calls.some(c => /one\.pdf|two\.pdf|three\.pdf/.test(String(c[0])))).toBe(false);
+    });
+
+    test('the total is the text held now: deleting a file gives its room back', async () => {
+      overrides[KEY] = 150;
+      const one = await put(PUBLIC, 'one.pdf', await wordPdf('alphaword'));
+      await put(PUBLIC, 'two.pdf', await wordPdf('bravoword'));
+      await provider.deleteAttachment(String(one.identifier));
+      await put(PUBLIC, 'three.pdf', await wordPdf('charlieword'));
+      expect(await publicHits('charlieword')).toEqual(['three.pdf']);
+    });
+
+    test('the shared pool and each store are counted apart: a full pool leaves a vault its room, and a full vault the pool', async () => {
+      overrides[KEY] = 70;
+      await put(PUBLIC, 'pool.pdf', await wordPdf('poolword'));
+      await put(PUBLIC, 'pool2.pdf', await wordPdf('pooltwoword'));
+      expect(await publicHits('pooltwoword')).toEqual([]);
+      await put(EDS_VAULT, 'vault.pdf', await wordPdf('vaultword'));
+      await put(EDS_VAULT, 'vault2.pdf', await wordPdf('vaulttwoword'));
+      expect(await vaultHits(editor(), 'vaultword')).toEqual(['vault.pdf']);
+      expect(await vaultHits(editor(), 'vaulttwoword')).toEqual([]);
+      expect(await vaultHits(editor(), 'vault2')).toEqual(['vault2.pdf']);
+    });
+  });
 });
