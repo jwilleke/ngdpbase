@@ -191,11 +191,14 @@ export function maxAnswerBytes(limits: PdfTextLimits): number {
   return limits.maxChars * ANSWER_BYTES_PER_CHAR + limits.maxPages * ANSWER_BYTES_PER_PAGE + ANSWER_ENVELOPE_BYTES;
 }
 
+/** The longest reason, in characters, taken from a reader: the ones it gives are a sentence, and one goes to the log and back to the caller, so a longer one is cut. A limit of this protocol, not a setting. */
+const ANSWER_REASON_CHARS = 200;
+
 /** The answer's fields and no others, or null when what the reader sent is not the shape of one. */
 function asOutcome(value: unknown, limits: PdfTextLimits): PdfTextOutcome | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const answer = value as Record<string, unknown>;
-  if (typeof answer.skipped === 'string') return { skipped: answer.skipped };
+  if (typeof answer.skipped === 'string') return { skipped: answer.skipped.slice(0, ANSWER_REASON_CHARS) };
   const { text, pages, needsOcr } = answer;
   if (typeof text !== 'string' || text.length > limits.maxChars) return null;
   if (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 0) return null;
