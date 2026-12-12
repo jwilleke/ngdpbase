@@ -1,0 +1,117 @@
+/**
+ * Who gets the single slot to read a PDF (#2774): interactive uploads go ahead
+ * of an import run's, a run or user may use only so much reading time, a
+ * run or user whose PDFs keep timing out is paused for a while, and the queue
+ * has a length. The reader is a stand-in process that answers at once or
+ * never, so the tests do not depend on how long a real parse takes.
+ */
+import { extractPdfText, resetPdfTextAccounts, type PdfTextLimits, type PdfTextOutcome, type ReaderLaunch } from '../pdfText';
+import { pdfWithPages } from '../../test-support/pdfFixtures';
+
+const LIMITS = {
+  maxBytes: 50_000_000, maxPages: 50, timeoutMs: 300, minPageChars: 30, maxChars: 1000, maxMemoryMb: 4000, memoryCheckMs: 20,
+  maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 5000, killGraceMs: 5000,
+  maxQueue: 50, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 100, breakerPauseMs: 60_000
+} as PdfTextLimits;
+
+/** Answers at once. */
+const FAST: ReaderLaunch = { command: process.execPath, args: ['-e', 'process.stdout.write(JSON.stringify({ text: "fine", pages: 1, needsOcr: [] }))'] };
+/** Never answers: the time allowed ends it. */
+const STALL: ReaderLaunch = { command: process.execPath, args: ['-e', 'setTimeout(() => {}, 60000)'] };
+
+const user = (name: string) => ({ user: name });
+const run = (id: string, name = 'importer') => ({ user: name, run: id });
+const isText = (out: PdfTextOutcome): boolean => 'text' in out;
+
+let pdf: Buffer;
+beforeAll(async () => { pdf = await pdfWithPages(['plain']); });
+beforeEach(() => { resetPdfTextAccounts(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('interactive uploads go ahead of an import run\'s (#2774)', () => {
+  test('an import of stalling PDFs and one normal upload: the upload still gets its text within max-wait-ms', async () => {
+    const limits = { ...LIMITS, timeoutMs: 1000, maxWaitMs: 3000 };
+    const finished: string[] = [];
+    const imported = Array.from({ length: 5 }, (_, i) => extractPdfText(pdf, limits, STALL, run('big-zip')).then(out => { finished.push(`import ${i}`); return out; }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const upload = await extractPdfText(pdf, limits, FAST, user('editor'));
+    finished.push('upload');
+    expect(isText(upload)).toBe(true);
+    expect(finished.indexOf('upload')).toBeLessThanOrEqual(1);
+    await Promise.all(imported);
+  }, 30_000);
+
+  test('two interactive uploads are read in the order they came', async () => {
+    const limits = { ...LIMITS, timeoutMs: 600 };
+    const order: string[] = [];
+    const first = extractPdfText(pdf, limits, STALL, user('a')).then(() => order.push('stall'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const second = extractPdfText(pdf, limits, FAST, user('b')).then(() => order.push('second'));
+    const third = extractPdfText(pdf, limits, FAST, user('c')).then(() => order.push('third'));
+    await Promise.all([first, second, third]);
+    expect(order).toEqual(['stall', 'second', 'third']);
+  }, 30_000);
+});
+
+describe('the reading time a run or user may use (#2774)', () => {
+  test('past budget-ms in the window a run\'s PDFs are kept without text, and the budget is a window: it comes back', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const limits = { ...LIMITS, timeoutMs: 400, budgetMs: 1000, budgetWindowMs: 3_600_000 };
+    for (let i = 0; i < 3; i++) expect(await extractPdfText(pdf, limits, STALL, run('r1'))).toEqual({ skipped: expect.stringMatching(/took longer/) });
+    expect(await extractPdfText(pdf, limits, FAST, run('r1'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
+    expect(isText(await extractPdfText(pdf, limits, FAST, run('r2', 'someone else')))).toBe(true);
+    vi.setSystemTime(Date.now() + limits.budgetWindowMs + 1);
+    expect(isText(await extractPdfText(pdf, limits, FAST, run('r1')))).toBe(true);
+  }, 30_000);
+
+  test('the budget is the user\'s too: a second run of the same user shares it', async () => {
+    const limits = { ...LIMITS, timeoutMs: 400, budgetMs: 1000 };
+    for (let i = 0; i < 3; i++) await extractPdfText(pdf, limits, STALL, run('r1', 'same'));
+    expect(await extractPdfText(pdf, limits, FAST, run('r2', 'same'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
+    expect(await extractPdfText(pdf, limits, FAST, user('same'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
+  }, 30_000);
+});
+
+describe('the breaker (#2774)', () => {
+  test('opens after breaker-failures timeouts in a row, keeps that user\'s PDFs out of the reader, and closes after its pause', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const limits = { ...LIMITS, timeoutMs: 200, breakerFailures: 3, breakerPauseMs: 60_000 };
+    for (let i = 0; i < 3; i++) expect(await extractPdfText(pdf, limits, STALL, user('u'))).toEqual({ skipped: expect.stringMatching(/took longer/) });
+    expect(await extractPdfText(pdf, limits, FAST, user('u'))).toEqual({ skipped: expect.stringMatching(/paused/) });
+    expect(isText(await extractPdfText(pdf, limits, FAST, user('v')))).toBe(true);
+    vi.setSystemTime(Date.now() + limits.breakerPauseMs - 1000);
+    expect(await extractPdfText(pdf, limits, FAST, user('u'))).toEqual({ skipped: expect.stringMatching(/paused/) });
+    vi.setSystemTime(Date.now() + 2000);
+    expect(isText(await extractPdfText(pdf, limits, FAST, user('u')))).toBe(true);
+  }, 30_000);
+
+  test('a read that ends by itself resets the count: failures must be in a row', async () => {
+    const limits = { ...LIMITS, timeoutMs: 200, breakerFailures: 3 };
+    for (const launch of [STALL, STALL, FAST, STALL, STALL]) await extractPdfText(pdf, limits, launch, user('u'));
+    expect(isText(await extractPdfText(pdf, limits, FAST, user('u')))).toBe(true);
+  }, 30_000);
+
+  test('a run\'s breaker holds for that run, and a memory kill counts as a timeout does', async () => {
+    const limits = { ...LIMITS, timeoutMs: 5000, memoryCheckMs: 20, maxMemoryMb: 150, breakerFailures: 2 };
+    const hog: ReaderLaunch = { command: process.execPath, args: ['-e', 'const keep = []; setInterval(() => keep.push(Buffer.alloc(20 * 1024 * 1024, 1)), 5)'] };
+    for (let i = 0; i < 2; i++) expect(await extractPdfText(pdf, limits, hog, run('hog', 'sam'))).toEqual({ skipped: expect.stringMatching(/more memory/) });
+    expect(await extractPdfText(pdf, limits, FAST, run('hog', 'sam'))).toEqual({ skipped: expect.stringMatching(/paused/) });
+    expect(isText(await extractPdfText(pdf, limits, FAST, run('other', 'pat')))).toBe(true);
+  }, 30_000);
+});
+
+describe('the queue has a length (#2774)', () => {
+  test('past max-queue the next PDF is kept without text at once; an interactive upload takes the place of an import\'s', async () => {
+    const limits = { ...LIMITS, timeoutMs: 800, maxQueue: 2 };
+    const running = extractPdfText(pdf, limits, STALL, run('r'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const queued = [extractPdfText(pdf, limits, FAST, run('r', 'a')), extractPdfText(pdf, limits, FAST, run('r', 'b'))];
+    expect(await extractPdfText(pdf, limits, FAST, run('r', 'c'))).toEqual({ skipped: expect.stringMatching(/already waiting/) });
+    const upload = extractPdfText(pdf, limits, FAST, user('editor'));
+    expect(await queued[1]).toEqual({ skipped: expect.stringMatching(/already waiting/) });
+    expect(isText(await upload)).toBe(true);
+    expect(isText(await queued[0])).toBe(true);
+    await running;
+    expect(await extractPdfText(pdf, { ...limits, maxQueue: 1 }, FAST, user('x'))).toMatchObject({ pages: 1 });
+  }, 30_000);
+});
