@@ -243,6 +243,11 @@ export interface AssetRecord {
   usageStats?: AssetUsageStats;
 
   // --- Linkage ---
+  /**
+   * Page numbers (from 1) of a PDF whose text layer holds too little to read
+   * (#2767): a scan's pages, left for OCR. Absent when no text layer was read.
+   */
+  needsOcr?: number[];
   /** Wiki pages this asset appears on — schema.org/mentions */
   mentions: string[];
   /** Whether the asset is gated by a private wiki page */

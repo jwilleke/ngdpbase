@@ -291,7 +291,7 @@ class FileManager extends BaseManager {
       bytes: vetted.bytes,
       // A cleaned file is the size of what is kept; otherwise the size given, as before.
       info: { ...file.info, mimeType: vetted.mediaType, ...(vetted.removed.length > 0 ? { size: vetted.bytes.length } : {}) }
-    }, options);
+    }, options, vetted.text ? { text: vetted.text.text, needsOcr: vetted.text.needsOcr } : undefined);
     const cleaned = vetted.removed.map(r => r.detail);
     // #1183, #2149: recorded here, at the owner's door, so every write path is covered.
     await this.recordFileEvent('upload', ctx, cleaned.length > 0 ? { ...stored.record, cleaned } : stored.record, options.wikiContext);

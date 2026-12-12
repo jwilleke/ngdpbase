@@ -64,6 +64,7 @@ import { IdentityStoreUnavailableError, errorClassOf } from '../utils/identitySt
 import { converterShim } from '../ice/converterShim.js';
 import { RECORD_SHIMS, VETTING_SHIMS } from '../ice/shims/index.js';
 import { vetFile } from '../ice/vet.js';
+import { pdfTextLimits } from '../ice/pdfText.js';
 import { TAKEOUT_KIND, freeImportTitle, linksToAttachment, rewriteAttachmentLinks, takeoutShim, type TakeoutData } from '../ice/shims/takeout.js';
 import type { FilePlace } from '../types/File.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
@@ -775,7 +776,7 @@ class ImportManager extends BaseManager {
   async vetFile(upload: IceUpload, ctx: ActorContext): Promise<IceVetResult> {
     if (!ctx?.username) throw new Error('ImportManager.vetFile requires an ActorContext');
     const shims = [...this.shimRegistry.values()].filter(s => this.isShimEnabled(s.id));
-    const vetted = await vetFile(shims, upload);
+    const vetted = await vetFile(shims, upload, { pdfText: pdfTextLimits((key, fallback) => this.setting<unknown>(key, fallback)) });
     if (vetted.removed.length > 0) {
       // Kinds and counts only, never the file's name: it may be going into a sealed vault.
       logger.info(`[ImportManager] ${vetted.cleanedBy} cleaned a file for ${ctx.username}: ${vetted.removed.map(r => r.kind).join(', ')}`);

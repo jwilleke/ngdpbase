@@ -97,6 +97,10 @@ interface SchemaCreativeWork {
   documentDateModified?: string;
   /** BCP-47 language tag from the document (PDF /Lang; docx core.xml dc:language). */
   inLanguage?: string;
+  /** A PDF's embedded text (#2767), matched by a search and never shown; pages joined by a form feed. */
+  bodyText?: string;
+  /** Pages of that PDF with too little text to read, left for OCR (#2767). */
+  needsOcr?: number[];
 }
 
 /**
@@ -787,7 +791,9 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       ...(docMetadata?.keywords ? { documentKeywords: docMetadata.keywords } : {}),
       ...(docMetadata?.dateCreated ? { documentDateCreated: docMetadata.dateCreated } : {}),
       ...(docMetadata?.dateModified ? { documentDateModified: docMetadata.dateModified } : {}),
-      ...(docMetadata?.inLanguage ? { inLanguage: docMetadata.inLanguage } : {})
+      ...(docMetadata?.inLanguage ? { inLanguage: docMetadata.inLanguage } : {}),
+      // #2767: the PDF's text layer, handed down by the door.
+      ...(metadata.needsOcr ? { bodyText: metadata.bodyText ?? '', needsOcr: metadata.needsOcr } : {})
     };
 
     this.attachmentMetadata.set(attachmentId, attachmentMetadata);
@@ -1061,9 +1067,15 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       const mention = !!file.pageName && !existing.mentions.includes(file.pageName);
       // #2061: the same bytes kept as an import's original are served as a download from now on.
       const download = !!file.keptOriginal && existing.download !== true;
+      // #2767: bytes held before the text step existed get their text now.
+      const text = !!file.textLayer && existing.needsOcr === undefined;
       if (mention && file.pageName) existing.mentions.push(file.pageName);
       if (download) existing.download = true;
-      if (mention || download) {
+      if (text && file.textLayer) {
+        existing.bodyText = file.textLayer.text;
+        existing.needsOcr = file.textLayer.needsOcr;
+      }
+      if (mention || download || text) {
         existing.dateModified = now;
         await this.writeStoreIndex(location, files);
       }
@@ -1092,7 +1104,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       dateCreated: now,
       dateModified: now,
       mentions: file.pageName ? [file.pageName] : [],
-      ...(file.keptOriginal ? { download: true as const } : {})
+      ...(file.keptOriginal ? { download: true as const } : {}),
+      ...(file.textLayer ? { bodyText: file.textLayer.text, needsOcr: file.textLayer.needsOcr } : {})
     };
     files[id] = entry;
     await this.writeStoreIndex(location, files);
@@ -2187,6 +2200,7 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       // #999: surfaces both upload-extracted and user-edited keywords.
       keywords: schema.documentKeywords ?? [],
       dimensions,
+      ...(schema.needsOcr ? { needsOcr: schema.needsOcr } : {}),
       mentions: (schema.mentions ?? []).map(m => m.name ?? '').filter(Boolean),
       isPrivate: schema.isPrivate,
       metadata,
@@ -2250,7 +2264,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       mentions: entry.mentions.map((name) => ({ '@type': 'Thing' as const, name, url: `/view/${encodeURIComponent(name)}` })),
       isPrivate: true,
       creator: location.owner,
-      store: location.store
+      store: location.store,
+      ...(entry.needsOcr ? { bodyText: entry.bodyText ?? '', needsOcr: entry.needsOcr } : {})
     };
   }
 
@@ -2272,6 +2287,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
         if ((s.documentAuthor ?? '').toLowerCase().includes(lower)) return true;
         if ((s.documentSubject ?? '').toLowerCase().includes(lower)) return true;
         if (s.documentKeywords?.some(k => k.toLowerCase().includes(lower))) return true;
+        // #2767: a PDF's own text, under the same rules as its name.
+        if ((s.bodyText ?? '').toLowerCase().includes(lower)) return true;
         return false;
       });
     }

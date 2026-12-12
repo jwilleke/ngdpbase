@@ -17,6 +17,8 @@ import FileManager from '../FileManager';
 import BasicAttachmentProvider from '../../providers/BasicAttachmentProvider';
 import logger from '../../utils/logger';
 import { storeMetaPath } from '../../utils/privateStorePath';
+import { TEST_PRIVATE_STORE_KDF, createEncryptedStore, createUserKeys, unwrapDek } from '../../utils/privateStoreCrypto';
+import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
 import { coreVetting } from '../../test-support/filesDoor';
@@ -25,7 +27,7 @@ import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
-const who = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true }) as ActorContext;
+const who = (username: string, roles: string[], extra: Record<string, unknown> = {}) => ({ username, roles, isAuthenticated: true, ...extra }) as ActorContext;
 const editor = () => who('ed', ['editor', 'vault-owner']);
 const other = () => who('rose', ['reader', 'vault-owner']);
 const PUBLIC: FilePlace = { kind: 'public' };
@@ -85,6 +87,7 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
   });
 
   afterEach(async () => {
+    clearUnlockedPrivateStores();
     await fs.remove(tmp);
   });
 
@@ -108,6 +111,22 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
   test('a PDF in a vault that is not sealed keeps its text in the store\'s index, not in the shared one', async () => {
     await put(EDS_VAULT, 'minutes.pdf', await pdfWithPages([BODY]));
     expect(await fs.readFile(path.join(storageDir, 'attachment-metadata.json'), 'utf8').catch(() => '')).not.toContain(WORD);
+  });
+
+  test('in a sealed vault the text is sealed with the index: not in the clear on disk, found only with the key', async () => {
+    const { kek } = await createUserKeys('pw', { kdf: TEST_PRIVATE_STORE_KDF });
+    const record = createEncryptedStore(kek);
+    await fs.writeJson(storeMetaPath(pagesDir, 'ed', 'default'), record);
+    unlockPrivateStores('ed-sid', 'ed', kek);
+    setUnlockedDek('ed-sid', 'default', unwrapDek(kek, record));
+    const owner = who('ed', ['editor', 'vault-owner'], { privateStoreHandle: 'ed-sid' });
+    await files.put(owner, EDS_VAULT, { bytes: await pdfWithPages([BODY]), info: { originalName: 'minutes.pdf', mimeType: 'application/pdf', size: 1 } });
+    const vaultDir = path.join(pagesDir, 'vaults', 'ed', 'default');
+    for (const file of await fs.readdir(vaultDir, { recursive: true })) {
+      const full = path.join(vaultDir, String(file));
+      if ((await fs.stat(full)).isFile()) expect((await fs.readFile(full)).includes(WORD)).toBe(false);
+    }
+    expect(await vaultHits(owner, WORD)).toEqual(['minutes.pdf']);
   });
 
   test('the original is stored exactly as uploaded', async () => {
