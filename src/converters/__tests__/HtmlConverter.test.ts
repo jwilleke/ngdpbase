@@ -128,6 +128,12 @@ describe('HtmlConverter', () => {
       const html = '<html><body><p>Body content only</p></body></html>';
       const result = converter.convert(html);
       expect(result.content).toContain('Body content only');
+      expect(result.warnings.some(w => w.detail.includes('body content'))).toBe(false);
+    });
+
+    it('should warn about the body fallback when chrome elements were present', () => {
+      const html = '<html><body><nav>Menu</nav><p>Body content</p></body></html>';
+      const result = converter.convert(html);
       expect(result.warnings.some(w => w.detail.includes('body content'))).toBe(true);
     });
 

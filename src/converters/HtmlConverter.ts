@@ -106,11 +106,15 @@ class HtmlConverter implements IContentConverter {
       metadata['schema'] = schema;
     }
 
+    // Chrome-like elements are removed next, so note them now for the
+    // whole-body warning (#2009).
+    const hadChrome = !!document.querySelector('body nav, body header, body footer, body aside');
+
     // Remove unwanted elements
     this.removeElements(document, warnings);
 
     // Find primary content
-    const contentHtml = this.extractContent(document, warnings);
+    const contentHtml = this.extractContent(document, warnings, hadChrome);
 
     // Convert to Markdown
     let markdown = this.turndown.turndown(contentHtml);
@@ -334,7 +338,7 @@ class HtmlConverter implements IContentConverter {
    * Tries article, main, [role=main], .content, then falls back to body
    */
    
-  private extractContent(document: LinkedomDocument, warnings: string[]): string {
+  private extractContent(document: LinkedomDocument, warnings: string[], hadChrome: boolean): string {
     // Try each content selector in priority order
     for (const selector of CONTENT_SELECTORS) {
        
@@ -352,7 +356,9 @@ class HtmlConverter implements IContentConverter {
      
     const body = document.querySelector('body');
     if (body) {
-      warnings.push('No article/main element found — used full body content');
+      if (hadChrome) {
+        warnings.push('No article/main element found — used full body content');
+      }
        
       return body.innerHTML;
     }
