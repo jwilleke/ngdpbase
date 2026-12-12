@@ -22,7 +22,7 @@ import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from 
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
 import { coreVetting } from '../../test-support/filesDoor';
-import { PNG_BYTES, pdfWithPages } from '../../test-support/pdfFixtures';
+import { PNG_BYTES, deflateBombPage, operatorFloodPage, pdfWithPages, rawPdf } from '../../test-support/pdfFixtures';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 
@@ -42,8 +42,10 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
   let files: FileManager;
   let attachments: AttachmentManager;
   let provider: BasicAttachmentProvider;
+  let overrides: Record<string, unknown>;
 
   beforeEach(async () => {
+    overrides = {};
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'files-pdftext-'));
     pagesDir = path.join(tmp, 'pages');
     storageDir = path.join(tmp, 'attachments');
@@ -56,6 +58,7 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
         getProperty: (key: string, def: unknown) => {
           if (key === 'ngdpbase.attachment.maxsize') return 10485760;
           if (key === 'ngdpbase.attachment.allowedtypes') return '';
+          if (key in overrides) return overrides[key];
           return key in shipped ? shipped[key] : def;
         },
         getResolvedDataPath: (key: string, def: unknown) => {
@@ -164,4 +167,19 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
     expect(lines.some(l => /PDF text/.test(l))).toBe(true);
     expect(lines.some(l => l.includes('my-private-scan'))).toBe(false);
   });
+
+  test('a PDF that takes too long, or outgrows the memory allowed, is saved anyway: no text, the reason logged', async () => {
+    overrides['ngdpbase.import.engine.pdf-text.timeout-ms'] = 1500;
+    overrides['ngdpbase.import.engine.pdf-text.max-memory-mb'] = 400;
+    const slow = await put(PUBLIC, 'slow.pdf', rawPdf([operatorFloodPage(2_000_000)]));
+    const bomb = await put(PUBLIC, 'bomb.pdf', rawPdf([await deflateBombPage(1024)]));
+    expect(slow.identifier).toBeTruthy();
+    expect(bomb.identifier).toBeTruthy();
+    expect(await publicHits('slow')).toEqual(['slow.pdf']);
+    expect(await publicHits('bomb')).toEqual(['bomb.pdf']);
+    const lines = vi.mocked(logger.warn).mock.calls.map(c => String(c[0]));
+    expect(lines.some(l => /PDF text.*took longer than the 1500 ms/.test(l))).toBe(true);
+    expect(lines.some(l => /PDF text.*more memory than the 400 MB/.test(l))).toBe(true);
+    expect(lines.some(l => /slow|bomb/.test(l))).toBe(false);
+  }, 60_000);
 });
