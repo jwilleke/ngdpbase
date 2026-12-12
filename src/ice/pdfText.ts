@@ -62,6 +62,8 @@ export interface PdfTextLimits {
   killGraceMs: number;
   /** How many PDFs may wait for a turn (#2774); past it the next is kept without text at once. */
   maxQueue: number;
+  /** How many of those one user may hold (#2775); past it that user's next PDF is kept without text at once, and other users' are not affected. */
+  maxQueuePerUser: number;
   /** The most reading time, in milliseconds, one import run, and one user, may use in `budgetWindowMs`; past it their PDFs are kept without text. */
   budgetMs: number;
   /** The window `budgetMs` is counted in, in milliseconds. */
@@ -86,13 +88,13 @@ export interface PdfTextLayer {
 export type PdfTextOutcome = PdfTextLayer | { skipped: string };
 
 const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000, killGraceMs: 5000,
-  maxQueue: 100, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 3, breakerPauseMs: 900_000 };
+  maxQueue: 100, maxQueuePerUser: 10, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 3, breakerPauseMs: 900_000 };
 
 const KEYS: Record<keyof PdfTextLimits, string> = {
   maxBytes: 'max-bytes', maxPages: 'max-pages', timeoutMs: 'timeout-ms', minPageChars: 'min-page-chars', maxChars: 'max-chars',
   maxMemoryMb: 'max-memory-mb', memoryCheckMs: 'memory-check-ms', maxTotalChars: 'max-total-chars',
   maxConcurrent: 'max-concurrent', maxWaitMs: 'max-wait-ms', killGraceMs: 'kill-grace-ms',
-  maxQueue: 'max-queue', budgetMs: 'budget-ms', budgetWindowMs: 'budget-window-ms', breakerFailures: 'breaker-failures', breakerPauseMs: 'breaker-pause-ms'
+  maxQueue: 'max-queue', maxQueuePerUser: 'max-queue-per-user', budgetMs: 'budget-ms', budgetWindowMs: 'budget-window-ms', breakerFailures: 'breaker-failures', breakerPauseMs: 'breaker-pause-ms'
 };
 
 /**

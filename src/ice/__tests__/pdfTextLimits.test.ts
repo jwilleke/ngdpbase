@@ -11,7 +11,7 @@ import { deflateBombPage, encryptedPdf, operatorFloodPage, rawPdf, textPage, typ
 const LIMITS: PdfTextLimits = {
   maxBytes: 50_000_000, maxPages: 50, timeoutMs: 1500, minPageChars: 30, maxChars: 100_000, maxMemoryMb: 400, memoryCheckMs: 20,
   maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000, killGraceMs: 5000,
-  maxQueue: 100, budgetMs: 600_000_000, budgetWindowMs: 3_600_000, breakerFailures: 1_000_000, breakerPauseMs: 900_000
+  maxQueue: 100, maxQueuePerUser: 10, budgetMs: 600_000_000, budgetWindowMs: 3_600_000, breakerFailures: 1_000_000, breakerPauseMs: 900_000
 };
 
 /** The longest stretch the event loop did not run while `work` ran, and how long `work` took. */

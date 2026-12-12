@@ -14,7 +14,7 @@ import { pdfWithPages } from '../../test-support/pdfFixtures';
 const LIMITS: PdfTextLimits = {
   maxBytes: 50_000_000, maxPages: 50, timeoutMs: 20_000, minPageChars: 30, maxChars: 1000, maxMemoryMb: 4000, memoryCheckMs: 20,
   maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 4000, killGraceMs: 5000,
-  maxQueue: 100, budgetMs: 600_000_000, budgetWindowMs: 3_600_000, breakerFailures: 1_000_000, breakerPauseMs: 900_000
+  maxQueue: 100, maxQueuePerUser: 10, budgetMs: 600_000_000, budgetWindowMs: 3_600_000, breakerFailures: 1_000_000, breakerPauseMs: 900_000
 };
 const PROBE = fileURLToPath(new URL('../../test-support/pdfParentProbe.ts', import.meta.url));
 

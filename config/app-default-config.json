@@ -144,6 +144,7 @@
   "ngdpbase.import.engine.pdf-text.max-wait-ms": 60000,
   "ngdpbase.import.engine.pdf-text.kill-grace-ms": 5000,
   "ngdpbase.import.engine.pdf-text.max-queue": 100,
+  "ngdpbase.import.engine.pdf-text.max-queue-per-user": 10,
   "ngdpbase.import.engine.pdf-text.budget-ms": 600000,
   "ngdpbase.import.engine.pdf-text.budget-window-ms": 3600000,
   "ngdpbase.import.engine.pdf-text.breaker-failures": 3,

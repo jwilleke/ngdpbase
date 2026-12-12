@@ -10,7 +10,7 @@ import path from 'path';
 import { extractPdfText, pdfTextLimits, type PdfTextLimits } from '../pdfText';
 import { PNG_BYTES, pdfWithPages } from '../../test-support/pdfFixtures';
 
-const LIMITS: PdfTextLimits = { maxBytes: 5_000_000, maxPages: 50, timeoutMs: 20_000, minPageChars: 30, maxChars: 100_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000, killGraceMs: 5000, maxQueue: 100, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 3, breakerPauseMs: 900_000 };
+const LIMITS: PdfTextLimits = { maxBytes: 5_000_000, maxPages: 50, timeoutMs: 20_000, minPageChars: 30, maxChars: 100_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000, killGraceMs: 5000, maxQueue: 100, maxQueuePerUser: 10, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 3, breakerPauseMs: 900_000 };
 const BODY = 'Quarterly zyxwvut reconciliation notes for the board meeting';
 
 describe('extractPdfText (#2767)', () => {
@@ -113,12 +113,13 @@ describe('the limits are the site\'s configuration (#2767)', () => {
       maxWaitMs: shipped['ngdpbase.import.engine.pdf-text.max-wait-ms'],
       killGraceMs: shipped['ngdpbase.import.engine.pdf-text.kill-grace-ms'],
       maxQueue: shipped['ngdpbase.import.engine.pdf-text.max-queue'],
+      maxQueuePerUser: shipped['ngdpbase.import.engine.pdf-text.max-queue-per-user'],
       budgetMs: shipped['ngdpbase.import.engine.pdf-text.budget-ms'],
       budgetWindowMs: shipped['ngdpbase.import.engine.pdf-text.budget-window-ms'],
       breakerFailures: shipped['ngdpbase.import.engine.pdf-text.breaker-failures'],
       breakerPauseMs: shipped['ngdpbase.import.engine.pdf-text.breaker-pause-ms']
     });
-    for (const key of ['max-bytes', 'max-pages', 'timeout-ms', 'min-page-chars', 'max-chars', 'max-memory-mb', 'memory-check-ms', 'max-total-chars', 'max-concurrent', 'max-wait-ms', 'kill-grace-ms', 'max-queue', 'budget-ms', 'budget-window-ms', 'breaker-failures', 'breaker-pause-ms']) {
+    for (const key of ['max-bytes', 'max-pages', 'timeout-ms', 'min-page-chars', 'max-chars', 'max-memory-mb', 'memory-check-ms', 'max-total-chars', 'max-concurrent', 'max-wait-ms', 'kill-grace-ms', 'max-queue', 'max-queue-per-user', 'budget-ms', 'budget-window-ms', 'breaker-failures', 'breaker-pause-ms']) {
       expect(shipped[`ngdpbase.import.engine.pdf-text.${key}`]).toEqual(expect.any(Number));
     }
     expect(shipped['ngdpbase.import.engine.pdf-text.enabled']).toBe(true);

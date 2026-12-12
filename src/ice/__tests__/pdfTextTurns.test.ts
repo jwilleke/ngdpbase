@@ -11,7 +11,7 @@ import { pdfWithPages } from '../../test-support/pdfFixtures';
 const LIMITS: PdfTextLimits = {
   maxBytes: 50_000_000, maxPages: 50, timeoutMs: 300, minPageChars: 30, maxChars: 1000, maxMemoryMb: 4000, memoryCheckMs: 20,
   maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 5000, killGraceMs: 5000,
-  maxQueue: 50, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 100, breakerPauseMs: 60_000
+  maxQueue: 50, maxQueuePerUser: 50, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 100, breakerPauseMs: 60_000
 };
 
 /** Answers at once. */
@@ -116,5 +116,48 @@ describe('the queue has a length (#2774)', () => {
     expect(isText(await queued[0])).toBe(true);
     await running;
     expect(await extractPdfText(pdf, { ...limits, maxQueue: 1, timeoutMs: PATIENT }, FAST, user('x'))).toMatchObject({ pages: 1 });
+  }, 30_000);
+});
+
+describe('one user cannot crowd out the others (#2775)', () => {
+  test('one user queues many stalling uploads: another user\'s single upload is read next and gets its text within max-wait-ms', async () => {
+    const limits = { ...LIMITS, timeoutMs: 300, maxWaitMs: 5000, maxQueuePerUser: 20 };
+    const finished: string[] = [];
+    const hog = Array.from({ length: 7 }, (_, i) => extractPdfText(pdf, limits, STALL, user('hog')).then(out => { finished.push(`hog ${i}`); return out; }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const asked = Date.now();
+    const victim = await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('victim'));
+    finished.push('victim');
+    expect(isText(victim)).toBe(true);
+    expect(Date.now() - asked).toBeLessThan(limits.maxWaitMs);
+    // After the one read in progress, not after the user's six others: the order does not depend on how fast the machine is.
+    expect(finished.indexOf('victim')).toBeLessThanOrEqual(1);
+    await Promise.all(hog);
+  }, 30_000);
+
+  test('users with several waiting each are served in turn', async () => {
+    const limits = { ...LIMITS, timeoutMs: 200, maxQueuePerUser: 20 };
+    const finished: string[] = [];
+    const first = extractPdfText(pdf, limits, STALL, user('a')).then(() => finished.push('a'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const patient = { ...limits, timeoutMs: PATIENT };
+    const queued = ['a', 'a', 'b', 'b', 'c'].map(name => extractPdfText(pdf, patient, FAST, user(name)).then(() => finished.push(name)));
+    await Promise.all([first, ...queued]);
+    expect(finished).toEqual(['a', 'b', 'c', 'a', 'b', 'a']);
+  }, 30_000);
+
+  test('one user cannot hold more than max-queue-per-user entries: the next is kept without text at once, and other users are not affected', async () => {
+    const limits = { ...LIMITS, timeoutMs: 800, maxQueuePerUser: 2 };
+    const patient = { ...limits, timeoutMs: PATIENT };
+    let readingEnded = false;
+    const reading = extractPdfText(pdf, limits, STALL, user('hog')).then(out => { readingEnded = true; return out; });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const held = [extractPdfText(pdf, patient, FAST, user('hog')), extractPdfText(pdf, patient, FAST, run('zip', 'hog'))];
+    expect(await extractPdfText(pdf, patient, FAST, user('hog'))).toEqual({ skipped: expect.stringMatching(/user already has 2 PDFs waiting/) });
+    expect(readingEnded).toBe(false);
+    expect(isText(await extractPdfText(pdf, patient, FAST, user('other')))).toBe(true);
+    for (const out of await Promise.all(held)) expect(isText(out)).toBe(true);
+    await reading;
+    expect(isText(await extractPdfText(pdf, patient, FAST, user('hog')))).toBe(true);
   }, 30_000);
 });
