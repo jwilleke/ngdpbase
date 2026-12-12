@@ -4,6 +4,7 @@
  * site allows, and a file that hits a limit is kept without its text. The
  * attack files are written here, a few KB to a few MB on disk.
  */
+import { randomBytes } from 'node:crypto';
 import fs from 'fs-extra';
 import { extractPdfText, type PdfTextLimits } from '../pdfText';
 import { deflateBombPage, encryptedPdf, operatorFloodPage, rawPdf, textPage, type RawPage } from '../../test-support/pdfFixtures';
@@ -166,7 +167,8 @@ describe('how many PDFs are read at once (#2772)', () => {
 
 describe('a large file that only starts like a PDF (#2775)', () => {
   test('a 50 MB file that starts %PDF- does not hold the reader for long: its bytes are joined once', async () => {
-    const junk = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(50 * 1024 * 1024 - 9, 97)]);
+    // Random bytes fail the parse at once (a run of one letter takes it seconds), so the time left is the reader taking its input in.
+    const junk = Buffer.concat([Buffer.from('%PDF-1.4\n'), randomBytes(50 * 1024 * 1024 - 9)]);
     const { out, ms } = await timed(() => extractPdfText(junk, { ...LIMITS, maxBytes: 60_000_000, timeoutMs: 100_000, maxMemoryMb: 8000 }));
     expect(out).toEqual({ skipped: expect.any(String) });
     expect(ms).toBeLessThan(10_000);
