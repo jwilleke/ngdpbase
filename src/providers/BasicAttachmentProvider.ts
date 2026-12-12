@@ -1373,7 +1373,10 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
     const target = this.storeFilePath(to, fileName);
     await fs.ensureDir(path.dirname(target));
     await to.io.writeBytes(target, source.bytes);
-    const entry: StoreFileEntry = { ...source.entry, fileName, dateModified: new Date().toISOString(), mentions: [pageName] };
+    // #2771: the text goes with the file only where the destination has room for it, as for an upload.
+    const { bodyText, needsOcr, ...plain } = source.entry;
+    const text = bodyText !== undefined && this.roomForText(this.heldTextChars(Object.values(files)), bodyText.length, `the store '${to.store}'`);
+    const entry: StoreFileEntry = { ...plain, ...(text ? { bodyText, needsOcr } : {}), fileName, dateModified: new Date().toISOString(), mentions: [pageName] };
     files[id] = entry;
     await this.writeStoreIndex(to, files);
     return entry;

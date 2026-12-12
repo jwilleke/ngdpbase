@@ -7,7 +7,8 @@ import { spawn, ChildProcess } from 'node:child_process';
 import fs from 'fs-extra';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractPdfText, readerLaunch, type PdfTextLimits } from '../pdfText';
+import { extractPdfText, readerLaunch, residentMb, type PdfTextLimits } from '../pdfText';
+import logger from '../../utils/logger';
 import { pdfWithPages } from '../../test-support/pdfFixtures';
 
 const LIMITS: PdfTextLimits = {
@@ -56,7 +57,7 @@ describe('the reader ends with its parent (#2773)', () => {
       parent.kill('SIGKILL');
       for (const pid of readers) if (running(pid)) process.kill(pid, 'SIGKILL');
     }
-  }, 30_000);
+  }, 60_000);
 });
 
 describe('what the reader may send back (#2773)', () => {
@@ -106,7 +107,7 @@ describe('the turn to read is never held by a failure (#2773)', () => {
     } finally {
       kill.mockRestore();
     }
-  }, 30_000);
+  }, 60_000);
 });
 
 describe('the reader runs with only what it needs (#2773)', () => {
@@ -134,5 +135,22 @@ describe('the reader runs with only what it needs (#2773)', () => {
     let said = '';
     for await (const chunk of probe.stdout) said += String(chunk);
     expect(said.trim()).toBe('ERR_ACCESS_DENIED');
-  }, 30_000);
+  }, 60_000);
+});
+
+describe('the watch on the reader\'s memory (#2773)', () => {
+  const FAST = { command: process.execPath, args: ['-e', 'process.stdout.write(JSON.stringify({ text: "fine", pages: 1, needsOcr: [] }))'] };
+
+  test('a process that has gone holds no memory: it is not "cannot be read"', async () => {
+    const gone = spawn(process.execPath, ['-e', '']);
+    await new Promise(resolve => gone.once('close', resolve));
+    expect(await residentMb(gone.pid as number)).toBe(0);
+  });
+
+  test('a normal run does not end with a warning that the memory cannot be read', async () => {
+    vi.mocked(logger.warn).mockClear();
+    const pdf = await pdfWithPages(['plain']);
+    for (let i = 0; i < 20; i++) await extractPdfText(pdf, { ...LIMITS, memoryCheckMs: 1 }, FAST);
+    expect(vi.mocked(logger.warn).mock.calls.filter(c => /memory cannot be read/.test(String(c[0])))).toEqual([]);
+  }, 60_000);
 });

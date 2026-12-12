@@ -116,14 +116,15 @@ function looksLikePdf(bytes: Buffer): boolean {
 }
 
 /**
- * The resident memory of process `pid` in MB; 0 when it has gone or has ended
- * and is only waiting to be collected (it holds none); null when the system will not say.
+ * The resident memory of process `pid` in MB; 0 when it has gone, or is ending
+ * and holds none; null when the system will not say.
  */
-async function residentMb(pid: number): Promise<number | null> {
+export async function residentMb(pid: number): Promise<number | null> {
   try {
     const status = await readFile(`/proc/${pid}/status`, 'utf8');
     const kb = /^VmRSS:\s+(\d+)/m.exec(status)?.[1];
-    return kb ? Number(kb) / 1024 : /^State:\s+Z/m.test(status) ? 0 : null;
+    // A process that is ending has given its memory back before it is gone: its status has no VmRSS line.
+    return kb ? Number(kb) / 1024 : /^State:/m.test(status) ? 0 : null;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT' && existsSync('/proc/self')) return 0;
     // Not Linux: ask ps, which reads RSS in kB on the other systems this runs on.
