@@ -259,7 +259,7 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
     expect(await publicHits(WORD)).toEqual([]);
     const lines = vi.mocked(logger.warn).mock.calls.map(c => String(c[0]));
     expect(lines.some(l => /PDF text.*paused for this import run/.test(l))).toBe(true);
-    await files.put(who('rose', ['editor']), PUBLIC, { bytes: await pdfWithPages([BODY]), info: { originalName: 'by-hand.pdf', mimeType: 'application/pdf', size: 1 } });
-    expect(await publicHits(WORD)).toEqual(['by-hand.pdf']);
+    await files.put(who('rose', ['editor']), PUBLIC, { bytes: await pdfWithPages(['Another note with the word qqzzpp in it, not the same file']), info: { originalName: 'by-hand.pdf', mimeType: 'application/pdf', size: 1 } });
+    expect(await publicHits('qqzzpp')).toEqual(['by-hand.pdf']);
   }, 60_000);
 });
