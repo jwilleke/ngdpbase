@@ -110,7 +110,7 @@ describe('a PDF that expands without end (#2770)', () => {
 
 describe('an encrypted PDF (#2770)', () => {
   test('is kept without text and says it is encrypted, as before the work moved to its own process', async () => {
-    expect(await extractPdfText(encryptedPdf(), LIMITS)).toEqual({ skipped: expect.stringMatching(/encrypted/) });
+    expect(await extractPdfText(encryptedPdf(), { ...LIMITS, timeoutMs: 30_000 })).toEqual({ skipped: expect.stringMatching(/encrypted/) });
   });
 });
 
@@ -141,7 +141,7 @@ describe('how many PDFs are read at once (#2772)', () => {
   }, 30_000);
 
   test('the default is one at a time, and the ones that wait are still read', async () => {
-    const { peak, outs } = await together(3, plain, LIMITS);
+    const { peak, outs } = await together(3, plain, { ...LIMITS, timeoutMs: 30_000 });
     expect(peak).toBe(1);
     for (const out of outs) expect(out).toMatchObject({ pages: 1 });
   }, 30_000);
@@ -157,7 +157,8 @@ describe('how many PDFs are read at once (#2772)', () => {
   test('a turn is given back when the one reading is killed: the next in line is read', async () => {
     const limits = { ...LIMITS, timeoutMs: 1000, maxMemoryMb: 4000 };
     const first = extractPdfText(rawPdf([flood]), limits);
-    const second = extractPdfText(plain, limits);
+    // The one waiting is not the one the time limit is for: a slow machine starts it slowly.
+    const second = extractPdfText(plain, { ...limits, timeoutMs: 30_000 });
     expect(await first).toEqual({ skipped: expect.stringMatching(/took longer/) });
     expect(await second).toMatchObject({ pages: 1 });
   }, 30_000);

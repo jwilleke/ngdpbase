@@ -19,6 +19,9 @@ const FAST: ReaderLaunch = { command: process.execPath, args: ['-e', 'process.st
 /** Never answers: the time allowed ends it. */
 const STALL: ReaderLaunch = { command: process.execPath, args: ['-e', 'setTimeout(() => {}, 60000)'] };
 
+/** What a read that is meant to finish is given: a slow machine starts even a quick process slowly, and only a stall is meant to run out of time. */
+const PATIENT = 30_000;
+
 const user = (name: string) => ({ user: name });
 const run = (id: string, name = 'importer') => ({ user: name, run: id });
 const isText = (out: PdfTextOutcome): boolean => 'text' in out;
@@ -34,7 +37,7 @@ describe('interactive uploads go ahead of an import run\'s (#2774)', () => {
     const finished: string[] = [];
     const imported = Array.from({ length: 5 }, (_, i) => extractPdfText(pdf, limits, STALL, run('big-zip')).then(out => { finished.push(`import ${i}`); return out; }));
     await new Promise(resolve => setTimeout(resolve, 100));
-    const upload = await extractPdfText(pdf, limits, FAST, user('editor'));
+    const upload = await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('editor'));
     finished.push('upload');
     expect(isText(upload)).toBe(true);
     expect(finished.indexOf('upload')).toBeLessThanOrEqual(1);
@@ -46,8 +49,8 @@ describe('interactive uploads go ahead of an import run\'s (#2774)', () => {
     const order: string[] = [];
     const first = extractPdfText(pdf, limits, STALL, user('a')).then(() => order.push('stall'));
     await new Promise(resolve => setTimeout(resolve, 50));
-    const second = extractPdfText(pdf, limits, FAST, user('b')).then(() => order.push('second'));
-    const third = extractPdfText(pdf, limits, FAST, user('c')).then(() => order.push('third'));
+    const second = extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('b')).then(() => order.push('second'));
+    const third = extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('c')).then(() => order.push('third'));
     await Promise.all([first, second, third]);
     expect(order).toEqual(['stall', 'second', 'third']);
   }, 30_000);
@@ -58,17 +61,17 @@ describe('the reading time a run or user may use (#2774)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const limits = { ...LIMITS, timeoutMs: 400, budgetMs: 1000, budgetWindowMs: 3_600_000 };
     for (let i = 0; i < 3; i++) expect(await extractPdfText(pdf, limits, STALL, run('r1'))).toEqual({ skipped: expect.stringMatching(/took longer/) });
-    expect(await extractPdfText(pdf, limits, FAST, run('r1'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
-    expect(isText(await extractPdfText(pdf, limits, FAST, run('r2', 'someone else')))).toBe(true);
+    expect(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('r1'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
+    expect(isText(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('r2', 'someone else')))).toBe(true);
     vi.setSystemTime(Date.now() + limits.budgetWindowMs + 1);
-    expect(isText(await extractPdfText(pdf, limits, FAST, run('r1')))).toBe(true);
+    expect(isText(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('r1')))).toBe(true);
   }, 30_000);
 
   test('the budget is the user\'s too: a second run of the same user shares it', async () => {
     const limits = { ...LIMITS, timeoutMs: 400, budgetMs: 1000 };
     for (let i = 0; i < 3; i++) await extractPdfText(pdf, limits, STALL, run('r1', 'same'));
-    expect(await extractPdfText(pdf, limits, FAST, run('r2', 'same'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
-    expect(await extractPdfText(pdf, limits, FAST, user('same'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
+    expect(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('r2', 'same'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
+    expect(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('same'))).toEqual({ skipped: expect.stringMatching(/PDF reading it is allowed/) });
   }, 30_000);
 });
 
@@ -77,26 +80,26 @@ describe('the breaker (#2774)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const limits = { ...LIMITS, timeoutMs: 200, breakerFailures: 3, breakerPauseMs: 60_000 };
     for (let i = 0; i < 3; i++) expect(await extractPdfText(pdf, limits, STALL, user('u'))).toEqual({ skipped: expect.stringMatching(/took longer/) });
-    expect(await extractPdfText(pdf, limits, FAST, user('u'))).toEqual({ skipped: expect.stringMatching(/paused/) });
-    expect(isText(await extractPdfText(pdf, limits, FAST, user('v')))).toBe(true);
+    expect(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('u'))).toEqual({ skipped: expect.stringMatching(/paused/) });
+    expect(isText(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('v')))).toBe(true);
     vi.setSystemTime(Date.now() + limits.breakerPauseMs - 1000);
-    expect(await extractPdfText(pdf, limits, FAST, user('u'))).toEqual({ skipped: expect.stringMatching(/paused/) });
+    expect(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('u'))).toEqual({ skipped: expect.stringMatching(/paused/) });
     vi.setSystemTime(Date.now() + 2000);
-    expect(isText(await extractPdfText(pdf, limits, FAST, user('u')))).toBe(true);
+    expect(isText(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('u')))).toBe(true);
   }, 30_000);
 
   test('a read that ends by itself resets the count: failures must be in a row', async () => {
     const limits = { ...LIMITS, timeoutMs: 200, breakerFailures: 3 };
-    for (const launch of [STALL, STALL, FAST, STALL, STALL]) await extractPdfText(pdf, limits, launch, user('u'));
-    expect(isText(await extractPdfText(pdf, limits, FAST, user('u')))).toBe(true);
+    for (const launch of [STALL, STALL, FAST, STALL, STALL]) await extractPdfText(pdf, launch === FAST ? { ...limits, timeoutMs: PATIENT } : limits, launch, user('u'));
+    expect(isText(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('u')))).toBe(true);
   }, 30_000);
 
   test('a run\'s breaker holds for that run, and a memory kill counts as a timeout does', async () => {
     const limits = { ...LIMITS, timeoutMs: 5000, memoryCheckMs: 20, maxMemoryMb: 150, breakerFailures: 2 };
     const hog: ReaderLaunch = { command: process.execPath, args: ['-e', 'const keep = []; setInterval(() => keep.push(Buffer.alloc(20 * 1024 * 1024, 1)), 5)'] };
     for (let i = 0; i < 2; i++) expect(await extractPdfText(pdf, limits, hog, run('hog', 'sam'))).toEqual({ skipped: expect.stringMatching(/more memory/) });
-    expect(await extractPdfText(pdf, limits, FAST, run('hog', 'sam'))).toEqual({ skipped: expect.stringMatching(/paused/) });
-    expect(isText(await extractPdfText(pdf, limits, FAST, run('other', 'pat')))).toBe(true);
+    expect(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('hog', 'sam'))).toEqual({ skipped: expect.stringMatching(/paused/) });
+    expect(isText(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('other', 'pat')))).toBe(true);
   }, 30_000);
 });
 
@@ -105,13 +108,13 @@ describe('the queue has a length (#2774)', () => {
     const limits = { ...LIMITS, timeoutMs: 800, maxQueue: 2 };
     const running = extractPdfText(pdf, limits, STALL, run('r'));
     await new Promise(resolve => setTimeout(resolve, 50));
-    const queued = [extractPdfText(pdf, limits, FAST, run('r', 'a')), extractPdfText(pdf, limits, FAST, run('r', 'b'))];
-    expect(await extractPdfText(pdf, limits, FAST, run('r', 'c'))).toEqual({ skipped: expect.stringMatching(/already waiting/) });
-    const upload = extractPdfText(pdf, limits, FAST, user('editor'));
+    const queued = [extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('r', 'a')), extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('r', 'b'))];
+    expect(await extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, run('r', 'c'))).toEqual({ skipped: expect.stringMatching(/already waiting/) });
+    const upload = extractPdfText(pdf, { ...limits, timeoutMs: PATIENT }, FAST, user('editor'));
     expect(await queued[1]).toEqual({ skipped: expect.stringMatching(/already waiting/) });
     expect(isText(await upload)).toBe(true);
     expect(isText(await queued[0])).toBe(true);
     await running;
-    expect(await extractPdfText(pdf, { ...limits, maxQueue: 1 }, FAST, user('x'))).toMatchObject({ pages: 1 });
+    expect(await extractPdfText(pdf, { ...limits, maxQueue: 1, timeoutMs: PATIENT }, FAST, user('x'))).toMatchObject({ pages: 1 });
   }, 30_000);
 });
