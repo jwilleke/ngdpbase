@@ -36,10 +36,22 @@ const NOTICES: Record<string, (detail: string, page: string) => string> = {
     `The source format is not supported yet (${d}). Nothing was converted properly, so convert the file to a supported format and import it again, then check ${page}.`
 };
 
+const MAX_DETAIL = 200;
+
+/**
+ * Collapse line breaks in text taken from an imported file, so it cannot
+ * start extra lines in the notice (the views render newlines as lines).
+ * Optionally cap the length.
+ */
+function oneLine(text: string, max?: number): string {
+  const flat = text.replace(/[\r\n\u2028\u2029]+/g, ' ').trim();
+  return max && flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
 function describeWarning(warning: string, page: string): string {
   const i = warning.indexOf(': ');
   const kind = i > 0 ? warning.slice(0, i) : '';
-  const detail = i > 0 ? warning.slice(i + 2) : warning;
+  const detail = oneLine(i > 0 ? warning.slice(i + 2) : warning, MAX_DETAIL);
   const fn = NOTICES[kind];
   return fn ? fn(detail, page) : `${detail}. Check ${page}.`;
 }
@@ -70,6 +82,6 @@ export function notifyNcmConversion(
   void nm.notifyAdmins({
     level: 'warning',
     title: `NCM conversion: ${source}`,
-    message: `${target}: ${warnings.length} warning(s)\n${head}${more}`
+    message: `${oneLine(target, MAX_DETAIL)}: ${warnings.length} warning(s)\n${head}${more}`
   }).catch(() => { /* best-effort; never fail the conversion */ });
 }
