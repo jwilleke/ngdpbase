@@ -47,6 +47,11 @@ function children(): { count: number; mb: number } {
 }
 const childrenRssMb = (): number => children().mb;
 
+/** Wait, up to 5 s, for every child process to be gone: a killed one outlives the answer by a moment. */
+async function noChildren(): Promise<void> {
+  for (let i = 0; i < 250 && children().count > 0; i++) await new Promise(resolve => setTimeout(resolve, 20));
+}
+
 describe('a PDF that takes too long (#2770)', () => {
   let flood: RawPage;
   beforeAll(() => { flood = operatorFloodPage(2_000_000); });
@@ -87,7 +92,8 @@ describe('a PDF that expands without end (#2770)', () => {
     expect(peakChildMb).toBeGreaterThan(100);
     expect(peakChildMb).toBeLessThan(LIMITS.maxMemoryMb * 2);
     expect(peakOwnMb).toBeLessThan(250);
-    expect(childrenRssMb()).toBe(0);
+    await noChildren();
+    expect(children().count).toBe(0);
   }, 40_000);
 });
 
@@ -107,6 +113,7 @@ describe('how many PDFs are read at once (#2772)', () => {
 
   /** Start `n` reads of `pdf` together and return the most reading processes seen at one moment, and each outcome. */
   async function together(n: number, pdf: Buffer, limits: PdfTextLimits): Promise<{ peak: number; outs: Awaited<ReturnType<typeof extractPdfText>>[] }> {
+    await noChildren();
     let peak = 0;
     const sampler = setInterval(() => { peak = Math.max(peak, children().count); }, 5);
     try {
@@ -117,7 +124,7 @@ describe('how many PDFs are read at once (#2772)', () => {
   }
 
   test('four started together with max-concurrent 2: never more than two run, and two do', async () => {
-    const { peak, outs } = await together(4, rawPdf([flood]), { ...LIMITS, timeoutMs: 1200, maxConcurrent: 2 });
+    const { peak, outs } = await together(4, rawPdf([flood]), { ...LIMITS, timeoutMs: 1200, maxConcurrent: 2, maxMemoryMb: 4000 });
     expect(peak).toBe(2);
     expect(outs).toHaveLength(4);
   }, 30_000);
@@ -129,7 +136,7 @@ describe('how many PDFs are read at once (#2772)', () => {
   }, 30_000);
 
   test('a file that waits longer than max-wait-ms is kept without text, with the reason; the one running is not disturbed', async () => {
-    const limits = { ...LIMITS, timeoutMs: 2000, maxWaitMs: 300 };
+    const limits = { ...LIMITS, timeoutMs: 2000, maxWaitMs: 300, maxMemoryMb: 4000 };
     const first = extractPdfText(rawPdf([flood]), limits);
     const { out, ms } = await timed(() => extractPdfText(plain, limits));
     expect(out).toEqual({ skipped: expect.stringMatching(/waited more than the 300 ms allowed for a turn/) });
@@ -138,7 +145,7 @@ describe('how many PDFs are read at once (#2772)', () => {
   }, 30_000);
 
   test('a turn is given back when the one reading is killed: the next in line is read', async () => {
-    const limits = { ...LIMITS, timeoutMs: 1000 };
+    const limits = { ...LIMITS, timeoutMs: 1000, maxMemoryMb: 4000 };
     const first = extractPdfText(rawPdf([flood]), limits);
     const second = extractPdfText(plain, limits);
     expect(await first).toEqual({ skipped: expect.stringMatching(/took longer/) });

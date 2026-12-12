@@ -45,6 +45,10 @@ export interface PdfTextLimits {
    * where the text is stored, by the provider, not by this step.
    */
   maxTotalChars: number;
+  /** How many PDFs are read at once (#2772); the others wait their turn. */
+  maxConcurrent: number;
+  /** How long, in milliseconds, a PDF waits for its turn before it is kept without text. */
+  maxWaitMs: number;
 }
 
 /** A PDF's text layer: its pages' text joined by a form feed, and which pages hold too little of it. */
@@ -60,11 +64,12 @@ export interface PdfTextLayer {
 /** The text layer, or why there is none. */
 export type PdfTextOutcome = PdfTextLayer | { skipped: string };
 
-const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000 };
+const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000 };
 
 const KEYS: Record<keyof PdfTextLimits, string> = {
   maxBytes: 'max-bytes', maxPages: 'max-pages', timeoutMs: 'timeout-ms', minPageChars: 'min-page-chars', maxChars: 'max-chars',
-  maxMemoryMb: 'max-memory-mb', memoryCheckMs: 'memory-check-ms', maxTotalChars: 'max-total-chars'
+  maxMemoryMb: 'max-memory-mb', memoryCheckMs: 'memory-check-ms', maxTotalChars: 'max-total-chars',
+  maxConcurrent: 'max-concurrent', maxWaitMs: 'max-wait-ms'
 };
 
 /**
@@ -103,6 +108,31 @@ async function residentMb(pid: number): Promise<number | null> {
 
 let memoryUnwatchedLogged = false;
 
+/** The reads now running, and the PDFs waiting for a turn, first come first served (#2772). */
+let running = 0;
+const queue: Array<{ max: number; start: () => void }> = [];
+
+/** Wait for a turn to read: false when `maxWaitMs` passed first. A turn taken is given back with {@link giveTurn}, once the process that held it has ended. */
+function takeTurn(limits: PdfTextLimits): Promise<boolean> {
+  if (running < limits.maxConcurrent && queue.length === 0) {
+    running++;
+    return Promise.resolve(true);
+  }
+  return new Promise(resolve => {
+    const place = { max: limits.maxConcurrent, start: () => { clearTimeout(timer); running++; resolve(true); } };
+    const timer = setTimeout(() => {
+      queue.splice(queue.indexOf(place), 1);
+      resolve(false);
+    }, limits.maxWaitMs);
+    queue.push(place);
+  });
+}
+
+function giveTurn(): void {
+  running--;
+  if (queue.length > 0 && running < queue[0].max) queue.shift()?.start();
+}
+
 /** Where the reader's process is, beside this file: the .js compiled, the .ts from source (vitest, tsx), which needs tsx's loader. */
 function readerEntry(): { entry: string; loader: string[] } {
   const fromSource = import.meta.url.endsWith('.ts');
@@ -114,9 +144,10 @@ function readerEntry(): { entry: string; loader: string[] } {
  * when it runs past `timeoutMs` or holds more than `maxMemoryMb`. Its heap is
  * capped at the same figure, so a script that fills the heap ends there; the
  * resident-memory watch is what stops buffers outside the heap, which is where
- * a deflate bomb's output goes.
+ * a deflate bomb's output goes. `gone` is called once, when the process has
+ * ended and not before: the turn it held is given back only then.
  */
-function readInProcess(bytes: Buffer, limits: PdfTextLimits): Promise<PdfTextOutcome> {
+function readInProcess(bytes: Buffer, limits: PdfTextLimits, gone: () => void): Promise<PdfTextOutcome> {
   const { entry, loader } = readerEntry();
   return new Promise(resolve => {
     const child = spawn(
@@ -126,6 +157,12 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits): Promise<PdfTextOut
     );
     const out: Buffer[] = [];
     let settled = false;
+    let ended = false;
+    const end = (): void => {
+      if (ended) return;
+      ended = true;
+      gone();
+    };
     let watch: NodeJS.Timeout | undefined;
     const settle = (outcome: PdfTextOutcome): void => {
       if (settled) return;
@@ -140,7 +177,7 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits): Promise<PdfTextOut
     const check = async (): Promise<void> => {
       const mb = child.pid === undefined ? null : await residentMb(child.pid);
       if (settled) return;
-      if (mb === null && !memoryUnwatchedLogged) {
+      if (mb === null && child.exitCode === null && child.signalCode === null && !memoryUnwatchedLogged) {
         memoryUnwatchedLogged = true;
         logger.warn('📄 PDF text: the reader\'s memory cannot be read on this system, so only its heap and time limits apply');
       }
@@ -150,8 +187,12 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits): Promise<PdfTextOut
     watch = setTimeout(() => void check(), limits.memoryCheckMs);
     child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
     child.stdin.on('error', () => undefined);
-    child.on('error', () => settle({ skipped: 'the PDF reader could not be started' }));
+    child.on('error', () => {
+      settle({ skipped: 'the PDF reader could not be started' });
+      end();
+    });
     child.on('close', (code, signal) => {
+      end();
       if (settled) return;
       // The heap limit ends the process with an abort: it is the memory limit too.
       if (signal === 'SIGABRT' || code === 134) return settle(overMemory);
@@ -173,5 +214,6 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits): Promise<PdfTextOut
 export async function extractPdfText(bytes: Buffer, limits: PdfTextLimits): Promise<PdfTextOutcome> {
   if (!looksLikePdf(bytes)) return { skipped: 'the bytes are not a PDF' };
   if (bytes.length > limits.maxBytes) return { skipped: `the file is larger than the ${sizeWords(limits.maxBytes)} allowed` };
-  return readInProcess(bytes, limits);
+  if (!(await takeTurn(limits))) return { skipped: `it waited more than the ${limits.maxWaitMs} ms allowed for a turn to be read, ${limits.maxConcurrent} at a time` };
+  return readInProcess(bytes, limits, giveTurn);
 }
