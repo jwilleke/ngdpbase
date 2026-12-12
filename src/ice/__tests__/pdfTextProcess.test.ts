@@ -80,6 +80,16 @@ describe('what the reader may send back (#2773)', () => {
     }
   }, 30_000);
 
+  test('a reason the reader gives is cut to a short length before it is logged, and a short one is kept whole', async () => {
+    const limits = { ...LIMITS, maxChars: 200_000 };
+    const say = (reason: string) => ({ command: process.execPath, args: ['-e', `process.stdout.write(JSON.stringify({ skipped: ${reason} }))`] });
+    const long = await extractPdfText(await pdfWithPages(['plain']), limits, say('"x".repeat(1000000)'));
+    expect(long).toEqual({ skipped: expect.stringMatching(/^x+$/) });
+    expect('skipped' in long && long.skipped.length).toBeLessThan(1000);
+    expect('skipped' in long && long.skipped.length).toBeGreaterThan(0);
+    expect(await extractPdfText(await pdfWithPages(['plain']), limits, say('"the file is encrypted"'))).toEqual({ skipped: 'the file is encrypted' });
+  }, 30_000);
+
   test('an answer is cut to the fields it should have', async () => {
     const answer = JSON.stringify({ text: 'ok', pages: 1, needsOcr: [], extra: 'x'.repeat(10) });
     const fake = { command: process.execPath, args: ['-e', `process.stdout.write(${JSON.stringify(answer)})`] };
