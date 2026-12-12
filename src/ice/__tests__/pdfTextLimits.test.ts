@@ -163,3 +163,12 @@ describe('how many PDFs are read at once (#2772)', () => {
     expect(await second).toMatchObject({ pages: 1 });
   }, 30_000);
 });
+
+describe('a large file that only starts like a PDF (#2775)', () => {
+  test('a 50 MB file that starts %PDF- does not hold the reader for long: its bytes are joined once', async () => {
+    const junk = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(50 * 1024 * 1024 - 9, 97)]);
+    const { out, ms } = await timed(() => extractPdfText(junk, { ...LIMITS, maxBytes: 60_000_000, timeoutMs: 100_000, maxMemoryMb: 8000 }));
+    expect(out).toEqual({ skipped: expect.any(String) });
+    expect(ms).toBeLessThan(10_000);
+  }, 120_000);
+});
