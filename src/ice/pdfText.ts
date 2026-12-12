@@ -11,17 +11,23 @@
  * bomb takes memory the JavaScript heap limit does not count. This thread only
  * waits for the process, and kills it at the time (`timeout-ms`) or the
  * resident memory (`max-memory-mb`, read from the operating system) the site
- * allows. A file that hits a limit is kept without text.
+ * allows. A file that hits a limit is kept without text. The process ends with
+ * this one, limits itself too, takes in only what an answer can hold, and is
+ * confined with Node's permission model where the build allows (#2773).
  *
  * A page with fewer than `minPageChars` characters is marked as needing OCR:
  * a scan often carries a 1 to 5 character invisible layer, so "has some text"
  * is not "has its text". Marking is all this step does about it.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import logger from '../utils/logger.js';
 import { sizeWords } from '../utils/zipArchive.js';
+import { tookTooLong, usedTooMuchMemory } from './pdfTextReasons.js';
 
 /** What a site allows, from `ngdpbase.import.engine.pdf-text.*`. */
 export interface PdfTextLimits {
@@ -49,6 +55,8 @@ export interface PdfTextLimits {
   maxConcurrent: number;
   /** How long, in milliseconds, a PDF waits for its turn before it is kept without text. */
   maxWaitMs: number;
+  /** How long, in milliseconds, after a reader is killed it may take to be gone before its turn is given back anyway (#2773). */
+  killGraceMs: number;
 }
 
 /** A PDF's text layer: its pages' text joined by a form feed, and which pages hold too little of it. */
@@ -64,12 +72,12 @@ export interface PdfTextLayer {
 /** The text layer, or why there is none. */
 export type PdfTextOutcome = PdfTextLayer | { skipped: string };
 
-const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000 };
+const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000, killGraceMs: 5000 };
 
 const KEYS: Record<keyof PdfTextLimits, string> = {
   maxBytes: 'max-bytes', maxPages: 'max-pages', timeoutMs: 'timeout-ms', minPageChars: 'min-page-chars', maxChars: 'max-chars',
   maxMemoryMb: 'max-memory-mb', memoryCheckMs: 'memory-check-ms', maxTotalChars: 'max-total-chars',
-  maxConcurrent: 'max-concurrent', maxWaitMs: 'max-wait-ms'
+  maxConcurrent: 'max-concurrent', maxWaitMs: 'max-wait-ms', killGraceMs: 'kill-grace-ms'
 };
 
 /**
@@ -92,16 +100,20 @@ function looksLikePdf(bytes: Buffer): boolean {
   return bytes.subarray(0, 1024).includes('%PDF-');
 }
 
-/** The resident memory of process `pid` in MB, or null when the system will not say. */
+/**
+ * The resident memory of process `pid` in MB; 0 when it has gone or has ended
+ * and is only waiting to be collected (it holds none); null when the system will not say.
+ */
 async function residentMb(pid: number): Promise<number | null> {
   try {
     const status = await readFile(`/proc/${pid}/status`, 'utf8');
     const kb = /^VmRSS:\s+(\d+)/m.exec(status)?.[1];
-    return kb ? Number(kb) / 1024 : null;
-  } catch {
-    // Not Linux, or the process has gone: ask ps, which reads RSS in kB on the other systems this runs on.
+    return kb ? Number(kb) / 1024 : /^State:\s+Z/m.test(status) ? 0 : null;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT' && existsSync('/proc/self')) return 0;
+    // Not Linux: ask ps, which reads RSS in kB on the other systems this runs on.
     return new Promise(resolve => {
-      execFile('ps', ['-o', 'rss=', '-p', String(pid)], (err, out) => resolve(err || !/^\s*\d+\s*$/.test(out) ? null : Number(out) / 1024));
+      execFile('ps', ['-o', 'rss=', '-p', String(pid)], (psErr, out) => resolve(psErr || !/^\s*\d+\s*$/.test(out) ? null : Number(out) / 1024));
     });
   }
 }
@@ -134,33 +146,100 @@ function giveTurn(): void {
 }
 
 /** Where the reader's process is, beside this file: the .js compiled, the .ts from source (vitest, tsx), which needs tsx's loader. */
-function readerEntry(): { entry: string; loader: string[] } {
-  const fromSource = import.meta.url.endsWith('.ts');
-  return { entry: fileURLToPath(new URL(fromSource ? './pdfTextChild.ts' : './pdfTextChild.js', import.meta.url)), loader: fromSource ? ['--import', 'tsx'] : [] };
+export interface ReaderEntry {
+  file: string;
+  /** Built (a .js): it runs confined; from source it cannot, tsx's loader starts a helper process and reads outside the build. */
+  compiled: boolean;
+}
+
+/** How a reader's process is started: the program, and its arguments. */
+export interface ReaderLaunch {
+  command: string;
+  args: string[];
+}
+
+function readerEntry(): ReaderEntry {
+  const compiled = !import.meta.url.endsWith('.ts');
+  return { file: fileURLToPath(new URL(compiled ? './pdfTextChild.js' : './pdfTextChild.ts', import.meta.url)), compiled };
+}
+
+/**
+ * Node's permission model for a built reader (#2773): it may read its own
+ * files, the site's `node_modules` and the `package.json` that says its files
+ * are modules, and run a thread (the parse); nothing else: no other file, no
+ * write, no process, no addon. `--allow-worker` is Node's own caution to use
+ * with care; the thread inherits the same limits.
+ */
+export function sandboxFlags(file: string): string[] {
+  const modules = fileURLToPath(import.meta.resolve('unpdf'));
+  const modulesDir = modules.slice(0, modules.lastIndexOf(`${path.sep}node_modules${path.sep}`) + `${path.sep}node_modules`.length);
+  let packageJson = path.dirname(file);
+  while (!existsSync(path.join(packageJson, 'package.json')) && path.dirname(packageJson) !== packageJson) packageJson = path.dirname(packageJson);
+  return ['--permission', `--allow-fs-read=${path.dirname(file)}`, `--allow-fs-read=${modulesDir}`, `--allow-fs-read=${path.join(packageJson, 'package.json')}`, '--allow-worker'];
+}
+
+/** The process to start for `limits`. Its heap is capped at the memory the site allows, so a script that fills the heap ends there. */
+export function readerLaunch(limits: PdfTextLimits, entry: ReaderEntry = readerEntry()): ReaderLaunch {
+  return {
+    command: process.execPath,
+    args: [...(entry.compiled ? sandboxFlags(entry.file) : ['--import', 'tsx']), `--max-old-space-size=${Math.floor(limits.maxMemoryMb)}`, entry.file, JSON.stringify(limits)]
+  };
+}
+
+/** What one character of text costs at most in an answer: a control character is written as a \\uXXXX escape, with headroom. */
+const ANSWER_BYTES_PER_CHAR = 8;
+/** What one page costs at most in an answer's list of pages that need OCR: its number, a comma, headroom. */
+const ANSWER_BYTES_PER_PAGE = 8;
+/** What the rest of an answer costs at most: its field names, and a reason in place of the text. */
+const ANSWER_ENVELOPE_BYTES = 1024;
+
+/** The most an answer can hold within `limits`; a reader that sends more is not answering. */
+export function maxAnswerBytes(limits: PdfTextLimits): number {
+  return limits.maxChars * ANSWER_BYTES_PER_CHAR + limits.maxPages * ANSWER_BYTES_PER_PAGE + ANSWER_ENVELOPE_BYTES;
+}
+
+/** The answer's fields and no others, or null when what the reader sent is not the shape of one. */
+function asOutcome(value: unknown, limits: PdfTextLimits): PdfTextOutcome | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const answer = value as Record<string, unknown>;
+  if (typeof answer.skipped === 'string') return { skipped: answer.skipped };
+  const { text, pages, needsOcr } = answer;
+  if (typeof text !== 'string' || text.length > limits.maxChars) return null;
+  if (typeof pages !== 'number' || !Number.isInteger(pages) || pages < 0) return null;
+  if (!Array.isArray(needsOcr) || needsOcr.length > pages || !needsOcr.every(n => Number.isInteger(n) && n >= 1 && n <= pages)) return null;
+  return { text, pages, needsOcr: needsOcr as number[], ...(answer.truncated === true ? { truncated: true as const } : {}) };
 }
 
 /**
  * Read `bytes` in a process of its own and wait for its outcome, killing it
- * when it runs past `timeoutMs` or holds more than `maxMemoryMb`. Its heap is
- * capped at the same figure, so a script that fills the heap ends there; the
- * resident-memory watch is what stops buffers outside the heap, which is where
- * a deflate bomb's output goes. `gone` is called once, when the process has
- * ended and not before: the turn it held is given back only then.
+ * when it runs past `timeoutMs` or holds more than `maxMemoryMb`, or sends
+ * more than an answer can hold. The resident-memory watch is what stops
+ * buffers outside the heap, which is where a deflate bomb's output goes.
+ * `gone` is called once, when the process has ended and not before: the turn
+ * it held is given back only then, or `killGraceMs` after the kill when the
+ * process will not go. It is also called when the process could not be started.
  */
-function readInProcess(bytes: Buffer, limits: PdfTextLimits, gone: () => void): Promise<PdfTextOutcome> {
-  const { entry, loader } = readerEntry();
+function readInProcess(bytes: Buffer, limits: PdfTextLimits, launch: ReaderLaunch | undefined, gone: () => void): Promise<PdfTextOutcome> {
   return new Promise(resolve => {
-    const child = spawn(
-      process.execPath,
-      [...loader, `--max-old-space-size=${Math.floor(limits.maxMemoryMb)}`, entry, JSON.stringify(limits)],
-      { stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', NODE_ENV: process.env.NODE_ENV ?? '' } }
-    );
-    const out: Buffer[] = [];
+    let child: ChildProcessByStdio<Writable, Readable, null>;
+    try {
+      const { command, args } = launch ?? readerLaunch(limits);
+      child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', NODE_ENV: process.env.NODE_ENV ?? '' } });
+    } catch {
+      gone();
+      resolve({ skipped: 'the PDF reader could not be started' });
+      return;
+    }
+    const { stdin, stdout } = child;
+    let out: Buffer[] = [];
+    let received = 0;
     let settled = false;
     let ended = false;
+    let reap: NodeJS.Timeout | undefined;
     const end = (): void => {
       if (ended) return;
       ended = true;
+      clearTimeout(reap);
       gone();
     };
     let watch: NodeJS.Timeout | undefined;
@@ -170,10 +249,18 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits, gone: () => void): 
       clearTimeout(timer);
       clearTimeout(watch);
       child.kill('SIGKILL');
+      stdin.destroy();
+      out = [];
+      if (!ended) {
+        reap = setTimeout(() => {
+          logger.warn('📄 PDF text: a reader did not end when it was killed, its turn is given back');
+          end();
+        }, limits.killGraceMs);
+      }
       resolve(outcome);
     };
-    const timer = setTimeout(() => settle({ skipped: `reading it took longer than the ${limits.timeoutMs} ms allowed` }), limits.timeoutMs);
-    const overMemory = { skipped: `reading it used more memory than the ${limits.maxMemoryMb} MB allowed` };
+    const timer = setTimeout(() => settle({ skipped: tookTooLong(limits) }), limits.timeoutMs);
+    const overMemory = { skipped: usedTooMuchMemory(limits) };
     const check = async (): Promise<void> => {
       const mb = child.pid === undefined ? null : await residentMb(child.pid);
       if (settled) return;
@@ -185,8 +272,13 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits, gone: () => void): 
       else watch = setTimeout(() => void check(), limits.memoryCheckMs);
     };
     watch = setTimeout(() => void check(), limits.memoryCheckMs);
-    child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
-    child.stdin.on('error', () => undefined);
+    const cap = maxAnswerBytes(limits);
+    stdout.on('data', (chunk: Buffer) => {
+      received += chunk.length;
+      if (received > cap) return settle({ skipped: `the PDF reader sent more than the ${cap} bytes an answer can hold` });
+      out.push(chunk);
+    });
+    stdin.on('error', () => undefined);
     child.on('error', () => {
       settle({ skipped: 'the PDF reader could not be started' });
       end();
@@ -196,14 +288,19 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits, gone: () => void): 
       if (settled) return;
       // The heap limit ends the process with an abort: it is the memory limit too.
       if (signal === 'SIGABRT' || code === 134) return settle(overMemory);
+      let parsed: unknown;
       try {
-        const outcome = JSON.parse(Buffer.concat(out).toString('utf8')) as PdfTextOutcome;
-        settle(outcome);
+        parsed = JSON.parse(Buffer.concat(out).toString('utf8'));
       } catch {
-        settle({ skipped: 'the PDF reader stopped without an answer' });
+        return settle({ skipped: 'the PDF reader stopped without an answer' });
       }
+      settle(asOutcome(parsed, limits) ?? { skipped: 'the PDF reader gave something that is not an answer' });
     });
-    child.stdin.end(bytes);
+    // The bytes after their length, and stdin left open: the reader ends when it closes, as when this process dies.
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(bytes.length);
+    stdin.write(length);
+    stdin.write(bytes);
   });
 }
 
@@ -211,9 +308,9 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits, gone: () => void): 
  * Read a PDF's text layer. Never throws: what cannot be read comes back as
  * `{ skipped: reason }`, the reason for a log line, never the file's name.
  */
-export async function extractPdfText(bytes: Buffer, limits: PdfTextLimits): Promise<PdfTextOutcome> {
+export async function extractPdfText(bytes: Buffer, limits: PdfTextLimits, launch?: ReaderLaunch): Promise<PdfTextOutcome> {
   if (!looksLikePdf(bytes)) return { skipped: 'the bytes are not a PDF' };
   if (bytes.length > limits.maxBytes) return { skipped: `the file is larger than the ${sizeWords(limits.maxBytes)} allowed` };
   if (!(await takeTurn(limits))) return { skipped: `it waited more than the ${limits.maxWaitMs} ms allowed for a turn to be read, ${limits.maxConcurrent} at a time` };
-  return readInProcess(bytes, limits, giveTurn);
+  return readInProcess(bytes, limits, launch, giveTurn);
 }

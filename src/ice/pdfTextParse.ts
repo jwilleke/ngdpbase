@@ -6,6 +6,7 @@
  */
 import { extractText, getDocumentProxy } from 'unpdf';
 import type { PdfTextLimits, PdfTextOutcome } from './pdfText.js';
+import { tookTooLong } from './pdfTextReasons.js';
 
 /** Separates one page's text from the next in a PDF's text. */
 export const PAGE_BREAK = '\f';
@@ -25,7 +26,7 @@ export async function readPdfText(bytes: Buffer, limits: PdfTextLimits): Promise
     let length = 0;
     let truncated = false;
     for (let n = 1; n <= pdf.numPages; n++) {
-      if (performance.now() > deadline) return { skipped: `reading it took longer than the ${limits.timeoutMs} ms allowed` };
+      if (performance.now() > deadline) return { skipped: tookTooLong(limits) };
       const { text } = await extractText(pdf, { mergePages: false, pages: [n] });
       const page = (text[0] ?? '').replace(/\s+/g, ' ').trim();
       pages.push(page);

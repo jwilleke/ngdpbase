@@ -1,13 +1,57 @@
 /**
  * The PDF reader's process (#2770), started by `extractPdfText`: the PDF's
- * bytes come in on stdin, the limits as JSON in argv[2], and the outcome goes
- * out on stdout as JSON. One file per process; the site's thread kills it at
- * the time or memory the site allows.
+ * bytes come in on stdin after a 4-byte length, the limits as JSON in argv[2],
+ * and the outcome goes out on stdout as JSON. One file per process.
+ *
+ * It ends when its parent does (#2773): stdin is kept open by the site's
+ * thread until it has the answer, so a closed stdin, or a parent that is no
+ * longer this process's parent, means nobody is waiting. It limits itself
+ * too, from its main thread: the parse runs in a thread of its own
+ * (`pdfTextWorker.ts`) that this thread can end, and this thread watches the
+ * time and the memory the site allows, so a limit holds whether or not the
+ * site's thread is there to enforce it.
  */
-import { readPdfText } from './pdfTextParse.js';
+import { Worker } from 'node:worker_threads';
+import { tookTooLong, usedTooMuchMemory } from './pdfTextReasons.js';
 import type { PdfTextLimits } from './pdfText.js';
 
+const limits = JSON.parse(process.argv[2]) as PdfTextLimits;
+const parent = process.ppid;
+let answered = false;
+
+function answer(outcome: unknown): void {
+  if (answered) return;
+  answered = true;
+  process.stdout.write(JSON.stringify(outcome), () => process.exit(0));
+}
+
+function start(bytes: Buffer): void {
+  const here = import.meta.url.endsWith('.ts') ? './pdfTextWorker.ts' : './pdfTextWorker.js';
+  const worker = new Worker(new URL(here, import.meta.url), {
+    workerData: { bytes, limits },
+    resourceLimits: { maxOldGenerationSizeMb: limits.maxMemoryMb }
+  });
+  worker.once('message', answer);
+  worker.once('error', (err: NodeJS.ErrnoException) => answer({ skipped: err.code === 'ERR_WORKER_OUT_OF_MEMORY' ? usedTooMuchMemory(limits) : 'the PDF reader stopped without an answer' }));
+  worker.once('exit', () => answer({ skipped: 'the PDF reader stopped without an answer' }));
+  setTimeout(() => answer({ skipped: tookTooLong(limits) }), limits.timeoutMs);
+  setInterval(() => {
+    if (process.memoryUsage.rss() / 1024 / 1024 > limits.maxMemoryMb) answer({ skipped: usedTooMuchMemory(limits) });
+    if (process.ppid !== parent) process.exit(1);
+  }, limits.memoryCheckMs);
+}
+
 const chunks: Buffer[] = [];
-for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-const outcome = await readPdfText(Buffer.concat(chunks), JSON.parse(process.argv[2]) as PdfTextLimits);
-process.stdout.write(JSON.stringify(outcome), () => process.exit(0));
+let have = 0;
+let started = false;
+process.stdin.on('data', (chunk: Buffer) => {
+  if (started) return;
+  chunks.push(chunk);
+  have += chunk.length;
+  const all = Buffer.concat(chunks);
+  if (have < 4 || have < 4 + all.readUInt32BE(0)) return;
+  started = true;
+  start(all.subarray(4, 4 + all.readUInt32BE(0)));
+});
+process.stdin.on('end', () => process.exit(1));
+process.stdin.on('error', () => process.exit(1));

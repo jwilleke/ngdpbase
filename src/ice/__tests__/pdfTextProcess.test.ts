@@ -12,7 +12,7 @@ import { pdfWithPages } from '../../test-support/pdfFixtures';
 
 const LIMITS: PdfTextLimits = {
   maxBytes: 50_000_000, maxPages: 50, timeoutMs: 20_000, minPageChars: 30, maxChars: 1000, maxMemoryMb: 4000, memoryCheckMs: 20,
-  maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 4000
+  maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 4000, killGraceMs: 5000
 };
 const PROBE = fileURLToPath(new URL('../../test-support/pdfParentProbe.ts', import.meta.url));
 
@@ -98,10 +98,10 @@ describe('the turn to read is never held by a failure (#2773)', () => {
     const kill = vi.spyOn(ChildProcess.prototype, 'kill').mockReturnValue(true);
     const hung = { command: process.execPath, args: ['-e', 'setTimeout(() => {}, 4000)'] };
     try {
-      const first = await extractPdfText(pdf, { ...LIMITS, timeoutMs: 200, killGraceMs: 300 } as PdfTextLimits, hung);
+      const first = await extractPdfText(pdf, { ...LIMITS, timeoutMs: 200, killGraceMs: 300 }, hung);
       expect(first).toEqual({ skipped: expect.stringMatching(/took longer/) });
       kill.mockRestore();
-      expect(await extractPdfText(pdf, { ...LIMITS, killGraceMs: 300 } as PdfTextLimits)).toMatchObject({ pages: 1 });
+      expect(await extractPdfText(pdf, { ...LIMITS, killGraceMs: 300 })).toMatchObject({ pages: 1 });
     } finally {
       kill.mockRestore();
     }
