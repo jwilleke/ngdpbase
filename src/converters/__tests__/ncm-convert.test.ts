@@ -133,4 +133,19 @@ describe('NCM JSPWiki→NCM (delegates to JSPWikiConverter)', () => {
     expect(body).toContain('bother %%warning reading/% it; you will just %%error waste/% your time.');
     expect(body).not.toContain('alert');
   });
+
+  describe('whole-body fallback warning (#2009)', () => {
+    const fallback = (h: string) =>
+      normalizeToNcm(h, 'html').warnings.filter(w => /No article\/main/.test(w.detail));
+
+    test('content-only HTML raises no whole-body warning', () => {
+      expect(fallback('<html><body><h1>T</h1><p>Only content here.</p></body></html>')).toHaveLength(0);
+    });
+
+    test.each(['nav', 'header', 'footer', 'aside'])('body with <%s> raises the warning', (tag) => {
+      const w = fallback(`<html><body><${tag}>Menu</${tag}><p>Some content.</p></body></html>`);
+      expect(w).toHaveLength(1);
+      expect(w[0].kind).toBe('html-dropped');
+    });
+  });
 });
