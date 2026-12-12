@@ -8,11 +8,11 @@
 import { extractPdfText, resetPdfTextAccounts, type PdfTextLimits, type PdfTextOutcome, type ReaderLaunch } from '../pdfText';
 import { pdfWithPages } from '../../test-support/pdfFixtures';
 
-const LIMITS = {
+const LIMITS: PdfTextLimits = {
   maxBytes: 50_000_000, maxPages: 50, timeoutMs: 300, minPageChars: 30, maxChars: 1000, maxMemoryMb: 4000, memoryCheckMs: 20,
   maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 5000, killGraceMs: 5000,
   maxQueue: 50, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 100, breakerPauseMs: 60_000
-} as PdfTextLimits;
+};
 
 /** Answers at once. */
 const FAST: ReaderLaunch = { command: process.execPath, args: ['-e', 'process.stdout.write(JSON.stringify({ text: "fine", pages: 1, needsOcr: [] }))'] };

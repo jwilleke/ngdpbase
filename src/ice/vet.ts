@@ -18,7 +18,7 @@ import path from 'node:path';
 import logger from '../utils/logger.js';
 import { resolveUploadMime, sniffMime } from '../utils/sniffMime.js';
 import { mediaTypeByExtension } from './fileHandling.js';
-import { extractPdfText, type PdfTextLimits } from './pdfText.js';
+import { extractPdfText, type PdfReadSource, type PdfTextLimits } from './pdfText.js';
 import type { IceItem, IceUpload, IceVetResult, RegisteredShim } from './types.js';
 
 /** A file whose format's shim failed while cleaning it: it is not kept, since it could not be checked. */
@@ -46,6 +46,8 @@ export function cleanerFor(shims: readonly RegisteredShim[], name: string, media
 export interface VetOptions {
   /** The limits to read a PDF's text layer within (#2767); without them the step does not run. */
   pdfText?: PdfTextLimits | null;
+  /** Who the file comes from, for the fairness of the PDF reading (#2774); without it the read is counted against nobody. */
+  source?: PdfReadSource;
 }
 
 /**
@@ -58,7 +60,7 @@ export async function vetFile(shims: readonly RegisteredShim[], upload: IceUploa
   const mediaType = resolveUploadMime(upload.bytes, declared);
   const shim = cleanerFor(shims, upload.name, mediaType, sniffMime(upload.bytes) !== null);
   const item: IceItem = { kind: 'file', name: upload.name, bytes: upload.bytes, mediaType };
-  const textLayer = mediaType === 'application/pdf' && options.pdfText ? await pdfTextOf(upload.bytes, options.pdfText) : {};
+  const textLayer = mediaType === 'application/pdf' && options.pdfText ? await pdfTextOf(upload.bytes, options.pdfText, options.source) : {};
   if (!shim?.clean || (shim.accepts.canRead && !shim.accepts.canRead(item))) {
     return { name: upload.name, bytes: upload.bytes, mediaType, removed: [], ...textLayer };
   }
@@ -83,8 +85,8 @@ export async function vetFile(shims: readonly RegisteredShim[], upload: IceUploa
  * is logged, by reason and never by name (a vault's file names are private),
  * and is kept.
  */
-async function pdfTextOf(bytes: Buffer, limits: PdfTextLimits): Promise<Pick<IceVetResult, 'text' | 'textSkipped'>> {
-  const out = await extractPdfText(bytes, limits);
+async function pdfTextOf(bytes: Buffer, limits: PdfTextLimits, source?: PdfReadSource): Promise<Pick<IceVetResult, 'text' | 'textSkipped'>> {
+  const out = await extractPdfText(bytes, limits, undefined, source);
   if ('skipped' in out) {
     logger.warn(`📄 PDF text not taken, the file is kept without it: ${out.skipped}`);
     return { textSkipped: out.skipped };

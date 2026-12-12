@@ -286,7 +286,7 @@ class FileManager extends BaseManager {
       name: file.info.originalName,
       bytes: file.bytes,
       ...(file.info.mimeType ? { mediaType: file.info.mimeType } : {})
-    }, ctx);
+    }, ctx, options.importRun);
     const stored = await attachments.storeInPlace(ctx, place, {
       bytes: vetted.bytes,
       // A cleaned file is the size of what is kept; otherwise the size given, as before.

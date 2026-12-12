@@ -197,6 +197,12 @@ export interface PutOptions {
    * stores to it.
    */
   heldIds?: Set<string>;
+  /**
+   * The import run that puts the file (#2774): its PDF text is read behind an
+   * upload's and counted against the run, so one run cannot hold up every
+   * other user's PDFs. Absent for an upload made by hand.
+   */
+  importRun?: string;
 }
 
 /**

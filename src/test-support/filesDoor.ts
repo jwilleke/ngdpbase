@@ -22,8 +22,13 @@ const CORE_SHIMS: RegisteredShim[] = [...RECORD_SHIMS, ...VETTING_SHIMS].map(s =
 export const coreVetting = vettingWith((_key, fallback) => fallback);
 
 /** {@link coreVetting} with the site's settings read through `read`, for a test that sets a limit. */
-export function vettingWith(read: (key: string, fallback: unknown) => unknown): { vetFile: (upload: IceUpload) => ReturnType<typeof vetFile> } {
-  return { vetFile: (upload: IceUpload) => vetFile(CORE_SHIMS, upload, { pdfText: pdfTextLimits(read) }) };
+export function vettingWith(read: (key: string, fallback: unknown) => unknown): { vetFile: (upload: IceUpload, ctx?: { username?: string }, run?: string) => ReturnType<typeof vetFile> } {
+  return {
+    vetFile: (upload: IceUpload, ctx?: { username?: string }, run?: string) => vetFile(CORE_SHIMS, upload, {
+      pdfText: pdfTextLimits(read),
+      ...(ctx?.username ? { source: { user: ctx.username, ...(run ? { run } : {}) } } : {})
+    })
+  };
 }
 
 export function withFilesDoor<T extends AttachmentManager>(attachments: T): T {

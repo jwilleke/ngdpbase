@@ -28,6 +28,9 @@ import { fileURLToPath } from 'node:url';
 import logger from '../utils/logger.js';
 import { sizeWords } from '../utils/zipArchive.js';
 import { tookTooLong, usedTooMuchMemory } from './pdfTextReasons.js';
+import { takeTurn, type PdfReadSource } from './pdfTextTurns.js';
+
+export { resetPdfTextAccounts, type PdfReadSource } from './pdfTextTurns.js';
 
 /** What a site allows, from `ngdpbase.import.engine.pdf-text.*`. */
 export interface PdfTextLimits {
@@ -57,6 +60,16 @@ export interface PdfTextLimits {
   maxWaitMs: number;
   /** How long, in milliseconds, after a reader is killed it may take to be gone before its turn is given back anyway (#2773). */
   killGraceMs: number;
+  /** How many PDFs may wait for a turn (#2774); past it the next is kept without text at once. */
+  maxQueue: number;
+  /** The most reading time, in milliseconds, one import run, and one user, may use in `budgetWindowMs`; past it their PDFs are kept without text. */
+  budgetMs: number;
+  /** The window `budgetMs` is counted in, in milliseconds. */
+  budgetWindowMs: number;
+  /** How many timeouts or memory kills in a row from one run or user pause reading its PDFs. */
+  breakerFailures: number;
+  /** How long, in milliseconds, that pause lasts. */
+  breakerPauseMs: number;
 }
 
 /** A PDF's text layer: its pages' text joined by a form feed, and which pages hold too little of it. */
@@ -72,12 +85,14 @@ export interface PdfTextLayer {
 /** The text layer, or why there is none. */
 export type PdfTextOutcome = PdfTextLayer | { skipped: string };
 
-const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000, killGraceMs: 5000 };
+const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000, killGraceMs: 5000,
+  maxQueue: 100, budgetMs: 600_000, budgetWindowMs: 3_600_000, breakerFailures: 3, breakerPauseMs: 900_000 };
 
 const KEYS: Record<keyof PdfTextLimits, string> = {
   maxBytes: 'max-bytes', maxPages: 'max-pages', timeoutMs: 'timeout-ms', minPageChars: 'min-page-chars', maxChars: 'max-chars',
   maxMemoryMb: 'max-memory-mb', memoryCheckMs: 'memory-check-ms', maxTotalChars: 'max-total-chars',
-  maxConcurrent: 'max-concurrent', maxWaitMs: 'max-wait-ms', killGraceMs: 'kill-grace-ms'
+  maxConcurrent: 'max-concurrent', maxWaitMs: 'max-wait-ms', killGraceMs: 'kill-grace-ms',
+  maxQueue: 'max-queue', budgetMs: 'budget-ms', budgetWindowMs: 'budget-window-ms', breakerFailures: 'breaker-failures', breakerPauseMs: 'breaker-pause-ms'
 };
 
 /**
@@ -119,31 +134,6 @@ async function residentMb(pid: number): Promise<number | null> {
 }
 
 let memoryUnwatchedLogged = false;
-
-/** The reads now running, and the PDFs waiting for a turn, first come first served (#2772). */
-let running = 0;
-const queue: Array<{ max: number; start: () => void }> = [];
-
-/** Wait for a turn to read: false when `maxWaitMs` passed first. A turn taken is given back with {@link giveTurn}, once the process that held it has ended. */
-function takeTurn(limits: PdfTextLimits): Promise<boolean> {
-  if (running < limits.maxConcurrent && queue.length === 0) {
-    running++;
-    return Promise.resolve(true);
-  }
-  return new Promise(resolve => {
-    const place = { max: limits.maxConcurrent, start: () => { clearTimeout(timer); running++; resolve(true); } };
-    const timer = setTimeout(() => {
-      queue.splice(queue.indexOf(place), 1);
-      resolve(false);
-    }, limits.maxWaitMs);
-    queue.push(place);
-  });
-}
-
-function giveTurn(): void {
-  running--;
-  if (queue.length > 0 && running < queue[0].max) queue.shift()?.start();
-}
 
 /** Where the reader's process is, beside this file: the .js compiled, the .ts from source (vitest, tsx), which needs tsx's loader. */
 export interface ReaderEntry {
@@ -308,9 +298,13 @@ function readInProcess(bytes: Buffer, limits: PdfTextLimits, launch: ReaderLaunc
  * Read a PDF's text layer. Never throws: what cannot be read comes back as
  * `{ skipped: reason }`, the reason for a log line, never the file's name.
  */
-export async function extractPdfText(bytes: Buffer, limits: PdfTextLimits, launch?: ReaderLaunch): Promise<PdfTextOutcome> {
+export async function extractPdfText(bytes: Buffer, limits: PdfTextLimits, launch?: ReaderLaunch, source?: PdfReadSource): Promise<PdfTextOutcome> {
   if (!looksLikePdf(bytes)) return { skipped: 'the bytes are not a PDF' };
   if (bytes.length > limits.maxBytes) return { skipped: `the file is larger than the ${sizeWords(limits.maxBytes)} allowed` };
-  if (!(await takeTurn(limits))) return { skipped: `it waited more than the ${limits.maxWaitMs} ms allowed for a turn to be read, ${limits.maxConcurrent} at a time` };
-  return readInProcess(bytes, limits, launch, giveTurn);
+  const turn = await takeTurn(limits, source);
+  if ('skipped' in turn) return turn;
+  const started = performance.now();
+  const outcome = await readInProcess(bytes, limits, launch, turn.give);
+  turn.account(performance.now() - started, outcome);
+  return outcome;
 }

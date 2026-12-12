@@ -22,6 +22,7 @@ import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from 
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
 import { vettingWith } from '../../test-support/filesDoor';
+import { resetPdfTextAccounts } from '../../ice/pdfText';
 import { PNG_BYTES, deflateBombPage, operatorFloodPage, pdfWithPages, rawPdf } from '../../test-support/pdfFixtures';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
@@ -46,6 +47,7 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
 
   beforeEach(async () => {
     overrides = {};
+    resetPdfTextAccounts();
     tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'files-pdftext-'));
     pagesDir = path.join(tmp, 'pages');
     storageDir = path.join(tmp, 'attachments');
@@ -246,4 +248,18 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
     expect(lines.some(l => /PDF text.*waited more than the 100 ms/.test(l))).toBe(true);
     expect(lines.some(l => /first|second/.test(l))).toBe(false);
   }, 30_000);
+
+  test('an import run whose PDF stalls is paused after breaker-failures, and the pause is the run\'s: an upload by hand is read (#2774)', async () => {
+    overrides['ngdpbase.import.engine.pdf-text.timeout-ms'] = 1500;
+    overrides['ngdpbase.import.engine.pdf-text.max-memory-mb'] = 8000;
+    overrides['ngdpbase.import.engine.pdf-text.breaker-failures'] = 1;
+    await files.put(who('importer', ['editor']), PUBLIC, { bytes: rawPdf([operatorFloodPage(2_000_000)]), info: { originalName: 'stall.pdf', mimeType: 'application/pdf', size: 1 } }, { importRun: 'run-1' });
+    const second = await files.put(who('importer', ['editor']), PUBLIC, { bytes: await pdfWithPages([BODY]), info: { originalName: 'fine.pdf', mimeType: 'application/pdf', size: 1 } }, { importRun: 'run-1' });
+    expect(second.identifier).toBeTruthy();
+    expect(await publicHits(WORD)).toEqual([]);
+    const lines = vi.mocked(logger.warn).mock.calls.map(c => String(c[0]));
+    expect(lines.some(l => /PDF text.*paused for this import run/.test(l))).toBe(true);
+    await files.put(who('rose', ['editor']), PUBLIC, { bytes: await pdfWithPages([BODY]), info: { originalName: 'by-hand.pdf', mimeType: 'application/pdf', size: 1 } });
+    expect(await publicHits(WORD)).toEqual(['by-hand.pdf']);
+  }, 60_000);
 });
