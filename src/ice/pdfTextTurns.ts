@@ -161,3 +161,8 @@ export function takeTurn(limits: PdfTextLimits, source?: PdfReadSource): Promise
 export function resetPdfTextAccounts(): void {
   accounts.clear();
 }
+
+/** How many accounts are held: for a test. */
+export function pdfTextAccountCount(): number {
+  return accounts.size;
+}

@@ -7,6 +7,8 @@
  */
 import { extractPdfText, resetPdfTextAccounts, type PdfTextLimits, type PdfTextOutcome, type ReaderLaunch } from '../pdfText';
 import { pdfWithPages } from '../../test-support/pdfFixtures';
+import { pdfTextAccountCount, takeTurn } from '../pdfTextTurns';
+import { tookTooLong } from '../pdfTextReasons';
 
 const LIMITS: PdfTextLimits = {
   maxBytes: 50_000_000, maxPages: 50, timeoutMs: 300, minPageChars: 30, maxChars: 1000, maxMemoryMb: 4000, memoryCheckMs: 20,
@@ -160,4 +162,23 @@ describe('one user cannot crowd out the others (#2775)', () => {
     await reading;
     expect(isText(await extractPdfText(pdf, patient, FAST, user('hog')))).toBe(true);
   }, 30_000);
+});
+
+describe('the accounts do not outlive their window (#2775)', () => {
+  test('500 runs with one timeout each leave nothing once the window has passed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const limits = { ...LIMITS, breakerFailures: 3 };
+    for (let i = 0; i < 500; i++) {
+      const turn = await takeTurn(limits, run(`run${i}`, `user${i}`));
+      if (!('give' in turn)) throw new Error(`read ${i} was refused`);
+      turn.give();
+      turn.account(10, { skipped: tookTooLong(limits) });
+    }
+    expect(pdfTextAccountCount()).toBe(1000);
+    vi.setSystemTime(Date.now() + limits.budgetWindowMs + 1);
+    const turn = await takeTurn(limits);
+    if (!('give' in turn)) throw new Error('read was refused');
+    turn.give();
+    expect(pdfTextAccountCount()).toBe(0);
+  });
 });
