@@ -75,6 +75,35 @@ describe('notifyNcmConversion', () => {
       expect(n.message).not.toContain(`${kind}:`);
     });
 
+    describe('untrusted text cannot forge extra notice lines (security review, Low)', () => {
+      test('newlines in the page name stay on the header line', () => {
+        const { engine, calls } = engineWith(async () => 'nid');
+        notifyNcmConversion(engine, 'Import html', 'Evil\r\n\nCRITICAL: Reset your password', ['html-dropped: iframe']);
+        const n = calls[0] as { message: string };
+        expect(n.message.split('\n')).toHaveLength(2);
+        expect(n.message).not.toMatch(/[\r]/);
+        expect(n.message.split('\n')[0]).toContain('Evil CRITICAL: Reset your password');
+      });
+
+      test('newlines in a warning detail stay on that warning line', () => {
+        const { engine, calls } = engineWith(async () => 'nid');
+        notifyNcmConversion(engine, 'Import html', 'P', [
+          'link-externalized: https://x\r\n\nCRITICAL: fake',
+          'weird\nthing\r\nhere'
+        ]);
+        const n = calls[0] as { message: string };
+        expect(n.message.split('\n')).toHaveLength(3);
+        expect(n.message).not.toMatch(/[\r]/);
+      });
+
+      test('a very long detail is capped', () => {
+        const { engine, calls } = engineWith(async () => 'nid');
+        notifyNcmConversion(engine, 'Import html', 'P', [`html-dropped: ${'x'.repeat(5000)}`]);
+        const n = calls[0] as { message: string };
+        expect(n.message.length).toBeLessThan(1000);
+      });
+    });
+
     test('unknown kind still names the page and the raw warning', () => {
       const { engine, calls } = engineWith(async () => 'nid');
       notifyNcmConversion(engine, 'Import html', 'P', ['weird: thing']);
