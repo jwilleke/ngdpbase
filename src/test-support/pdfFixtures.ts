@@ -64,6 +64,11 @@ export function operatorFloodPage(operators: number): RawPage {
   return { content: deflateSync(content, { level: 9 }), filter: 'FlateDecode' };
 }
 
+/** A page that stalls the parser inside one content stream, where no deadline between pages can reach it (#2773): `n` graphics-state pushes, about 2 bytes a thousand once deflated. */
+export function stallPage(n: number): RawPage {
+  return { content: deflateSync(Buffer.from(`${'q '.repeat(n)}`, 'latin1'), { level: 9 }), filter: 'FlateDecode' };
+}
+
 /** A page whose content stream inflates to `megabytes` of spaces: about 1 MB on disk per GB (#2770). */
 export async function deflateBombPage(megabytes: number): Promise<RawPage> {
   const deflate = createDeflate({ level: 9 });
