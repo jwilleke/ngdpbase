@@ -43,15 +43,17 @@ function start(bytes: Buffer): void {
 
 const chunks: Buffer[] = [];
 let have = 0;
+let want: number | undefined;
 let started = false;
 process.stdin.on('data', (chunk: Buffer) => {
   if (started) return;
   chunks.push(chunk);
   have += chunk.length;
-  const all = Buffer.concat(chunks);
-  if (have < 4 || have < 4 + all.readUInt32BE(0)) return;
+  // The length is read once, and the bytes joined once, when they are all here: joining on every chunk is quadratic.
+  if (want === undefined && have >= 4) want = (chunks[0].length >= 4 ? chunks[0] : Buffer.concat(chunks)).readUInt32BE(0);
+  if (want === undefined || have < 4 + want) return;
   started = true;
-  start(all.subarray(4, 4 + all.readUInt32BE(0)));
+  start(Buffer.concat(chunks).subarray(4, 4 + want));
 });
 process.stdin.on('end', () => process.exit(1));
 process.stdin.on('error', () => process.exit(1));
