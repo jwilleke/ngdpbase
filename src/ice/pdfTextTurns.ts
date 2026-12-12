@@ -1,8 +1,9 @@
 /**
  * Who reads a PDF next (#2774). The reads run `maxConcurrent` at a time, site
  * wide, so one run or user must not be able to hold the slot: an interactive
- * upload goes ahead of an import run's, the queue has a length, a run or user
- * may use only so much reading time in a window, and one whose PDFs time out
+ * upload goes ahead of an import run's and the uploads are read by turns of
+ * their users (#2775), the queue has a length, and so does each user's share
+ * of it, a run or user may use only so much reading time in a window, and one whose PDFs time out
  * or outgrow the memory allowed, again and again, is paused for a while.
  * A read with no source is counted against nobody.
  */
@@ -34,6 +35,8 @@ interface Waiting {
   limits: PdfTextLimits;
   source?: PdfReadSource;
   interactive: boolean;
+  /** Whose turn it is in the round robin: the user's, or '' for a read with no source. */
+  who: string;
   timer: NodeJS.Timeout;
   resolve: (turn: PdfTurn | { skipped: string }) => void;
 }
@@ -41,6 +44,11 @@ interface Waiting {
 const accounts = new Map<string, Account>();
 let running = 0;
 const queue: Waiting[] = [];
+/** When each user last had a turn, as a count; the one served longest ago goes next. Forgotten when nobody waits. */
+const served = new Map<string, number>();
+let turns = 0;
+
+const whoIs = (source: PdfReadSource | undefined): string => (source ? `user:${source.user}` : '');
 
 /** The accounts a read is counted against, and what each is called in a reason (never a name or id). */
 function accountsOf(source: PdfReadSource): Array<{ key: string; label: string }> {
@@ -65,6 +73,7 @@ function refusal(limits: PdfTextLimits, source: PdfReadSource | undefined): stri
 
 function grant(source: PdfReadSource | undefined, limits: PdfTextLimits): PdfTurn {
   running++;
+  served.set(whoIs(source), ++turns);
   let given = false;
   return {
     give: () => {
@@ -95,10 +104,18 @@ function grant(source: PdfReadSource | undefined, limits: PdfTextLimits): PdfTur
   };
 }
 
-/** Give the free turns to those waiting: an interactive upload first, otherwise the first come. */
+/** The next to read: an interactive upload of the user served longest ago (the first come among them), otherwise the import read that came first. */
+function nextInLine(): Waiting {
+  let next: Waiting | undefined;
+  for (const w of queue) if (w.interactive && (!next || (served.get(w.who) ?? 0) < (served.get(next.who) ?? 0))) next = w;
+  return next ?? queue[0];
+}
+
+/** Give the free turns to those waiting. */
 function dispatch(): void {
+  if (queue.length === 0) served.clear();
   while (queue.length > 0) {
-    const next = queue.find(w => w.interactive) ?? queue[0];
+    const next = nextInLine();
     if (running >= next.limits.maxConcurrent) return;
     queue.splice(queue.indexOf(next), 1);
     clearTimeout(next.timer);
@@ -106,6 +123,8 @@ function dispatch(): void {
     next.resolve(refused ? { skipped: refused } : grant(next.source, next.limits));
   }
 }
+
+const fullForUser = (limits: PdfTextLimits): { skipped: string } => ({ skipped: `this user already has ${limits.maxQueuePerUser} PDFs waiting for a turn to be read, the most allowed` });
 
 const full = (limits: PdfTextLimits): { skipped: string } => ({ skipped: `${limits.maxQueue} PDFs are already waiting for a turn to be read, the most allowed` });
 
@@ -115,6 +134,7 @@ export function takeTurn(limits: PdfTextLimits, source?: PdfReadSource): Promise
   if (refused) return Promise.resolve({ skipped: refused });
   if (running < limits.maxConcurrent && queue.length === 0) return Promise.resolve(grant(source, limits));
   const interactive = !source?.run;
+  if (source && queue.filter(w => w.source?.user === source.user).length >= limits.maxQueuePerUser) return Promise.resolve(fullForUser(limits));
   if (queue.length >= limits.maxQueue) {
     // An interactive upload takes the place of the import read that came last.
     let last = -1;
@@ -126,7 +146,7 @@ export function takeTurn(limits: PdfTextLimits, source?: PdfReadSource): Promise
   }
   return new Promise(resolve => {
     const waiting: Waiting = {
-      limits, interactive, resolve,
+      limits, interactive, resolve, who: whoIs(source),
       ...(source ? { source } : {}),
       timer: setTimeout(() => {
         queue.splice(queue.indexOf(waiting), 1);
