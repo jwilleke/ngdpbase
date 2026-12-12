@@ -144,7 +144,7 @@ describe('the watch on the reader\'s memory (#2773)', () => {
   test('a process that has gone holds no memory: it is not "cannot be read"', async () => {
     const gone = spawn(process.execPath, ['-e', '']);
     await new Promise(resolve => gone.once('close', resolve));
-    expect(await residentMb(gone.pid as number)).toBe(0);
+    expect(await residentMb(gone.pid ?? 0)).toBe(0);
   });
 
   test('a normal run does not end with a warning that the memory cannot be read', async () => {

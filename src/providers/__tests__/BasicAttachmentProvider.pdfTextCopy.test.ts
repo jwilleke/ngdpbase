@@ -38,7 +38,7 @@ describe('copyStoreFileToStore and the PDF text total (#2771)', () => {
       }
     };
     await fs.ensureDir(path.join(tmp, 'attachments'));
-    provider = new BasicAttachmentProvider({ getManager: (name: string) => (name === 'ConfigurationManager' ? config : null) } as never);
+    provider = new BasicAttachmentProvider({ getManager: (name: string) => (name === 'ConfigurationManager' ? config : null) });
     await provider.initialize();
     vi.mocked(logger.warn).mockClear();
   });
