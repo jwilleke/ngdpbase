@@ -231,7 +231,7 @@ import type ImportManager from '../managers/ImportManager.js';
 import type { RecentImport } from '../ice/types.js';
 import { isZip } from '../ice/fileHandling.js';
 import { IceVetRefused } from '../ice/vet.js';
-import type FileManager from '../managers/FileManager.js';
+import FileManager from '../managers/FileManager.js';
 import { IceExportBusy, IceExportNeedsFreshSignIn, IceExportRefused, ImportUploadRefused, UrlImportRefused, type UrlImportRefusal } from '../managers/ImportManager.js';
 import { IceExportFailed, PAGES_EXPORT_SOURCE } from '../ice/runExport.js';
 import { SEARCH_EXPORT_SOURCE, searchExportParams, searchExportRef } from '../ice/searchExportSource.js';
@@ -6020,6 +6020,39 @@ ${panes}
         error: message
       });
     }
+  }
+
+  /**
+   * GET /files — the places this user can open and one place's pages and
+   * files (#2150, slice 2). The permission is FileManager's: the places are
+   * `placesReadableBy` and the list is `contents`, each of which asks its
+   * place's own check; nothing is decided here. A place key FileManager did
+   * not offer this user is the 404 a place that is not there gets. Signed-out
+   * visitors are sent to sign in. `?place=`, `?type=` and `?name=`.
+   */
+  async filesPage(req: Request, res: Response): Promise<unknown> {
+    const wikiContext = this.createWikiContext(req);
+    if (this.isSignedOut(wikiContext)) return this.refuse(wikiContext, req, res, 'page', 'asset-read');
+    const files = this.engine.getManager<FileManager>('FileManager');
+    if (!files) return this.renderError(req, res, 503, 'Unavailable', 'Files are not available right now');
+    const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+    const subject = wikiContext.userContext;
+    const offered = (await files.placesReadableBy(subject)).map((place) => ({ key: FileManager.placeKey(place), label: files.placeLabel(place), place }));
+    const asked = text(req.query.place);
+    const chosen = asked ? offered.find((p) => p.key === asked) : offered[0];
+    if (!chosen && (asked || offered.length > 0)) return this.renderError(req, res, 404, 'Not Found', 'The place does not exist.');
+    const filter = { type: text(req.query.type), name: text(req.query.name) };
+    const entries = chosen ? await files.contents(subject, chosen.place, filter) : [];
+    const commonData = await this.getCommonTemplateData(req);
+    res.set('Cache-Control', 'no-store');
+    return res.render('files', {
+      ...commonData,
+      title: 'Files',
+      places: offered.map(({ key, label }) => ({ key, label })),
+      place: chosen ? { key: chosen.key, label: chosen.label } : null,
+      entries: entries.map((e) => ({ type: e.type, title: e.title, url: e.url, encodingFormat: e.encodingFormat })),
+      filter: { type: filter.type ?? '', name: filter.name ?? '' }
+    });
   }
 
   /**
@@ -19679,6 +19712,7 @@ ${panes}
     app.get('/capture/install', (req: Request, res: Response) => this.captureInstall(req, res));
 
     // #2149: the Upload file dialog — FileManager's places, and its one upload door.
+    app.get('/files', (req: Request, res: Response) => void this.filesPage(req, res));
     app.get('/files/places', (req: Request, res: Response) => void this.uploadFilePlaces(req, res));
     app.post('/files/upload', (req: Request, res: Response) => {
       // #2359: sign-in is asked before multer reads the body, so a signed-out caller's file is never buffered.
