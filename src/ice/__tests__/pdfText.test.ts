@@ -10,7 +10,7 @@ import path from 'path';
 import { extractPdfText, pdfTextLimits, type PdfTextLimits } from '../pdfText';
 import { PNG_BYTES, pdfWithPages } from '../../test-support/pdfFixtures';
 
-const LIMITS: PdfTextLimits = { maxBytes: 5_000_000, maxPages: 50, timeoutMs: 20_000, minPageChars: 30, maxChars: 100_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000 };
+const LIMITS: PdfTextLimits = { maxBytes: 5_000_000, maxPages: 50, timeoutMs: 20_000, minPageChars: 30, maxChars: 100_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000, maxConcurrent: 1, maxWaitMs: 60_000 };
 const BODY = 'Quarterly zyxwvut reconciliation notes for the board meeting';
 
 describe('extractPdfText (#2767)', () => {
@@ -108,9 +108,11 @@ describe('the limits are the site\'s configuration (#2767)', () => {
       maxChars: shipped['ngdpbase.import.engine.pdf-text.max-chars'],
       maxMemoryMb: shipped['ngdpbase.import.engine.pdf-text.max-memory-mb'],
       memoryCheckMs: shipped['ngdpbase.import.engine.pdf-text.memory-check-ms'],
-      maxTotalChars: shipped['ngdpbase.import.engine.pdf-text.max-total-chars']
+      maxTotalChars: shipped['ngdpbase.import.engine.pdf-text.max-total-chars'],
+      maxConcurrent: shipped['ngdpbase.import.engine.pdf-text.max-concurrent'],
+      maxWaitMs: shipped['ngdpbase.import.engine.pdf-text.max-wait-ms']
     });
-    for (const key of ['max-bytes', 'max-pages', 'timeout-ms', 'min-page-chars', 'max-chars', 'max-memory-mb', 'memory-check-ms', 'max-total-chars']) {
+    for (const key of ['max-bytes', 'max-pages', 'timeout-ms', 'min-page-chars', 'max-chars', 'max-memory-mb', 'memory-check-ms', 'max-total-chars', 'max-concurrent', 'max-wait-ms']) {
       expect(shipped[`ngdpbase.import.engine.pdf-text.${key}`]).toEqual(expect.any(Number));
     }
     expect(shipped['ngdpbase.import.engine.pdf-text.enabled']).toBe(true);

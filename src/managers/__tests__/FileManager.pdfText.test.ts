@@ -224,4 +224,17 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
       expect(await vaultHits(editor(), 'vault2')).toEqual(['vault2.pdf']);
     });
   });
+
+  test('two uploads at once with one turn to give: the one that waits too long is kept without text and a logged reason (#2772)', async () => {
+    overrides['ngdpbase.import.engine.pdf-text.timeout-ms'] = 1500;
+    overrides['ngdpbase.import.engine.pdf-text.max-concurrent'] = 1;
+    overrides['ngdpbase.import.engine.pdf-text.max-wait-ms'] = 100;
+    const flood = rawPdf([operatorFloodPage(2_000_000)]);
+    const [a, b] = await Promise.all([put(PUBLIC, 'first.pdf', flood), put(PUBLIC, 'second.pdf', rawPdf([operatorFloodPage(1_999_999)]))]);
+    expect(a.identifier).toBeTruthy();
+    expect(b.identifier).toBeTruthy();
+    const lines = vi.mocked(logger.warn).mock.calls.map(c => String(c[0]));
+    expect(lines.some(l => /PDF text.*waited more than the 100 ms/.test(l))).toBe(true);
+    expect(lines.some(l => /first|second/.test(l))).toBe(false);
+  }, 30_000);
 });
