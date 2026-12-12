@@ -39,6 +39,12 @@ export interface PdfTextLimits {
   maxMemoryMb: number;
   /** How often, in milliseconds, the reading's memory is checked: the most it can outgrow the limit in is what it allocates in this time. */
   memoryCheckMs: number;
+  /**
+   * The most text, in characters, the shared pool holds in all, and each store
+   * holds in all (#2771); a PDF that would pass it is kept without text. Counted
+   * where the text is stored, by the provider, not by this step.
+   */
+  maxTotalChars: number;
 }
 
 /** A PDF's text layer: its pages' text joined by a form feed, and which pages hold too little of it. */
@@ -54,11 +60,11 @@ export interface PdfTextLayer {
 /** The text layer, or why there is none. */
 export type PdfTextOutcome = PdfTextLayer | { skipped: string };
 
-const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50 };
+const DEFAULTS: PdfTextLimits = { maxBytes: 52_428_800, maxPages: 500, timeoutMs: 30_000, minPageChars: 30, maxChars: 200_000, maxMemoryMb: 1024, memoryCheckMs: 50, maxTotalChars: 5_000_000 };
 
 const KEYS: Record<keyof PdfTextLimits, string> = {
   maxBytes: 'max-bytes', maxPages: 'max-pages', timeoutMs: 'timeout-ms', minPageChars: 'min-page-chars', maxChars: 'max-chars',
-  maxMemoryMb: 'max-memory-mb', memoryCheckMs: 'memory-check-ms'
+  maxMemoryMb: 'max-memory-mb', memoryCheckMs: 'memory-check-ms', maxTotalChars: 'max-total-chars'
 };
 
 /**
