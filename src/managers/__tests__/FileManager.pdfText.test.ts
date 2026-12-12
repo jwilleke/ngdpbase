@@ -21,7 +21,7 @@ import { TEST_PRIVATE_STORE_KDF, createEncryptedStore, createUserKeys, unwrapDek
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
-import { coreVetting } from '../../test-support/filesDoor';
+import { vettingWith } from '../../test-support/filesDoor';
 import { PNG_BYTES, deflateBombPage, operatorFloodPage, pdfWithPages, rawPdf } from '../../test-support/pdfFixtures';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
@@ -69,7 +69,7 @@ describe('FileManager.put reads a PDF\'s text layer (#2767)', () => {
         }
       },
       PolicyDecisionPoint: pdp,
-      ImportManager: coreVetting,
+      ImportManager: vettingWith((key, fallback) => (key in overrides ? overrides[key] : key in shipped ? shipped[key] : fallback)),
       AuditManager: { logAuditEvent: vi.fn().mockResolvedValue('evt'), flushAuditQueue: () => Promise.resolve() },
       PolicyInformationPoint: {
         canAccessPrivateContainer: (subject: ActorContext, owner: string) => mayActInPrivateContainer(subject, owner),

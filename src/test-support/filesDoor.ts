@@ -19,7 +19,12 @@ import type { WikiEngine } from '../types/WikiEngine.js';
 const CORE_SHIMS: RegisteredShim[] = [...RECORD_SHIMS, ...VETTING_SHIMS].map(s => ({ ...s, id: `core.${s.name}`, owner: 'core' }));
 
 /** ImportManager's vetting, as the engine runs it with every core shim switched on and the PDF text step at its shipped limits (#2767). */
-export const coreVetting = { vetFile: (upload: IceUpload) => vetFile(CORE_SHIMS, upload, { pdfText: pdfTextLimits((_key, fallback) => fallback) }) };
+export const coreVetting = vettingWith((_key, fallback) => fallback);
+
+/** {@link coreVetting} with the site's settings read through `read`, for a test that sets a limit. */
+export function vettingWith(read: (key: string, fallback: unknown) => unknown): { vetFile: (upload: IceUpload) => ReturnType<typeof vetFile> } {
+  return { vetFile: (upload: IceUpload) => vetFile(CORE_SHIMS, upload, { pdfText: pdfTextLimits(read) }) };
+}
 
 export function withFilesDoor<T extends AttachmentManager>(attachments: T): T {
   const engine = (attachments as unknown as { engine: { getManager: (name: string) => unknown } }).engine;

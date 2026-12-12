@@ -90,7 +90,7 @@ export function textPage(text: string): RawPage {
  * password, as an encrypted file does.
  */
 export function encryptedPdf(): Buffer {
-  const hex = (b: number) => b.toString(16).padStart(2, '0').repeat(32);
+  const hex = (b: number): string => b.toString(16).padStart(2, '0').repeat(32);
   const trailerExtra = `/ID [<${hex(0xab)}> <${hex(0xab)}>] /Encrypt << /Filter /Standard /V 1 /R 2 /Length 40 /P -4 /O <${hex(0x11)}> /U <${hex(0x22)}> >>`;
   return rawPdf([textPage('Hidden text of an encrypted file')], trailerExtra);
 }
