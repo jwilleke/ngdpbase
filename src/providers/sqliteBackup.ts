@@ -32,7 +32,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type DatabaseConstructor from 'better-sqlite3-multiple-ciphers';
-import { secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
+import { isSharedGroup, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 /**
  * The SQLite driver, handed in rather than imported: the worker loads it from
@@ -73,8 +73,13 @@ export type SqliteBackupJob =
   | { kind: 'export'; exports: DatabaseExport[]; backupKey: string }
   | { kind: 'stage'; stages: DatabaseStage[]; backupKey: string };
 
-/** A job as the worker receives it: with the driver's resolved file. */
-export type WorkerJob = SqliteBackupJob & { driver: string };
+/**
+ * A job as the worker receives it: with the driver's resolved file, and the
+ * shared-group setting (#2759). A worker has its own copy of every module and
+ * never loads the configuration, so it is handed the setting the main thread
+ * read rather than reading it itself.
+ */
+export type WorkerJob = SqliteBackupJob & { driver: string; sharedGroup: boolean };
 
 /** The staged file for a live database: beside it, so staging and applying name the same path. */
 export const stagedPath = (live: string): string => `${live}.staged`;
@@ -283,7 +288,7 @@ export function runOffThread(job: SqliteBackupJob, timeoutMs: number): Promise<E
   const entry = new URL(fromSource ? './sqliteBackupWorker.ts' : './sqliteBackupWorker.js', import.meta.url);
   return new Promise((resolve, reject) => {
     const driver = createRequire(import.meta.url).resolve('better-sqlite3-multiple-ciphers');
-    const workerData: WorkerJob = { ...job, driver };
+    const workerData: WorkerJob = { ...job, driver, sharedGroup: isSharedGroup() };
     const worker = new Worker(entry, { workerData, ...(fromSource ? { execArgv: ['--import', 'tsx'] } : {}) });
     let settled = false;
     const settle = (fn: () => void): void => {
