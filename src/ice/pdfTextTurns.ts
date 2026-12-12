@@ -71,6 +71,13 @@ function refusal(limits: PdfTextLimits, source: PdfReadSource | undefined): stri
   return null;
 }
 
+/** Drop the accounts with nothing left to say: no reading time in the window and no pause running, whatever their count of failures. */
+function forgetSpent(limits: PdfTextLimits, now: number): void {
+  for (const [key, account] of accounts) {
+    if (now >= account.pausedUntil && account.spent.every(s => s.at <= now - limits.budgetWindowMs)) accounts.delete(key);
+  }
+}
+
 function grant(source: PdfReadSource | undefined, limits: PdfTextLimits): PdfTurn {
   running++;
   served.set(whoIs(source), ++turns);
@@ -97,9 +104,7 @@ function grant(source: PdfReadSource | undefined, limits: PdfTextLimits): PdfTur
         }
         accounts.set(key, account);
       }
-      for (const [key, account] of accounts) {
-        if (account.failures === 0 && now >= account.pausedUntil && account.spent.every(s => s.at <= now - limits.budgetWindowMs)) accounts.delete(key);
-      }
+      forgetSpent(limits, now);
     }
   };
 }
@@ -130,6 +135,7 @@ const full = (limits: PdfTextLimits): { skipped: string } => ({ skipped: `${limi
 
 /** Wait for a turn to read, or be told why there is none: refused, the queue full, or `maxWaitMs` passed. */
 export function takeTurn(limits: PdfTextLimits, source?: PdfReadSource): Promise<PdfTurn | { skipped: string }> {
+  forgetSpent(limits, Date.now());
   const refused = refusal(limits, source);
   if (refused) return Promise.resolve({ skipped: refused });
   if (running < limits.maxConcurrent && queue.length === 0) return Promise.resolve(grant(source, limits));
