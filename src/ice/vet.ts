@@ -11,7 +11,8 @@
  * A PDF that cannot be read is vetted all the same, with the reason.
  *
  * Which types a site takes is still `ngdpbase.attachment.allowedtypes`,
- * checked where the bytes are stored; vetting decides what a file is and
+ * checked where the bytes are stored; the PDF step is only given its limits
+ * when those types take a PDF (#2778). Vetting decides what a file is and
  * what is taken out of it.
  */
 import path from 'node:path';

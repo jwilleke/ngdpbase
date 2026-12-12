@@ -98,12 +98,23 @@ const KEYS: Record<keyof PdfTextLimits, string> = {
 };
 
 /**
+ * Does the site's `ngdpbase.attachment.allowedtypes` take a PDF? Empty means
+ * every type, as the store reads it (#2778).
+ */
+function allowsPdf(allowedTypes: string): boolean {
+  const patterns = allowedTypes.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+  return patterns.length === 0 || patterns.some(p => (p.endsWith('/*') ? 'application/pdf'.startsWith(p.slice(0, -1)) : p === 'application/pdf'));
+}
+
+/**
  * The limits the site has set, or null when it has turned the step off
- * (`ngdpbase.import.engine.pdf-text.enabled`). A value that is not a positive
+ * (`ngdpbase.import.engine.pdf-text.enabled`) or its allowed types refuse a
+ * PDF, which the store would throw away after the read (#2778). A value that is not a positive
  * number is the shipped default.
  */
 export function pdfTextLimits(read: (key: string, fallback: unknown) => unknown): PdfTextLimits | null {
   if (read('ngdpbase.import.engine.pdf-text.enabled', true) === false) return null;
+  if (!allowsPdf(String(read('ngdpbase.attachment.allowedtypes', '')))) return null;
   const limits = { ...DEFAULTS };
   for (const name of Object.keys(KEYS) as Array<keyof PdfTextLimits>) {
     const n = Number(read(`ngdpbase.import.engine.pdf-text.${KEYS[name]}`, DEFAULTS[name]));
