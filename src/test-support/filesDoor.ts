@@ -12,13 +12,24 @@ import type AttachmentManager from '../managers/AttachmentManager.js';
 import FileManager from '../managers/FileManager.js';
 import { RECORD_SHIMS, VETTING_SHIMS } from '../ice/shims/index.js';
 import { vetFile } from '../ice/vet.js';
+import { pdfTextLimits } from '../ice/pdfText.js';
 import type { IceUpload, RegisteredShim } from '../ice/types.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 
 const CORE_SHIMS: RegisteredShim[] = [...RECORD_SHIMS, ...VETTING_SHIMS].map(s => ({ ...s, id: `core.${s.name}`, owner: 'core' }));
 
-/** ImportManager's vetting, as the engine runs it with every core shim switched on. */
-export const coreVetting = { vetFile: (upload: IceUpload) => vetFile(CORE_SHIMS, upload) };
+/** ImportManager's vetting, as the engine runs it with every core shim switched on and the PDF text step at its shipped limits (#2767). */
+export const coreVetting = vettingWith((_key, fallback) => fallback);
+
+/** {@link coreVetting} with the site's settings read through `read`, for a test that sets a limit. */
+export function vettingWith(read: (key: string, fallback: unknown) => unknown): { vetFile: (upload: IceUpload, ctx?: { username?: string }, run?: string) => ReturnType<typeof vetFile> } {
+  return {
+    vetFile: (upload: IceUpload, ctx?: { username?: string }, run?: string) => vetFile(CORE_SHIMS, upload, {
+      pdfText: pdfTextLimits(read),
+      ...(ctx?.username ? { source: { user: ctx.username, ...(run ? { run } : {}) } } : {})
+    })
+  };
+}
 
 export function withFilesDoor<T extends AttachmentManager>(attachments: T): T {
   const engine = (attachments as unknown as { engine: { getManager: (name: string) => unknown } }).engine;

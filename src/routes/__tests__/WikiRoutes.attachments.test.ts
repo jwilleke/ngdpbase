@@ -208,6 +208,30 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       );
     });
 
+    test('#2777: the answer never carries a PDF\'s extracted text or its OCR marks', async () => {
+      const mockReq = createMockReq(
+        { username: 'testuser', isAuthenticated: true },
+        {},
+        { description: 'minutes' },
+        { buffer: Buffer.from('%PDF-1.4'), originalname: 'minutes.pdf', mimetype: 'application/pdf', size: 8 }
+      );
+      const mockRes = createMockRes();
+      mockAttachmentManager.uploadAttachment.mockResolvedValue({
+        identifier: 'pdf-id',
+        filename: 'minutes.pdf',
+        url: '/attachments/pdf-id',
+        bodyText: 'Quarterly zyxwvutsr reconciliation notes',
+        needsOcr: [2]
+      });
+
+      await wikiRoutes.uploadAttachment(mockReq, mockRes);
+
+      const sent = JSON.stringify(mockRes.json.mock.calls[0][0]);
+      expect(sent).toContain('pdf-id');
+      expect(sent).not.toContain('zyxwvutsr');
+      expect(sent).not.toContain('needsOcr');
+    });
+
     test('#1398: the route passes the checkbox as-is; AttachmentManager decides a private page', async () => {
       const mockReq = createMockReq(
         { username: 'testuser', isAuthenticated: true },

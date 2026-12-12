@@ -64,6 +64,7 @@ import { IdentityStoreUnavailableError, errorClassOf } from '../utils/identitySt
 import { converterShim } from '../ice/converterShim.js';
 import { RECORD_SHIMS, VETTING_SHIMS } from '../ice/shims/index.js';
 import { vetFile } from '../ice/vet.js';
+import { pdfTextLimits } from '../ice/pdfText.js';
 import { TAKEOUT_KIND, freeImportTitle, linksToAttachment, rewriteAttachmentLinks, takeoutShim, type TakeoutData } from '../ice/shims/takeout.js';
 import type { FilePlace } from '../types/File.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
@@ -770,12 +771,16 @@ class ImportManager extends BaseManager {
    * the caller has asked that first.
    *
    * @param ctx - Who is keeping the file (P1); only named in the log line when something was cleaned
+   * @param run - The import run the file comes from, if one: its PDFs wait behind an upload's, and are counted for it (#2774)
    * @throws IceVetRefused when the cleaning shim fails: the file could not be checked, so it is not kept
    */
-  async vetFile(upload: IceUpload, ctx: ActorContext): Promise<IceVetResult> {
+  async vetFile(upload: IceUpload, ctx: ActorContext, run?: string): Promise<IceVetResult> {
     if (!ctx?.username) throw new Error('ImportManager.vetFile requires an ActorContext');
     const shims = [...this.shimRegistry.values()].filter(s => this.isShimEnabled(s.id));
-    const vetted = await vetFile(shims, upload);
+    const vetted = await vetFile(shims, upload, {
+      pdfText: pdfTextLimits((key, fallback) => this.setting<unknown>(key, fallback)),
+      source: { user: ctx.username, ...(run ? { run } : {}) }
+    });
     if (vetted.removed.length > 0) {
       // Kinds and counts only, never the file's name: it may be going into a sealed vault.
       logger.info(`[ImportManager] ${vetted.cleanedBy} cleaned a file for ${ctx.username}: ${vetted.removed.map(r => r.kind).join(', ')}`);
@@ -1650,7 +1655,7 @@ class ImportManager extends BaseManager {
             { kind: 'public' },
             // The media type is the upload's own: a given name keeps its extension.
             { bytes, info: { originalName, mimeType: item.mediaType || mediaTypeByExtension(ownName), size: bytes.length } },
-            { description: `Imported ${item.name}`, ...(info?.givenName ? { importedFrom: ownName } : {}) }
+            { description: `Imported ${item.name}`, ...(info?.givenName ? { importedFrom: ownName } : {}), ...(info?.runId ? { importRun: info.runId } : {}) }
           );
           // #2130: the pool stores by content. The same bytes already there come
           // back under their old name, so the name given was not applied: say so.
@@ -1866,7 +1871,7 @@ class ImportManager extends BaseManager {
       const stored = await files.put(
         ctx, place,
         { bytes, info: { originalName: name, mimeType: mimeType || mediaTypeByExtension(name), size: bytes.length } },
-        { description: description ?? '', ...(state ? { restoreIds: tried, heldIds: state.held } : {}) }
+        { description: description ?? '', importRun: info.runId, ...(state ? { restoreIds: tried, heldIds: state.held } : {}) }
       );
       if (stored.identifier) (await holdings())?.set(fingerprint(bytes), stored.identifier);
       if (stored.identifier && info.rechecked) restored().add(fingerprint(bytes));

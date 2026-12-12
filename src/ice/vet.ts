@@ -6,13 +6,20 @@
  * the one kept; the notes say what was removed, so the uploader can be told
  * and the upload's record can say so.
  *
+ * A file whose bytes show it is a PDF also has its text layer read
+ * (#2767, `pdfText.ts`), when the caller gives the limits to read it within.
+ * A PDF that cannot be read is vetted all the same, with the reason.
+ *
  * Which types a site takes is still `ngdpbase.attachment.allowedtypes`,
- * checked where the bytes are stored; vetting decides what a file is and
+ * checked where the bytes are stored; the PDF step is only given its limits
+ * when those types take a PDF (#2778). Vetting decides what a file is and
  * what is taken out of it.
  */
 import path from 'node:path';
+import logger from '../utils/logger.js';
 import { resolveUploadMime, sniffMime } from '../utils/sniffMime.js';
 import { mediaTypeByExtension } from './fileHandling.js';
+import { extractPdfText, type PdfReadSource, type PdfTextLimits } from './pdfText.js';
 import type { IceItem, IceUpload, IceVetResult, RegisteredShim } from './types.js';
 
 /** A file whose format's shim failed while cleaning it: it is not kept, since it could not be checked. */
@@ -36,18 +43,27 @@ export function cleanerFor(shims: readonly RegisteredShim[], name: string, media
   return found ?? null;
 }
 
+/** What a vetting call may be given besides the file. */
+export interface VetOptions {
+  /** The limits to read a PDF's text layer within (#2767); without them the step does not run. */
+  pdfText?: PdfTextLimits | null;
+  /** Who the file comes from, for the fairness of the PDF reading (#2774); without it the read is counted against nobody. */
+  source?: PdfReadSource;
+}
+
 /**
  * Vet one file (#2149). `shims` are the enabled ones. Throws
  * {@link IceVetRefused} when the cleaning shim fails: a file that could not
  * be checked is not kept.
  */
-export async function vetFile(shims: readonly RegisteredShim[], upload: IceUpload): Promise<IceVetResult> {
+export async function vetFile(shims: readonly RegisteredShim[], upload: IceUpload, options: VetOptions = {}): Promise<IceVetResult> {
   const declared = upload.mediaType || mediaTypeByExtension(upload.name);
   const mediaType = resolveUploadMime(upload.bytes, declared);
   const shim = cleanerFor(shims, upload.name, mediaType, sniffMime(upload.bytes) !== null);
   const item: IceItem = { kind: 'file', name: upload.name, bytes: upload.bytes, mediaType };
+  const textLayer = mediaType === 'application/pdf' && options.pdfText ? await pdfTextOf(upload.bytes, options.pdfText, options.source) : {};
   if (!shim?.clean || (shim.accepts.canRead && !shim.accepts.canRead(item))) {
-    return { name: upload.name, bytes: upload.bytes, mediaType, removed: [] };
+    return { name: upload.name, bytes: upload.bytes, mediaType, removed: [], ...textLayer };
   }
   let result;
   try {
@@ -60,6 +76,22 @@ export async function vetFile(shims: readonly RegisteredShim[], upload: IceUploa
     bytes: result.removed.length > 0 ? result.bytes : upload.bytes,
     mediaType,
     removed: result.removed,
-    ...(result.removed.length > 0 ? { cleanedBy: shim.id } : {})
+    ...(result.removed.length > 0 ? { cleanedBy: shim.id } : {}),
+    ...textLayer
   };
+}
+
+/**
+ * The PDF text step (#2767) as vetting's result fields. A PDF it cannot read
+ * is logged, by reason and never by name (a vault's file names are private),
+ * and is kept.
+ */
+async function pdfTextOf(bytes: Buffer, limits: PdfTextLimits, source?: PdfReadSource): Promise<Pick<IceVetResult, 'text' | 'textSkipped'>> {
+  const out = await extractPdfText(bytes, limits, undefined, source);
+  if ('skipped' in out) {
+    logger.warn(`📄 PDF text not taken, the file is kept without it: ${out.skipped}`);
+    return { textSkipped: out.skipped };
+  }
+  if (out.truncated) logger.warn(`📄 PDF text cut at ${limits.maxChars} characters, the file is kept whole`);
+  return { text: out };
 }

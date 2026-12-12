@@ -197,6 +197,12 @@ export interface PutOptions {
    * stores to it.
    */
   heldIds?: Set<string>;
+  /**
+   * The import run that puts the file (#2774): its PDF text is read behind an
+   * upload's and counted against the run, so one run cannot hold up every
+   * other user's PDFs. Absent for an upload made by hand.
+   */
+  importRun?: string;
 }
 
 /**
@@ -274,6 +280,9 @@ export interface AttachmentMetadata {
 export interface AttachmentMetadataInput {
   description: string;
   isFamilyFriendly: boolean;
+  /** A PDF's text layer (#2767), kept on the record for search. */
+  bodyText?: string;
+  needsOcr?: number[];
 }
 
 /**
@@ -741,8 +750,12 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * original honoured only in its user's own vault (#2061). It records
    * nothing (#2149): it returns what the upload's audit record says (a sealed
    * store's file by id only, #2048), and FileManager, the owner, records it.
+   * `textLayer` (#2767) is a PDF's text, which ICE read, kept on the file's
+   * record for search, sealed with the index when the store is.
    */
-  async storeInPlace(ctx: ActorContext, place: FilePlace, file: PutFile, options: PutOptions = {}): Promise<StoredInPlace> {
+  async storeInPlace(
+    ctx: ActorContext, place: FilePlace, file: PutFile, options: PutOptions = {}, textLayer?: { text: string; needsOcr: number[] }
+  ): Promise<StoredInPlace> {
     if (!this.attachmentProvider) {
       throw new Error('Attachment provider not initialized');
     }
@@ -813,7 +826,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
             author: authorRef,
             ...(pageName ? { pageName } : {}),
             ...(keep ? { keptOriginal: { types: keep.types } } : {}),
-            ...(restoreId ? { id: restoreId } : {})
+            ...(restoreId ? { id: restoreId } : {}),
+            ...(textLayer ? { textLayer } : {})
           }
         ));
       } finally {
@@ -848,7 +862,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const metadata: AttachmentMetadataInput & { isPrivatePage?: boolean } = {
       description: options.description || '',
       isFamilyFriendly: true,
-      isPrivatePage: false
+      isPrivatePage: false,
+      ...(textLayer ? { bodyText: textLayer.text, needsOcr: textLayer.needsOcr } : {})
     };
 
     // Store attachment via provider

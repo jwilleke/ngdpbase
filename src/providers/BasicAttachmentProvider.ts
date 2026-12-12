@@ -11,6 +11,7 @@ import fs from 'fs-extra';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import logger from '../utils/logger.js';
+import { pdfTextLimits } from '../ice/pdfText.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type AttachmentManager from '../managers/AttachmentManager.js';
@@ -97,6 +98,10 @@ interface SchemaCreativeWork {
   documentDateModified?: string;
   /** BCP-47 language tag from the document (PDF /Lang; docx core.xml dc:language). */
   inLanguage?: string;
+  /** A PDF's embedded text (#2767), matched by a search and never shown; pages joined by a form feed. */
+  bodyText?: string;
+  /** Pages of that PDF with too little text to read, left for OCR (#2767). */
+  needsOcr?: number[];
 }
 
 /**
@@ -787,7 +792,11 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       ...(docMetadata?.keywords ? { documentKeywords: docMetadata.keywords } : {}),
       ...(docMetadata?.dateCreated ? { documentDateCreated: docMetadata.dateCreated } : {}),
       ...(docMetadata?.dateModified ? { documentDateModified: docMetadata.dateModified } : {}),
-      ...(docMetadata?.inLanguage ? { inLanguage: docMetadata.inLanguage } : {})
+      ...(docMetadata?.inLanguage ? { inLanguage: docMetadata.inLanguage } : {}),
+      // #2767: the PDF's text layer, handed down by the door; #2771: kept while the pool is under the site's total.
+      ...(metadata.needsOcr && this.roomForText(this.heldTextChars(this.attachmentMetadata.values()), (metadata.bodyText ?? '').length, 'the shared pool')
+        ? { bodyText: metadata.bodyText ?? '', needsOcr: metadata.needsOcr }
+        : {})
     };
 
     this.attachmentMetadata.set(attachmentId, attachmentMetadata);
@@ -1044,6 +1053,29 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
     await location.io.writeText(file, JSON.stringify({ version: 1, ids: Object.fromEntries(ids) }));
   }
 
+  /** The characters of PDF text these records hold (#2771). */
+  private heldTextChars(records: Iterable<{ bodyText?: string }>): number {
+    let held = 0;
+    for (const record of records) held += record.bodyText?.length ?? 0;
+    return held;
+  }
+
+  /**
+   * Whether `adding` more characters of PDF text fit in one container (#2771):
+   * the shared pool, or one store, each held to the site's
+   * `ngdpbase.import.engine.pdf-text.max-total-chars`. Both are read whole and
+   * rewritten on every save, so the figure bounds what each costs. A file that
+   * does not fit is kept without text and the reason is logged, by container
+   * and never by file name (a vault's names are private).
+   */
+  private roomForText(held: number, adding: number, where: string): boolean {
+    const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    const max = pdfTextLimits((key, fallback) => config?.getProperty(key, fallback) ?? fallback)?.maxTotalChars ?? Number.POSITIVE_INFINITY;
+    if (held + adding <= max) return true;
+    logger.warn(`📄 PDF text not kept, the file is kept without it: the site's total of ${max} characters of PDF text in ${where} would be passed (ngdpbase.import.engine.pdf-text.max-total-chars)`);
+    return false;
+  }
+
   async storeFileInStore(
     location: StoreFileLocation,
     bytes: Buffer,
@@ -1061,9 +1093,16 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       const mention = !!file.pageName && !existing.mentions.includes(file.pageName);
       // #2061: the same bytes kept as an import's original are served as a download from now on.
       const download = !!file.keptOriginal && existing.download !== true;
+      // #2767: bytes held before the text step existed get their text now.
+      const text = !!file.textLayer && existing.needsOcr === undefined
+        && this.roomForText(this.heldTextChars(Object.values(files)), file.textLayer.text.length, `the store '${location.store}'`);
       if (mention && file.pageName) existing.mentions.push(file.pageName);
       if (download) existing.download = true;
-      if (mention || download) {
+      if (text && file.textLayer) {
+        existing.bodyText = file.textLayer.text;
+        existing.needsOcr = file.textLayer.needsOcr;
+      }
+      if (mention || download || text) {
         existing.dateModified = now;
         await this.writeStoreIndex(location, files);
       }
@@ -1092,7 +1131,10 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       dateCreated: now,
       dateModified: now,
       mentions: file.pageName ? [file.pageName] : [],
-      ...(file.keptOriginal ? { download: true as const } : {})
+      ...(file.keptOriginal ? { download: true as const } : {}),
+      ...(file.textLayer && this.roomForText(this.heldTextChars(Object.values(files)), file.textLayer.text.length, `the store '${location.store}'`)
+        ? { bodyText: file.textLayer.text, needsOcr: file.textLayer.needsOcr }
+        : {})
     };
     files[id] = entry;
     await this.writeStoreIndex(location, files);
@@ -1331,7 +1373,10 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
     const target = this.storeFilePath(to, fileName);
     await fs.ensureDir(path.dirname(target));
     await to.io.writeBytes(target, source.bytes);
-    const entry: StoreFileEntry = { ...source.entry, fileName, dateModified: new Date().toISOString(), mentions: [pageName] };
+    // #2771: the text goes with the file only where the destination has room for it, as for an upload.
+    const { bodyText, needsOcr, ...plain } = source.entry;
+    const text = bodyText !== undefined && this.roomForText(this.heldTextChars(Object.values(files)), bodyText.length, `the store '${to.store}'`);
+    const entry: StoreFileEntry = { ...plain, ...(text ? { bodyText, needsOcr } : {}), fileName, dateModified: new Date().toISOString(), mentions: [pageName] };
     files[id] = entry;
     await this.writeStoreIndex(to, files);
     return entry;
@@ -2187,6 +2232,7 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       // #999: surfaces both upload-extracted and user-edited keywords.
       keywords: schema.documentKeywords ?? [],
       dimensions,
+      ...(schema.needsOcr ? { needsOcr: schema.needsOcr } : {}),
       mentions: (schema.mentions ?? []).map(m => m.name ?? '').filter(Boolean),
       isPrivate: schema.isPrivate,
       metadata,
@@ -2250,7 +2296,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       mentions: entry.mentions.map((name) => ({ '@type': 'Thing' as const, name, url: `/view/${encodeURIComponent(name)}` })),
       isPrivate: true,
       creator: location.owner,
-      store: location.store
+      store: location.store,
+      ...(entry.needsOcr ? { bodyText: entry.bodyText ?? '', needsOcr: entry.needsOcr } : {})
     };
   }
 
@@ -2272,6 +2319,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
         if ((s.documentAuthor ?? '').toLowerCase().includes(lower)) return true;
         if ((s.documentSubject ?? '').toLowerCase().includes(lower)) return true;
         if (s.documentKeywords?.some(k => k.toLowerCase().includes(lower))) return true;
+        // #2767: a PDF's own text, under the same rules as its name.
+        if ((s.bodyText ?? '').toLowerCase().includes(lower)) return true;
         return false;
       });
     }

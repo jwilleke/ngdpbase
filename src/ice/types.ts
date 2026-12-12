@@ -22,6 +22,7 @@
 import type { ActorContext } from '../context/ActorContext.js';
 import type { GuardedFetchOptions, GuardedResponse } from '../http/guardedFetch.js';
 import type { IceNameForm } from './givenName.js';
+import type { PdfTextLayer } from './pdfText.js';
 
 /** In a shim's `receivers`: any receiver that takes the kind the shim produces (#2109). */
 export const ANY_RECEIVER = '*';
@@ -225,6 +226,10 @@ export interface IceVetResult {
   removed: IceWarning[];
   /** The shim that cleaned it, when one did. */
   cleanedBy?: string;
+  /** A PDF's embedded text layer (#2767), read after its bytes showed it is one; absent for any other file. */
+  text?: PdfTextLayer;
+  /** Why a PDF has no {@link IceVetResult.text}: over a limit, encrypted, truncated or unreadable. The file is kept all the same. */
+  textSkipped?: string;
 }
 
 /** A shim the engine holds: its full id, and who registered it. */

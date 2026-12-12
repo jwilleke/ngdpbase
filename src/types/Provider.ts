@@ -742,6 +742,13 @@ export interface StoreFileEntry {
    * (`Content-Disposition: attachment`, `nosniff`), never shown inline.
    */
   download?: true;
+  /**
+   * A PDF's embedded text (#2767), pages joined by a form feed: what a search
+   * matches beyond its name and metadata. Never shown. Sealed with the index.
+   */
+  bodyText?: string;
+  /** Pages of that PDF with too little text to read, left for OCR. Present when the text layer was read. */
+  needsOcr?: number[];
 }
 
 /** What `storeFileInStore` is told about a file it stores in a private store. */
@@ -763,6 +770,8 @@ export interface StoreFileInput {
    * file anywhere holds it. A store that already lists the id refuses it.
    */
   id?: string;
+  /** A PDF's text layer (#2767), kept on the entry; see {@link StoreFileEntry.bodyText}. */
+  textLayer?: { text: string; needsOcr: number[] };
 }
 
 /**

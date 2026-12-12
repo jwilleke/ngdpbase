@@ -23,6 +23,8 @@ import { cleanSvgText, svgShim } from '../shims/svg';
 import { cleanCsvText, csvShim } from '../shims/csv';
 import { IceVetRefused, vetFile } from '../vet';
 import ImportManager from '../../managers/ImportManager';
+import { pdfWithPages } from '../../test-support/pdfFixtures';
+import { resetPdfTextAccounts } from '../pdfText';
 import type { ActorContext } from '../../context/ActorContext';
 import type { IceShim, RegisteredShim } from '../types';
 
@@ -209,5 +211,26 @@ describe('ImportManager.vetFile (#2149)', () => {
     const im = await engineWith({ 'ngdpbase.import.shims.core.svg.enabled': false });
     const vetted = await im.vetFile(upload('a.svg', '<svg onload="x()"/>'), CTX);
     expect(vetted.removed).toEqual([]);
+  });
+
+  describe('a PDF the site\'s allowed types refuse is not read (#2778)', () => {
+    const KEY = 'ngdpbase.attachment.allowedtypes';
+    const pdf = async () => ({ name: 'minutes.pdf', bytes: await pdfWithPages(['Quarterly zyxwvutsr reconciliation notes for the board']), mediaType: 'application/pdf' });
+
+    beforeEach(() => resetPdfTextAccounts());
+
+    test('allowed types without PDF: no text, no reason, and no read counted for the uploader', async () => {
+      const im = await engineWith({ [KEY]: 'image/*,text/*' });
+      const vetted = await im.vetFile(await pdf(), CTX);
+      expect(vetted.text).toBeUndefined();
+      expect(vetted.textSkipped).toBeUndefined();
+    });
+
+    test('allowed types with PDF, or none set: the text is read', async () => {
+      for (const config of [{ [KEY]: 'image/*,application/pdf' }, { [KEY]: '' }, {}]) {
+        const vetted = await (await engineWith(config)).vetFile(await pdf(), CTX);
+        expect(vetted.text?.text).toContain('zyxwvutsr');
+      }
+    });
   });
 });

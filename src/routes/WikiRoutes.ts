@@ -5997,9 +5997,11 @@ ${panes}
       // and thumbnail paths are covered too. They were silent while it
       // emitted here.
 
+      // #2777: the record holds a PDF's extracted text; the uploader is not sent it back.
+      const { bodyText: _bodyText, needsOcr: _needsOcr, ...answered } = attachment as typeof attachment & { bodyText?: unknown; needsOcr?: unknown };
       return res.json({
         success: true,
-        attachment: attachment,
+        attachment: answered,
         attachmentId: attachment.identifier,
         url: attachment.url,
         attachedToPage,
