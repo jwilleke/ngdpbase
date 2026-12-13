@@ -144,7 +144,7 @@ describe('a passkey prompt the browser refused says why, and tells the server (#
     };
     const DOMEx = dom.window.DOMException;
     Object.defineProperty(dom.window.navigator, 'credentials', {
-      value: { get: () => Promise.reject(new DOMEx('The operation either timed out or was not allowed.', name)) },
+      value: { get: async () => { throw new DOMEx('The operation either timed out or was not allowed.', name); } },
       configurable: true
     });
     const context = dom.getInternalVMContext();

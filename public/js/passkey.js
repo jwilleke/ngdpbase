@@ -85,6 +85,40 @@
     if (el) { el.textContent = message; el.classList.remove('d-none'); }
   }
 
+  // #2779: the browser's own prompt refused. Marked, so the page can say what
+  // the browser said rather than what the server did; the passkey host the
+  // server asked for comes along to compare with the address bar.
+  function askBrowser(options) {
+    return navigator.credentials.get({ publicKey: options }).catch(function (e) {
+      if (e && typeof e === 'object') { e.passkeyPrompt = true; e.passkeyRpId = options.rpId; }
+      throw e;
+    });
+  }
+
+  // Chrome answers NotAllowedError both for a cancel and for "no passkey for
+  // this site here", on purpose, so the message cannot tell them apart.
+  function refusalMessage(err, nextStep) {
+    var host = window.location.host;
+    var name = err.name || 'Error';
+    var why;
+    if (name === 'NotAllowedError') why = 'Passkey sign-in was cancelled, timed out, or found no passkey for ' + host + ' on this device.';
+    else if (name === 'SecurityError') why = 'This browser refused a passkey on ' + host + (err.passkeyRpId && err.passkeyRpId !== window.location.hostname ? ': this site\'s passkeys are for ' + err.passkeyRpId + '.' : '.');
+    else if (name === 'InvalidStateError') why = 'This browser could not start a passkey prompt on ' + host + '; another may still be open.';
+    else why = 'This browser could not use a passkey on ' + host + '.';
+    return why + ' (' + name + ') ' + nextStep;
+  }
+
+  // #2779: tell the server, so a refusal that never reaches it still leaves a record. Names only.
+  function reportRefusal(err) {
+    if (!window.csrfFetch) return;
+    window.csrfFetch('/auth/passkey/client-error', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: String(err.name || 'Error'), host: window.location.host })
+    }).catch(function () {});
+  }
+
   // The login page's passkey section (#1781): its heading and "or" show with the button.
   document.querySelectorAll('[data-passkey-section]').forEach(function (section) {
     section.classList.remove('d-none');
@@ -100,7 +134,7 @@
         .then(function (options) {
           options.challenge = toBuffer(options.challenge);
           (options.allowCredentials || []).forEach(function (c) { c.id = toBuffer(c.id); });
-          return navigator.credentials.get({ publicKey: options });
+          return askBrowser(options);
         })
         .then(function (cred) {
           return postJSON('/auth/passkey/authenticate/verify', { response: credentialJSON(cred), redirect: button.dataset.redirect || '/' });
@@ -108,7 +142,12 @@
         .then(function (out) { window.location.href = out.redirect || '/'; })
         .catch(function (err) {
           button.disabled = false;
-          showError(errorEl, err && err.name === 'NotAllowedError' ? 'Passkey sign-in was cancelled.' : (err.message || 'Passkey sign-in failed.'));
+          if (err && err.passkeyPrompt) {
+            reportRefusal(err);
+            showError(errorEl, refusalMessage(err, 'Sign in with the emailed link or your password instead.'));
+            return;
+          }
+          showError(errorEl, (err && err.message) || 'Passkey sign-in failed.');
         });
     });
   });
@@ -126,7 +165,7 @@
         .then(function (options) {
           options.challenge = toBuffer(options.challenge);
           (options.allowCredentials || []).forEach(function (c) { c.id = toBuffer(c.id); });
-          return navigator.credentials.get({ publicKey: options });
+          return askBrowser(options);
         })
         .then(function (cred) {
           // #2193: a script's prompt is named, so the page waiting on it knows it was confirmed.
@@ -138,7 +177,12 @@
         })
         .catch(function (err) {
           button.disabled = false;
-          showError(errorEl, err && err.name === 'NotAllowedError' ? 'Cancelled.' : (err.message || 'That did not work.'));
+          if (err && err.passkeyPrompt) {
+            reportRefusal(err);
+            showError(errorEl, refusalMessage(err, 'Confirm with your password or another way on this page instead.'));
+            return;
+          }
+          showError(errorEl, (err && err.message) || 'That did not work.');
         });
     });
   });
