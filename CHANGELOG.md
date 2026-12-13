@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.55.0] - 2026-12-13
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#2150 (#2763, #2764)__: `GET /files` lists the places a user can open and what is in one: a place picker, pages and files in one list, filters by type and name, and the existing Upload file dialog. `FileManager.placesReadableBy` and `FileManager.contents` answer from the user's own read rules.
+- __#2767 (#2769)__: an uploaded PDF's embedded text is read in ICE's vetting stage, in a process of its own with hard limits, and kept on the file's record, so asset search finds words that appear only inside a PDF under the file's own read rules.
+- __#2737 (#2758)__: `host.registerJob` and `host.registerMaintenance` for add-ons. Each scheduled or boot run is stamped with the add-on's own name instead of running as core's unstamped system job.
+
+### Fixed
+
+- __#2759 (#2762)__: with `ngdpbase.security.shared-group` on, database backups and staged restore files get the same mode as every other secret file instead of 600, so a group member can read and prune them.
+- __#2009 (#2766)__: NCM conversion notices say what happened, why it matters, what to do and which `/view/` page, and the whole-body warning appears only when the page had nav, header, footer or aside.
+
+### Changed
+
+- __#2760__: the agent kit synced to v1.15.0.
+
 ## [5.54.0] - 2026-12-10
 
 ### Planned
