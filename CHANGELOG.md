@@ -13,6 +13,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.55.1] - 2026-12-13
+
+### Planned
+
+- Future enhancements
+
+### Fixed
+
+- __#2779 (#2781)__: a refused passkey sign-in shows the host and the browser's error with another way in, and records it: the page posts the error to the new rate-limited `POST /auth/passkey/client-error`, which writes a `passkey-client-error` audit record, and the passkey options routes log `Host`, `Origin` and the rpID they send.
+
+### Changed
+
+- __#2784__: the agent kit synced to v1.15.0.
+
 ## [5.55.0] - 2026-12-13
 
 ### Planned
