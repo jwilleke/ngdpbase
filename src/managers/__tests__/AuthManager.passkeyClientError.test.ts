@@ -21,11 +21,11 @@ function double(rpID: string | null) {
 }
 
 const request = (session: Record<string, unknown> = {}) => ({ ip: '1.2.3.4', session } as unknown as Request);
-const fields = { errorName: 'NotAllowedError', pageHost: 'jminim4.nerdsbythehour.com:3000', userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/131' };
+const fields = { errorName: 'NotAllowedError', pageHost: 'wiki.example.com:3000', userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/131' };
 
 describe('AuthManager.recordPasskeyClientError (#2779)', () => {
   test('writes one passkey-client-error record with the name, both hosts and the browser', async () => {
-    const { audit, record } = double('jminim4.nerdsbythehour.com');
+    const { audit, record } = double('wiki.example.com');
     await record(request(), fields);
     expect(audit.logAuditEvent).toHaveBeenCalledTimes(1);
     expect(audit.logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
@@ -33,7 +33,7 @@ describe('AuthManager.recordPasskeyClientError (#2779)', () => {
       user: 'anonymous',
       ipAddress: '1.2.3.4',
       result: 'failure',
-      metadata: { errorName: 'NotAllowedError', pageHost: 'jminim4.nerdsbythehour.com:3000', userAgent: fields.userAgent, rpID: 'jminim4.nerdsbythehour.com' }
+      metadata: { errorName: 'NotAllowedError', pageHost: 'wiki.example.com:3000', userAgent: fields.userAgent, rpID: 'wiki.example.com' }
     }));
   });
 

@@ -15,7 +15,7 @@ const res = () => ({ status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnT
 
 function routes() {
   const authManager = {
-    passkeyAuthenticationOptions: vi.fn().mockResolvedValue({ challenge: 'chal-1', rpId: 'jminim4.nerdsbythehour.com' }),
+    passkeyAuthenticationOptions: vi.fn().mockResolvedValue({ challenge: 'chal-1', rpId: 'wiki.example.com' }),
     recordPasskeyClientError: vi.fn().mockResolvedValue(undefined)
   };
   const engine = {
@@ -42,11 +42,11 @@ describe('POST /auth/passkey/client-error (#2779)', () => {
   test('records the error name, the page host and the browser, and answers 204', async () => {
     const { r, authManager } = routes();
     const out = res();
-    const q = req({ name: 'NotAllowedError', host: 'jminim4.nerdsbythehour.com:3000' });
+    const q = req({ name: 'NotAllowedError', host: 'wiki.example.com:3000' });
     await r.passkeyClientError(q, out);
     expect(authManager.recordPasskeyClientError).toHaveBeenCalledWith(q, {
       errorName: 'NotAllowedError',
-      pageHost: 'jminim4.nerdsbythehour.com:3000',
+      pageHost: 'wiki.example.com:3000',
       userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/131'
     });
     expect(out.status).toHaveBeenCalledWith(204);
@@ -93,16 +93,16 @@ describe('POST /auth/passkey/client-error (#2779)', () => {
 });
 
 describe('the passkey options routes log Host, Origin and rpID (#2779)', () => {
-  const headers = { host: 'jminim4.nerdsbythehour.com:3000', origin: 'https://jminim4.nerdsbythehour.com:3000' };
+  const headers = { host: 'wiki.example.com:3000', origin: 'https://wiki.example.com:3000' };
   const logged = (): string => vi.mocked(logger.info).mock.calls.map(c => String(c[0])).join('\n');
 
   test.each(['passkeyAuthenticateOptions', 'passkeyReauthOptions'])('%s', async (handler) => {
     const { r } = routes();
     await r[handler](req({}, headers), res());
     const line = logged();
-    expect(line).toContain('host=jminim4.nerdsbythehour.com:3000');
-    expect(line).toContain('origin=https://jminim4.nerdsbythehour.com:3000');
-    expect(line).toContain('rpID=jminim4.nerdsbythehour.com');
+    expect(line).toContain('host=wiki.example.com:3000');
+    expect(line).toContain('origin=https://wiki.example.com:3000');
+    expect(line).toContain('rpID=wiki.example.com');
   });
 
   test('a header with a line break is logged on one line', async () => {

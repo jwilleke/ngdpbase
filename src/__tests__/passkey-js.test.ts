@@ -124,12 +124,12 @@ describe('passkey.js follows a step-up answer only to a path it accepts (#2445)'
 });
 
 describe('a passkey prompt the browser refused says why, and tells the server (#2779)', () => {
-  const PAGE_URL = 'https://jminim4.nerdsbythehour.com:3000/view/Welcome';
+  const PAGE_URL = 'https://wiki.example.com:3000/view/Welcome';
   const SIGNIN = '<div id="err" class="d-none"></div><button data-passkey-signin data-error-target="err" class="d-none">Sign in</button>';
   const REAUTH = '<div id="err" class="d-none"></div><button data-passkey-reauth data-error-target="err" class="d-none">Confirm</button>';
 
   /** The button pressed, the browser's prompt rejecting with `name`; what the page shows and what it posted. */
-  async function refused(markup: string, name: string, rpId = 'jminim4.nerdsbythehour.com'): Promise<{ shown: string; posted: { url: string; body: unknown }[] }> {
+  async function refused(markup: string, name: string, rpId = 'wiki.example.com'): Promise<{ shown: string; posted: { url: string; body: unknown }[] }> {
     const dom = new JSDOM(`<!doctype html><head><meta name="csrf-token" content="t"></head><body>${markup}</body>`, { url: PAGE_URL, runScripts: 'outside-only' });
     const win = dom.window as unknown as Record<string, unknown>;
     win.PublicKeyCredential = function PublicKeyCredential() {};
@@ -158,7 +158,7 @@ describe('a passkey prompt the browser refused says why, and tells the server (#
   it('sign-in, NotAllowedError: names the host and the error, keeps "cancelled", and points at the email link or password', async () => {
     const { shown } = await refused(SIGNIN, 'NotAllowedError');
     expect(shown).toContain('cancelled');
-    expect(shown).toContain('jminim4.nerdsbythehour.com:3000');
+    expect(shown).toContain('wiki.example.com:3000');
     expect(shown).toContain('NotAllowedError');
     expect(shown).toMatch(/emailed link or your password/);
   });
@@ -166,7 +166,7 @@ describe('a passkey prompt the browser refused says why, and tells the server (#
   it('sign-in, SecurityError: names the host the site\'s passkeys are for when it differs from the page\'s', async () => {
     const { shown } = await refused(SIGNIN, 'SecurityError', 'wiki.example.com');
     expect(shown).toContain('SecurityError');
-    expect(shown).toContain('jminim4.nerdsbythehour.com:3000');
+    expect(shown).toContain('wiki.example.com:3000');
     expect(shown).toContain('wiki.example.com');
     expect(shown).toMatch(/emailed link or your password/);
   });
@@ -174,7 +174,7 @@ describe('a passkey prompt the browser refused says why, and tells the server (#
   it.each(['InvalidStateError', 'AbortError', 'UnknownError'])('sign-in, %s: named, with the next step', async (name) => {
     const { shown } = await refused(SIGNIN, name);
     expect(shown).toContain(name);
-    expect(shown).toContain('jminim4.nerdsbythehour.com:3000');
+    expect(shown).toContain('wiki.example.com:3000');
     expect(shown).toMatch(/emailed link or your password/);
   });
 
@@ -182,13 +182,13 @@ describe('a passkey prompt the browser refused says why, and tells the server (#
     const { shown } = await refused(REAUTH, 'NotAllowedError');
     expect(shown).toContain('ancelled');
     expect(shown).toContain('NotAllowedError');
-    expect(shown).toContain('jminim4.nerdsbythehour.com:3000');
+    expect(shown).toContain('wiki.example.com:3000');
     expect(shown).toMatch(/password/);
   });
 
   it.each([[SIGNIN], [REAUTH]])('posts the error name and the page host, and nothing else (%#)', async (markup) => {
     const { posted } = await refused(markup, 'NotAllowedError');
-    expect(posted).toEqual([{ url: '/auth/passkey/client-error', body: { name: 'NotAllowedError', host: 'jminim4.nerdsbythehour.com:3000' } }]);
+    expect(posted).toEqual([{ url: '/auth/passkey/client-error', body: { name: 'NotAllowedError', host: 'wiki.example.com:3000' } }]);
   });
 
   it('a failure from the server (not the browser\'s prompt) is shown as before and not reported', async () => {
