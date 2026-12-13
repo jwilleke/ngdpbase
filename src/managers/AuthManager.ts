@@ -3416,6 +3416,26 @@ class AuthManager extends BaseManager {
   }
 
   /**
+   * A passkey prompt the browser refused (#2779). It never reaches the server,
+   * so the page reports it: the error's name and the host in its address bar,
+   * recorded beside the browser and the host this site's passkeys are tied to.
+   * The route has capped and cleaned each field; nothing of a credential is here.
+   */
+  async recordPasskeyClientError(req: Request, fields: { errorName: string; pageHost: string; userAgent: string }): Promise<void> {
+    await recordAuditEvent(this.engine.getManager('AuditManager'), {
+      eventType: AUDIT_EVENT.PASSKEY_CLIENT_ERROR,
+      user: typeof req.session?.username === 'string' ? req.session.username : 'anonymous',
+      ipAddress: req.ip,
+      action: AUDIT_EVENT.PASSKEY_CLIENT_ERROR,
+      result: 'failure',
+      severity: 'low',
+      resource: 'passkey',
+      resourceType: 'authentication',
+      metadata: { ...fields, rpID: this.passkeyRelyingParty()?.rpID ?? null }
+    }, (err) => logger.warn('[passkey] audit record failed for passkey-client-error:', err));
+  }
+
+  /**
    * A re-authentication completes (#1525, #1758): the session's sign-in record
    * gains the fresh factor, and the success is recorded. The route saves the
    * session and answers, sending the browser to `next`.

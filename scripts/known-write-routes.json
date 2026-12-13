@@ -124,6 +124,7 @@
   "POST /auth/oauth/:name",
   "POST /auth/oauth/:name/connect",
   "POST /auth/passkey/authenticate/verify",
+  "POST /auth/passkey/client-error",
   "POST /auth/passkey/reauth/verify",
   "POST /auth/passkey/register/verify",
   "POST /auth/reauth",

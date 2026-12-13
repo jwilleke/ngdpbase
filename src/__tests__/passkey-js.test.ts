@@ -122,3 +122,85 @@ describe('passkey.js follows a step-up answer only to a path it accepts (#2445)'
     expect(await answeredWith('/auth/reauth?next=%2Fprofile', false)).toBe('stayed');
   });
 });
+
+describe('a passkey prompt the browser refused says why, and tells the server (#2779)', () => {
+  const PAGE_URL = 'https://wiki.example.com:3000/view/Welcome';
+  const SIGNIN = '<div id="err" class="d-none"></div><button data-passkey-signin data-error-target="err" class="d-none">Sign in</button>';
+  const REAUTH = '<div id="err" class="d-none"></div><button data-passkey-reauth data-error-target="err" class="d-none">Confirm</button>';
+
+  /** The button pressed, the browser's prompt rejecting with `name`; what the page shows and what it posted. */
+  async function refused(markup: string, name: string, rpId = 'wiki.example.com'): Promise<{ shown: string; posted: { url: string; body: unknown }[] }> {
+    const dom = new JSDOM(`<!doctype html><head><meta name="csrf-token" content="t"></head><body>${markup}</body>`, { url: PAGE_URL, runScripts: 'outside-only' });
+    const win = dom.window as unknown as Record<string, unknown>;
+    win.PublicKeyCredential = function PublicKeyCredential() {};
+    win.Headers = Headers;
+    const posted: { url: string; body: unknown }[] = [];
+    win.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === 'POST') {
+        posted.push({ url, body: JSON.parse(init.body ?? 'null') });
+        return { ok: true, status: 204, json: async () => null };
+      }
+      return { ok: true, status: 200, json: async () => ({ challenge: 'AAAA', rpId, allowCredentials: [] }) };
+    };
+    const DOMEx = dom.window.DOMException;
+    Object.defineProperty(dom.window.navigator, 'credentials', {
+      value: { get: async () => { throw new DOMEx('The operation either timed out or was not allowed.', name); } },
+      configurable: true
+    });
+    const context = dom.getInternalVMContext();
+    vm.runInContext(CSRF_CODE, context);
+    vm.runInContext(CODE, context);
+    (dom.window.document.querySelector('button') as HTMLButtonElement).click();
+    await new Promise(r => setTimeout(r, 20));
+    return { shown: dom.window.document.getElementById('err')!.textContent ?? '', posted };
+  }
+
+  it('sign-in, NotAllowedError: names the host and the error, keeps "cancelled", and points at the email link or password', async () => {
+    const { shown } = await refused(SIGNIN, 'NotAllowedError');
+    expect(shown).toContain('cancelled');
+    expect(shown).toContain('wiki.example.com:3000');
+    expect(shown).toContain('NotAllowedError');
+    expect(shown).toMatch(/emailed link or your password/);
+  });
+
+  it('sign-in, SecurityError: names the host the site\'s passkeys are for when it differs from the page\'s', async () => {
+    const { shown } = await refused(SIGNIN, 'SecurityError', 'wiki.example.com');
+    expect(shown).toContain('SecurityError');
+    expect(shown).toContain('wiki.example.com:3000');
+    expect(shown).toContain('wiki.example.com');
+    expect(shown).toMatch(/emailed link or your password/);
+  });
+
+  it.each(['InvalidStateError', 'AbortError', 'UnknownError'])('sign-in, %s: named, with the next step', async (name) => {
+    const { shown } = await refused(SIGNIN, name);
+    expect(shown).toContain(name);
+    expect(shown).toContain('wiki.example.com:3000');
+    expect(shown).toMatch(/emailed link or your password/);
+  });
+
+  it('step-up, NotAllowedError: named, still says cancelled, and points at the password', async () => {
+    const { shown } = await refused(REAUTH, 'NotAllowedError');
+    expect(shown).toContain('ancelled');
+    expect(shown).toContain('NotAllowedError');
+    expect(shown).toContain('wiki.example.com:3000');
+    expect(shown).toMatch(/password/);
+  });
+
+  it.each([[SIGNIN], [REAUTH]])('posts the error name and the page host, and nothing else (%#)', async (markup) => {
+    const { posted } = await refused(markup, 'NotAllowedError');
+    expect(posted).toEqual([{ url: '/auth/passkey/client-error', body: { name: 'NotAllowedError', host: 'wiki.example.com:3000' } }]);
+  });
+
+  it('a failure from the server (not the browser\'s prompt) is shown as before and not reported', async () => {
+    const dom = new JSDOM(`<!doctype html><body>${SIGNIN}</body>`, { url: PAGE_URL, runScripts: 'outside-only' });
+    const win = dom.window as unknown as Record<string, unknown>;
+    win.PublicKeyCredential = function PublicKeyCredential() {};
+    const urls: string[] = [];
+    win.fetch = async (url: string) => { urls.push(url); return { ok: false, status: 404, json: async () => ({ error: 'Passkeys are not available on this site' }) }; };
+    vm.runInContext(CODE, dom.getInternalVMContext());
+    (dom.window.document.querySelector('button') as HTMLButtonElement).click();
+    await new Promise(r => setTimeout(r, 20));
+    expect(dom.window.document.getElementById('err')!.textContent).toBe('Passkeys are not available on this site');
+    expect(urls).toEqual(['/auth/passkey/authenticate/options']);
+  });
+});

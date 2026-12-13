@@ -149,6 +149,8 @@ export const AUDIT_EVENT = {
   PAGE_READ: 'page-read',
   /** Page renamed */
   PAGE_RENAME: 'page-rename',
+  /** A passkey prompt the browser refused before reaching the server: the error name, the page's host, the browser and this site's passkey host (#2779) */
+  PASSKEY_CLIENT_ERROR: 'passkey-client-error',
   /** Security policy evaluated; emitter exists, nothing in production calls it */
   POLICY_EVALUATE: 'policy-evaluate',
   /** Security posture at startup, compared against the previous start */

@@ -566,6 +566,7 @@ audited.
 | `reauth-prompt` | Step-up: an action asked for a fresh sign-in (#1525) — or refused a delegated credential that cannot give one | continue | yes |
 | `reauth-success` | Step-up: the user re-authenticated, with the factor used | continue | yes |
 | `reauth-failure` | Step-up: a re-authentication failed (wrong password, another user's passkey, throttled) | continue | yes |
+| `passkey-client-error` | A passkey prompt the browser refused before reaching the server: the error name, the page's host, the browser and this site's passkey host (#2779) | continue | yes |
 | `signinapproval-request` | Sign-in approval: an approval message was sent for a waiting sign-in, saying from where (IP, approximate place, browser) (#1532) | continue | yes |
 | `signinapproval-open` | Sign-in approval: the approval page was opened, with the opener's IP and browser; opening changes nothing (#1532) | continue | yes |
 | `signinapproval-approve` | Sign-in approval: the user pressed Approve (#1532) | continue | yes |

@@ -74,6 +74,7 @@ export const CORE_SIGNED_OUT_WRITES: readonly SignedOutWriteRoute[] = Object.fre
   { method: 'POST', path: '/auth/magic-link', reason: 'asks for a sign-in link by email' },
   { method: 'POST', path: '/auth/magic-link/verify', reason: 'completes a sign-in from the emailed link' },
   { method: 'POST', path: '/auth/passkey/authenticate/verify', reason: 'signs in with a passkey' },
+  { method: 'POST', path: '/auth/passkey/client-error', reason: 'reports a passkey prompt the browser refused on the sign-in page, before any session exists (#2779)' },
   { method: 'POST', path: '/auth/oauth/:name', reason: 'starts a sign-in with an outside provider' },
   { method: 'POST', path: '/auth/choose-account', reason: 'finishes an outside sign-in whose email is shared by several accounts' },
   { method: 'POST', path: '/login/connect/cancel', reason: 'drops an outside identity waiting to be connected, from the login page' },
