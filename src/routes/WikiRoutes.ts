@@ -794,6 +794,20 @@ export const signupRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 
  */
 export const exportStartRateLimiter = new SimpleRateLimiter({ max: 20, windowMs: 60 * 1000 });
 
+/**
+ * Per-IP limiter for `POST /auth/passkey/client-error` (#2779), which anyone
+ * may reach and which writes an audit record. Ten a quarter hour is past any
+ * person retrying a passkey, and keeps a script from filling the audit log.
+ * Exported so tests can call `.reset()`.
+ */
+export const passkeyClientErrorRateLimiter = new SimpleRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+
+/** A value from a request, made one short line for a log or an audit record (#2779). */
+function oneLine(value: unknown, max: number): string {
+  // eslint-disable-next-line no-control-regex -- control characters are what is being removed
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max) : '';
+}
+
 // Configure multer for general attachments (memory storage)
 const attachmentUpload: Multer = multer({
   storage: multer.memoryStorage(),
@@ -7326,10 +7340,12 @@ ${panes}
   async passkeyReauthOptions(req: Request, res: Response): Promise<void> {
     if (!(await this.permitted(this.createWikiContext(req), 'profile-manage', req, res, 'json'))) return;
     try {
-      const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string };
+      const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string; rpId?: string };
+      this.logPasskeyOptions(req, 'reauth', options.rpId);
       this.keepPasskeyChallenge(req, options.challenge, 'reauth');
       res.json(options);
     } catch (err) {
+      this.logPasskeyOptions(req, 'reauth', undefined);
       res.status(404).json({ error: (err as Error).message });
     }
   }
@@ -7371,15 +7387,52 @@ ${panes}
   }
 
 
+  /**
+   * #2779: the host the browser asked on, beside the rpID it is sent (none
+   * when passkeys are off), so a request that does arrive shows whether the two differ.
+   */
+  private logPasskeyOptions(req: Request, purpose: 'authenticate' | 'reauth', rpID: string | undefined): void {
+    logger.info(`[passkey] ${purpose} options: host=${oneLine(req.get('host'), 260)} origin=${oneLine(req.get('origin'), 300)} rpID=${oneLine(rpID, 260) || 'none'}`);
+  }
+
   /** GET /auth/passkey/authenticate/options — anyone may start a passkey sign-in (#448). */
   async passkeyAuthenticateOptions(req: Request, res: Response): Promise<void> {
     try {
-      const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string };
+      const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string; rpId?: string };
+      this.logPasskeyOptions(req, 'authenticate', options.rpId);
       this.keepPasskeyChallenge(req, options.challenge, 'authenticate');
       res.json(options);
     } catch (err) {
+      this.logPasskeyOptions(req, 'authenticate', undefined);
       res.status(404).json({ error: (err as Error).message });
     }
+  }
+
+  /**
+   * POST /auth/passkey/client-error — the page reports a passkey prompt the
+   * browser refused (#2779), which otherwise never reaches the server. Anyone
+   * may post it, signed in or not. Exactly two fields, `name` (the error's
+   * name) and `host` (the page's host); the browser is read from the request.
+   */
+  async passkeyClientError(req: Request, res: Response): Promise<void> {
+    const limit = passkeyClientErrorRateLimiter.consume(req.ip || 'unknown');
+    if (!limit.allowed) {
+      res.set('Retry-After', String(Math.ceil(limit.retryAfterMs / 1000)));
+      res.status(429).end();
+      return;
+    }
+    const body: unknown = req.body;
+    const fields = body && typeof body === 'object' ? body as Record<string, unknown> : null;
+    if (!fields || Object.keys(fields).sort().join() !== 'host,name' || typeof fields.name !== 'string' || typeof fields.host !== 'string') {
+      res.status(400).end();
+      return;
+    }
+    await this.engine.getManager<AuthManager>('AuthManager')?.recordPasskeyClientError(req, {
+      errorName: oneLine(fields.name, 64),
+      pageHost: oneLine(fields.host, 260),
+      userAgent: oneLine(req.get('user-agent'), 512)
+    });
+    res.status(204).end();
   }
 
   /**
@@ -19440,6 +19493,7 @@ ${panes}
     app.post('/auth/passkey/reauth/verify', (req: Request, res: Response) => { void this.passkeyReauthVerify(req, res); });
     app.get('/auth/passkey/authenticate/options', (req: Request, res: Response) => { void this.passkeyAuthenticateOptions(req, res); });
     app.post('/auth/passkey/authenticate/verify', (req: Request, res: Response) => { void this.passkeyAuthenticateVerify(req, res); });
+    app.post('/auth/passkey/client-error', (req: Request, res: Response) => { void this.passkeyClientError(req, res); }); // #2779
     app.get('/profile/totp', (req: Request, res: Response) => { void this.totpEnrolPage(req, res); }); // #421
     app.post('/profile/totp', (req: Request, res: Response) => { void this.totpEnrolConfirm(req, res); });
     app.post('/profile/credentials/:id/remove', (req: Request, res: Response) => { void this.removeOwnCredential(req, res); });

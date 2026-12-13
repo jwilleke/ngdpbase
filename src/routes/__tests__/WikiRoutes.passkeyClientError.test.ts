@@ -16,7 +16,6 @@ const res = () => ({ status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnT
 function routes() {
   const authManager = {
     passkeyAuthenticationOptions: vi.fn().mockResolvedValue({ challenge: 'chal-1', rpId: 'jminim4.nerdsbythehour.com' }),
-    passkeyRelyingParty: vi.fn(() => ({ rpID: 'jminim4.nerdsbythehour.com', origin: 'https://jminim4.nerdsbythehour.com:3000', rpName: 'x' })),
     recordPasskeyClientError: vi.fn().mockResolvedValue(undefined)
   };
   const engine = {
@@ -25,6 +24,7 @@ function routes() {
   };
   const r = new WikiRoutes(engine) as unknown as Record<string, unknown>;
   r.permitted = vi.fn().mockResolvedValue(true);
+  r.createWikiContext = vi.fn(() => ({}));
   return { r: r as Record<string, (q: unknown, s: unknown) => Promise<void>>, authManager };
 }
 

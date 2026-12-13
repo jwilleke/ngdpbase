@@ -2732,6 +2732,13 @@
         "on-failure": "continue"
       }
     },
+    "passkey-client-error": {
+      "description": "A passkey prompt the browser refused before reaching the server: the error name, the page's host, the browser and this site's passkey host (#2779)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
     "signinapproval-request": {
       "description": "Sign-in approval: an approval message was sent for a waiting sign-in, saying from where (IP, approximate place, browser) (#1532)",
       "grantable": false,
