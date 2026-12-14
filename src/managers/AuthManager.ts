@@ -3478,7 +3478,7 @@ class AuthManager extends BaseManager {
       ipAddress: req.ip,
       action: eventType,
       result,
-      severity: eventType === AUDIT_EVENT.REAUTH_FAILURE ? 'medium' : 'low',
+      severity: eventType === AUDIT_EVENT.REAUTH_FAILURE || eventType === AUDIT_EVENT.REAUTH_NETWORK ? 'medium' : 'low',
       resource: permission,
       resourceType: 'permission',
       metadata: { detail }

@@ -10,7 +10,9 @@
  * whether a forwarded header is believed. Where `trust proxy` is off and the
  * request still carries a forwarded header, the connection came from a proxy
  * and its address says nothing about the client, so the list is NOT trusted
- * (fail closed). An IPv4-mapped IPv6 address (`::ffff:192.168.11.2`) is
+ * (fail closed). So does `trust proxy` = true with a forwarded header: the
+ * address Express reports is then the one the caller wrote. A hop count or a
+ * list of proxy subnets is believed. An IPv4-mapped IPv6 address (`::ffff:192.168.11.2`) is
  * matched as the IPv4 address it carries.
  */
 import ipaddr from 'ipaddr.js';
@@ -71,6 +73,11 @@ export function trustedNetworkOf(req: AddressedRequest, networks: TrustedNetwork
   const forwarded = FORWARDED_HEADERS.some((h) => req.headers?.[h] !== undefined);
   if (forwarded && !trustProxy) {
     return { trusted: false, reason: 'the request carries a forwarded address but ngdpbase.server.trust-proxy is off, so the connecting address is a proxy\'s, not the client\'s' };
+  }
+  // With `trust proxy` = true Express takes the LEFTMOST X-Forwarded-For entry, which the caller writes (and may write in octal), so a
+  // forwarded request can claim any address. Only a hop count or a subnet list reads the entry the nearest trusted proxy appended.
+  if (forwarded && trustProxy === true) {
+    return { trusted: false, reason: 'the request carries a forwarded address and ngdpbase.server.trust-proxy is true, which believes the address the caller wrote; set it to a hop count or a list of proxy subnets' };
   }
   const address = typeof req.ip === 'string' ? normalised(req.ip) : null;
   if (!address) return { trusted: false, reason: 'the request has no usable address' };
