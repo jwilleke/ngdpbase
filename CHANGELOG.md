@@ -17,9 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#2780__: an admin who signed in over a trusted network (the VPN) with a password and an email link can add a passkey without already holding one, so a new phone no longer loops on the passkey prompt. Set `ngdpbase.auth.passkey-enrolment.trusted-networks` to a list of CIDR ranges (empty by default, so nothing changes). Only the `admin` role and only adding a passkey; every other network and account-security change steps up as before. A request carrying a forwarded address while `ngdpbase.server.trust-proxy` is off is never trusted. Each use is audited as `reauth-network`.
 
+## [5.55.2] - 2026-12-14
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#2150 (#2796)__: `/files` names a user's own locked sealed vaults, marked locked, with an unlock link; it never lists or reads what is inside, and no one but the owner is told the vault exists.
+
 ### Changed
 
-- __#2798 (#2227)__: `ReviewManager` is now `RequestManager` (`src/managers/RequestManager.ts`, `src/types/Request.ts`, [RequestManager.md](docs/managers/RequestManager.md)), the first slice of the request queue epic. `getManager('ReviewManager')` still returns the same instance and logs a deprecation warning once; the old name is removed after one release. The `review_requests` table, `/reviews`, the `association-review` permission, `host.registerReviewHandler` and the audit event names are unchanged, so no data migration.
+- __#2798 (#2800)__: `ReviewManager` is now `RequestManager` (`src/managers/RequestManager.ts`, `src/types/Request.ts`, [RequestManager.md](docs/managers/RequestManager.md)), the first slice of the request queue epic. `getManager('ReviewManager')` still returns the same instance and logs a deprecation warning once; the old name is removed after one release. The `review_requests` table, `/reviews`, the `association-review` permission, `host.registerReviewHandler` and the audit event names are unchanged, so no data migration.
+- __#2794, #2789 to #2793__: Dependabot dependency bumps (root minor and patch group, `@types/node`).
+- __#2797__: the agent kit synced to v1.15.0.
 
 ## [5.55.1] - 2026-12-13
 
