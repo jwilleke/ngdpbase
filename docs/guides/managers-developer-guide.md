@@ -73,7 +73,7 @@ How to add a manager or a provider. The invariant is in [guiding-framework.md](.
 
 ## Requests for review have one door
 
-`ReviewManager` keeps the requests that wait for someone's decision, for every add-on ([#2072](https://github.com/jwilleke/ngdpbase/issues/2072), [ReviewManager.md](../managers/ReviewManager.md)). An add-on files one through `host.reviews.fileRequest` and registers the handler that carries an approval out; nothing builds a queue of its own.
+`RequestManager` keeps the requests that wait for someone's decision, for every add-on ([#2072](https://github.com/jwilleke/ngdpbase/issues/2072), [RequestManager.md](../managers/RequestManager.md)). An add-on files one through `host.reviews.fileRequest` and registers the handler that carries an approval out; nothing builds a queue of its own.
 
 - __Who decides__ is a permission the request names, asked of the PDP with the caller's context; the holders are notified through `usersHolding`.
 - __Complete or not:__ the handler runs with the decider's context, in their request; a failure leaves the request open with the reason shown, a success marks it approved with the handler's summary.

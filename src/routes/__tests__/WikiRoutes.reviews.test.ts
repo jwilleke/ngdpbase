@@ -10,7 +10,7 @@
  * - reviewOutcome showing an unknown code as text: "an unknown code shows nothing".
  */
 import WikiRoutes from '../WikiRoutes';
-import { ReviewHandlerFailedError, ReviewRefusedError } from '../../managers/ReviewManager';
+import { ReviewHandlerFailedError, ReviewRefusedError } from '../../managers/RequestManager';
 
 const ID = '0b6f5d3e-1c2a-4f6b-9a7e-2d4c8e1f0a9b';
 const request = (over: Record<string, unknown> = {}) => ({

@@ -48,7 +48,7 @@ import ShareManager from './managers/ShareManager.js';
 import ConsentManager from './managers/ConsentManager.js';
 import ChannelManager from './managers/ChannelManager.js';
 import SharedFolderManager from './managers/SharedFolderManager.js';
-import ReviewManager from './managers/ReviewManager.js';
+import RequestManager from './managers/RequestManager.js';
 import UpgradeCheckManager from './managers/UpgradeCheckManager.js';
 import { shippedLiveChecks, shippedUpgradeChecks } from './upgradeChecks/index.js';
 import OrganizationManager from './managers/OrganizationManager.js';
@@ -433,10 +433,10 @@ class WikiEngine extends Engine {
     this.registerManager('SharedFolderManager', sharedFolderManager);
     await sharedFolderManager.initialize();
 
-    // #2072: requests for review, filed by add-ons, decided by the holders of a permission.
-    const reviewManager = new ReviewManager(this);
-    this.registerManager('ReviewManager', reviewManager);
-    await reviewManager.initialize();
+    // #2072: requests for review, filed by add-ons, decided by the holders of a permission. #2798: named RequestManager; getManager('ReviewManager') still answers.
+    const requestManager = new RequestManager(this);
+    this.registerManager('RequestManager', requestManager);
+    await requestManager.initialize();
 
     // Add BackupManager to the initialization sequence (must be last)
     const backupManager = new BackupManager(this);

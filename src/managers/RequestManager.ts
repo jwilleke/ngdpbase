@@ -1,5 +1,5 @@
 /**
- * ReviewManager — the one core way to review requests (#2072).
+ * RequestManager — the one core way to review requests (#2072).
  *
  * An add-on (or a form set to need review) files a request through this door,
  * naming the permission whose holders may decide it and the handler that
@@ -46,7 +46,7 @@ import { KeyedSerial } from '../utils/keyedSerial.js';
 import type { Decision } from '../types/Policy.js';
 import type {
   ReviewDecision, ReviewHandler, ReviewHandlerResult, ReviewRequest, ReviewRequestInput, ReviewStatus
-} from '../types/Review.js';
+} from '../types/Request.js';
 
 export type { ReviewDecision, ReviewHandler, ReviewHandlerResult, ReviewRequest, ReviewRequestInput, ReviewStatus };
 
@@ -162,12 +162,12 @@ function messageOf(err: unknown): string {
   return text.trim() || 'The add-on gave no reason';
 }
 
-class ReviewManager extends BaseManager {
+class RequestManager extends BaseManager {
   readonly description = 'Requests for review: filed by add-ons, decided by the holders of a permission, carried out by the add-on (#2072)';
 
   private db: Handle | null = null;
   /** Why the door is closed, in plain words for an administrator; null while it is open. */
-  private unavailable: string | null = 'ReviewManager has not started';
+  private unavailable: string | null = 'RequestManager has not started';
   /** Handler id → its add-on and the function. */
   private readonly handlers = new Map<string, { owner: string; run: ReviewHandler }>();
   /** One decision at a time per request, so two reviewers cannot both run its handler (#2015). */
@@ -184,7 +184,7 @@ class ReviewManager extends BaseManager {
       this.unavailable = 'Requests for review are kept in the application database, which is not open on this site. ' +
         "Set ngdpbase.database.provider to 'sqlite' and NGDPBASE_DATABASE_KEY in <FAST_STORAGE>/.env, then restart.";
       this.markDisabled(this.unavailable);
-      logger.info(`[ReviewManager] off: ${this.unavailable}`);
+      logger.info(`[RequestManager] off: ${this.unavailable}`);
       return;
     }
     if (!database.isEncrypted()) {
@@ -192,13 +192,13 @@ class ReviewManager extends BaseManager {
         'Set NGDPBASE_DATABASE_KEY in <FAST_STORAGE>/.env and restart; an existing unencrypted database must be moved under the key first (a backup and restore).';
       // #2354: the dashboard says it in plain words; the setting and key to change are in the log line below.
       this.markNeedsAttention('Requests for review are switched off, because they can hold personal details and the database is not encrypted. Ask whoever runs the server to set up an encryption key for the database; this is outside this page.');
-      logger.warn(`[ReviewManager] ${this.unavailable}`);
+      logger.warn(`[RequestManager] ${this.unavailable}`);
       return;
     }
     this.db = database.getHandle<Handle>();
     this.unavailable = null;
     const removed = this.removeExpired();
-    logger.info(`📝 ReviewManager initialized (application database${removed > 0 ? `; ${removed} decided request(s) past retention removed` : ''})`);
+    logger.info(`📝 RequestManager initialized (application database${removed > 0 ? `; ${removed} decided request(s) past retention removed` : ''})`);
   }
 
   /** Why requests cannot be filed or decided on this site, or null when they can. */
@@ -222,7 +222,7 @@ class ReviewManager extends BaseManager {
     }
     if (typeof run !== 'function') throw new Error(`Review handler '${handlerId}' is not a function`);
     this.handlers.set(handlerId, { owner, run });
-    logger.info(`[ReviewManager] handler registered: ${handlerId}`);
+    logger.info(`[RequestManager] handler registered: ${handlerId}`);
   }
 
   /** Forget an add-on's handlers (it was turned off): its open requests then fail to approve, saying so. */
@@ -371,7 +371,7 @@ class ReviewManager extends BaseManager {
         db.prepare("UPDATE review_requests SET failed_at = ?, failure = ? WHERE id = ? AND status = 'open'").run(now, reason, request.id);
         const failed = { ...request, failedAt: now, failure: reason };
         // Ids and names only: the reason is the add-on's own words and may name someone; it is on the request (#2072).
-        logger.error(`[ReviewManager] request ${request.id} (${request.kind}) was approved, but its handler ${request.handlerId} failed; it stays open`);
+        logger.error(`[RequestManager] request ${request.id} (${request.kind}) was approved, but its handler ${request.handlerId} failed; it stays open`);
         // The reason is the add-on's own words and may name someone: kept on the request, not in the audit.
         await this.record(AUDIT_EVENT.REVIEW_FAILED, ctx, failed, 'review-approve', 'failure');
         throw new ReviewHandlerFailedError(failed, reason);
@@ -429,12 +429,12 @@ class ReviewManager extends BaseManager {
       const holders = (await this.decider()?.usersHolding(request.decidePermission)) ?? [];
       if (holders.length === 0) {
         // An empty target list means every user, so nobody to tell is log-only.
-        logger.warn(`[ReviewManager] nobody holds '${request.decidePermission}', so nobody was told about request ${request.id} (${request.kind})`);
+        logger.warn(`[RequestManager] nobody holds '${request.decidePermission}', so nobody was told about request ${request.id} (${request.kind})`);
         return;
       }
       const notifications = this.engine.getManager<Notifier>('NotificationManager');
       if (!notifications) {
-        logger.warn(`[ReviewManager] no NotificationManager; request ${request.id} (${request.kind}) is on /reviews only`);
+        logger.warn(`[RequestManager] no NotificationManager; request ${request.id} (${request.kind}) is on /reviews only`);
         return;
       }
       await notifications.createNotification({
@@ -448,7 +448,7 @@ class ReviewManager extends BaseManager {
         targetUsers: holders
       });
     } catch (err) {
-      logger.warn(`[ReviewManager] could not notify the holders of '${request.decidePermission}' about request ${request.id}: ${messageOf(err)}`);
+      logger.warn(`[RequestManager] could not notify the holders of '${request.decidePermission}' about request ${request.id}: ${messageOf(err)}`);
     }
   }
 
@@ -471,4 +471,4 @@ class ReviewManager extends BaseManager {
   }
 }
 
-export default ReviewManager;
+export default RequestManager;

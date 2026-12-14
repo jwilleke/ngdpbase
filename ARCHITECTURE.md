@@ -16,7 +16,7 @@ Managers, grouped by job:
 - Rendering: `MarkupParser` (JSPWiki syntax plus Markdown through a WikiDocument DOM), `FilterManager`, `PluginManager` (the `[{Plugin}]` calls), `RenderingManager`, `CacheManager` (one page cache, invalidated by data versions), `SearchManager` (a provider named Lunr, with a MiniSearch index).
 - People and sign-in: `UserManager`, `IdentityManager` (people, contacts and organizations as identity records), `OrganizationManager`, `RoleManager`, `AuthManager`, `AgentTokenManager`, `OidcManager`.
 - Access: `PolicyDecisionPoint`, `PolicyInformationPoint`, `PolicyEvaluator` and `PolicyValidator` decide who may do what. `AuditManager` records it.
-- Sharing and review: `ShareManager` (read-only links), `SharedFolderManager`, `ConsentManager`, `ReviewManager`.
+- Sharing and review: `ShareManager` (read-only links), `SharedFolderManager`, `ConsentManager`, `RequestManager`.
 - Data in and out: `ImportManager` and `ExportManager` (the ICE engine in `src/ice`), `BackupManager`, `DatabaseManager`.
 - Running the site: `ConfigurationManager`, `CatalogManager`, `MetricsManager`, `SessionStatsManager`, `NotificationManager`, `EmailManager`, `BackgroundJobManager` (scheduled jobs), `UpgradeCheckManager` (run-once checks after an update), `AddonsManager`.
 
@@ -127,7 +127,7 @@ Changes that add or alter a component, or change where it runs, from the 555 pul
 | 2026-10-17 | Add-ons: npm add-ons named in config are installed into the data folder, pinned and verified | [#1833](https://github.com/jwilleke/ngdpbase/pull/1833) |
 | 2026-10-28 | Add-ons: one add-on model, the packaged model removed | [#2107](https://github.com/jwilleke/ngdpbase/pull/2107) |
 
-Also new and not in the table: the ICE import and export engine ([#1981](https://github.com/jwilleke/ngdpbase/pull/1981)), `BackupManager` owning every manager's backup ([#1989](https://github.com/jwilleke/ngdpbase/pull/1989)), shared folders ([#2128](https://github.com/jwilleke/ngdpbase/pull/2128)), `ConsentManager` ([#1994](https://github.com/jwilleke/ngdpbase/pull/1994)), `ReviewManager` ([#2082](https://github.com/jwilleke/ngdpbase/pull/2082)) and run-once upgrade checks ([#2313](https://github.com/jwilleke/ngdpbase/pull/2313)).
+Also new and not in the table: the ICE import and export engine ([#1981](https://github.com/jwilleke/ngdpbase/pull/1981)), `BackupManager` owning every manager's backup ([#1989](https://github.com/jwilleke/ngdpbase/pull/1989)), shared folders ([#2128](https://github.com/jwilleke/ngdpbase/pull/2128)), `ConsentManager` ([#1994](https://github.com/jwilleke/ngdpbase/pull/1994)), `RequestManager` ([#2082](https://github.com/jwilleke/ngdpbase/pull/2082)) and run-once upgrade checks ([#2313](https://github.com/jwilleke/ngdpbase/pull/2313)).
 
 ## Where decisions live
 
@@ -139,4 +139,4 @@ Also new and not in the table: the ICE import and export engine ([#1981](https:/
 - Deployment: [Deployment.md](./docs/platform/Deployment.md), [domain sites](./docs/platform/deployment/domain-site.md), [SERVER-MANAGEMENT.md](./docs/SERVER-MANAGEMENT.md), [docker/DOCKER.md](./docker/DOCKER.md).
 - Why a decision was made is on the issue or pull request that made it. Search the issue number in the changed-since table above.
 
-Known gap: [MANAGERS-OVERVIEW.md](./docs/architecture/MANAGERS-OVERVIEW.md) lists 33 managers in an order that no longer matches `WikiEngine.ts`, and does not mention `DatabaseManager`, `OidcManager`, `AgentTokenManager`, `ShareManager`, `SharedFolderManager`, `ConsentManager`, `ReviewManager`, `FileManager`, `FilterManager`, `RoleManager`, `OrganizationManager`, `SessionStatsManager` and `UpgradeCheckManager` at all.
+Known gap: [MANAGERS-OVERVIEW.md](./docs/architecture/MANAGERS-OVERVIEW.md) lists 33 managers in an order that no longer matches `WikiEngine.ts`, and does not mention `DatabaseManager`, `OidcManager`, `AgentTokenManager`, `ShareManager`, `SharedFolderManager`, `ConsentManager`, `RequestManager`, `FileManager`, `FilterManager`, `RoleManager`, `OrganizationManager`, `SessionStatsManager` and `UpgradeCheckManager` at all.

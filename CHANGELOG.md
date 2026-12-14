@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+### Changed
+
+- __#2798 (#2227)__: `ReviewManager` is now `RequestManager` (`src/managers/RequestManager.ts`, `src/types/Request.ts`, [RequestManager.md](docs/managers/RequestManager.md)), the first slice of the request queue epic. `getManager('ReviewManager')` still returns the same instance and logs a deprecation warning once; the old name is removed after one release. The `review_requests` table, `/reviews`, the `association-review` permission, `host.registerReviewHandler` and the audit event names are unchanged, so no data migration.
+
 ## [5.55.1] - 2026-12-13
 
 ### Planned
