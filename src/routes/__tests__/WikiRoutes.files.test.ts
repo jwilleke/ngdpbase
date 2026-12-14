@@ -7,6 +7,10 @@
  * reaches the page reached it because FileManager offered it, and a place it
  * did not offer is refused here before `contents` is ever asked.
  */
+import ejs from 'ejs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { JSDOM } from 'jsdom';
 import request from 'supertest';
 import WikiRoutes from '../WikiRoutes';
 import { buildTestApp } from './__fixtures__/buildTestApp';
@@ -15,11 +19,15 @@ import type { FilePlace, PlaceEntry } from '../../types/File';
 const PUBLIC: FilePlace = { kind: 'public' };
 const MOLLY_PHR: FilePlace = { kind: 'vault', owner: 'molly', vault: 'phr' };
 const EXECUTIVE: FilePlace = { kind: 'shared-folder', folder: 'executive' };
+const MOLLY_JOURNAL: FilePlace = { kind: 'vault', owner: 'molly', vault: 'journal' };
+
+const VIEWS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../views');
 
 interface Rendered { view: string; data: Record<string, unknown> }
 
 describe('GET /files lists the places a user can open and what is in one (#2150)', () => {
   let offered: FilePlace[];
+  let locked: Array<{ key: string; label: string; place: FilePlace }>;
   let asked: Array<{ place: FilePlace; filter: unknown }>;
   let rendered: Rendered | null;
   let user: { username: string; isAuthenticated: boolean } | null;
@@ -50,11 +58,13 @@ describe('GET /files lists the places a user can open and what is in one (#2150)
 
   beforeEach(() => {
     offered = [PUBLIC, MOLLY_PHR, EXECUTIVE];
+    locked = [];
     asked = [];
     rendered = null;
     user = { username: 'molly', isAuthenticated: true };
     filesManager = {
       placesReadableBy: vi.fn(async () => offered),
+      lockedPlacesFor: vi.fn(async () => locked),
       contents: vi.fn(async (_ctx: unknown, place: FilePlace, filter: unknown) => {
         asked.push({ place, filter });
         return [entry('labs.pdf', place), entry('Notes', place, 'page')];
@@ -111,5 +121,58 @@ describe('GET /files lists the places a user can open and what is in one (#2150)
     filesManager = null;
     const res = await request(appFor()).get('/files');
     expect(res.status).toBe(503);
+  });
+
+  // #2150 slice 3: a sealed vault whose key this session lacks is shown locked, with the way to unlock it.
+  describe('a locked sealed vault', () => {
+    beforeEach(() => {
+      locked = [{ key: 'vault:journal', label: 'Your journal vault', place: MOLLY_JOURNAL }];
+    });
+
+    test('is in the place picker marked locked, after the places that are open', async () => {
+      await request(appFor()).get('/files');
+      const places = rendered?.data.places as Array<{ key: string; label: string; locked?: boolean }>;
+      expect(places.map((p) => p.key)).toEqual(['public', 'vault:phr', 'folder:executive', 'vault:journal']);
+      expect(places.filter((p) => p.locked).map((p) => p.key)).toEqual(['vault:journal']);
+    });
+
+    test('choosing it shows the unlock prompt and its link, and never a list: contents is not asked', async () => {
+      const res = await request(appFor()).get('/files').query({ place: 'vault:journal' });
+      expect(res.status).toBe(200);
+      expect(asked).toEqual([]);
+      expect(rendered?.data.entries).toEqual([]);
+      expect(rendered?.data.place).toMatchObject({
+        key: 'vault:journal',
+        locked: true,
+        unlockUrl: '/private-store/unlock?next=' + encodeURIComponent('/files?place=vault:journal')
+      });
+    });
+
+    test('the page the user reads has the unlock link and no file or page name', async () => {
+      await request(appFor()).get('/files').query({ place: 'vault:journal' });
+      const html = await ejs.renderFile(path.join(VIEWS, 'files.ejs'), {
+        ...(rendered?.data as object), pageName: '', csrfToken: 'csrf',
+        jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => `/view/${n}`, lockedUnless: () => ''
+      }, { views: [VIEWS] });
+      const doc = new JSDOM(html).window.document;
+      const link = doc.querySelector('[data-testid="files-unlock"]');
+      expect(link?.getAttribute('href')).toBe('/private-store/unlock?next=' + encodeURIComponent('/files?place=vault:journal'));
+      expect(doc.querySelector('[data-testid="files-list"]')).toBeNull();
+      expect(doc.body.textContent).not.toMatch(/labs\.pdf|Notes/);
+    });
+
+    test('a place key nobody offered is still the 404, hand-made or not', async () => {
+      const res = await request(appFor()).get('/files').query({ place: 'vault:nothere' });
+      expect(res.status).toBe(404);
+      expect(asked).toEqual([]);
+    });
+
+    test('a user with no locked vault sees no mention of one', async () => {
+      locked = [];
+      const res = await request(appFor()).get('/files').query({ place: 'vault:journal' });
+      expect(res.status).toBe(404);
+      const places = rendered?.data.places as Array<{ key: string }> | undefined;
+      expect(places).toBeUndefined();
+    });
   });
 });
