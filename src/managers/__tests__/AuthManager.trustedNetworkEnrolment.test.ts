@@ -43,6 +43,8 @@ describe('passkey enrolment on a trusted network (#2780)', () => {
         getBaseURL: () => 'https://wiki.example.com'
       },
       PolicyDecisionPoint: pdp,
+      // admin and user-admin need AAL2 as shipped; the rest AAL1.
+      RoleManager: { roleRequiredAal: () => ({ admin: 2, 'user-admin': 2, editor: 1, 'vault-owner': 1 }), operatorRequiredAal: () => ({}) },
       UserManager: { getUser: () => Promise.resolve({ username: 'jim', password: 'scrypt$x' }), recordSignIn: () => Promise.resolve() },
       AuditManager: { logAuditEvent: (e: Record<string, unknown>) => { audit.push(e); return Promise.resolve('a'); } }
     };
@@ -109,7 +111,7 @@ describe('passkey enrolment on a trusted network (#2780)', () => {
   test('using the grant is audited as reauth-network, with the address and the network', async () => {
     const { am, audit } = await started();
     const grant = am.trustedNetworkEnrolment(request(), admin());
-    await am.recordTrustedNetworkEnrolment({ ip: '192.168.11.2', session: { username: 'jim' } } as never, grant as never, 'options');
+    await am.recordTrustedNetworkEnrolment({ ip: '192.168.11.2', session: { username: 'jim' } }, grant as never, 'options');
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ eventType: 'reauth-network', user: 'jim', ipAddress: '192.168.11.2', resource: 'account-security', result: 'success' });
     expect(JSON.stringify(audit[0])).toContain('192.168.11.0/24');
