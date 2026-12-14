@@ -1,7 +1,7 @@
 <%- include('header', { pageName: '' }) %>
 
 <%# #2072 — the one screen for requests waiting for review. Lists only what the viewer may
-    decide (ReviewManager.listOpen, asked with their context). Locals: requests (ReviewRequest[]),
+    decide (RequestManager.listOpen, asked with their context). Locals: requests (ReviewRequest[]),
     unavailable (bool), success, error, csrfToken. Each request is views/_review-request.ejs,
     shared with the Executive Hub. No script of its own. %>
 

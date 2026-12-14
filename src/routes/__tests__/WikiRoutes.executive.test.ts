@@ -1,6 +1,6 @@
 /**
  * #2093 — the Executive Hub. GET /executive asks `executive-read`, never a
- * role name; its pending list is ReviewManager.listOpen and its cards are
+ * role name; its pending list is RequestManager.listOpen and its cards are
  * AddonsManager.executiveCardsFor, both asked with the viewer's context.
  * Deciding goes through POST /reviews/:id/decide, which sends the viewer back
  * to the hub only when the form asks for it by the fixed word, never a URL.

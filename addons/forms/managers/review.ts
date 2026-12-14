@@ -4,7 +4,7 @@
  * the handler reads back to find the submission.
  */
 import type { ActorContext } from '../../../dist/src/context/ActorContext.js';
-import type { ReviewHandler } from '../../../dist/src/types/Review.js';
+import type { ReviewHandler } from '../../../dist/src/types/Request.js';
 import type { FormSubmission } from './FormsDataManager.js';
 import type FormsDataManager from './FormsDataManager.js';
 

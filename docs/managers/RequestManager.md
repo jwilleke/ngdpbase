@@ -1,14 +1,16 @@
 ---
-name: ReviewManager
+name: RequestManager
 description: One core way to review requests — an add-on files one naming the permission whose holders decide; they are notified, approve or reject on /reviews, and the add-on's handler carries an approval out (#2072)
-dateModified: '2026-10-25'
+dateModified: '2026-12-14'
 category: managers
-code: src/managers/ReviewManager.ts
+code: src/managers/RequestManager.ts
 ---
 
-# ReviewManager
+# RequestManager
 
-ReviewManager owns one fact: __the requests for review__ ([#2072](https://github.com/jwilleke/ngdpbase/issues/2072)). Generic work comes to core first, so no add-on builds its own queue: the forms add-on's "needs review", association's occupancy submissions and accommodation's owner changes all file here.
+RequestManager owns one fact: __the requests for review__ ([#2072](https://github.com/jwilleke/ngdpbase/issues/2072)). Generic work comes to core first, so no add-on builds its own queue: the forms add-on's "needs review", association's occupancy submissions and accommodation's owner changes all file here.
+
+__Renamed from ReviewManager__ ([#2798](https://github.com/jwilleke/ngdpbase/issues/2798), slice 1 of [#2227](https://github.com/jwilleke/ngdpbase/issues/2227)). For one release `getManager('ReviewManager')` returns this manager and logs a deprecation warning once; nothing else was renamed (the `review_requests` table, `/reviews`, the `association-review` permission, `host.registerReviewHandler` and the audit event names), so there is no data migration.
 
 It asks for everything else:
 
@@ -52,9 +54,9 @@ Requests live in core's application database, table `review_requests` (migration
 
 What leaves the database is names only. The notice to deciders is generic: "A `<kind>` request is waiting for your review on the Reviews page (/reviews)", with no subject, summary or name, because notifications are stored in the clear. The audit records and log lines carry the request's id, kind and handler, never its words or a handler's failure text. After a decision, `/reviews` is redirected to with only an outcome code and the id (`?done=approved&id=<uuid>`); the page builds the message from the store, under the viewer's own decide check, so no request text is in a URL, a log or the browser history.
 
-__This covers ReviewManager's store only.__ What the filing add-on keeps for itself is its own, and the forms add-on keeps each "needs review" submission as plain JSON in its data folder until the request is decided ([storage guide, Known gaps](../guides/storage-developer-guide.md#known-gaps)).
+__This covers RequestManager's store only.__ What the filing add-on keeps for itself is its own, and the forms add-on keeps each "needs review" submission as plain JSON in its data folder until the request is decided ([storage guide, Known gaps](../guides/storage-developer-guide.md#known-gaps)).
 
-It is backed up and restored with the application database by DatabaseManager; ReviewManager writes no backup code and declares no folder.
+It is backed up and restored with the application database by DatabaseManager; RequestManager writes no backup code and declares no folder.
 
 ## Configuration
 

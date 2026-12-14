@@ -35,7 +35,7 @@
  *   or `boot`) gets its context stamped with the slug, as `systemContext` is;
  *   a run a person starts keeps that person's context. What the host stamps
  *   is frozen, so the stamp cannot be deleted;
- * - `reviews` is ReviewManager's door (#2072), with `fileRequest` held to this
+ * - `reviews` is RequestManager's door (#2072), with `fileRequest` held to this
  *   add-on's own `<slug>.` kinds and handlers, and `registerReviewHandler`
  *   registers only `<slug>.<name>` handlers, so one add-on can never file for,
  *   or carry out, another's requests;
@@ -62,7 +62,7 @@ import { addonAuditEventName } from './auditEventNames.js';
 import { auditDeclarationsFrom } from './auditRegistry.js';
 import logger from './logger.js';
 import type { IceExportSource, IceReceiver, IceShim } from '../ice/types.js';
-import type { AddonReviews, ReviewHandler } from '../types/Review.js';
+import type { AddonReviews, ReviewHandler } from '../types/Request.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import type { JobDefinition, JobRunContext } from '../managers/BackgroundJobManager.js';
 import { declareAddonSignedOutWrite, RESERVED_ADDON_SLUGS, type SignedOutWriteRoute } from '../security/signedOutWrites.js';
@@ -219,7 +219,7 @@ type JobRegistry = Pick<BackgroundJobManager, 'registerJob' | 'registerMaintenan
 /** What the host may register for an add-on: the shim, receiver and export source names its manifest declares (#1979, #2174). */
 export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'exportSources'>;
 
-/** ReviewManager, as the host reaches it (#2072). */
+/** RequestManager, as the host reaches it (#2072). */
 interface ReviewDoor extends AddonReviews {
   registerHandler(owner: string, handlerId: string, handler: ReviewHandler): void;
 }
@@ -301,7 +301,7 @@ export function buildAddonHost(
 
   const reviewDoor = (): ReviewDoor => {
     const door = engine?.getManager('ReviewManager') as ReviewDoor | null | undefined;
-    if (!door) throw new Error('reviews are not available: this host was built without a site\'s ReviewManager');
+    if (!door) throw new Error('reviews are not available: this host was built without a site\'s RequestManager');
     return door;
   };
   const ownPrefix = (what: string, value: unknown): void => {

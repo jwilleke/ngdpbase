@@ -97,7 +97,7 @@ const DATABASE_MIGRATIONS: Migration[] = [
   },
   {
     // #2072: requests for review. `details` is the request's JSON, which can
-    // be personal: ReviewManager writes rows only while this database is
+    // be personal: RequestManager writes rows only while this database is
     // encrypted. A failed handler leaves the row `open`, with `failure` and
     // `failed_at` saying why and when.
     id: '20261025120000',

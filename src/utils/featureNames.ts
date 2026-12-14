@@ -27,7 +27,7 @@ const FEATURE_NAMES: Record<string, string> = {
   PageManager: 'Pages',
   PolicyEvaluator: 'Access policies',
   PolicyInformationPoint: 'Access checks',
-  ReviewManager: 'Page reviews',
+  RequestManager: 'Page reviews',
   RoleManager: 'Roles',
   ShareManager: 'Shared links',
   SharedFolderManager: 'Shared folders',

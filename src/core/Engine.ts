@@ -11,7 +11,9 @@ import logger from '../utils/logger.js';
  */
 export const MANAGER_ALIASES: ReadonlyMap<string, string> = new Map([
   // #2038: PersonManager was renamed IdentityManager (identity model, step 3).
-  ['PersonManager', 'IdentityManager']
+  ['PersonManager', 'IdentityManager'],
+  // #2798: ReviewManager was renamed RequestManager (request queue epic, slice 1).
+  ['ReviewManager', 'RequestManager']
 ]);
 
 /** The first stack frame outside this file: who asked for a manager by its old name. */

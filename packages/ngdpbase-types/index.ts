@@ -35,10 +35,10 @@ export type { KeyedSerial } from '../../src/utils/keyedSerial.js';
 // Requests for review (#2072): what `host.reviews` takes and returns, and the handler `host.registerReviewHandler` registers.
 export type {
   AddonReviews, ReviewDecision, ReviewHandler, ReviewHandlerResult, ReviewRequest, ReviewRequestInput, ReviewStatus
-} from '../../src/types/Review.js';
+} from '../../src/types/Request.js';
 export type {
-  default as ReviewManager, ReviewRefusedError, ReviewsUnavailableError, ReviewNotOpenError, ReviewInputError, ReviewHandlerFailedError
-} from '../../src/managers/ReviewManager.js';
+  default as RequestManager, default as ReviewManager, ReviewRefusedError, ReviewsUnavailableError, ReviewNotOpenError, ReviewInputError, ReviewHandlerFailedError
+} from '../../src/managers/RequestManager.js';
 
 // Audit: the event shape `host.recordAuditEvent` takes.
 export type { AuditEvent } from '../../src/utils/auditEvents.js';

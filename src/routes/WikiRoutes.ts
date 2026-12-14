@@ -215,11 +215,11 @@ import type CatalogManager from '../managers/CatalogManager.js';
 import type RoleManager from '../managers/RoleManager.js';
 import type IdentityManager from '../managers/IdentityManager.js';
 import { ContactRefusedError } from '../utils/contactAccess.js';
-import { ReviewHandlerFailedError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/ReviewManager.js';
-import type ReviewManager from '../managers/ReviewManager.js';
-import type { ReviewRequest } from '../types/Review.js';
+import { ReviewHandlerFailedError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
+import type RequestManager from '../managers/RequestManager.js';
+import type { ReviewRequest } from '../types/Request.js';
 
-/** A request id as ReviewManager makes them (a UUID); anything else is never put in a URL (#2072). */
+/** A request id as RequestManager makes them (a UUID); anything else is never put in a URL (#2072). */
 const REVIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import { ContactDetailsInvalidError, ContactLinkRefused } from '../managers/IdentityManager.js';
 import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDetailsCardFromForm, contactDetailsFromForm, type ContactDetailsCard } from './profileContactDetails.js';
@@ -18853,7 +18853,7 @@ ${panes}
   /**
    * GET /reviews — the open requests the viewer may decide (#2072), each with
    * Approve and Reject and a note. Any signed-in user may open it; what it
-   * lists is ReviewManager's answer, asked with the viewer's context, so it
+   * lists is RequestManager's answer, asked with the viewer's context, so it
    * shows only the requests whose permission the viewer holds.
    *
    * After a decision the URL carries only an outcome code and the request's
@@ -18865,7 +18865,7 @@ ${panes}
   async reviewsPage(req: Request, res: Response): Promise<void> {
     const wikiContext = this.createWikiContext(req);
     if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
-    const reviews = this.engine.getManager<ReviewManager>('ReviewManager');
+    const reviews = this.engine.getManager<RequestManager>('ReviewManager');
     const unavailable = !reviews || reviews.getUnavailableReason() !== null;
     const requests = unavailable ? [] : await reviews.listOpen(wikiContext.userContext);
     const outcome = unavailable ? { success: '', error: '' } : await this.reviewOutcome(reviews, wikiContext.userContext, req.query.done, req.query.id);
@@ -18885,7 +18885,7 @@ ${panes}
   /**
    * GET /executive — the Executive Hub (#2093): the requests waiting for the
    * board and the add-ons' executive cards, for holders of `executive-read`.
-   * The pending list is ReviewManager's `listOpen`, asked with the viewer's
+   * The pending list is RequestManager's `listOpen`, asked with the viewer's
    * context, so it is exactly what `/reviews` shows them; deciding posts to
    * `/reviews/:id/decide`, which sends the viewer back here. The cards are
    * AddonsManager's `executiveCardsFor`, each shown only to a viewer its
@@ -18894,7 +18894,7 @@ ${panes}
   async executivePage(req: Request, res: Response): Promise<void> {
     const wikiContext = this.createWikiContext(req);
     if (!(await this.permitted(wikiContext, 'executive-read', req, res, 'page'))) return;
-    const reviews = this.engine.getManager<ReviewManager>('ReviewManager');
+    const reviews = this.engine.getManager<RequestManager>('ReviewManager');
     const unavailable = !reviews || reviews.getUnavailableReason() !== null;
     const requests = unavailable ? [] : await reviews.listOpen(wikiContext.userContext);
     const outcome = unavailable ? { success: '', error: '' } : await this.reviewOutcome(reviews, wikiContext.userContext, req.query.done, req.query.id);
@@ -18915,7 +18915,7 @@ ${panes}
   }
 
   /** The message for a decision's outcome code (#2072): fixed words, plus the request read from the store under the viewer's check. */
-  private async reviewOutcome(reviews: ReviewManager, viewer: ActorContext, code: unknown, id: unknown): Promise<{ success: string; error: string }> {
+  private async reviewOutcome(reviews: RequestManager, viewer: ActorContext, code: unknown, id: unknown): Promise<{ success: string; error: string }> {
     const none = { success: '', error: '' };
     const fixed: Record<string, { success: string; error: string }> = {
       'choose': { success: '', error: 'Choose Approve or Reject.' },
@@ -18941,7 +18941,7 @@ ${panes}
 
   /**
    * POST /reviews/:id/decide — approve or reject one request, with an
-   * optional note (#2072). ReviewManager decides who may (the request's own
+   * optional note (#2072). RequestManager decides who may (the request's own
    * permission, asked of the PDP) and, on approval, runs the add-on's
    * handler; a handler that fails leaves the request open. The redirect back
    * names only an outcome code and the id, never the request's words.
@@ -18958,7 +18958,7 @@ ${panes}
       res.redirect(`${returnTo}?done=${code}${withId && REVIEW_ID.test(id) ? `&id=${id}` : ''}`);
     const decision = body.decision === 'approve' ? 'approve' : body.decision === 'reject' ? 'reject' : null;
     if (!decision) { back('choose'); return; }
-    const reviews = this.engine.getManager<ReviewManager>('ReviewManager');
+    const reviews = this.engine.getManager<RequestManager>('ReviewManager');
     if (!reviews) { back('unavailable'); return; }
     try {
       const decided = await reviews.decide(wikiContext.userContext, id, decision, typeof body.note === 'string' ? body.note : undefined);

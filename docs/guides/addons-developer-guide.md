@@ -853,7 +853,7 @@ if (invited.outcome !== 'sent') {
 
 ### Ask for a review
 
-Something that must wait for someone to say yes (a new owner from a public form, an owner adding or removing another owner) is filed with core's reviews, never kept in a queue of your own ([#2072](https://github.com/jwilleke/ngdpbase/issues/2072); [ReviewManager](../managers/ReviewManager.md)). Core tells the deciders, lists the request on `/reviews`, records each decision, and on approval calls your handler.
+Something that must wait for someone to say yes (a new owner from a public form, an owner adding or removing another owner) is filed with core's reviews, never kept in a queue of your own ([#2072](https://github.com/jwilleke/ngdpbase/issues/2072); [RequestManager](../managers/RequestManager.md)). Core tells the deciders, lists the request on `/reviews`, records each decision, and on approval calls your handler.
 
 ```typescript
 import type { AddonHost, ReviewRequest, ActorContext } from '@jwilleke/ngdpbase-types';

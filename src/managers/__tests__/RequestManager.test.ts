@@ -1,5 +1,5 @@
 /**
- * ReviewManager (#2072): requests filed by add-ons, decided by the holders of
+ * RequestManager (#2072): requests filed by add-ons, decided by the holders of
  * a permission, carried out by the add-on's handler.
  *
  * The store is a real SQLCipher database (SqliteDatabaseProvider with the core
@@ -24,9 +24,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import ReviewManager, {
+import RequestManager, {
   ReviewHandlerFailedError, ReviewInputError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError
-} from '../ReviewManager';
+} from '../RequestManager';
 import SqliteDatabaseProvider from '../../providers/SqliteDatabaseProvider';
 import DATABASE_MIGRATIONS from '../../providers/databaseMigrations';
 import { buildAddonHost } from '../../utils/addonHost';
@@ -43,7 +43,7 @@ const DEFINITIONS = {
   'job-failed': { description: 'A job failed', grantable: false }
 };
 
-describe('ReviewManager (#2072)', () => {
+describe('RequestManager (#2072)', () => {
   let dir: string;
   // The provider's shape as this test uses it (the class's own type is not seen by lint from tests).
   let provider: { handle: { prepare(sql: string): { run(...a: unknown[]): unknown; get(...a: unknown[]): unknown; all(...a: unknown[]): unknown[] } }; storage(): { encrypted: boolean }; close(): Promise<void> | void } | null;
@@ -52,7 +52,7 @@ describe('ReviewManager (#2072)', () => {
   let notices: Array<{ title: string; message: string; targetUsers: string[] }>;
   let audited: Array<Record<string, unknown>>;
   let settings: Record<string, unknown>;
-  let rm: ReviewManager;
+  let rm: RequestManager;
 
   const managers = (): Record<string, unknown> => ({
     ConfigurationManager: { getProperty: (k: string, d: unknown) => (k in settings ? settings[k] : d) },
@@ -74,9 +74,9 @@ describe('ReviewManager (#2072)', () => {
     }
   });
 
-  const build = async (): Promise<ReviewManager> => {
+  const build = async (): Promise<RequestManager> => {
     const all = managers();
-    const manager = new ReviewManager({ getManager: (n: string) => all[n] ?? null });
+    const manager = new RequestManager({ getManager: (n: string) => all[n] ?? null });
     await manager.initialize();
     return manager;
   };
@@ -210,7 +210,7 @@ describe('ReviewManager (#2072)', () => {
       } finally {
         spy.mockRestore();
       }
-      const line = lines.find((l) => l.includes('[ReviewManager]'));
+      const line = lines.find((l) => l.includes('[RequestManager]'));
       expect(line).toContain('accommodation.new-owner');
       expect(line).not.toContain('Pat Lee');
     });

@@ -1,7 +1,7 @@
 <%- include('header', { pageName: '' }) %>
 
 <%# #2093 — the Executive Hub, for holders of executive-read. Locals: requests (ReviewRequest[],
-    ReviewManager.listOpen asked with the viewer's context: what /reviews shows them), unavailable
+    RequestManager.listOpen asked with the viewer's context: what /reviews shows them), unavailable
     (bool), cards (ExecutiveCardView[], AddonsManager.executiveCardsFor: only the cards the viewer's
     permissions admit), success, error, csrfToken. Each request is views/_review-request.ejs and
     decides through /reviews/:id/decide, which sends the viewer back here. No script of its own. %>

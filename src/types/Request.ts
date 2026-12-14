@@ -1,6 +1,6 @@
 /**
  * Requests for review (#2072): what an add-on files, what a reviewer sees,
- * and the handler that carries out an approved request. ReviewManager is the
+ * and the handler that carries out an approved request. RequestManager is the
  * door; these are its shapes, declared once.
  */
 import type { ActorContext } from '../context/ActorContext.js';
