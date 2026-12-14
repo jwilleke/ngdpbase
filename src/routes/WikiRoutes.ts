@@ -6054,9 +6054,12 @@ ${panes}
     const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
     const subject = wikiContext.userContext;
     const offered = (await files.placesReadableBy(subject)).map((place) => ({ key: FileManager.placeKey(place), label: files.placeLabel(place), place }));
+    // #2150 slice 3: the user's own sealed vaults that are locked: named, never read.
+    const locked = (await files.lockedPlacesFor(subject)).filter((l) => !offered.some((p) => p.key === l.key));
     const asked = text(req.query.place);
+    const lockedChoice = asked ? locked.find((p) => p.key === asked) : (offered.length === 0 ? locked[0] : undefined);
     const chosen = asked ? offered.find((p) => p.key === asked) : offered[0];
-    if (!chosen && (asked || offered.length > 0)) return this.renderError(req, res, 404, 'Not Found', 'The place does not exist.');
+    if (!chosen && !lockedChoice && (asked || offered.length > 0)) return this.renderError(req, res, 404, 'Not Found', 'The place does not exist.');
     const filter = { type: text(req.query.type), name: text(req.query.name) };
     const entries = chosen ? await files.contents(subject, chosen.place, filter) : [];
     const commonData = await this.getCommonTemplateData(req);
@@ -6064,8 +6067,10 @@ ${panes}
     return res.render('files', {
       ...commonData,
       title: 'Files',
-      places: offered.map(({ key, label }) => ({ key, label })),
-      place: chosen ? { key: chosen.key, label: chosen.label } : null,
+      places: [...offered.map(({ key, label }) => ({ key, label })), ...locked.map(({ key, label }) => ({ key, label, locked: true }))],
+      place: lockedChoice
+        ? { key: lockedChoice.key, label: lockedChoice.label, locked: true, unlockUrl: `/private-store/unlock?next=${encodeURIComponent(`/files?place=${lockedChoice.key}`)}` }
+        : chosen ? { key: chosen.key, label: chosen.label } : null,
       entries: entries.map((e) => ({ type: e.type, title: e.title, url: e.url, encodingFormat: e.encodingFormat })),
       filter: { type: filter.type ?? '', name: filter.name ?? '' }
     });

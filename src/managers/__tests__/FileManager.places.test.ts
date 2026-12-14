@@ -207,9 +207,25 @@ describe('FileManager: the places a user can open, and what is in one (#2150)', 
     expect(await files.contents(MOLLY, { kind: 'vault', owner: 'shared-folders', vault: 'executive' } as FilePlace)).toEqual([]);
   });
 
-  test('a locked sealed vault is not listed and not read', async () => {
+  // #2150 slice 3: the locked vault is named to its owner, never read, and named to no one else.
+  test('a locked sealed vault is not listed and not read, and is named locked to its owner only', async () => {
+    const JOURNAL: FilePlace = { kind: 'vault', owner: 'molly', vault: 'journal' };
     expect((await files.placesReadableBy(MOLLY)).some((p) => p.kind === 'vault' && p.vault === 'journal')).toBe(false);
-    expect(await files.contents(MOLLY, { kind: 'vault', owner: 'molly', vault: 'journal' })).toEqual([]);
+    expect(await files.contents(MOLLY, JOURNAL)).toEqual([]);
+
+    // Its owner is told it is there and locked: its key and the words for it, nothing about what is inside.
+    const locked = await files.lockedPlacesFor(MOLLY);
+    expect(locked).toEqual([{ key: 'vault:journal', label: files.placeLabel(JOURNAL), place: JOURNAL }]);
+    expect(JSON.stringify(locked)).not.toMatch(/Dear diary|\.pdf|\.png/);
+
+    // No one else is told, an admin and a share visitor included.
+    for (const who of [BOB, ADMIN, NOBODY, VISITOR]) expect(await files.lockedPlacesFor(who)).toEqual([]);
+  });
+
+  test('only a sealed vault is ever locked: plain vaults and shared folders are not', async () => {
+    const locked = await files.lockedPlacesFor(MOLLY);
+    expect(locked.map((l) => l.key)).toEqual(['vault:journal']);
+    expect(await files.lockedPlacesFor(BOB)).toEqual([]);
   });
 
   test('an anonymous visitor and a share visitor get no vault and no folder', async () => {
