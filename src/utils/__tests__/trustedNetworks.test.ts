@@ -71,5 +71,24 @@ describe('the trusted-network list (#2780)', () => {
       expect(trustedNetworkOf(request('192.168.11.2', { 'x-forwarded-for': '192.168.11.2' }, 1), nets)).toMatchObject({ trusted: true });
       expect(trustedNetworkOf(request('203.0.113.9', { 'x-forwarded-for': '203.0.113.9' }, 1), nets)).toMatchObject({ trusted: false });
     });
+
+    test('trust proxy `true` and a forwarded header: the leftmost, client-written address is what Express reports, so the list is not trusted', () => {
+      // Express reads the leftmost X-Forwarded-For entry when `trust proxy` is `true`; a caller can write it (and in octal: 0300.0250.013.02).
+      for (const header of ['x-forwarded-for', 'forwarded', 'x-real-ip']) {
+        const out = trustedNetworkOf(request('192.168.11.2', { [header]: '192.168.11.2' }, true), nets);
+        expect(out).toMatchObject({ trusted: false });
+        expect((out as { reason: string }).reason).toMatch(/hop count|subnet/);
+      }
+    });
+
+    test('trust proxy `true` and no forwarded header: the socket address is the client, so it is trusted', () => {
+      expect(trustedNetworkOf(request('192.168.11.2', {}, true), nets)).toMatchObject({ trusted: true });
+    });
+
+    test('trust proxy as a hop count, a subnet name or a subnet list: req.ip is believed', () => {
+      for (const trustProxy of [1, 'loopback', '10.0.0.0/8', ['loopback', '10.0.0.0/8']]) {
+        expect(trustedNetworkOf(request('192.168.11.2', { 'x-forwarded-for': '192.168.11.2' }, trustProxy), nets)).toMatchObject({ trusted: true });
+      }
+    });
   });
 });
