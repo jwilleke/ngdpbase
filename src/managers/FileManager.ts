@@ -185,6 +185,26 @@ class FileManager extends BaseManager {
   }
 
   /**
+   * The sealed vaults of `ctx`'s own that are locked in this session (#2150,
+   * slice 3): the container rule lets them reach the vault and its key is not
+   * held. Only the place, its key and the words for it, never a page or file
+   * name, and nothing for anyone else's vault: an admin, an anonymous or share
+   * visitor gets an empty list. Not readable: {@link placesReadableBy} and
+   * {@link contents} still leave the vault out, so this is the one place it is
+   * named, to its owner, so the page can offer to unlock it.
+   */
+  async lockedPlacesFor(ctx: ActorContext): Promise<UploadPlace[]> {
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    if (!ctx || !attachments) return [];
+    const out: UploadPlace[] = [];
+    for (const vault of await attachments.lockedVaultIds(ctx)) {
+      const place: FilePlace = { kind: 'vault', owner: ctx.username, vault };
+      out.push({ key: FileManager.placeKey(place), label: this.placeLabel(place), place });
+    }
+    return out;
+  }
+
+  /**
    * What is in `place`, as `ctx` may see it (#2150): its pages and its files
    * in one list, by title. Empty for a place {@link placesReadableBy} does not
    * offer `ctx`, whatever the caller asked for. `type` is `page`, `file` or

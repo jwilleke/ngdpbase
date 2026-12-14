@@ -3,7 +3,9 @@
 <%# #2150 — Files. `places` ({ key, label }): every place FileManager.placesReadableBy offers this user,
     add-on vaults included. `place` ({ key, label }) is the one shown, `entries` ({ type, title, url,
     encodingFormat }) its pages and files from FileManager.contents, `filter` the type and name asked for.
-    Nothing here decides who may see what: a place or an entry that is not in these lists was never offered.
+    A place with `locked` is the user's own sealed vault whose key this session lacks (slice 3): named, with
+    `place.unlockUrl` to the unlock page, and never a list. Nothing here decides who may see what: a place or an
+    entry that is not in these lists was never offered.
     Upload file is the header's dialog. %>
 
 <div class="container py-4" data-testid="files-page">
@@ -18,7 +20,7 @@
         <div class="col-auto">
             <select name="place" class="form-select form-select-sm" aria-label="Place" data-testid="files-place">
                 <% places.forEach(function (p) { %>
-                <option value="<%= p.key %>"<%= p.key === place.key ? ' selected' : '' %>><%= p.label %></option>
+                <option value="<%= p.key %>"<%= p.key === place.key ? ' selected' : '' %>><%= p.label %><%= p.locked ? ' (locked)' : '' %></option>
                 <% }) %>
             </select>
         </div>
@@ -32,7 +34,12 @@
         <div class="col-auto"><input type="text" name="name" value="<%= filter.name %>" class="form-control form-control-sm" placeholder="Name" aria-label="Name"></div>
         <div class="col-auto"><button type="submit" class="btn btn-outline-secondary btn-sm">Show</button></div>
     </form>
-    <% if (entries.length === 0) { %>
+    <% if (place.locked) { %>
+        <div class="alert alert-warning" role="alert" data-testid="files-locked">
+            <i class="fas fa-lock me-1"></i> <%= place.label %> is locked. Unlock it with your password to see what is in it.
+            <a href="<%= place.unlockUrl %>" class="alert-link ms-2" data-testid="files-unlock">Unlock</a>
+        </div>
+    <% } else if (entries.length === 0) { %>
         <p data-testid="files-empty">Nothing in <%= place.label %> matches.</p>
     <% } else { %>
         <ul class="list-group" data-testid="files-list">

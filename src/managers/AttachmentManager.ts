@@ -38,7 +38,7 @@ import type BasicAttachmentProvider from '../providers/BasicAttachmentProvider.j
 // #1926: the provider's uploader shape, not a copy of it — a copy keyed `name` is how uploads lost their username.
 import type { User } from '../providers/BaseAttachmentProvider.js';
 import { formatPrivatePageName, isRestorableFileId, isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStoreAttachmentsDir, privateStoreLayoutFromConfig, privateStoreRoot, SHARED_FOLDER_OWNER, type PrivateStoreLayout } from '../utils/privateStorePath.js';
-import { readVaultSealState } from '../utils/privateStoreMeta.js';
+import { readVaultSealState, SealedVaultRefusedError } from '../utils/privateStoreMeta.js';
 import { parsePageFrontmatter } from '../utils/pageFrontmatter.js';
 import { listPrivateOwners } from '../utils/privateStoreTakeout.js';
 import { shareCoversVaultPage, vaultOfShare } from '../types/Share.js';
@@ -1270,22 +1270,51 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * in the clear.
    */
   private async ownPrivateStores(ctx: ActorContext): Promise<StoreFileLocation[]> {
+    return (await this.scanOwnPrivateStores(ctx)).open;
+  }
+
+  /**
+   * {@link ownPrivateStores}, and the ids of the sealed stores it left out
+   * because this context holds no key for them (#2150, slice 3). Same
+   * container rule, same refusal to read a locked store: the second list is a
+   * fact about its owner's own vaults (that they exist and are locked), never
+   * their bytes.
+   */
+  private async scanOwnPrivateStores(ctx: ActorContext): Promise<{ open: StoreFileLocation[]; locked: string[] }> {
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     const pagesDirectory = configManager?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
-    if (!configManager || !pagesDirectory || !ctx?.username) return [];
-    if (!mayActInPrivateContainer(ctx, ctx.username)) return [];
+    const none = { open: [], locked: [] };
+    if (!configManager || !pagesDirectory || !ctx?.username) return none;
+    if (!mayActInPrivateContainer(ctx, ctx.username)) return none;
     const layout = privateStoreLayoutFromConfig((key, fallback) => configManager.getProperty(key, fallback));
-    const out: StoreFileLocation[] = [];
+    const open: StoreFileLocation[] = [];
+    const locked: string[] = [];
     for (const store of await privateStoreIdsOf(pagesDirectory, ctx.username, layout)) {
       try {
         const io = await storeFileIO(ctx, { pagesDirectory, owner: ctx.username, store, layout });
-        out.push({ owner: ctx.username, store, io });
-      } catch {
+        open.push({ owner: ctx.username, store, io });
+      } catch (err) {
         // An encrypted store whose DEK this context does not hold: locked, so
         // it lists nothing. Never a fall back to reading it in the clear.
+        // A sealed-kind store that is not itself sealed (#1834) is refused,
+        // not locked: unlocking would not open it, so it is not reported.
+        if (err instanceof SealedVaultRefusedError) continue;
+        const sealed = await readVaultSealState(pagesDirectory, ctx.username, store, layout).then((r) => r.state === 'sealed', () => false);
+        if (sealed) locked.push(store);
       }
     }
-    return out;
+    return { open, locked };
+  }
+
+  /**
+   * The ids of `ctx`'s own sealed vaults that are locked in this session (#2150,
+   * slice 3): the container rule has let them reach the vault and the key is
+   * not held. Ids only, no page or file name; empty for anyone who may not act
+   * in the container, so no one is told of another's vault.
+   */
+  async lockedVaultIds(ctx: ActorContext): Promise<string[]> {
+    const { locked } = await this.scanOwnPrivateStores(ctx);
+    return locked.filter((store) => this.mayReach(ctx, ctx.username, `store-files:${store}`, 'view')).sort();
   }
 
   /**
