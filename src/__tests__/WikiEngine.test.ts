@@ -64,6 +64,15 @@ describe('WikiEngine', () => {
       const nonExistentManager = engine.getManager('NonExistentManager');
       expect(nonExistentManager).toBeUndefined();
     });
+
+    // #2798: ReviewManager became RequestManager; the old name answers for one release.
+    test('getManager(RequestManager) and getManager(ReviewManager) are one instance', () => {
+      const requests = engine.getManager('RequestManager');
+      expect(requests).toBeTruthy();
+      expect(engine.getManager('ReviewManager')).toBe(requests);
+      expect(engine.getRegisteredManagers()).toContain('RequestManager');
+      expect(engine.getRegisteredManagers()).not.toContain('ReviewManager');
+    });
   });
 
   describe('lifecycle management', () => {
