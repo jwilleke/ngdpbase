@@ -13,9 +13,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.55.2] - 2026-12-14
+
+### Planned
+
+- Future enhancements
+
+### Added
+
+- __#2150 (#2796)__: `/files` names a user's own locked sealed vaults, marked locked, with an unlock link; it never lists or reads what is inside, and no one but the owner is told the vault exists.
+
 ### Changed
 
-- __#2798 (#2227)__: `ReviewManager` is now `RequestManager` (`src/managers/RequestManager.ts`, `src/types/Request.ts`, [RequestManager.md](docs/managers/RequestManager.md)), the first slice of the request queue epic. `getManager('ReviewManager')` still returns the same instance and logs a deprecation warning once; the old name is removed after one release. The `review_requests` table, `/reviews`, the `association-review` permission, `host.registerReviewHandler` and the audit event names are unchanged, so no data migration.
+- __#2798 (#2800)__: `ReviewManager` is now `RequestManager` (`src/managers/RequestManager.ts`, `src/types/Request.ts`, [RequestManager.md](docs/managers/RequestManager.md)), the first slice of the request queue epic. `getManager('ReviewManager')` still returns the same instance and logs a deprecation warning once; the old name is removed after one release. The `review_requests` table, `/reviews`, the `association-review` permission, `host.registerReviewHandler` and the audit event names are unchanged, so no data migration.
+- __#2794, #2789 to #2793__: Dependabot dependency bumps (root minor and patch group, `@types/node`).
+- __#2797__: the agent kit synced to v1.15.0.
 
 ## [5.55.1] - 2026-12-13
 
