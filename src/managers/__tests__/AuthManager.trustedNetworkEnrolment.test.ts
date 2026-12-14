@@ -113,7 +113,7 @@ describe('passkey enrolment on a trusted network (#2780)', () => {
     const grant = am.trustedNetworkEnrolment(request(), admin());
     await am.recordTrustedNetworkEnrolment({ ip: '192.168.11.2', session: { username: 'jim' } }, grant as never, 'options');
     expect(audit).toHaveLength(1);
-    expect(audit[0]).toMatchObject({ eventType: 'reauth-network', user: 'jim', ipAddress: '192.168.11.2', resource: 'account-security', result: 'success' });
+    expect(audit[0]).toMatchObject({ eventType: 'reauth-network', user: 'jim', ipAddress: '192.168.11.2', resource: 'account-security', result: 'success', severity: 'medium' });
     expect(JSON.stringify(audit[0])).toContain('192.168.11.0/24');
   });
 });
