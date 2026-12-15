@@ -389,7 +389,7 @@ describe('the backup folder is checked, and a fault is said in plain words (#249
       const health = maintenance.find((m) => m.id === 'backup.health');
 
       // Still refused: the run says so, and nothing is scheduled.
-      await expect(health.run({})).resolves.toContain('EACCES');
+      await expect(health.run({})).resolves.toContain('refused this site');
       expect(jobs.map((j) => j.id)).not.toContain('backup.auto');
 
       readable = true;
