@@ -66,4 +66,28 @@ describe('PathPreflight.checkConfiguredPath', () => {
     // default is exercised rather than assumed.
     expect(checkConfiguredPath('/usr/local')).toEqual({ ok: true });
   });
+
+  it('names EACCES on a mount root that is there but refused, not "not mounted" (#2808)', () => {
+    const refused: PathPreflightOptions = {
+      platform: 'darwin',
+      isDirectory: () => { throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); }
+    };
+    const result = checkConfiguredPath('/Volumes/ngdp-nas-backups/backup-wikis/jimstest', refused);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('unreadable-mount');
+    expect(result.code).toBe('EACCES');
+    expect(result.message).toContain('EACCES');
+    expect(result.message).toContain('/Volumes/ngdp-nas-backups');
+    expect(result.message).not.toContain('not currently mounted');
+  });
+
+  it('still says "not mounted" when the mount root is absent (ENOENT) (#2808)', () => {
+    const absent: PathPreflightOptions = {
+      platform: 'darwin',
+      isDirectory: () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }
+    };
+    const result = checkConfiguredPath('/Volumes/gone/backups', absent);
+    expect(result.reason).toBe('missing-mount');
+    expect(result.message).toContain('not currently mounted');
+  });
 });

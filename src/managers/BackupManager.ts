@@ -39,6 +39,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { mkdir, readFile as readFileAsync, writeFile as writeFileAsync } from 'node:fs/promises';
 import type NotificationManager from './NotificationManager.js';
 import { BackupFolderError, ensureBackupFolder, isSystemError, runningAccount } from '../utils/backupFolder.js';
+import type { PathPreflightOptions, PathPreflightResult } from '../utils/PathPreflight.js';
 import { secretDirIsOwnerOnly, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 const gzip = promisify(zlib.gzip);
@@ -700,6 +701,10 @@ class BackupManager extends BaseManager {
   private restoreRunning: Promise<RestoreResults | null> | null = null;
   /** The outage this manager set because backups are not working (#1563), so only that one is cleared when they work again. */
   private healthFault: string | null = null;
+  /** #2808: why the backup folder could not be used at start-up (or at the last check since), in plain words; null once it can. */
+  private folderFault: string | null = null;
+  /** Test seam for the folder check (see `PathPreflight`). Production passes none. */
+  private preflightOptions: PathPreflightOptions = {};
   /**
    * The end of the queue of work that reads or changes the backup directory
    * one at a time (#1563): a backup with its pruning, a restore's safety
@@ -804,13 +809,18 @@ class BackupManager extends BaseManager {
     // opaque EACCES.
     const preflight = this.preflightConfiguredPath(
       'ngdpbase.backup.directory',
-      this.backupDirectory
+      this.backupDirectory,
+      this.preflightOptions
     );
     if (!preflight.ok) {
-      logger.warn('   Backups are DISABLED for this session.');
+      // #2808: switched off until the folder can be read, not for the life of the process. The
+      // health job is registered so it keeps reporting, and it starts backups again by itself.
+      logger.warn('   Backups are DISABLED until the folder can be read; backup.health checks again.');
       this.autoBackupEnabled = false;
       this.backupDirectory = '';
       this.provider = null;
+      this.registerHealthCheck();
+      await this.reportFolderFault(preflight);
       logger.info('✅ BackupManager initialized (degraded — backups disabled)');
       return;
     }
@@ -1535,7 +1545,12 @@ class BackupManager extends BaseManager {
   private async refreshBackupHealthNow(): Promise<BackupHealth | null> {
     let health: BackupHealth | null = null;
     try {
-      // A backup directory that could not be used at start is the outage already shown.
+      // #2808: a backup folder that could not be read at start is checked again here; once it can
+      // be, the provider and the schedule come up without a restart.
+      if (!this.provider && this.folderFault !== null) {
+        await this.recoverBackupFolder();
+        if (!this.provider) return null;
+      }
       if (this.provider) {
         health = await this.getBackupHealth();
         if (health.fault) {
@@ -1553,6 +1568,50 @@ class BackupManager extends BaseManager {
     }
     await this.checkBackupKey();
     return health;
+  }
+
+  /** What an admin reads when the backup folder was refused or is not connected (#2808): no Node text, no path. */
+  private folderFaultPlain(check: PathPreflightResult): string {
+    const account = runningAccount();
+    const what = check.reason === 'unreadable-mount'
+      ? `The drive the backup folder is on refused this site's account${account ? ` (${account})` : ''}: ${check.code === 'EACCES' || check.code === 'EPERM' ? 'permission denied' : 'it could not be opened'}`
+      : 'The drive the backup folder is on is not connected';
+    return `${what}. Backups are switched off, and the site checks again every hour and starts them again by itself.`;
+  }
+
+  /** The folder could not be used (#2808): shown on the dashboard, and said once to admins. */
+  private async reportFolderFault(check: PathPreflightResult): Promise<void> {
+    const plain = this.folderFaultPlain(check);
+    this.folderFault = plain;
+    this.markDegraded(plain, 'ngdpbase.backup.directory', BACKUP_PAGE_FIX);
+    if (!this.alreadyNotified(BACKUPS_NOT_WORKING_TITLE, plain)) {
+      await this.notifyAdmins('error', BACKUPS_NOT_WORKING_TITLE, plain);
+    }
+  }
+
+  /**
+   * Check the backup folder again after a start-up fault (#2808). Once it can be used: the provider
+   * is loaded and `backup.auto` registered with its schedule (`scheduleAutoBackup`, `catchUp:
+   * 'latest'`, so a slot missed while switched off runs once). The folder and the on/off setting
+   * are read again, so a folder saved on the Backup page meanwhile is the one used.
+   */
+  private async recoverBackupFolder(): Promise<void> {
+    const config = this.configManager();
+    if (!config) return;
+    const directory = config.getResolvedDataPath('ngdpbase.backup.directory', './data/backups');
+    const check = this.preflightConfiguredPath('ngdpbase.backup.directory', directory, this.preflightOptions);
+    if (!check.ok) {
+      await this.reportFolderFault(check);
+      return;
+    }
+    this.backupDirectory = directory;
+    this.autoBackupEnabled = this.setting('ngdpbase.backup.auto-backup', false);
+    await this.loadProvider();
+    const was = this.folderFault;
+    this.folderFault = null;
+    if (was) this.markReadyIfDegradedBy(was);
+    this.scheduleAutoBackup();
+    logger.info(`✅ The backup folder can be used again: ${directory}. Automatic backups: ${this.autoBackupEnabled ? `enabled at ${this.autoBackupTime} (${this.autoBackupDays})` : 'disabled'}`);
   }
 
   /** One notification per stretch without a recent good backup (#1563), kept across restarts by the health record. */
@@ -1580,7 +1639,7 @@ class BackupManager extends BaseManager {
       everyMs: Number(this.setting('ngdpbase.backup.health-check-interval', 3_600_000)),
       run: async () => {
         const health = await this.refreshBackupHealth();
-        return health?.fault ?? undefined;
+        return health?.fault ?? this.folderFault ?? undefined;
       }
     });
   }

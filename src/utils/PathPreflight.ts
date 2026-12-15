@@ -19,11 +19,15 @@
  */
 
 import * as fs from 'fs';
+import { runningAccount } from './backupFolder.js';
 
 export interface PathPreflightResult {
   ok: boolean;
-  reason?: 'missing-mount';
+  /** `missing-mount`: the mount root is not there. `unreadable-mount` (#2808): it is there, or may be, and the account was refused. */
+  reason?: 'missing-mount' | 'unreadable-mount';
   missingMount?: string;
+  /** The system error code that refused the mount root (#2808), e.g. `EACCES`, when it was refused rather than absent. */
+  code?: string;
   message?: string;
 }
 
@@ -36,17 +40,20 @@ export interface PathPreflightOptions {
    * the duration of a test leaks into anything running in parallel.
    */
   platform?: NodeJS.Platform;
-  /** How to test for a mounted directory. Defaults to `fs.statSync`. */
+  /**
+   * How to test for a mounted directory. Defaults to `fs.statSync`. It may
+   * throw: the error's `code` (#2808) tells a mount root that is absent
+   * (`ENOENT`, `ENOTDIR`) from one the account is refused (`EACCES`, ...).
+   */
   isDirectory?: (path: string) => boolean;
 }
 
 function realIsDirectory(path: string): boolean {
-  try {
-    return fs.statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
+  return fs.statSync(path).isDirectory();
 }
+
+/** The codes that mean the path is not there; any other code means it was refused. */
+const ABSENT_CODES = new Set(['ENOENT', 'ENOTDIR']);
 
 export function checkConfiguredPath(
   p: string | undefined | null,
@@ -61,7 +68,26 @@ export function checkConfiguredPath(
     const segments = p.split('/').filter(Boolean);
     if (segments.length >= 2) {
       const mountRoot = `/${segments[0]}/${segments[1]}`;
-      if (!isDirectory(mountRoot)) {
+      let mounted = false;
+      let code: string | undefined;
+      try {
+        mounted = isDirectory(mountRoot);
+      } catch (err) {
+        code = (err as NodeJS.ErrnoException).code;
+      }
+      if (code && !ABSENT_CODES.has(code)) {
+        const account = runningAccount();
+        return {
+          ok: false,
+          reason: 'unreadable-mount',
+          missingMount: mountRoot,
+          code,
+          message:
+            `Configured path "${p}" is on ${mountRoot}, which this site${account ? ` (account ${account})` : ''} was refused (${code}). ` +
+            'The volume may be mounted: give that account access to it, or update the configuration to point at a path it can use.'
+        };
+      }
+      if (!mounted) {
         return {
           ok: false,
           reason: 'missing-mount',
