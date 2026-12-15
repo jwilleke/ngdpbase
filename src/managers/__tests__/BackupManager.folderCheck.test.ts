@@ -329,4 +329,75 @@ describe('the backup folder is checked, and a fault is said in plain words (#249
       expect(said).not.toContain('/Volumes/jims');
     });
   });
+
+  describe('a backup folder that cannot be read at start-up recovers without a restart (#2808)', () => {
+    type Job = { id: string; schedule?: unknown; catchUp?: string };
+    type Maintenance = { id: string; run: (ctx: unknown) => Promise<string | void> };
+    type Seams = { preflightOptions: unknown; loadProvider: () => Promise<void>; provider: unknown };
+    const MOUNTED_DIR = '/Volumes/ngdp-nas-backups/backup-wikis/test';
+    let readable: boolean;
+    let jobs: Job[];
+    let maintenance: Maintenance[];
+
+    /** A site whose backup folder is on a mount root the account is refused at start, then allowed. */
+    async function startRefused(): Promise<BackupManager> {
+      props['ngdpbase.backup.directory'] = MOUNTED_DIR;
+      props['ngdpbase.backup.auto-backup'] = true;
+      const managers: Record<string, unknown> = {
+        ConfigurationManager: {
+          getProperty: (k: string, d: unknown) => (k in props ? props[k] : d),
+          getResolvedDataPath: (k: string) => props[k] as string,
+          getInstanceDataFolder: () => path.join(dir, 'fast')
+        },
+        NotificationManager: { notifyAdmins: async () => 'id', getAllNotifications: () => [] },
+        BackgroundJobManager: {
+          registerJob: (j: Job) => { jobs.push(j); },
+          registerMaintenance: (m: Maintenance) => { maintenance.push(m); },
+          scheduledJobView: async () => null
+        }
+      };
+      const bm = new BackupManager({ getManager: (n: string) => managers[n] ?? null, getRegisteredManagers: () => [] });
+      const seams = bm as unknown as Seams;
+      seams.preflightOptions = {
+        platform: 'darwin',
+        isDirectory: () => {
+          if (!readable) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+          return true;
+        }
+      };
+      // The mount is not really there on this host; the provider is what would make the folder.
+      seams.loadProvider = async () => { seams.provider = { setBackupDirectory: async () => undefined }; };
+      await bm.initialize();
+      return bm;
+    }
+
+    beforeEach(() => {
+      readable = false;
+      jobs = [];
+      maintenance = [];
+    });
+
+    test('unreadable at start: backup.health is registered and backup.auto is not', async () => {
+      await startRefused();
+
+      expect(maintenance.map((m) => m.id)).toContain('backup.health');
+      expect(jobs.map((j) => j.id)).not.toContain('backup.auto');
+    });
+
+    test('once the folder is readable, the next backup.health run registers backup.auto with a schedule', async () => {
+      await startRefused();
+      const health = maintenance.find((m) => m.id === 'backup.health');
+
+      // Still refused: the run says so, and nothing is scheduled.
+      await expect(health.run({})).resolves.toContain('EACCES');
+      expect(jobs.map((j) => j.id)).not.toContain('backup.auto');
+
+      readable = true;
+      await health.run({});
+
+      const auto = jobs.find((j) => j.id === 'backup.auto');
+      expect(auto?.schedule).toBeDefined();
+      expect(auto?.catchUp).toBe('latest');
+    });
+  });
 });
