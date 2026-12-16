@@ -1208,6 +1208,13 @@ main p, main div, main span, main li {
     color: var(--alert-info-text);
 }
 
+/* %%warning ... %% (#2813). Falls back to Bootstrap's warning colors for a theme that defines no --alert-* tokens. */
+.alert-warning {
+    background-color: var(--alert-warning-bg, var(--bs-warning-bg-subtle));
+    border-color: var(--alert-warning-border, var(--bs-warning-border-subtle));
+    color: var(--alert-warning-text, var(--bs-warning-text-emphasis));
+}
+
 /* GitHub alerts (#1493): `> [!NOTE]` and four more, in GitHub's own look —
    a coloured bar down the left, a coloured title with its icon, the text in
    the normal colour, no fill. Colours are GitHub's (Primer), light and dark. */
