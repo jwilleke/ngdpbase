@@ -1455,13 +1455,14 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * The text layer of a PDF kept in the requester's own store (#2814): what
+   * The text layer of a PDF kept in a store the requester may read (#2814): what
    * `FileManager.put` had ICE read on the way in (#2767) and the store kept on
    * the file's entry, for the add-on that kept the file (an import's
    * `keepOriginal`). This reads it back; it reads no PDF itself. The rules are
    * the file's own: the same lookup as {@link getPrivateStoreAttachment}, the
-   * requester's own stores and the `asset-read` capability, and a sealed
-   * store's text is readable only while its key is unlocked.
+   * stores the requester may read (their vaults, and shared folders they may
+   * enter) and the `asset-read` capability, and a sealed store's text is
+   * readable only while its key is unlocked.
    *
    * Null when the file is not one the requester may read, is not there, or
    * had no text layer read (not a PDF, or one over a limit): the three look
