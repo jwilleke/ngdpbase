@@ -163,6 +163,8 @@ export const AUDIT_EVENT = {
   PROXY_SWITCH: 'proxy-switch',
   /** Step-up: a re-authentication failed (wrong password, another user's passkey, throttled) */
   REAUTH_FAILURE: 'reauth-failure',
+  /** Step-up: a signed-in user on a trusted network added a passkey without a fresh passkey (#2780); names the address and the network */
+  REAUTH_NETWORK: 'reauth-network',
   /** Step-up: an action asked for a fresh sign-in (#1525) — or refused a delegated credential that cannot give one */
   REAUTH_PROMPT: 'reauth-prompt',
   /** Step-up: the user re-authenticated, with the factor used */

@@ -204,7 +204,7 @@ import type AssetService from '../managers/AssetService.js';
 import type AttachmentManager from '../managers/AttachmentManager.js';
 import { AUDIT_WRITE_FAILED } from '../managers/AttachmentManager.js';
 import type AuthManager from '../managers/AuthManager.js';
-import type { AuthenticateResult, AuthAttempt, ReauthMode } from '../managers/AuthManager.js';
+import type { AuthenticateResult, AuthAttempt, ReauthMode, TrustedNetworkEnrolment } from '../managers/AuthManager.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import { JobActionError, type JobLastRun } from '../managers/BackgroundJobManager.js';
 import { automaticReindexLabel, latestReindex, type ReindexLine } from '../utils/reindexLines.js';
@@ -7129,14 +7129,40 @@ ${panes}
     return pending.value;
   }
 
+  /**
+   * The door for adding a passkey (#2780): `account-security`, as ever, except
+   * that any signed-in user on a trusted network (the VPN) with a fresh password and email
+   * link is let add one without a fresh passkey, which a new phone does not
+   * have. Everyone else, and every other account-security door, still steps up.
+   * `via` is the leave to hand to AuthManager, and its use is audited.
+   */
+  private async permittedToAddPasskey(
+    wikiContext: WikiContext,
+    req: Request,
+    res: Response,
+    step: 'options' | 'verify'
+  ): Promise<{ ok: boolean; via?: TrustedNetworkEnrolment }> {
+    if (await wikiContext.hasPermission('account-security')) return { ok: true };
+    if (await wikiContext.holdsPermission('account-security')) {
+      const auth = this.engine.getManager<AuthManager>('AuthManager');
+      const via = auth?.trustedNetworkEnrolment?.(req, wikiContext.userContext) ?? null;
+      if (auth && via) {
+        await auth.recordTrustedNetworkEnrolment(req, via, step);
+        return { ok: true, via };
+      }
+    }
+    return { ok: await this.permitted(wikiContext, 'account-security', req, res, 'json') };
+  }
+
   /** GET /auth/passkey/register/options — enrol a passkey for the signed-in person (#448). */
   async passkeyRegisterOptions(req: Request, res: Response): Promise<void> {
     const wikiContext = this.createWikiContext(req);
-    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'json'))) return;
+    const gate = await this.permittedToAddPasskey(wikiContext, req, res, 'options');
+    if (!gate.ok) return;
     try {
       const user = wikiContext.userContext;
       const options = await this.engine.getManager('AuthManager').passkeyRegistrationOptions(
-        user, user.username, String((user as { displayName?: string }).displayName ?? user.username)
+        user, user.username, String((user as { displayName?: string }).displayName ?? user.username), gate.via
       ) as { challenge: string };
       this.keepPasskeyChallenge(req, options.challenge, 'register');
       res.json(options);
@@ -7154,7 +7180,8 @@ ${panes}
   /** POST /auth/passkey/register/verify — store the passkey if it answers the kept challenge (#448). */
   async passkeyRegisterVerify(req: Request, res: Response): Promise<void> {
     const wikiContext = this.createWikiContext(req);
-    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'json'))) return;
+    const gate = await this.permittedToAddPasskey(wikiContext, req, res, 'verify');
+    if (!gate.ok) return;
     const challenge = this.takePasskeyChallenge(req, 'register');
     if (!challenge) {
       res.status(400).json({ error: 'The enrolment request expired; try again' });
@@ -7164,7 +7191,7 @@ ${panes}
       const body = req.body as { response?: unknown; label?: unknown };
       const user = wikiContext.userContext;
       const id = await this.engine.getManager('AuthManager').passkeyRegister(
-        user, user.username, body.response, challenge, typeof body.label === 'string' ? body.label : ''
+        user, user.username, body.response, challenge, typeof body.label === 'string' ? body.label : '', gate.via
       );
       if (!id) {
         res.status(400).json({ error: 'The passkey could not be verified' });

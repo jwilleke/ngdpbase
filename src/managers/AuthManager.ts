@@ -78,6 +78,7 @@ import logger from '../utils/logger.js';
 import LocaleUtils from '../utils/LocaleUtils.js';
 import { browserIdentity, describeBrowser, sameBrowser, type BrowserIdentity } from '../utils/browserDescription.js';
 import { approximateLocation } from '../utils/ipLocation.js';
+import { readTrustedNetworks, trustedNetworkOf, type AddressedRequest } from '../utils/trustedNetworks.js';
 import type { PluginFormatters } from './PluginManager.js';
 import { createHash, createPrivateKey, createPublicKey, randomBytes, randomUUID, verify as verifySignature, type KeyObject } from 'node:crypto';
 import FileCredentialsProvider from '../providers/FileCredentialsProvider.js';
@@ -948,6 +949,18 @@ export function answeredWithPage(mode: ReauthMode): boolean {
 }
 
 /**
+ * Leave to add a passkey without a fresh passkey (#2780): the signed-in user's request
+ * came from a trusted network (the VPN), with two kinds of proof already given.
+ * Only `trustedNetworkEnrolment` makes one.
+ */
+export interface TrustedNetworkEnrolment {
+  /** The listed range the address is in. */
+  network: string;
+  /** The client address, IPv4-mapped IPv6 converted to IPv4. */
+  address: string;
+}
+
+/**
  * A step-up asked for and not yet given, kept on the session (#2145): which
  * permission it was for, where the prompt returns, and whether going there
  * does the action again (a page GET, or a form POST kept to be redone, #2154)
@@ -1209,6 +1222,12 @@ class AuthManager extends BaseManager {
     await super.initialize(config);
 
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+
+    // #2780: a range that is not a CIDR never matches; say so at startup, not at the first sign-in.
+    const trusted = readTrustedNetworks((k, d) => configManager?.getProperty(k, d));
+    if (trusted.malformed.length > 0) {
+      logger.warn(`[AuthManager] ${trusted.malformed.length} entr${trusted.malformed.length === 1 ? 'y' : 'ies'} in ngdpbase.auth.passkey-enrolment.trusted-networks ${trusted.malformed.length === 1 ? 'is' : 'are'} not a CIDR range and will never match: ${trusted.malformed.join(', ')}. Write each as address/prefix, such as 192.168.11.0/24 (#2780).`);
+    }
 
     // Register password provider if enabled (default: true)
     if (configManager?.getProperty('ngdpbase.auth.password.enabled', true) !== false) {
@@ -2078,8 +2097,8 @@ class AuthManager extends BaseManager {
     return allowsProvider(user?.allowedAuthMethods, providerId);
   }
 
-  async passkeyRegistrationOptions(ctx: PermissionSubject, username: string, displayName: string): Promise<unknown> {
-    if (!(await this.mayManageCredentials(ctx, username))) throw new Error('Permission denied');
+  async passkeyRegistrationOptions(ctx: PermissionSubject, username: string, displayName: string, via?: TrustedNetworkEnrolment): Promise<unknown> {
+    if (!(await this.mayEnrolPasskey(ctx, username, via))) throw new Error('Permission denied');
     if (!(await this.userMayUseProvider(username, 'passkey'))) throw new PasskeyRefused('This account cannot sign in with a passkey');
     const provider = this.passkeyProvider();
     if (!provider) throw new PasskeyRefused('Passkeys are not available on this site');
@@ -2091,15 +2110,17 @@ class AuthManager extends BaseManager {
    * Verify an enrolment against the challenge the caller kept, and store the
    * passkey (#448). Returns the credential id, or null when it does not verify.
    */
-  async passkeyRegister(ctx: PermissionSubject, username: string, response: unknown, expectedChallenge: string, label: string): Promise<string | null> {
-    if (!(await this.mayManageCredentials(ctx, username))) throw new Error('Permission denied');
+  async passkeyRegister(ctx: PermissionSubject, username: string, response: unknown, expectedChallenge: string, label: string, via?: TrustedNetworkEnrolment): Promise<string | null> {
+    if (!(await this.mayEnrolPasskey(ctx, username, via))) throw new Error('Permission denied');
     if (!(await this.userMayUseProvider(username, 'passkey'))) throw new Error('This account cannot sign in with a passkey');
     credentialLabel(label); // refuse before the challenge is spent on a verification
     const provider = this.passkeyProvider();
     if (!provider) throw new Error('Passkeys are not available on this site');
     const verified = await provider.verifyRegistration(response as never, expectedChallenge);
     if (!verified) return null;
-    return this.addCredential(ctx, username, { kind: 'passkey', subject: verified.subject, secret: verified.secret, label: credentialLabel(label) });
+    const input: CredentialInput = { kind: 'passkey', subject: verified.subject, secret: verified.secret, label: credentialLabel(label) };
+    // #2780: the leave covers this one passkey; storing it asks the same question, so it is answered the same way.
+    return via ? this.storeCredential(ctx, username, input, `from trusted network ${via.network} (#2780)`) : this.addCredential(ctx, username, input);
   }
 
   /** Options for signing in with a passkey (#448); anyone may ask. */
@@ -2141,6 +2162,51 @@ class AuthManager extends BaseManager {
     }).catch(() => { /* the audit record and the degraded state still stand */ });
     // #2354: the dashboard says it in plain words; the rows and the way to re-sign them are in the log line above.
     this.markDegraded(`${rejected.length === 1 ? 'A saved sign-in record' : `${rejected.length} saved sign-in records`} failed a security check and ${rejected.length === 1 ? 'was' : 'were'} ignored. Treat this as a possible attempt to get into an account, and ask whoever runs the server to look into it.`, 'ngdpbase.auth.credentials.file');
+  }
+
+  /**
+   * Adding a passkey (#2780): `account-security` as everywhere, except that a
+   * leave from `trustedNetworkEnrolment` answers its freshness. Policy still
+   * decides (`holds`), and the leave is only ever for the person's own account.
+   */
+  private async mayEnrolPasskey(ctx: PermissionSubject, username: string, via?: TrustedNetworkEnrolment): Promise<boolean> {
+    if (!via) return this.mayManageCredentials(ctx, username);
+    if (!ctx.isAuthenticated || ctx.username !== username) return false;
+    const pdp = this.engine.getManager('PolicyDecisionPoint') as { holds?(subject: PermissionSubject, action: string): Promise<boolean> } | null;
+    return typeof pdp?.holds === 'function' && pdp.holds(ctx, 'account-security');
+  }
+
+  /**
+   * Whether this request may add a passkey without a fresh passkey (#2780).
+   * All of: a trusted network is listed
+   * (`ngdpbase.auth.passkey-enrolment.trusted-networks`, empty by default) and
+   * the request is from inside it, believing no forwarded address the server
+   * was not told to; the person is signed in as themselves, not a token, share or proxy
+   * (any role: Jim, 2026-12-16); and their sign-in inside the step-up window has two kinds of proof (password and
+   * email link). Null otherwise, and step-up asks as before.
+   */
+  trustedNetworkEnrolment(req: AddressedRequest, user: PermissionSubject, now: number = Date.now()): TrustedNetworkEnrolment | null {
+    const cm = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    const networks = readTrustedNetworks((k, d) => cm?.getProperty(k, d));
+    if (networks.ranges.length === 0) return null;
+    if (!user.isAuthenticated || typeof user.username !== 'string' || user.viaToken || user.viaShare || user.viaProxy) return null;
+    const since = now - this.stepUpPolicy().maxAgeMs;
+    const fresh = (user.signIn?.factors ?? []).filter((f) => f.aal >= 1 && Date.parse(f.at) >= since);
+    if (fresh.length === 0 || !this.assess(fresh).mfa) return null;
+    const answer = trustedNetworkOf(req, networks);
+    if (!answer.trusted) {
+      logger.info(`[step-up] ${user.username} may not add a passkey from this network without one: ${answer.reason} (#2780)`);
+      return null;
+    }
+    return { network: answer.network, address: answer.address };
+  }
+
+  /** Record that the leave was used, for the options request or the passkey that followed (#2780). */
+  async recordTrustedNetworkEnrolment(req: Request, via: TrustedNetworkEnrolment, step: 'options' | 'verify'): Promise<void> {
+    const who = typeof req.session?.username === 'string' ? req.session.username : 'anonymous';
+    logger.warn(`[step-up] ${who} adding a passkey (${step}) without a fresh passkey: ${via.address} is in trusted network ${via.network} (#2780)`);
+    await this.recordReauth(req, AUDIT_EVENT.REAUTH_NETWORK, 'success', 'account-security',
+      `adding a passkey (${step}) from ${via.address}, inside trusted network ${via.network}; no fresh passkey asked`);
   }
 
   /**
@@ -3408,7 +3474,7 @@ class AuthManager extends BaseManager {
       ipAddress: req.ip,
       action: eventType,
       result,
-      severity: eventType === AUDIT_EVENT.REAUTH_FAILURE ? 'medium' : 'low',
+      severity: eventType === AUDIT_EVENT.REAUTH_FAILURE || eventType === AUDIT_EVENT.REAUTH_NETWORK ? 'medium' : 'low',
       resource: permission,
       resourceType: 'permission',
       metadata: { detail }
