@@ -565,7 +565,7 @@ audited.
 | `oidcserver-error` | OpenID Connect: the provider failed while handling a request | continue | yes |
 | `reauth-prompt` | Step-up: an action asked for a fresh sign-in (#1525) — or refused a delegated credential that cannot give one | continue | yes |
 | `reauth-success` | Step-up: the user re-authenticated, with the factor used | continue | yes |
-| `reauth-network` | Step-up: an admin on a trusted network added a passkey without a fresh passkey (#2780); names the address and the network | continue | yes |
+| `reauth-network` | Step-up: a signed-in user on a trusted network added a passkey without a fresh passkey (#2780); names the address and the network | continue | yes |
 | `reauth-failure` | Step-up: a re-authentication failed (wrong password, another user's passkey, throttled) | continue | yes |
 | `passkey-client-error` | A passkey prompt the browser refused before reaching the server: the error name, the page's host, the browser and this site's passkey host (#2779) | continue | yes |
 | `signinapproval-request` | Sign-in approval: an approval message was sent for a waiting sign-in, saying from where (IP, approximate place, browser) (#1532) | continue | yes |

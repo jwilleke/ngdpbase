@@ -949,7 +949,7 @@ export function answeredWithPage(mode: ReauthMode): boolean {
 }
 
 /**
- * Leave to add a passkey without a fresh passkey (#2780): the admin's request
+ * Leave to add a passkey without a fresh passkey (#2780): the signed-in user's request
  * came from a trusted network (the VPN), with two kinds of proof already given.
  * Only `trustedNetworkEnrolment` makes one.
  */
@@ -2181,9 +2181,8 @@ class AuthManager extends BaseManager {
    * All of: a trusted network is listed
    * (`ngdpbase.auth.passkey-enrolment.trusted-networks`, empty by default) and
    * the request is from inside it, believing no forwarded address the server
-   * was not told to; the person holds a role that needs AAL2 (admin and user-admin as
-   * shipped), now or stepped down for this sign-in; they are themselves, not a token, share or proxy; and their
-   * sign-in inside the step-up window has two kinds of proof (password and
+   * was not told to; the person is signed in as themselves, not a token, share or proxy
+   * (any role: Jim, 2026-12-16); and their sign-in inside the step-up window has two kinds of proof (password and
    * email link). Null otherwise, and step-up asks as before.
    */
   trustedNetworkEnrolment(req: AddressedRequest, user: PermissionSubject, now: number = Date.now()): TrustedNetworkEnrolment | null {
@@ -2191,9 +2190,6 @@ class AuthManager extends BaseManager {
     const networks = readTrustedNetworks((k, d) => cm?.getProperty(k, d));
     if (networks.ranges.length === 0) return null;
     if (!user.isAuthenticated || typeof user.username !== 'string' || user.viaToken || user.viaShare || user.viaProxy) return null;
-    // An admin is a role whose sign-in must reach AAL2 (admin, user-admin as shipped), read from the roles' levels, not their names.
-    // Roles include any stepped down for this sign-in; a site where nothing reaches AAL2 has no such role and no dead end.
-    if (this.requiredAalFor([...(user.roles ?? []), ...(user.stepUpRoles ?? [])]) < 2) return null;
     const since = now - this.stepUpPolicy().maxAgeMs;
     const fresh = (user.signIn?.factors ?? []).filter((f) => f.aal >= 1 && Date.parse(f.at) >= since);
     if (fresh.length === 0 || !this.assess(fresh).mfa) return null;

@@ -7131,7 +7131,7 @@ ${panes}
 
   /**
    * The door for adding a passkey (#2780): `account-security`, as ever, except
-   * that an admin on a trusted network (the VPN) with a fresh password and email
+   * that any signed-in user on a trusted network (the VPN) with a fresh password and email
    * link is let add one without a fresh passkey, which a new phone does not
    * have. Everyone else, and every other account-security door, still steps up.
    * `via` is the leave to hand to AuthManager, and its use is audited.

@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- __#2780__: an admin who signed in over a trusted network (the VPN) with a password and an email link can add a passkey without already holding one, so a new phone no longer loops on the passkey prompt. Set `ngdpbase.auth.passkey-enrolment.trusted-networks` to a list of CIDR ranges (empty by default, so nothing changes). Only the `admin` role and only adding a passkey; every other network and account-security change steps up as before. A request carrying a forwarded address is never trusted while `ngdpbase.server.trust-proxy` is off or `true` (set a hop count or proxy subnets). Each use is audited as `reauth-network`.
+- __#2780__: any signed-in user (not only an admin) who signed in over a trusted network (the VPN) with a password and an email link can add a passkey without already holding one, so a new phone no longer loops on the passkey prompt. Set `ngdpbase.auth.passkey-enrolment.trusted-networks` to a list of CIDR ranges (empty by default, so nothing changes). Only adding a passkey, for any role; every other network and account-security change steps up as before. A request carrying a forwarded address is never trusted while `ngdpbase.server.trust-proxy` is off or `true` (set a hop count or proxy subnets). Each use is audited as `reauth-network`.
 
 ## [5.55.2] - 2026-12-14
 
