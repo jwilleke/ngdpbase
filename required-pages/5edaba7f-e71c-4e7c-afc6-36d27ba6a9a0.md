@@ -20,7 +20,7 @@ Markdown lets you format text using simple punctuation:
 - `[Link Text|/view/Page Name]` for page links
 - ` ``` ` for code blocks
 
-See the [Markdown Cheat Sheet] for a full reference.
+See the [Markdown Cheat Sheet] for a full reference. Quotes such as `> [!NOTE]` become alert boxes; see [Using Alert Boxes].
 
 ## Page Links
 
