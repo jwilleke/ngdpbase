@@ -49,6 +49,17 @@ describe('passkey enrolment routes on a trusted network (#2780)', () => {
     expect(authManager.askForFreshSignIn).not.toHaveBeenCalled();
   });
 
+  test('options: a plain editor, not an admin, gets the same leave (Jim, 2026-12-16)', async () => {
+    const { r, authManager } = routes(GRANT);
+    const out = res();
+    const editor = { username: 'molly', roles: ['vault-owner', 'editor'], isAuthenticated: true };
+    await r.passkeyRegisterOptions(req({ userContext: editor, session: { username: 'molly', isAuthenticated: true, save: vi.fn((cb: () => void) => cb()) } }), out);
+    expect(authManager.trustedNetworkEnrolment).toHaveBeenCalledWith(expect.anything(), editor);
+    expect(authManager.passkeyRegistrationOptions).toHaveBeenCalledWith(expect.anything(), 'molly', expect.any(String), GRANT);
+    expect(authManager.recordTrustedNetworkEnrolment).toHaveBeenCalledWith(expect.anything(), GRANT, 'options');
+    expect(authManager.askForFreshSignIn).not.toHaveBeenCalled();
+  });
+
   test('options: no grant keeps today\'s step-up and enrols nothing', async () => {
     const { r, authManager } = routes(null);
     const out = res();

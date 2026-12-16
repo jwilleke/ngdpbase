@@ -1,7 +1,7 @@
 /**
- * #2780 — an admin signed in over a trusted network (the VPN) with two kinds of
+ * #2780 — any signed-in user (Jim, 2026-12-16) on a trusted network (the VPN) with two kinds of
  * proof may add a passkey without already holding one. Only that: another
- * network, another role, a stale or one-proof sign-in, a token, or an empty
+ * network, a stale or one-proof sign-in, a token, or an empty
  * list keep today's step-up.
  */
 vi.unmock('../../providers/FileCredentialsProvider');
@@ -76,7 +76,6 @@ describe('passkey enrolment on a trusted network (#2780)', () => {
     ['an empty list (the default)', () => started([]), request(), admin()],
     ['an address outside the list', () => started(), request('203.0.113.9'), admin()],
     ['a forwarded address with trust proxy off', () => started(), request('192.168.11.2', { 'x-forwarded-for': '192.168.11.2' }), admin()],
-    ['a person who is not an admin', () => started(), request(), admin({ stepUpRoles: ['vault-owner'], roles: ['vault-owner', 'editor'] })],
     ['an agent token', () => started(), request(), admin({ viaToken: true })],
     ['a share link', () => started(), request(), admin({ viaShare: true })],
     ['a password alone (one kind of proof)', () => started(), request(), admin({ signIn: { ...signIn([pwd(minutesAgo(1))]), amr: ['pwd'], mfa: false } })],
@@ -86,6 +85,20 @@ describe('passkey enrolment on a trusted network (#2780)', () => {
   ])('is refused for %s', async (_name, boot, req, user) => {
     const { am } = await boot();
     expect(am.trustedNetworkEnrolment(req, user)).toBeNull();
+  });
+
+  test('a plain editor with password and email link, inside the range, gets the leave too (Jim, 2026-12-16)', async () => {
+    const { am } = await started();
+    const editor = admin({ username: 'molly', roles: ['vault-owner', 'editor'], stepUpRoles: undefined });
+    expect(am.trustedNetworkEnrolment(request(), editor)).toEqual({ network: '192.168.11.0/24', address: '192.168.11.2' });
+  });
+
+  test('a plain editor is refused from outside the range, with one proof, or when stale', async () => {
+    const { am } = await started();
+    const editor = (over: Record<string, unknown> = {}) => admin({ username: 'molly', roles: ['vault-owner', 'editor'], stepUpRoles: undefined, ...over });
+    expect(am.trustedNetworkEnrolment(request('203.0.113.9'), editor())).toBeNull();
+    expect(am.trustedNetworkEnrolment(request(), editor({ signIn: { ...signIn([pwd(minutesAgo(1))]), amr: ['pwd'], mfa: false } }))).toBeNull();
+    expect(am.trustedNetworkEnrolment(request(), editor({ signIn: signIn([pwd(minutesAgo(200)), email(minutesAgo(199))]) }))).toBeNull();
   });
 
   test('a signed-in admin holding the admin role right now also counts', async () => {
