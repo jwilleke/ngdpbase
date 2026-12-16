@@ -1455,6 +1455,32 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
+   * The text layer of a PDF kept in a store the requester may read (#2814): what
+   * `FileManager.put` had ICE read on the way in (#2767) and the store kept on
+   * the file's entry, for the add-on that kept the file (an import's
+   * `keepOriginal`). This reads it back; it reads no PDF itself. The rules are
+   * the file's own: the same lookup as {@link getPrivateStoreAttachment}, the
+   * stores the requester may read (their vaults, and shared folders they may
+   * enter) and the `asset-read` capability, and a sealed store's text is
+   * readable only while its key is unlocked.
+   *
+   * Null when the file is not one the requester may read, is not there, or
+   * had no text layer read (not a PDF, or one over a limit): the three look
+   * the same, so the answer says nothing about a file the requester may not
+   * read. `needsOcr` lists the pages with too little text to read.
+   */
+  async getStoreFileText(attachmentId: string, ctx: ActorContext): Promise<{ text: string; needsOcr: number[] } | null> {
+    const found = await this.findOwnStoreFile(ctx, attachmentId, 'view');
+    if (!found || (found.entry.bodyText === undefined && found.entry.needsOcr === undefined)) return null;
+    // #2125: every read of a shared folder is recorded, with who read it.
+    if (isSharedFolderOwner(found.location.owner)) {
+      await this.engine.getManager<{ recordRead(ctx: ActorContext, folder: string, what: { attachmentId: string }): Promise<void> }>('SharedFolderManager')
+        ?.recordRead(ctx, found.location.store, { attachmentId });
+    }
+    return { text: found.entry.bodyText ?? '', needsOcr: found.entry.needsOcr ?? [] };
+  }
+
+  /**
    * A file served through a vault link (#1388): from the one vault the link
    * names, and only when a current page the link covers uses it. A file no
    * covered page uses — including a copy nobody uses any more (#1517) — is
