@@ -133,7 +133,8 @@ describe('#1855 the Upload file dialog', () => {
     await submit(win);
 
     const rows = [...win.document.querySelectorAll('#uploadFileStatus li')].map((li) => li.textContent);
-    expect(rows).toEqual(['photos/a.txt: imported', 'photos/<b>.txt: refused (not allowed)']);
+    expect(rows[0]).toBe('photos/a.txt: imported');
+    expect(rows[1]).toMatch(/^photos\/<b>\.txt: refused \(not allowed\)\. /);
     expect(win.document.querySelector('#uploadFileStatus b')).toBeNull();
   });
 
@@ -166,7 +167,7 @@ describe('#1855 the Upload file dialog', () => {
     const files = win.document.getElementById('uploadFileChoose') as HTMLElement;
     const folder = win.document.getElementById('uploadFolderChoose') as HTMLElement;
     expect(files.classList.contains('btn-outline-secondary')).toBe(true);
-    expect(files.classList.contains('w-100')).toBe(true);
+    expect(files.classList.contains('flex-grow-1')).toBe(true);
     expect(folder.classList.contains('btn-link')).toBe(true);
     expect(files.closest('.upload-pick-row')).not.toBeNull();
     expect(files.closest('.upload-pick-row')).toBe(folder.closest('.upload-pick-row'));

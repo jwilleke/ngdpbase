@@ -2024,34 +2024,41 @@ function showUploadFile(pageName) {
             <div class="modal-dialog">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title" id="uploadFileTitle"><i class="fas fa-upload"></i> Upload file</h5>
+                        <h5 class="modal-title" id="uploadFileTitle"><i class="fas fa-upload"></i> Upload files</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <div class="modal-body">
                         <div class="mb-3">
-                            <label for="uploadFileInput" class="form-label">Files or a zip</label>
-                            <input type="file" class="form-control" id="uploadFileInput" multiple>
-                        </div>
-                        <div class="mb-3">
-                            <label for="uploadFolderInput" class="form-label">Or a folder</label>
-                            <input type="file" class="form-control" id="uploadFolderInput" webkitdirectory>
+                            <div class="upload-pick-row d-flex flex-wrap align-items-center column-gap-3">
+                                <div class="d-flex align-items-center gap-2 flex-grow-1">
+                                    <button type="button" class="btn btn-outline-secondary flex-grow-1" id="uploadFileChoose" style="min-height:44px">Choose files or a zip</button>
+                                    <span id="uploadFileCount" class="small text-muted" aria-live="polite"></span>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <button type="button" class="btn btn-link px-0" id="uploadFolderChoose" style="min-height:44px">Choose a folder</button>
+                                    <span id="uploadFolderCount" class="small text-muted" aria-live="polite"></span>
+                                </div>
+                            </div>
+                            <input type="file" class="d-none" id="uploadFileInput" multiple>
+                            <input type="file" class="d-none" id="uploadFolderInput" webkitdirectory>
                             <div class="form-text">Each file keeps its place in the folder or zip.</div>
                         </div>
                         <div class="mb-3">
                             <label for="uploadFilePlace" class="form-label">Where it goes</label>
-                            <select class="form-select" id="uploadFilePlace" disabled>
+                            <select class="form-select" id="uploadFilePlace" style="min-height:44px" disabled>
                                 <option>Loading…</option>
                             </select>
+                            <div class="form-text" id="uploadFilePlaceHint">A private vault is sealed: its files are stored encrypted, and it is listed only while unlocked. <a href="/private-store/unlock">Unlock</a></div>
                         </div>
                         <div class="mb-3">
-                            <label for="uploadFileDescription" class="form-label">Description</label>
-                            <input type="text" class="form-control" id="uploadFileDescription" placeholder="Brief description of the file">
+                            <label for="uploadFileDescription" class="form-label">Description (applies to every file)</label>
+                            <input type="text" class="form-control" id="uploadFileDescription" style="min-height:44px" placeholder="Brief description of the files">
                         </div>
                         <div id="uploadFileStatus" aria-live="polite"></div>
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                        <button type="button" class="btn btn-primary" id="uploadFileSubmit" disabled>
+                        <button type="button" class="btn btn-secondary" id="uploadFileClose" style="min-height:44px" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-primary" id="uploadFileSubmit" style="min-height:44px" disabled>
                             <i class="fas fa-upload"></i> Upload
                         </button>
                     </div>
@@ -2072,7 +2079,18 @@ function showUploadFile(pageName) {
     const submit = document.getElementById('uploadFileSubmit');
     const statusDiv = document.getElementById('uploadFileStatus');
 
+    const counted = function (id, input) {
+        const n = input.files ? input.files.length : 0;
+        document.getElementById(id).textContent = n ? n + (n === 1 ? ' file' : ' files') : '';
+    };
+    const fileInput = document.getElementById('uploadFileInput');
+    const folderInput = document.getElementById('uploadFolderInput');
+    document.getElementById('uploadFileChoose').addEventListener('click', function () { fileInput.click(); });
+    document.getElementById('uploadFolderChoose').addEventListener('click', function () { folderInput.click(); });
     const picked = function () {
+        counted('uploadFileCount', fileInput);
+        counted('uploadFolderCount', folderInput);
+        uploadFileStep('upload');
         const descInput = document.getElementById('uploadFileDescription');
         const chosen = uploadFileChosen();
         if (chosen.length === 1 && !descInput.value) descInput.value = chosen[0].name;
@@ -2123,6 +2141,13 @@ function uploadFileAlert(container, kind, text) {
     return alert;
 }
 
+/** Which of Close and Upload is the filled button: Close once a result is shown, Upload while choosing. */
+function uploadFileStep(step) {
+    const done = step === 'result';
+    document.getElementById('uploadFileClose').className = 'btn ' + (done ? 'btn-primary' : 'btn-secondary');
+    document.getElementById('uploadFileSubmit').className = 'btn ' + (done ? 'btn-secondary' : 'btn-primary');
+}
+
 /** What the person chose: files, a folder's files, or both. */
 function uploadFileChosen() {
     return Array.from(document.getElementById('uploadFileInput').files || [])
@@ -2141,13 +2166,13 @@ async function uploadFileMany(chosen, placeSelect) {
     chosen.forEach(function (file) { formData.append('paths', file.webkitRelativePath || file.name); });
     chosen.forEach(function (file) { formData.append('files', file, file.name); });
 
-    uploadFileAlert(statusDiv, 'info', 'Uploading…');
+    uploadFileAlert(statusDiv, 'info', 'Uploading ' + chosen.length + (chosen.length === 1 ? ' file' : ' files') + '…');
     submit.disabled = true;
     try {
         const response = await csrfFetch('/import', { method: 'POST', body: formData });
         const result = await response.json().catch(function () { return {}; });
         if (!response.ok || !result.success) {
-            uploadFileAlert(statusDiv, 'danger', 'Upload failed: ' + (result.error || ('the server answered ' + response.status)));
+            uploadFileAlert(statusDiv, 'danger', 'Upload failed: ' + (result.error || ('the server answered ' + response.status)) + '. Nothing was stored. Check the files and the place, then try again.');
             submit.disabled = false;
             return;
         }
@@ -2161,12 +2186,19 @@ async function uploadFileMany(chosen, placeSelect) {
         }
         const files = run && Array.isArray(run.files) ? run.files : [];
         const failed = files.some(function (f) { return f.status === 'failed' || f.status === 'refused'; });
-        const done = uploadFileAlert(statusDiv, failed || !run ? 'warning' : 'success', run ? 'Done. Each file\'s result:' : 'Uploaded, but the results could not be read.');
+        const notStored = files.filter(function (f) { return f.status === 'failed' || f.status === 'refused'; }).length;
+        const done = uploadFileAlert(statusDiv, failed || !run ? 'warning' : 'success', run
+            ? (notStored ? notStored + ' of ' + files.length + ' files were not stored. Each file\'s result:' : 'Done. Each file\'s result:')
+            : 'Uploaded, but the results could not be read.');
+        uploadFileStep('result');
         const list = document.createElement('ul');
         list.className = 'mb-0 mt-2';
         files.forEach(function (f) {
             const item = document.createElement('li');
-            item.textContent = f.name + ': ' + f.status + (f.message ? ' (' + f.message + ')' : '');
+            item.className = 'text-break';
+            const advice = f.status === 'refused' ? 'Not stored: rename it or leave it out, then upload it again.'
+                : f.status === 'failed' ? 'Not stored: check the file and upload it again.' : '';
+            item.textContent = f.name + ': ' + f.status + (f.message ? ' (' + f.message + ')' : '') + (advice ? '. ' + advice : '');
             list.appendChild(item);
         });
         done.appendChild(list);
@@ -2209,6 +2241,7 @@ async function uploadFileSubmit(modal) {
             return;
         }
         const done = uploadFileAlert(statusDiv, 'success', 'Uploaded ' + result.name + ' to ' + placeLabel + '.');
+        uploadFileStep('result');
         if (Array.isArray(result.cleaned) && result.cleaned.length > 0) {
             const cleaned = document.createElement('div');
             cleaned.className = 'alert alert-warning mt-2 mb-0';
