@@ -2029,8 +2029,13 @@ function showUploadFile(pageName) {
                     </div>
                     <div class="modal-body">
                         <div class="mb-3">
-                            <label for="uploadFileInput" class="form-label">File</label>
-                            <input type="file" class="form-control" id="uploadFileInput">
+                            <label for="uploadFileInput" class="form-label">Files or a zip</label>
+                            <input type="file" class="form-control" id="uploadFileInput" multiple>
+                        </div>
+                        <div class="mb-3">
+                            <label for="uploadFolderInput" class="form-label">Or a folder</label>
+                            <input type="file" class="form-control" id="uploadFolderInput" webkitdirectory>
+                            <div class="form-text">Each file keeps its place in the folder or zip.</div>
                         </div>
                         <div class="mb-3">
                             <label for="uploadFilePlace" class="form-label">Where it goes</label>
@@ -2067,11 +2072,14 @@ function showUploadFile(pageName) {
     const submit = document.getElementById('uploadFileSubmit');
     const statusDiv = document.getElementById('uploadFileStatus');
 
-    document.getElementById('uploadFileInput').addEventListener('change', function () {
+    const picked = function () {
         const descInput = document.getElementById('uploadFileDescription');
-        if (this.files[0] && !descInput.value) descInput.value = this.files[0].name;
+        const chosen = uploadFileChosen();
+        if (chosen.length === 1 && !descInput.value) descInput.value = chosen[0].name;
         if (!placeSelect.disabled) submit.disabled = false;
-    });
+    };
+    document.getElementById('uploadFileInput').addEventListener('change', picked);
+    document.getElementById('uploadFolderInput').addEventListener('change', picked);
     placeSelect.addEventListener('change', function () { submit.disabled = false; });
     submit.addEventListener('click', function () { uploadFileSubmit(modal); });
     modalEl.addEventListener('hidden.bs.modal', function () { this.remove(); });
@@ -2115,20 +2123,77 @@ function uploadFileAlert(container, kind, text) {
     return alert;
 }
 
+/** What the person chose: files, a folder's files, or both. */
+function uploadFileChosen() {
+    return Array.from(document.getElementById('uploadFileInput').files || [])
+        .concat(Array.from(document.getElementById('uploadFolderInput').files || []));
+}
+
+// #1855: several files, a folder or a zip go to the import door (ICE unpacks and
+// vets each file, FileManager keeps it in the place chosen) with each file's
+// relative path; the answer is each file's own status.
+async function uploadFileMany(chosen, placeSelect) {
+    const statusDiv = document.getElementById('uploadFileStatus');
+    const submit = document.getElementById('uploadFileSubmit');
+    const formData = new FormData();
+    formData.append('receiver', 'core.files-in-place');
+    formData.append('target', placeSelect.value);
+    chosen.forEach(function (file) { formData.append('paths', file.webkitRelativePath || file.name); });
+    chosen.forEach(function (file) { formData.append('files', file, file.name); });
+
+    uploadFileAlert(statusDiv, 'info', 'Uploading…');
+    submit.disabled = true;
+    try {
+        const response = await csrfFetch('/import', { method: 'POST', body: formData });
+        const result = await response.json().catch(function () { return {}; });
+        if (!response.ok || !result.success) {
+            uploadFileAlert(statusDiv, 'danger', 'Upload failed: ' + (result.error || ('the server answered ' + response.status)));
+            submit.disabled = false;
+            return;
+        }
+        let run = null;
+        for (let attempt = 0; attempt < 30; attempt++) {
+            const answer = await fetch('/import/runs/' + encodeURIComponent(result.runId), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            const body = await answer.json().catch(function () { return {}; });
+            run = body && body.run ? body.run : null;
+            if (!run || (run.state !== 'queued' && run.state !== 'running')) break;
+            await new Promise(function (resolve) { setTimeout(resolve, 1000); });
+        }
+        const files = run && Array.isArray(run.files) ? run.files : [];
+        const failed = files.some(function (f) { return f.status === 'failed' || f.status === 'refused'; });
+        const done = uploadFileAlert(statusDiv, failed || !run ? 'warning' : 'success', run ? 'Done. Each file\'s result:' : 'Uploaded, but the results could not be read.');
+        const list = document.createElement('ul');
+        list.className = 'mb-0 mt-2';
+        files.forEach(function (f) {
+            const item = document.createElement('li');
+            item.textContent = f.name + ': ' + f.status + (f.message ? ' (' + f.message + ')' : '');
+            list.appendChild(item);
+        });
+        done.appendChild(list);
+        // Upload stays off until other files are chosen, so a second press cannot quietly send these again.
+    } catch (error) {
+        uploadFileAlert(statusDiv, 'danger', 'Upload failed: ' + error.message);
+        submit.disabled = false;
+    }
+}
+
 async function uploadFileSubmit(modal) {
-    const fileInput = document.getElementById('uploadFileInput');
     const placeSelect = document.getElementById('uploadFilePlace');
     const description = document.getElementById('uploadFileDescription').value;
     const statusDiv = document.getElementById('uploadFileStatus');
     const submit = document.getElementById('uploadFileSubmit');
+    const chosen = uploadFileChosen();
 
-    if (!fileInput.files[0]) {
+    if (!chosen[0]) {
         uploadFileAlert(statusDiv, 'warning', 'Choose a file first.');
         return;
     }
+    // One plain file keeps its own door; a zip, several files or a folder go through the import door.
+    const isZip = /\.zip$/i.test(chosen[0].name) || /zip/.test(chosen[0].type || '');
+    if (chosen.length > 1 || chosen[0].webkitRelativePath || isZip) return uploadFileMany(chosen, placeSelect);
 
     const formData = new FormData();
-    formData.append('file', fileInput.files[0]);
+    formData.append('file', chosen[0]);
     formData.append('place', placeSelect.value);
     formData.append('description', description);
     const placeLabel = placeSelect.options[placeSelect.selectedIndex] ? placeSelect.options[placeSelect.selectedIndex].textContent : '';

@@ -57,3 +57,33 @@ export function appliedGivenName(form: IceNameForm, given: string, original: str
   const name = given.trim();
   return name && name !== defaultGivenName(form, original) ? name : undefined;
 }
+
+/**
+ * Why a relative path (a file's place within a folder or zip the user
+ * picked, #1855) cannot be kept, or null when it can. Like a name it picks
+ * no location: it is context for the file, never a path the file is written
+ * to. Forward-slash separated, relative, no `.` or `..` segment, no empty
+ * segment, no control character, no drive letter.
+ */
+export function relativePathProblem(given: string, maxLength = 1024): string | null {
+  if (!given || given.length > maxLength) return `A path can be up to ${maxLength} characters.`;
+  if (CONTROL.test(given)) return 'A path cannot contain control characters.';
+  if (given.includes('\\')) return 'A path uses / between folders, never \\.';
+  if (given.startsWith('/') || /^[A-Za-z]:/.test(given)) return 'A path must be relative to the folder chosen, not absolute.';
+  const segments = given.split('/');
+  if (segments.some(s => s === '')) return 'A path cannot have an empty folder name or end in /.';
+  if (segments.some(s => s === '.' || s === '..')) return 'A path cannot use . or .. as a folder name.';
+  return null;
+}
+
+/**
+ * A file's path as context, read leniently (a zip's own entry names are
+ * not the user's to fix): the usable segments only, joined with `/`. Never
+ * a location: `..`, `.` and empty segments are dropped. Null when nothing
+ * usable is left, so the file has no name to keep.
+ */
+export function relativePathOf(name: string): { path: string; base: string } | null {
+  const segments = [...name].filter(c => !CONTROL.test(c)).join('').split(/[\\/]+/).filter(s => s !== '' && s !== '.' && s !== '..' && !/^[A-Za-z]:$/.test(s));
+  const base = segments[segments.length - 1];
+  return base ? { path: segments.join('/'), base } : null;
+}

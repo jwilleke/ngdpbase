@@ -230,6 +230,7 @@ import type ExportManager from '../managers/ExportManager.js';
 import type ImportManager from '../managers/ImportManager.js';
 import type { RecentImport } from '../ice/types.js';
 import { isZip } from '../ice/fileHandling.js';
+import { relativePathProblem } from '../ice/givenName.js';
 import { IceVetRefused } from '../ice/vet.js';
 import FileManager from '../managers/FileManager.js';
 import { IceExportBusy, IceExportNeedsFreshSignIn, IceExportRefused, ImportUploadRefused, UrlImportRefused, type UrlImportRefusal } from '../managers/ImportManager.js';
@@ -11583,7 +11584,9 @@ ${panes}
    * write into an encrypted store (a takeout into a private store, #2118)
    * runs in this request, with its key, and answers when it has ended.
    * `target` names the place within a receiver that has places: one of
-   * those `receiversFor` gives this user.
+   * those `receiversFor` gives this user. `paths` (#1855): one relative path
+   * per file, in the order sent, for a folder pick; each is checked as a name
+   * only, and one that is not is a 400 with nothing queued.
    */
   async importUpload(req: Request, res: Response) {
     const wikiContext = this.createWikiContext(req);
@@ -11621,6 +11624,19 @@ ${panes}
     const uploaded = (req as Request & { files?: Express.Multer.File[] }).files ?? [];
     if (uploaded.length === 0) return res.status(400).json({ success: false, error: 'Choose at least one file.' });
     if (uploaded.reduce((sum, f) => sum + f.size, 0) > maxBytes) return res.status(413).json(tooBig);
+
+    // #1855: where each file sat in the folder or zip the user picked, one path per file in the order sent.
+    // A user value, checked as a name only: it keeps the file's context and never picks a location (#2130).
+    const sentPaths: unknown = req.body?.paths;
+    if (sentPaths !== undefined) {
+      const paths: unknown[] = Array.isArray(sentPaths) ? sentPaths : [sentPaths];
+      if (paths.length !== uploaded.length || !paths.every((p): p is string => typeof p === 'string')) {
+        return res.status(400).json({ success: false, error: 'Each file needs one path.' });
+      }
+      const wrong = paths.map((p, i) => ({ i, problem: relativePathProblem(String(p)) })).find(r => r.problem);
+      if (wrong) return res.status(400).json({ success: false, error: `The path of ${uploaded[wrong.i].originalname}: ${wrong.problem}` });
+      uploaded.forEach((f, i) => { f.originalname = String(paths[i]); });
+    }
 
     const receiverId = typeof req.body?.receiver === 'string' ? req.body.receiver : '';
     const receiver = (await importManager.receiversFor(currentUser)).find(r => r.id === receiverId);
