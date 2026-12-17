@@ -71,7 +71,7 @@ import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { boundScope, convertChain, isConfidentialReceiver, keepOriginalsAtUpload, receiverLink, runImport, type IceEngineSettings, type IceRunDeps } from '../ice/runImport.js';
 import { fingerprint, mediaTypeByExtension } from '../ice/fileHandling.js';
-import { givenNameProblem, type IceNameForm } from '../ice/givenName.js';
+import { givenNameProblem, relativePathOf, type IceNameForm } from '../ice/givenName.js';
 import { FileIceLedger } from '../ice/ledger.js';
 import { searchExportSource, pageItem } from '../ice/searchExportSource.js';
 import { IceExportFailed, checkExportSize, exportChains, exportSize, runExportChain, type IceExportSettings } from '../ice/runExport.js';
@@ -526,6 +526,8 @@ class ImportManager extends BaseManager {
     // Through the private door: only these may declare writesEncrypted (#2179).
     this.#registerReceiver('core', this.pagesReceiver(), true);
     this.#registerReceiver('core', this.filesReceiver(), true);
+    // #1855: several files, a folder or a zip into a place the user chose, each with its relative path.
+    this.#registerReceiver('core', this.filesInPlaceReceiver(), true);
     // #2118: a takeout handed back into its owner's private store, read by core.takeout.
     this.#registerReceiver('core', this.privateStoreReceiver(), true);
 
@@ -1664,6 +1666,63 @@ class ImportManager extends BaseManager {
             return { status: 'duplicate', ref: stored.identifier, heldAs };
           }
           // #2149: the user is told what vetting removed.
+          return {
+            status: 'stored',
+            ref: stored.identifier,
+            ...(stored.cleaned?.length ? { message: `Cleaned before it was kept: ${stored.cleaned.join('; ')}` } : {})
+          };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          if (/permission denied/i.test(message)) return { status: 'refused', message };
+          throw err;
+        }
+      }
+    };
+  }
+
+  /**
+   * `core.files-in-place` (#1855): the Upload file dialog's several files, a
+   * folder pick or a zip, each through FileManager's write door, `put`, into
+   * the place the user chose: the public place, a vault of theirs or a shared
+   * folder, whichever `placesWritableBy` offers them. A sealed place stores
+   * each file sealed, so the run ends in the request with the user's key
+   * (`writesEncrypted`), as for a takeout (#2118).
+   *
+   * A file's relative path (`photos/2026/a.jpg`) is context: kept in its
+   * description. The file's name is the path's last segment, and the path
+   * is read as a name only (`relativePathOf`): it never picks a place, so a
+   * `..` or an absolute path lands nothing outside the chosen one (#2130).
+   * The place is the run's target, one `targets` gave this user, and `put`
+   * asks it again.
+   */
+  private filesInPlaceReceiver(): IceReceiver {
+    return {
+      name: 'files-in-place',
+      label: 'Files, into a place you choose',
+      accepts: ['file'],
+      originals: { allowed: ['none'] },
+      writesEncrypted: true,
+      mayUse: (ctx) => this.permits(ctx, 'asset-upload'),
+      targets: async (ctx) => {
+        const files = this.engine.getManager<FileManager>('FileManager');
+        if (!files) return [];
+        return (await files.uploadPlaces(ctx)).places.map(place => ({ id: place.key, label: place.label }));
+      },
+      receive: async (item: IceItem, ctx: ActorContext, info?: ReceiveInfo): Promise<ReceiveOutcome> => {
+        const files = this.engine.getManager<FileManager>('FileManager');
+        if (!files) throw new Error('FileManager unavailable — cannot store a file');
+        const place = await files.placeForKey(ctx, info?.target ?? '');
+        if (!place) return { status: 'refused', message: 'You cannot put a file in that place.' };
+        const named = relativePathOf(item.name);
+        if (!named) return { status: 'refused', message: 'The file has no usable name.' };
+        const bytes = item.bytes ?? Buffer.from(item.text ?? '', 'utf8');
+        try {
+          const stored = await files.put(
+            ctx,
+            place,
+            { bytes, info: { originalName: named.base, mimeType: item.mediaType || mediaTypeByExtension(named.base), size: bytes.length } },
+            { description: `Imported ${named.path}`, ...(info?.runId ? { importRun: info.runId } : {}) }
+          );
           return {
             status: 'stored',
             ref: stored.identifier,

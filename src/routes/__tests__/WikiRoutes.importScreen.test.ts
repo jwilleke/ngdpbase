@@ -356,6 +356,77 @@ describe('POST /import: the place within a receiver that has places (#2118)', ()
   });
 });
 
+describe('POST /import: a relative path for each file (#1855)', () => {
+  const withPlaces = async () => {
+    const made = await makeApp();
+    made.importManager.registerReceiver('acct', {
+      name: 'places', label: 'Places', accepts: ['ncm'],
+      mayUse: async () => true,
+      targets: async () => [{ id: 'mine' }],
+      receive: async () => ({ status: 'stored' })
+    });
+    return { ...made, enqueue: vi.spyOn(made.importManager, 'enqueueUpload') };
+  };
+  const send = (app: express.Express, paths: string[], names: string[] = paths.map((_p, i) => `f${i}.md`)) => {
+    let req = request(app).post('/import').set('x-user', 'molly').field('receiver', 'acct.places').field('target', 'mine');
+    for (const p of paths) req = req.field('paths', p);
+    for (const n of names) req = req.attach('files', MD, n);
+    return req;
+  };
+
+  test('each file travels under its relative path, in the order sent', async () => {
+    const { app, enqueue } = await withPlaces();
+    const res = await send(app, ['photos/2026/a.md', 'b.md'], ['a.md', 'b.md']);
+    expect(res.status).toBe(202);
+    expect(enqueue.mock.calls[0][0].source).toMatchObject({ files: [{ name: 'photos/2026/a.md' }, { name: 'b.md' }] });
+  });
+
+  test('a single path field is read as one path', async () => {
+    const { app, enqueue } = await withPlaces();
+    const res = await send(app, ['docs/one.md'], ['one.md']);
+    expect(res.status).toBe(202);
+    expect(enqueue.mock.calls[0][0].source).toMatchObject({ files: [{ name: 'docs/one.md' }] });
+  });
+
+  test.each([
+    ['..', '../../etc/passwd'],
+    ['a dot-dot segment inside', 'ok/../../x.md'],
+    ['absolute', '/etc/x.md'],
+    ['a drive letter', 'C:/x.md'],
+    ['a backslash', 'a\\b.md'],
+    ['a control character', 'a\u0000b.md'],
+    ['an empty segment', 'a//b.md'],
+    ['a trailing slash', 'a/b/']
+  ])('a path with %s is a 400 with why, and nothing is queued', async (_why, bad) => {
+    const { app, enqueue } = await withPlaces();
+    const res = await send(app, [bad], ['x.md']);
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/path/i);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  test('one bad path among good ones refuses the whole upload', async () => {
+    const { app, enqueue } = await withPlaces();
+    const res = await send(app, ['ok/a.md', '../b.md'], ['a.md', 'b.md']);
+    expect(res.status).toBe(400);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  test('a count of paths that is not the count of files is a 400', async () => {
+    const { app, enqueue } = await withPlaces();
+    const res = await send(app, ['a/a.md'], ['a.md', 'b.md']);
+    expect(res.status).toBe(400);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  test('with no paths the files keep their own names, as before', async () => {
+    const { app, enqueue } = await withPlaces();
+    const res = await request(app).post('/import').set('x-user', 'molly').field('receiver', 'acct.places').field('target', 'mine').attach('files', MD, 'Garden.md');
+    expect(res.status).toBe(202);
+    expect(enqueue.mock.calls[0][0].source).toMatchObject({ files: [{ name: 'Garden.md' }] });
+  });
+});
+
 describe('GET /import/runs/:runId (#2021)', () => {
   test('a run is shown to the user it ran as; anyone else, or anonymous, is refused', async () => {
     const { app, jobs } = await makeApp();
