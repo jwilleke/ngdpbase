@@ -30,7 +30,9 @@ interface DialogWindow {
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
 
-async function open(runFiles: Array<{ name: string; status: string; message?: string }> = []): Promise<{ win: DialogWindow; sent: Sent[] }> {
+type Answer = () => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+
+async function open(runFiles: Array<{ name: string; status: string; message?: string }> = [], importAnswer?: Answer): Promise<{ win: DialogWindow; sent: Sent[] }> {
   const html = await ejs.renderFile(path.join(VIEWS, 'header.ejs'), { ...COMMON });
   const dom = new JSDOM(html, { url: 'https://wiki.example.org/view/Main', runScripts: 'dangerously', virtualConsole: new VirtualConsole() });
   const win = dom.window as unknown as DialogWindow;
@@ -47,6 +49,7 @@ async function open(runFiles: Array<{ name: string; status: string; message?: st
   };
   win.csrfFetch = async (url: string, init: { body: FormData }) => {
     sent.push({ url, body: init.body });
+    if (url === '/import' && importAnswer) return importAnswer();
     return url === '/import'
       ? { ok: true, status: 202, json: async () => ({ success: true, runId: 'run-1' }) }
       : { ok: true, status: 200, json: async () => ({ success: true, name: 'one.txt', url: '/attachments/x', encodingFormat: 'text/plain', cleaned: [] }) };
@@ -132,5 +135,105 @@ describe('#1855 the Upload file dialog', () => {
     const rows = [...win.document.querySelectorAll('#uploadFileStatus li')].map((li) => li.textContent);
     expect(rows).toEqual(['photos/a.txt: imported', 'photos/<b>.txt: refused (not allowed)']);
     expect(win.document.querySelector('#uploadFileStatus b')).toBeNull();
+  });
+
+  const text = (win: DialogWindow, selector: string): string => win.document.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+  test('is titled Upload files, and the description says it applies to every file', async () => {
+    const { win } = await open();
+    expect(text(win, '#uploadFileTitle')).toBe('Upload files');
+    expect(text(win, 'label[for="uploadFileDescription"]')).toBe('Description (applies to every file)');
+  });
+
+  test('the native inputs are hidden behind labelled buttons that open them', async () => {
+    const { win } = await open();
+    expect(text(win, '#uploadFileChoose')).toBe('Choose files or a zip');
+    expect(text(win, '#uploadFolderChoose')).toBe('Choose a folder');
+    for (const id of ['uploadFileInput', 'uploadFolderInput']) {
+      expect(win.document.getElementById(id)?.classList.contains('d-none')).toBe(true);
+    }
+    let opened = '';
+    for (const id of ['uploadFileInput', 'uploadFolderInput']) {
+      win.document.getElementById(id)?.addEventListener('click', () => { opened += id + ' '; });
+    }
+    (win.document.getElementById('uploadFileChoose') as HTMLButtonElement).click();
+    (win.document.getElementById('uploadFolderChoose') as HTMLButtonElement).click();
+    expect(opened).toBe('uploadFileInput uploadFolderInput ');
+  });
+
+  test('the files picker is the one full-width control; the folder pick is a link button on the same row', async () => {
+    const { win } = await open();
+    const files = win.document.getElementById('uploadFileChoose') as HTMLElement;
+    const folder = win.document.getElementById('uploadFolderChoose') as HTMLElement;
+    expect(files.classList.contains('btn-outline-secondary')).toBe(true);
+    expect(files.classList.contains('w-100')).toBe(true);
+    expect(folder.classList.contains('btn-link')).toBe(true);
+    expect(files.closest('.upload-pick-row')).not.toBeNull();
+    expect(files.closest('.upload-pick-row')).toBe(folder.closest('.upload-pick-row'));
+  });
+
+  test('shows the count of what was chosen beside each button', async () => {
+    const { win } = await open();
+    expect(text(win, '#uploadFileCount')).toBe('');
+    choose(win, 'uploadFileInput', [{ name: 'a.txt' }, { name: 'b.txt' }]);
+    expect(text(win, '#uploadFileCount')).toBe('2 files');
+    choose(win, 'uploadFolderInput', [{ name: 'a.txt', relative: 'photos/a.txt' }, { name: 'b.txt', relative: 'photos/b.txt' }, { name: 'c.txt', relative: 'photos/c.txt' }]);
+    expect(text(win, '#uploadFolderCount')).toBe('3 files');
+    choose(win, 'uploadFolderInput', [{ name: 'a.txt', relative: 'photos/a.txt' }]);
+    expect(text(win, '#uploadFolderCount')).toBe('1 file');
+  });
+
+  test('every button and field is at least 44 px tall', async () => {
+    const { win } = await open();
+    for (const id of ['uploadFileChoose', 'uploadFolderChoose', 'uploadFilePlace', 'uploadFileSubmit', 'uploadFileClose']) {
+      expect((win.document.getElementById(id) as HTMLElement).style.minHeight, id).toBe('44px');
+    }
+  });
+
+  test('says in one line what sealed means for a private vault', async () => {
+    const { win } = await open();
+    expect(text(win, '#uploadFilePlaceHint')).toMatch(/sealed.*encrypted.*unlock/i);
+  });
+
+  test('while uploading, says how many files, and Upload stays off', async () => {
+    const { win } = await open([], () => new Promise(() => { /* never answers */ }));
+    choose(win, 'uploadFileInput', [{ name: 'a.txt' }, { name: 'b.txt' }, { name: 'c.txt' }]);
+    await submit(win);
+    expect(text(win, '#uploadFileStatus')).toContain('Uploading 3 files');
+    expect((win.document.getElementById('uploadFileSubmit') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('a mixed result says how many were not stored and what to do about each', async () => {
+    const { win } = await open([
+      { name: 'photos/a.txt', status: 'imported' },
+      { name: 'photos/a-very-long-folder-name/with/many/levels/b.txt', status: 'failed', message: 'could not be read' }
+    ]);
+    choose(win, 'uploadFolderInput', [{ name: 'a.txt', relative: 'photos/a.txt' }, { name: 'b.txt', relative: 'photos/a-very-long-folder-name/with/many/levels/b.txt' }]);
+    await submit(win);
+    expect(text(win, '#uploadFileStatus')).toContain('1 of 2 files were not stored');
+    const rows = [...win.document.querySelectorAll('#uploadFileStatus li')];
+    expect(rows[1].textContent).toMatch(/failed \(could not be read\)\. Not stored: check the file and upload it again\./);
+    expect(rows.every((li) => li.classList.contains('text-break'))).toBe(true);
+  });
+
+  test('a whole-request error stays in the dialog, says nothing was stored and what to do', async () => {
+    const { win } = await open([], async () => ({ ok: false, status: 400, json: async () => ({ success: false, error: 'The vault is locked' }) }));
+    choose(win, 'uploadFileInput', [{ name: 'a.txt' }, { name: 'b.txt' }]);
+    await submit(win);
+    const status = text(win, '#uploadFileStatus');
+    expect(status).toContain('The vault is locked');
+    expect(status).toMatch(/Nothing was stored\. .*try again/);
+    expect((win.document.getElementById('uploadFileSubmit') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test('after a result Close is the primary button and Upload steps back', async () => {
+    const { win } = await open([{ name: 'a.txt', status: 'imported' }, { name: 'b.txt', status: 'imported' }]);
+    const closeBtn = win.document.getElementById('uploadFileClose') as HTMLElement;
+    const upload = win.document.getElementById('uploadFileSubmit') as HTMLElement;
+    expect(closeBtn.classList.contains('btn-secondary')).toBe(true);
+    choose(win, 'uploadFileInput', [{ name: 'a.txt' }, { name: 'b.txt' }]);
+    await submit(win);
+    expect(closeBtn.classList.contains('btn-primary')).toBe(true);
+    expect(upload.classList.contains('btn-primary')).toBe(false);
   });
 });
