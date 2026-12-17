@@ -13,9 +13,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.55.3] - 2026-12-17
+
+### Planned
+
+- Future enhancements
+
 ### Added
 
-- __#2780__: any signed-in user (not only an admin) who signed in over a trusted network (the VPN) with a password and an email link can add a passkey without already holding one, so a new phone no longer loops on the passkey prompt. Set `ngdpbase.auth.passkey-enrolment.trusted-networks` to a list of CIDR ranges (empty by default, so nothing changes). Only adding a passkey, for any role; every other network and account-security change steps up as before. A request carrying a forwarded address is never trusted while `ngdpbase.server.trust-proxy` is off or `true` (set a hop count or proxy subnets). Each use is audited as `reauth-network`.
+- __#2780 (#2804)__: any signed-in user (not only an admin) who signed in over a trusted network (the VPN) with a password and an email link can add a passkey without already holding one, so a new phone no longer loops on the passkey prompt. Set `ngdpbase.auth.passkey-enrolment.trusted-networks` to a list of CIDR ranges (empty by default, so nothing changes). Only adding a passkey, for any role; every other network and account-security change steps up as before. A request carrying a forwarded address is never trusted while `ngdpbase.server.trust-proxy` is off or `true` (set a hop count or proxy subnets). Each use is audited as `reauth-network`.
+- __#2814 (#2819)__: `AttachmentManager.getStoreFileText` returns the text of a PDF an add-on kept through ICE `keepOriginal` as `{ text, needsOcr }`, to the file's owner under the file's own read rules, so the add-on no longer gets nothing back.
+- __#2816 (#2821)__: a required page "Using Alert Boxes" shows the five GitHub alert types and which to use, linked from "Page Content" and "Markdown as we use it".
+
+### Fixed
+
+- __#2813 (#2818)__: a `%%warning` box is readable in Dark Mode: the default, fairways and volcano themes define `--alert-warning-bg`, `--alert-warning-border` and `--alert-warning-text`, with text at 4.5:1 or better.
+- __#2808 (#2809)__: a site that starts while its backup folder is refused (EACCES on a mount) names the real error, keeps `backup.health` registered and registers `backup.auto` on the next run once the folder is readable, with no restart.
+
+### Changed
+
+- The agent kit synced to v1.15.0 (#2810, #2812).
 
 ## [5.55.2] - 2026-12-14
 
