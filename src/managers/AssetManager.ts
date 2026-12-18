@@ -355,38 +355,50 @@ class AssetManager extends BaseManager {
       ? (this.registry.has(providerId) ? [this.registry.get(providerId)!] : [])
       : [...this.registry.values()];
 
-    const all: AssetRecord[] = [];
-    const allAggs: AssetAggregations[] = [];
-
-    for (const provider of providers) {
+    // #1449: the sources are independent, so they are asked at the same time
+    // and the search costs the slowest one, not the sum of them all. Results
+    // are put back in registration order (private stores last) so the sort
+    // below sees the same list it always did.
+    const fromProviders = Promise.all(providers.map(async (provider): Promise<AssetPage | null> => {
       if (!this.isHealthy(provider)) {
         logger.warn(`[AssetManager] Skipping degraded provider "${provider.id}" in search`);
-        continue;
+        return null;
       }
       try {
-        const page = await provider.search({ ...providerQuery, pageSize: 9999, offset: 0 });
-        all.push(...page.results);
-        if (page.aggregations) allAggs.push(page.aggregations);
+        return await provider.search({ ...providerQuery, pageSize: 9999, offset: 0 });
       } catch (err) {
         logger.warn(`[AssetManager] Provider "${provider.id}" search failed:`, err);
+        return null;
       }
-    }
+    }));
 
     // #1460: the requester's own private-store files are in no shared index,
     // so no provider above can have seen them — a provider is handed a query,
     // not a context. They are merged here, from the requester's own stores
     // only, through the context this door was given. Another user's stores, and
     // an admin's view of anyone's, are not reachable from here.
-    if (!providerId || providerId === 'local') {
+    const fromPrivateStores = (async (): Promise<AssetRecord[]> => {
+      if (providerId && providerId !== 'local') return [];
       const attachments = this.engine.getManager<{
         searchPrivateStoreAttachments(q: AssetQuery, who: ActorContext): Promise<AssetRecord[]>;
           }>('AttachmentManager');
       try {
-        if (attachments) all.push(...await attachments.searchPrivateStoreAttachments(providerQuery, ctx));
+        return attachments ? await attachments.searchPrivateStoreAttachments(providerQuery, ctx) : [];
       } catch (err) {
         logger.warn('[AssetManager] Private-store search failed:', err);
+        return [];
       }
+    })();
+
+    const [pages, privateFiles] = await Promise.all([fromProviders, fromPrivateStores]);
+    const all: AssetRecord[] = [];
+    const allAggs: AssetAggregations[] = [];
+    for (const page of pages) {
+      if (!page) continue;
+      all.push(...page.results);
+      if (page.aggregations) allAggs.push(page.aggregations);
     }
+    all.push(...privateFiles);
 
     this._sort(all, sort, order);
 
