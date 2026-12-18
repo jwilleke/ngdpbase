@@ -1433,7 +1433,7 @@ class FileSystemProvider extends BasePageProvider {
         const where: StoreFileLocation = { owner: user.name, store: store.name, io: PLAIN_FILE_IO };
         const pages = await this.readStorePages(this.pagesDirectory, where);
         const files = (await fs.readdir(path.join(userDir, store.name))).filter((f) => f.endsWith('.md'));
-        let changed = false;
+        const missing: StorePageEntry[] = [];
         for (const file of files) {
           const md = parsePageFrontmatter(await fs.readFile(path.join(userDir, store.name, file), this.encoding)).data;
           // YAML hands back dates as Date; everything else is read as text or not at all.
@@ -1444,7 +1444,7 @@ class FileSystemProvider extends BasePageProvider {
           const was = known[uuid] ?? {};
           const slug = text(md.slug);
           const created = text(md.created);
-          pages[uuid] = {
+          missing.push({
             title: text(md.title) ?? was.title ?? uuid,
             uuid,
             ...(slug ? { slug } : {}),
@@ -1460,11 +1460,10 @@ class FileSystemProvider extends BasePageProvider {
             author: text(md.author) ?? user.name,
             hasVersions: was.hasVersions ?? false,
             isPrivate: true
-          };
-          changed = true;
-          added++;
+          });
         }
-        if (changed) await this.writeStorePages(this.pagesDirectory, where, pages);
+        // Merged under the index's lock: a save made while the files were read stays listed (#1463).
+        added += await this.addMissingStorePages(this.pagesDirectory, where, missing);
       }
     }
     if (added) logger.info(`[FileSystemProvider] Listed ${added} private page(s) in their stores' own indexes (#1456)`);
