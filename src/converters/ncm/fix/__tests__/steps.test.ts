@@ -544,6 +544,21 @@ describe('jspwiki-definitions (#1342)', () => {
     expect(run('x ;a:b').lines).toEqual([]);
   });
 
+  it('left alone: an escaped [[ construct, a lone ;, prose with colons', () => {
+    expect(run('[[;a:b]').lines).toEqual([]);
+    expect(run(';').lines).toEqual([]);
+    expect(run('Note: see a:b\nTime 10:30; later').lines).toEqual([]);
+  });
+
+  it('a {{{ }}} block through the funnel stays as written inside the code', () => {
+    const r = runFixes('{{{\n;a:b\n}}}\n;c:d');
+    expect(r.content).toBe('```\n;a:b\n```\n- __c:__ d');
+  });
+
+  it('a ;: line reaches the indent step first, in the funnel', () => {
+    expect(runFixes(';:x:y').content).toBe('x:y');
+  });
+
   it('is idempotent and is in the registry', () => {
     const once = run('x\n;a:b\ny').content;
     expect(run(once).lines).toEqual([]);
