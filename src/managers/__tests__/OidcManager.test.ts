@@ -212,7 +212,7 @@ describe('OidcManager (#1570)', () => {
     });
 
     test('Client ID Metadata Documents are off until the operator turns them on', async () => {
-      const discovery = async () => (await request(served(((await started()).start({ trustProxy: true }))!))
+      const discovery = async () => (await request(served(((await started()).start({ trustProxy: true }))))
         .get('/oidc/.well-known/openid-configuration').set('Host', 'wiki.example.com').set('X-Forwarded-Proto', 'https')).body as Record<string, unknown>;
       expect(await discovery()).not.toHaveProperty('client_id_metadata_document_supported');
       custom = { ...custom, 'oidc-auth-server.client-id-metadata-document.enabled': true };

@@ -50,7 +50,7 @@ function build(opts: { authenticate?: 'throws'; session?: boolean } = {}) {
         { id: 'agent-token', acceptsBearer: true },
         { id: 'oidc-bearer', acceptsBearer: true }
       ];
-      const oidcProvider = new OidcBearerAuthProvider({ getManager: (n: string) => (n === 'OidcManager' ? oidc : null) } as never);
+      const oidcProvider = new OidcBearerAuthProvider({ getManager: (n: string) => (n === 'OidcManager' ? oidc : null) });
       return {
         getProviders: () => providers,
         // An agent token provider that accepts any ngdp_at_ token: it must never be asked on a protected path.
@@ -76,7 +76,7 @@ function build(opts: { authenticate?: 'throws'; session?: boolean } = {}) {
   app.use(bearerAuth(engine, pip as never));
   const route = (req: Request, res: Response) => {
     reached.push(`${req.method} ${req.path}`);
-    const ctx = (req as unknown as { userContext: Parameters<typeof actorOf>[0] & { viaToken?: unknown } }).userContext;
+    const ctx = (req as unknown as { userContext: { username: string; viaToken?: { clientId?: string } } }).userContext;
     res.json({ reached: true, viaToken: ctx.viaToken, actor: actorOf(ctx) });
   };
   app.all('/api/phr/mcp', route);
