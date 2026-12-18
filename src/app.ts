@@ -619,9 +619,6 @@ void (async (): Promise<void> => {
     const origin = sessionSecurity.trustProxyDerived ? ' (derived from session.secure)' : '';
     console.log(`🔒 trust proxy enabled: ${JSON.stringify(sessionSecurity.trustProxy)}${origin}`);
   }
-  // #1574: the provider believes X-Forwarded-* exactly when Express does —
-  // one decision, made once, for both.
-  oidcHandler = oidcManager?.start({ trustProxy: sessionSecurity.trustProxy !== false }) ?? null;
   if (sessionSecurity.misconfigured) {
     logger.warn(
       '⚠️  ngdpbase.session.secure is on while ngdpbase.server.trust-proxy is explicitly false. ' +
@@ -1144,6 +1141,13 @@ void (async (): Promise<void> => {
   await engine.initializeAddons();
   // #2298: add-ons have declared their signed-out routes in register(); the list is closed.
   (await import('./security/signedOutWrites.js')).sealSignedOutWrites();
+  // #2841: the same for the endpoints they declared as OAuth protected resources, and only now
+  // is the OpenID Connect provider built, so each one is a resource server on it from its first request.
+  // The mount above reads the handler per request, so nothing is served before it exists.
+  (await import('./security/protectedResources.js')).sealProtectedResources();
+  // #1574: the provider believes X-Forwarded-* exactly when Express does —
+  // one decision, made once, for both.
+  oidcHandler = oidcManager?.start({ trustProxy: sessionSecurity.trustProxy !== false }) ?? null;
   const addonBlocks = engine.maintenance.reasons().filter((r) => !reasonsBeforeAddons.has(r));
   // #1603: every document people are asked to accept, core's and the add-ons' just
   // registered, read once, so a missing one shows on the dashboard from start-up.
