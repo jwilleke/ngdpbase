@@ -100,13 +100,16 @@ export function protectedResources(): ProtectedResource[] {
  * The declared endpoint a request path falls under, or null. The match is on the
  * normalised path (case, slashes, trailing slash as Express treats them) at a
  * segment boundary: the endpoint itself and anything below it. A path that does
- * not normalise (an encoded separator, a dot segment, bad encoding) is null: it
- * is not matched here, and no route takes it for an add-on's either.
+ * not normalise (an encoded separator, a dot segment, bad encoding) is judged by
+ * its raw lower-cased form instead, because Express still routes it to a `:param`
+ * route below the endpoint; it fails closed (#2845).
  */
 export function protectedResourceAt(path: string): ProtectedResource | null {
   if (entries.length === 0) return null;
-  const normal = normalizePath(path);
-  if (normal === null) return null;
+  // A path the normaliser refuses (a dot segment, an encoded separator, a control character)
+  // is still routed by Express to a parameterised route below the endpoint. Judge it by its
+  // raw, lower-cased, slash-collapsed form so it is gated, never waved through (#2845).
+  const normal = normalizePath(path) ?? path.toLowerCase().replace(/\/{2,}/g, '/');
   const hit = entries.find((e) => normal === e.key || normal.startsWith(`${e.key}/`));
   return hit ? { slug: hit.slug, path: hit.path, scopes: [...hit.scopes] } : null;
 }
