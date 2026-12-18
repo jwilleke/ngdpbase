@@ -29,6 +29,33 @@ describe('#1190 lint:config-keys — a key read is a key declared', () => {
     ]);
   });
 
+  test('the sweep reads generic calls and optional-chaining calls', () => {
+    const source = [
+      "cm.getProperty<number>('ngdpbase.g.one', 1);",
+      "cm.getProperty?.('ngdpbase.o.two', 1);",
+      "cm?.getResolvedDataPath?.('ngdpbase.o.three', './x');",
+      "cm.getProperty<string>?.('ngdpbase.g.four', 'x');",
+      "cm.getResolvedDataPath<string>('ngdpbase.g.five', './x');"
+    ].join('\n');
+    expect(keyReads(source)).toEqual([
+      { key: 'ngdpbase.g.one', line: 1 },
+      { key: 'ngdpbase.o.two', line: 2 },
+      { key: 'ngdpbase.o.three', line: 3 },
+      { key: 'ngdpbase.g.four', line: 4 },
+      { key: 'ngdpbase.g.five', line: 5 }
+    ]);
+  });
+
+  test('the sweep skips a mention in a comment', () => {
+    const source = [
+      "// cm.getProperty('ngdpbase.in.line.comment', 1)",
+      ' * cm.getProperty(\'ngdpbase.in.block.comment\', 1)',
+      "/* cm.getProperty('ngdpbase.in.block.open', 1) */",
+      "cm.getProperty('ngdpbase.real', 1);"
+    ].join('\n');
+    expect(keyReads(source)).toEqual([{ key: 'ngdpbase.real', line: 4 }]);
+  });
+
   describe('a planted tree', () => {
     let root: string;
     const plant = (rel: string, text: string): void => {
