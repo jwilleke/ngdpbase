@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.57.0] - 2026-12-18
+
+### Added
+
+- __#2864__: a JSPWiki `;term:definition` line now converts to a bullet (`- __term:__ definition`) on ingest, MCP and Convert to NCM, through a new `jspwiki-definitions` fix step the JSPWiki converter calls. The importer used to write `**term**: def`.
+- __#2849__: an admin-only `POST /api/admin/pages/copy` copies a page to another instance through PageManager, keeping its uuid and slug, and refuses the copy, listing the users, when an author or editor is missing on the target.
+
+### Changed
+
+- __#2866__: `ConfigReader` is declared once in `src/types/ConfigReader.ts` and imported by the egress policy, security posture and TLS config; no behaviour change.
+- The agent kit synced to v1.15.0 (#2869), the project-sync workflow labels issues onto project 5 Priority and Status (#2867) and takes a `project_number` input (#2880), and the PR template has a How to verify section (#2878).
+
 ## [5.56.0] - 2026-12-18
 
 ### Added
