@@ -38,7 +38,8 @@ export type { BlockMap, ListInfo, ListItem, ItemBlock } from './blocks.js';
  * `%%` in an example stays as written); `!` headings become `#` before the
  * footer step looks for a "More Information" heading; `**`
  * bullets become list items before the marker and spacing steps look at the
- * lists.
+ * lists. `jspwikiDefinitions` follows `jspwikiIndent`, so `;:text` reaches the
+ * indent step first.
  */
 export const FIX_STEPS: readonly FixStep[] = [jspwikiCodeMarkers, jspwikiHeadings, jspwikiItalic, jspwikiLinkLeftovers, jspwikiInsert, jspwikiIndent, jspwikiDefinitions, styleClosers, moreInformationFooter, jspwikiBullets, bulletMarkers, tightenLists];
 
