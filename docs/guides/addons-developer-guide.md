@@ -617,6 +617,7 @@ async register(engine, config) {
 | `keyedSerial()` | A new `KeyedSerial`, core's own per-key queue, at each call: one per manager, to [change your own records one at a time](#change-your-own-records-one-at-a-time) ([#2065](https://github.com/jwilleke/ngdpbase/issues/2065)) |
 | `reviews`, `registerReviewHandler` | Core's one way to review requests: file one for the holders of a permission to decide, and register the handler that carries an approval out, only under this add-on's slug ([Ask for a review](#ask-for-a-review), [#2072](https://github.com/jwilleke/ngdpbase/issues/2072)) |
 | `allowSignedOutWrite({ method, path, reason })` | Let a caller who is not signed in reach one of this add-on's own write routes ([Let a signed-out caller reach a route](#let-a-signed-out-caller-reach-a-route), [#2298](https://github.com/jwilleke/ngdpbase/issues/2298)) |
+| `declareProtectedResource({ path, scopes })` | Make an endpoint of this add-on accept only an OAuth access token issued for it ([Require an OAuth token on an endpoint](#require-an-oauth-token-on-an-endpoint), [#2841](https://github.com/jwilleke/ngdpbase/issues/2841)) |
 
 ```typescript
 async register(engine, config, host) {
@@ -1040,6 +1041,28 @@ host.allowSignedOutWrite({
 - The path must be under `/api/<your-slug>/` or `/addons/<your-slug>/`, with literal segments and `:name` parameters only; anything else throws. An add-on whose slug is one of core's own route prefixes (`admin`, `page`, `tokens`…) cannot declare any. Declare it before the list is sealed, which happens once all add-ons have loaded.
 - It lets the request reach your route and grants nothing: the route still asks its permission through `ApiContext.requirePermission`, so policy decides who may submit.
 - A route you do not declare is refused signed out. Declare only what a person must reach without an account; the forms add-on declares its public submit this way.
+
+### Require an OAuth token on an endpoint
+
+An endpoint that an outside agent or app calls, such as an MCP server, can require an OAuth 2.1 access token issued for it, from this site's own `/oidc` ([#2841](https://github.com/jwilleke/ngdpbase/issues/2841)). Declare it in `register()`:
+
+```typescript
+host.declareProtectedResource({
+  path: '/api/my-addon/mcp',
+  scopes: ['page-read']
+});
+```
+
+- __The path__ must be under `/api/<your-slug>/` or `/addons/<your-slug>/`, with literal segments only, and must name an endpoint, not the prefix. It covers that endpoint and everything under it. A slug that is one of core's own route prefixes cannot declare any. Declare it before the list is sealed, which happens once all add-ons have loaded; the OpenID Connect provider is built right after, so the endpoint is a resource server on it from the first request.
+- __The scopes__ are permission names. A token holding none of them is refused. `admin-*`, `token-mint` and the other permissions a delegation may never carry throw.
+- __What core does before your route runs:__ no token, or a session, an agent token or `x-api-key` instead, gets 401 with `WWW-Authenticate: Bearer resource_metadata="<base-url>/.well-known/oauth-protected-resource/<path>"`. A token that is unknown, expired, issued for a different audience (including one for `<base-url>/api`), or whose account is disabled gets 401 with `error="invalid_token"`. A token with none of your scopes gets 403 with `error="insufficient_scope"`. If the check itself fails, the request is refused with 500, never passed on.
+- __Audience binding:__ the token's audience is `<base-url><path>`, as declared. A token for `/api` is refused at your endpoint, and yours is refused at `/api`.
+- __Your route__ reads the verified `client_id` from `ctx.userContext.viaToken.clientId`, and the audit attribution carries it as `oauthClientId`. The caller acts as the person who approved the app, within your scopes and what that person holds.
+- __No token passthrough:__ your route never forwards the token it received. To call anything upstream, use your own credentials.
+- __Lifetime:__ an access token for your endpoint is good for 15 minutes, shorter than the API's hour, because it may carry health data. An operator can set another value with a `resource-servers` entry for the endpoint's URL in the `oidc-auth-server` settings.
+- __Finding the server:__ a client reads `<base-url>/.well-known/oauth-protected-resource/<path>` (RFC 9728), which names `<base-url>/oidc` as the authorization server and lists your scopes.
+
+An app can register itself with a Client ID Metadata Document (an HTTPS URL as its `client_id`) when the operator turns on `oidc-auth-server.client-id-metadata-document.enabled`; it is off by default. __`allowed-hosts` is empty by default, and empty means any public host__, so an operator who turns this on should list the hosts they trust in `oidc-auth-server.client-id-metadata-document.allowed-hosts` for their instance. See [OidcManager](../managers/OidcManager.md).
 
 ### Register Plugins
 
