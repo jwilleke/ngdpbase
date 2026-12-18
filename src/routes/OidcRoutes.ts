@@ -36,6 +36,8 @@ import logger from '../utils/logger.js';
 import { describeScopes, type ScopeDescription } from '../utils/permissionCatalog.js';
 
 const ROUTE = `${OIDC_MOUNT}${OIDC_INTERACTION_PREFIX}:uid`;
+/** Where RFC 9728 metadata for an add-on endpoint is served, below the endpoint's own path. */
+export const PROTECTED_RESOURCE_METADATA_PREFIX = '/.well-known/oauth-protected-resource';
 
 
 
@@ -116,6 +118,15 @@ export function registerOidcRoutes(app: Express, deps: OidcRoutesDeps): void {
       originalUrl: req.originalUrl || '/'
     });
   };
+
+  // #2841 (RFC 9728): what an add-on endpoint that needs its own token tells a client, so it can find this
+  // authorization server. Public by design and read-only; a path nobody declared is a 404.
+  app.get(`${PROTECTED_RESOURCE_METADATA_PREFIX}/*path`, (req: Request, res: Response, next: NextFunction) => {
+    const metadata = oidc.protectedResourceMetadata(req.path.slice(PROTECTED_RESOURCE_METADATA_PREFIX.length));
+    if (!metadata) { next(); return; }
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(metadata);
+  });
 
   app.get(ROUTE, async (req: Request, res: Response, next: NextFunction) => {
     const helpers = oidc.interactions();

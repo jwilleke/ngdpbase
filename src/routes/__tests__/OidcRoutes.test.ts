@@ -13,10 +13,14 @@ import request from 'supertest';
 import OidcManager, { OIDC_COOKIE_KEYS_ENV, OIDC_INTERACTION_PREFIX, OIDC_JWKS_ENV, OIDC_MOUNT } from '../../managers/OidcManager';
 import { consentLines, freshSignInNeeded, registerOidcRoutes } from '../OidcRoutes';
 import { describeScopes } from '../../utils/permissionCatalog';
+import { declareAddonProtectedResource, resetProtectedResources } from '../../security/protectedResources';
 
 const BASE = 'http://localhost:3000';
 const REDIRECT = 'https://app.example.com/cb';
 const ENV_NAMES = [OIDC_JWKS_ENV, OIDC_COOKIE_KEYS_ENV];
+/** #2841: an add-on endpoint that requires its own token. */
+const MCP_PATH = '/api/phr/mcp';
+const MCP = `${BASE}${MCP_PATH}`;
 
 interface FakeSession {
   username?: string;
@@ -104,6 +108,7 @@ describe('OIDC sign-in bridge (#1572)', () => {
       AuditManager: { logAuditEvent: (e: Record<string, unknown>) => { audited.push(e); return Promise.resolve('evt'); } }
     };
     manager = new OidcManager({ getManager: (n: string) => managers[n] ?? null });
+    declareAddonProtectedResource('phr', { path: MCP_PATH, scopes: ['page-read'] });
     await manager.initialize();
     const handler = manager.start({ trustProxy: false })!;
 
@@ -142,6 +147,7 @@ describe('OIDC sign-in bridge (#1572)', () => {
   });
 
   afterEach(() => {
+    resetProtectedResources();
     for (const name of ENV_NAMES) { if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name]; }
     // Only the per-test temp directory — never a live data tree.
     fs.rmSync(dir, { recursive: true, force: true });
@@ -282,6 +288,100 @@ describe('OIDC sign-in bridge (#1572)', () => {
       .send({ grant_type: 'authorization_code', code: codeFrom(back).searchParams.get('code'), redirect_uri: REDIRECT, client_id: 'app', code_verifier: verifier });
     expect(await manager.verifyAccessToken((token.body as { access_token: string }).access_token)).toBeNull();
     expect(await manager.verifyAccessToken('not-a-token')).toBeNull();
+  });
+
+  /** Run the whole code flow for `resource` as an app; returns the token response. */
+  const tokenFor = async (resource: string, scope = 'openid page-read'): Promise<{ access_token: string; expires_in: number }> => {
+    signIn();
+    const agent = request.agent(app);
+    const { res, verifier } = await authorize(agent, { scope, resource });
+    let back = await follow(agent, res);
+    // The first ask shows the consent page; the app is remembered after that.
+    if (back.status === 200) back = await follow(agent, await agent.post(`/oidc/interaction/${(JSON.parse(back.text) as { uid: string }).uid}/allow`));
+    const token = await agent.post('/oidc/token').type('form')
+      .send({ grant_type: 'authorization_code', code: codeFrom(back).searchParams.get('code'), redirect_uri: REDIRECT, client_id: 'app', code_verifier: verifier, resource });
+    expect(token.status).toBe(200);
+    return token.body as { access_token: string; expires_in: number };
+  };
+
+  describe('#2841: an add-on endpoint as a resource server', () => {
+    test('its token names the endpoint as audience and verifies there with the client_id', async () => {
+      const token = await tokenFor(MCP);
+      expect(await manager.verifyAccessToken(token.access_token, MCP)).toMatchObject({
+        username: 'jim', clientId: 'app', audience: MCP, scopes: ['page-read'], aal: 2
+      });
+    });
+
+    test('wrong audience, both directions: an /api token is refused at the endpoint, and the endpoint\'s at /api', async () => {
+      const addon = await tokenFor(MCP);
+      const api = await tokenFor(`${BASE}/api`);
+      expect(await manager.verifyAccessToken(api.access_token, MCP)).toBeNull();
+      expect(await manager.verifyAccessToken(addon.access_token)).toBeNull();
+      expect(await manager.verifyAccessToken(addon.access_token, `${BASE}/api`)).toBeNull();
+      expect(await manager.verifyAccessToken(api.access_token)).not.toBeNull();
+    });
+
+    test('a resource nobody declared is refused by the provider', async () => {
+      signIn();
+      const agent = request.agent(app);
+      const { res } = await authorize(agent, { scope: 'openid page-read', resource: `${BASE}/api/phr/other` });
+      expect(new URL(res.headers.location as string, BASE).searchParams.get('error')).toBe('invalid_target');
+    });
+
+    // The package (0.4.0) does not apply a resource server's own access-token-ttl, so core
+    // refuses an add-on token past that age itself: 15 minutes, as the HOW on #2841 asked.
+    test('an add-on token is good for 15 minutes, while an /api token of the same age is still good for its hour', async () => {
+      const addon = await tokenFor(MCP);
+      const api = await tokenFor(`${BASE}/api`);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(Date.now() + 840_000);
+        expect(await manager.verifyAccessToken(addon.access_token, MCP)).not.toBeNull();
+        vi.setSystemTime(Date.now() + 61_000);
+        expect(await manager.verifyAccessToken(addon.access_token, MCP)).toBeNull();
+        expect(await manager.verifyAccessToken(api.access_token)).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('a disabled account, or one whose password changed after sign-in, is refused', async () => {
+      const addon = await tokenFor(MCP);
+      users.jim.isActive = false;
+      expect(await manager.verifyAccessToken(addon.access_token, MCP)).toBeNull();
+      users.jim.isActive = true;
+      expect(await manager.verifyAccessToken(addon.access_token, MCP)).not.toBeNull();
+      users.jim.passwordChangedAt = new Date(Date.now() + 60_000).toISOString();
+      expect(await manager.verifyAccessToken(addon.access_token, MCP)).toBeNull();
+    });
+
+    test('admin and token-mint are never carried to the endpoint either', async () => {
+      const token = await tokenFor(MCP, 'openid page-read admin-users token-mint');
+      expect((await manager.verifyAccessToken(token.access_token, MCP))?.scopes).toEqual(['page-read']);
+    });
+  });
+
+  describe('#2841: the protected resource metadata (RFC 9728)', () => {
+    const WELL_KNOWN = `/.well-known/oauth-protected-resource${MCP_PATH}`;
+
+    test('is public, names the resource and issuer from the base-url, and ignores a forged Host', async () => {
+      const res = await request(app).get(WELL_KNOWN).set('Host', 'evil.example');
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/application\/json/);
+      expect(res.body).toEqual({
+        resource: MCP,
+        authorization_servers: [`${BASE}/oidc`],
+        scopes_supported: ['page-read'],
+        bearer_methods_supported: ['header']
+      });
+      expect(JSON.stringify(res.body)).not.toContain('evil.example');
+    });
+
+    test('is served for no path that was not declared', async () => {
+      expect((await request(app).get('/.well-known/oauth-protected-resource/api/phr/other')).status).toBe(404);
+      expect((await request(app).get(`${WELL_KNOWN}/below`)).status).toBe(404);
+      expect((await request(app).get('/.well-known/oauth-protected-resource')).status).toBe(404);
+    });
   });
 
   test('#1576: an app asking for admin-* or token-mint gets a token without them', async () => {

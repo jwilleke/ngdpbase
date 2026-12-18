@@ -13,16 +13,40 @@ const engineWith = (oidc: unknown) => ({ getManager: (n: string) => (n === 'Oidc
 describe('OidcBearerAuthProvider (#1576)', () => {
   test('a verified token becomes a delegation with its sign-in level', async () => {
     const provider = new OidcBearerAuthProvider(engineWith({
-      verifyAccessToken: (t: string) => Promise.resolve(t === 'good' ? { username: 'jim', clientId: 'app', grantId: 'g1', scopes: ['page-read'], aal: 2 } : null),
+      verifyAccessToken: (t: string) => Promise.resolve(t === 'good' ? { username: 'jim', clientId: 'app', audience: 'https://wiki.example.com/api', grantId: 'g1', scopes: ['page-read'], aal: 2 } : null),
       clientName: () => Promise.resolve('Test App')
     }));
     expect(await provider.verify({ token: 'good' })).toEqual({
       username: 'jim',
-      viaToken: { id: 'oidc:g1', name: 'Test App', scopes: ['page-read'] },
+      // #2841: the verified client_id and the audience ride on the delegation.
+      viaToken: { id: 'oidc:g1', name: 'Test App', scopes: ['page-read'], clientId: 'app', audience: 'https://wiki.example.com/api' },
       aal: 2
     });
     expect(await provider.verify({ token: 'bad' })).toBeNull();
     expect(await provider.verify({})).toBeNull();
+  });
+
+  test('#2841: the audience the endpoint requires is handed to the manager; without one the manager decides (the API)', async () => {
+    const asked: Array<[string, string | undefined]> = [];
+    const provider = new OidcBearerAuthProvider(engineWith({
+      verifyAccessToken: (t: string, audience?: string) => {
+        asked.push([t, audience]);
+        return Promise.resolve(audience === 'https://wiki.example.com/api/phr/mcp'
+          ? { username: 'jim', clientId: 'agent', audience, grantId: 'g2', scopes: ['page-read'], aal: 1 }
+          : null);
+      },
+      clientName: () => Promise.resolve('Agent')
+    }));
+    expect(await provider.verify({ token: 't', audience: 'https://wiki.example.com/api/phr/mcp' })).toMatchObject({
+      username: 'jim', viaToken: { clientId: 'agent', audience: 'https://wiki.example.com/api/phr/mcp' }
+    });
+    expect(await provider.verify({ token: 't', audience: 'https://wiki.example.com/api' })).toBeNull();
+    expect(await provider.verify({ token: 't' })).toBeNull();
+    expect(asked).toEqual([
+      ['t', 'https://wiki.example.com/api/phr/mcp'],
+      ['t', 'https://wiki.example.com/api'],
+      ['t', undefined]
+    ]);
   });
 
   test('without the OidcManager every token fails to verify', async () => {

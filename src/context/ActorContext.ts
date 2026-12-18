@@ -88,7 +88,7 @@ export function actorOf(ctx: ActorContext): ActorAttribution {
     ipAddress: ctx.ipAddress,
     metadata: {
       origin: 'request',
-      ...(ctx.viaToken ? { delegated: 'token' } : ctx.viaShare ? { delegated: 'share' } : proxyMeta)
+      ...(ctx.viaToken ? { delegated: 'token', ...(ctx.viaToken.clientId ? { oauthClientId: ctx.viaToken.clientId } : {}) } : ctx.viaShare ? { delegated: 'share' } : proxyMeta)
     }
   };
 }

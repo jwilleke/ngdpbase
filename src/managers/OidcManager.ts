@@ -43,6 +43,8 @@ import { actorOf } from '../context/ActorContext.js';
 import type { PermissionSubject } from './UserManager.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import { grantablePermissionNames } from '../utils/permissionCatalog.js';
+import { protectedResources, resourceUriFor, type ProtectedResource } from '../security/protectedResources.js';
+import { normalizePath } from '../security/tokenRouteMap.js';
 
 export const OIDC_PREFIX = 'oidc-auth-server.';
 export const OIDC_ENABLED_KEY = 'oidc-auth-server.enabled';
@@ -106,11 +108,24 @@ export function delegablePermissions(definitions: unknown): string[] {
   return grantablePermissionNames(definitions).filter((n) => refusedDelegatedScope(n) === null).sort();
 }
 
+/** How long an access token for an add-on endpoint lives unless the operator says otherwise (#2841): agents get short access. */
+export const ADDON_TOKEN_TTL_SECONDS = 900;
+
+/** RFC 9728 protected resource metadata, as served at `/.well-known/oauth-protected-resource/<path>`. */
+export interface ProtectedResourceMetadata {
+  resource: string;
+  authorization_servers: string[];
+  scopes_supported: string[];
+  bearer_methods_supported: ['header'];
+}
+
 /** What a verified access token for ngdpbase's API stands for. */
 export interface VerifiedAccessToken {
   username: string;
   clientId: string;
   grantId: string;
+  /** The resource the token was verified for (#2841): the API's, or an add-on endpoint's. */
+  audience: string;
   scopes: string[];
   aal: 1 | 2 | 3;
 }
@@ -216,6 +231,9 @@ export class OidcManager extends BaseManager {
   private auth: AuthServer | null = null;
   private issuer = '';
   private apiResource = '';
+  private baseUrl = '';
+  /** The add-on endpoints registered as resource servers at start() (#2841), by normalised path. */
+  private addonResources = new Map<string, ProtectedResource>();
   /** The permissions an app may ask for on ngdpbase's API (`delegablePermissions`). */
   private apiScopes: string[] = [];
 
@@ -238,6 +256,7 @@ export class OidcManager extends BaseManager {
       this.refuse('the issuer is ngdpbase.application.base-url + /oidc, and that key is not set explicitly (#642)', "the site's web address has not been set. This is set in the server's settings, outside this page.");
       return;
     }
+    this.baseUrl = configManager.getBaseURL();
     this.issuer = issuerFor(configManager.getBaseURL());
     this.apiResource = apiResourceFor(configManager.getBaseURL());
 
@@ -301,6 +320,7 @@ export class OidcManager extends BaseManager {
     if (!this.pkg || !this.options) return null;
     if (this.auth) return this.auth.handler;
     try {
+      this.options = this.withAddonResources(this.options, this.pkg);
       this.auth = this.pkg.createAuthServer({ ...this.options, trustProxy: settings.trustProxy });
     } catch (err) {
       this.refuse((err as Error).message, 'it could not be set up. Ask whoever runs the server to look into it.');
@@ -309,6 +329,57 @@ export class OidcManager extends BaseManager {
     this.markReady();
     logger.info(`[OidcManager] serving ${this.issuer}/.well-known/openid-configuration (trust proxy: ${settings.trustProxy})`);
     return this.auth.handler;
+  }
+
+  /**
+   * #2841: register each add-on endpoint declared in `protectedResources.ts` as a
+   * resource server beside the API, so a token can be issued for it. Its scopes are
+   * the ones the add-on named; its token lives 15 minutes unless the operator's own
+   * `resource-servers` entry for that URL says otherwise, because an agent's access
+   * is meant to be short. Runs at start(), after the add-ons have loaded and the
+   * list is sealed, and the options are checked again.
+   */
+  private withAddonResources(options: AuthServerOptions, pkg: OidcPackage): AuthServerOptions {
+    const resourceServers = { ...options.resourceServers };
+    this.addonResources = new Map();
+    for (const declared of protectedResources()) {
+      const uri = resourceUriFor(this.baseUrl, declared.path);
+      const operator = resourceServers[uri];
+      resourceServers[uri] = {
+        ...operator,
+        scope: declared.scopes.join(' '),
+        accessTokenFormat: 'opaque' as const,
+        accessTokenTtl: operator?.accessTokenTtl ?? ADDON_TOKEN_TTL_SECONDS
+      };
+      const key = normalizePath(declared.path);
+      if (key) this.addonResources.set(key, declared);
+    }
+    const merged = { ...options, resourceServers };
+    pkg.assertSafeOptions(merged);
+    return merged;
+  }
+
+  /**
+   * The RFC 9728 document for an add-on endpoint, or null when the provider is not
+   * serving or the path is not exactly a declared endpoint. Built from the
+   * base-url, never from the request, so a forged Host changes nothing.
+   */
+  protectedResourceMetadata(requestPath: string): ProtectedResourceMetadata | null {
+    if (!this.auth) return null;
+    const key = normalizePath(requestPath);
+    const declared = key ? this.addonResources.get(key) : undefined;
+    if (!declared) return null;
+    return {
+      resource: resourceUriFor(this.baseUrl, declared.path),
+      authorization_servers: [this.issuer],
+      scopes_supported: [...declared.scopes],
+      bearer_methods_supported: ['header']
+    };
+  }
+
+  /** The base-url the resources are named from; empty when off. */
+  getBaseUrl(): string {
+    return this.options ? this.baseUrl : '';
   }
 
   /** The package's interaction helpers for the sign-in bridge (#1572); null when not serving. */
@@ -334,18 +405,23 @@ export class OidcManager extends BaseManager {
   }
 
   /**
-   * Verify an access token presented to ngdpbase's API (#1576), in process:
-   * it must exist, be unexpired, name this API as its audience, not be bound
+   * Verify an access token presented to ngdpbase's API (#1576), in process, or
+   * to an add-on endpoint (#2841) when `audience` names it:
+   * it must exist, be unexpired, name that resource as its audience, not be bound
    * to a key we do not check, and belong to an account that still passes
    * findAccount (active; no password change since the sign-in, #1592).
    * Null otherwise — never a reason, since the caller is unauthenticated.
    */
-  async verifyAccessToken(token: string): Promise<VerifiedAccessToken | null> {
+  async verifyAccessToken(token: string, audience: string = this.apiResource): Promise<VerifiedAccessToken | null> {
     if (!this.auth || !token) return null;
     const found = await this.auth.provider.AccessToken.find(token);
     if (!found || found.isExpired || found.isSenderConstrained()) return null;
     const audiences = Array.isArray(found.aud) ? found.aud : found.aud ? [found.aud] : [];
-    if (!audiences.includes(this.apiResource)) return null;
+    if (!audience || !audiences.includes(audience)) return null;
+    // #2841: the package (0.4.0) ignores a resource server's own access-token-ttl and gives every
+    // token the global hour, so an add-on token's shorter life is held here, at the point of use.
+    const lifetime = audience === this.apiResource ? undefined : this.options?.resourceServers?.[audience]?.accessTokenTtl;
+    if (lifetime !== undefined && (typeof found.iat !== 'number' || Math.floor(Date.now() / 1000) - found.iat > lifetime)) return null;
     const extra = (found.extra ?? {}) as { acr?: string; amr?: string[]; auth_time?: number };
     const account = await this.findAccount(found.accountId, { acr: extra.acr, amr: extra.amr, authTime: extra.auth_time });
     if (!account) return null;
@@ -354,6 +430,7 @@ export class OidcManager extends BaseManager {
       username: found.accountId,
       clientId: found.clientId ?? '',
       grantId: found.grantId,
+      audience,
       scopes: (found.scope ?? '').split(' ').filter((s) => s && refusedDelegatedScope(s) === null),
       aal: aalOfAcr(extra.acr)
     };

@@ -33,13 +33,13 @@ export class OidcBearerAuthProvider implements AuthProvider {
     const token = credentials?.token;
     if (typeof token !== 'string' || token.length === 0) return null;
     const oidc = this.engine.getManager<OidcManager>('OidcManager');
-    const verified = await oidc?.verifyAccessToken(token);
+    const verified = await oidc?.verifyAccessToken(token, credentials.audience);
     if (!verified) return null;
     const name = await oidc!.clientName(verified.clientId);
     return {
       username: verified.username,
       // The grant, not the token: a token rotates; the grant is what the person allowed.
-      viaToken: { id: `oidc:${verified.grantId}`, name, scopes: verified.scopes },
+      viaToken: { id: `oidc:${verified.grantId}`, name, scopes: verified.scopes, clientId: verified.clientId, audience: verified.audience },
       aal: verified.aal
     };
   }
