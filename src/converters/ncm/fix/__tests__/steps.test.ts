@@ -9,6 +9,7 @@ import { jspwikiHeadings } from '../jspwikiHeadings.js';
 import { jspwikiItalic } from '../jspwikiItalic.js';
 import { jspwikiInsert } from '../jspwikiInsert.js';
 import { jspwikiIndent } from '../jspwikiIndent.js';
+import { jspwikiDefinitions } from '../jspwikiDefinitions.js';
 import { moreInformationFooter } from '../moreInformationFooter.js';
 import { bulletMarkers } from '../bulletMarkers.js';
 import { tightenLists } from '../tightenLists.js';
@@ -518,6 +519,35 @@ describe('jspwiki-indent (#1342)', () => {
   it('is idempotent', () => {
     const once = run('x\n;:a\n;:b\ny').content;
     expect(run(once).lines).toEqual([]);
+  });
+});
+
+describe('jspwiki-definitions (#1342)', () => {
+  const run = (body: string) => jspwikiDefinitions.apply(body);
+
+  it(';term:definition becomes a bullet with a bold term', () => {
+    const r = run('Intro\n;Wiki:A collaborative website\n;Page: One document\nAfter');
+    expect(r.content).toBe('Intro\n- __Wiki:__ A collaborative website\n- __Page:__ One document\nAfter');
+    expect(r.lines).toEqual([2, 3]);
+  });
+
+  it('a definition that holds a colon keeps it; an empty definition keeps the term', () => {
+    expect(run(';URL:http://x.org/a').content).toBe('- __URL:__ http://x.org/a');
+    expect(run(';Term:').content).toBe('- __Term:__');
+  });
+
+  it('left alone: ;: (the indent step), a bare ;term, code, HTML, text not at line start', () => {
+    expect(run(';:text').lines).toEqual([]);
+    expect(run(';term only').lines).toEqual([]);
+    expect(run('```\n;a:b\n```').lines).toEqual([]);
+    expect(run('<div>\n;a:b\n</div>').lines).toEqual([]);
+    expect(run('x ;a:b').lines).toEqual([]);
+  });
+
+  it('is idempotent and is in the registry', () => {
+    const once = run('x\n;a:b\ny').content;
+    expect(run(once).lines).toEqual([]);
+    expect(FIX_STEPS.map((s) => s.id)).toContain('jspwiki-definitions');
   });
 });
 
