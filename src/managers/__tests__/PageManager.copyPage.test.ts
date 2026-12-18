@@ -79,7 +79,16 @@ describe('PageManager.copyPage() (#2822)', () => {
     expect(d.search.updatePageInIndex).toHaveBeenCalled();
     await settle();
     expect(d.events).toHaveLength(1);
-    expect(d.events[0]).toMatchObject({ metadata: expect.objectContaining({ importedFrom: 'page-copy' }) });
+    expect(d.events[0]).toMatchObject({
+      user: 'admin',
+      metadata: expect.objectContaining({
+        importedFrom: 'page-copy',
+        uuid: '11111111-2222-4333-8444-555555555555',
+        slug: 'reference-page',
+        author: AUTHOR,
+        editor: EDITOR
+      })
+    });
   });
 
   test('is refused, listing every missing user, and writes nothing', async () => {
@@ -111,6 +120,48 @@ describe('PageManager.copyPage() (#2822)', () => {
     const d = makeDoor();
     const raw = RAW.split('\n').filter(l => !l.startsWith(`${field}:`)).join('\n');
     await expect(d.pm.copyPage(raw, ADMIN)).rejects.toMatchObject({ reason: 'invalid' });
+    expect(d.provider.savePage).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['./11111111-2222-4333-8444-555555555555', 'a path in front of a uuid'],
+    ['../../outside', 'a path out of the store'],
+    ['11111111-2222-4333-8444-55555555555', 'a short uuid'],
+    ['not-a-uuid', 'not a uuid']
+  ])('is refused, before anything is read or written, for uuid %s (%s)', async (uuid) => {
+    const d = makeDoor();
+    const raw = RAW.replace('uuid: 11111111-2222-4333-8444-555555555555', `uuid: ${uuid}`);
+    await expect(d.pm.copyPage(raw, ADMIN)).rejects.toMatchObject({ reason: 'invalid' });
+    expect(d.provider.getPage).not.toHaveBeenCalled();
+    expect(d.provider.savePage).not.toHaveBeenCalled();
+  });
+
+  test.each(['a/b', '../x', 'a..b'])('is refused for slug %s', async (slug) => {
+    const d = makeDoor();
+    const raw = RAW.replace('slug: reference-page', `slug: "${slug}"`);
+    await expect(d.pm.copyPage(raw, ADMIN)).rejects.toMatchObject({ reason: 'invalid' });
+    expect(d.provider.savePage).not.toHaveBeenCalled();
+  });
+
+  test('is refused for a private file, which the provider would rewrite, and writes nothing', async () => {
+    const d = makeDoor();
+    const raw = RAW.replace('slug: reference-page', 'slug: reference-page\nprivate: true');
+    const err = await d.pm.copyPage(raw, ADMIN).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PageCopyRefusedError);
+    expect(err).toMatchObject({ reason: 'invalid' });
+    expect((err as Error).message).toMatch(/private/i);
+    expect(d.provider.savePage).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['author', 'jim', 'b1f923f6-6223-49a9-a3e0-0249e72372bb'],
+    ['editor', EDITOR.replace('urn:uuid:', ''), 'someone']
+  ])('is refused when the %s is not a urn:uuid, naming it', async (field, bad) => {
+    const d = makeDoor();
+    const raw = RAW.split('\n').map(l => (l.startsWith(`${field}:`) ? `${field}: ${bad}` : l)).join('\n');
+    const err = await d.pm.copyPage(raw, ADMIN).catch((e: unknown) => e);
+    expect(err).toMatchObject({ reason: 'invalid' });
+    expect((err as Error).message).toContain(bad);
     expect(d.provider.savePage).not.toHaveBeenCalled();
   });
 });

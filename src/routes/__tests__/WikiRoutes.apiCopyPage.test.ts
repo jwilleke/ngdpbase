@@ -4,7 +4,8 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import WikiRoutes from '../WikiRoutes.js';
-import { PageCopyRefusedError } from '../../managers/PageManager.js';
+import { PageCopyRefusedError, PageContentValidationError, PageRuleRefusedError } from '../../managers/PageManager.js';
+import { PageTitleConflictError } from '../../utils/pageTitleConflict.js';
 
 describe('WikiRoutes.apiCopyPage (#2822)', () => {
   let routes: any;
@@ -70,6 +71,28 @@ describe('WikiRoutes.apiCopyPage (#2822)', () => {
 
   it('answers 409 when the page is already here', async () => {
     pageManager.copyPage.mockRejectedValue(new PageCopyRefusedError('exists', 'already here'));
+    const r = res();
+    await routes.apiCopyPage(req(), r);
+    expect(r.status).toHaveBeenCalledWith(409);
+  });
+
+  it('answers 400 when the page breaks a filter rule', async () => {
+    pageManager.copyPage.mockRejectedValue(new PageContentValidationError('T', [{ message: 'no' } as any]));
+    const r = res();
+    await routes.apiCopyPage(req(), r);
+    expect(r.status).toHaveBeenCalledWith(400);
+  });
+
+  it('answers 400 when a page rule refuses it', async () => {
+    pageManager.copyPage.mockRejectedValue(new PageRuleRefusedError('not here'));
+    const r = res();
+    await routes.apiCopyPage(req(), r);
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'not here' }));
+  });
+
+  it('answers 409 when the title was taken after the pre-check', async () => {
+    pageManager.copyPage.mockRejectedValue(new PageTitleConflictError('T', 'other-uuid'));
     const r = res();
     await routes.apiCopyPage(req(), r);
     expect(r.status).toHaveBeenCalledWith(409);
