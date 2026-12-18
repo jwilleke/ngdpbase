@@ -7,8 +7,9 @@ name: project-sync
 #
 # Mapping and precedence: .github/scripts/project-sync.mjs
 #
-# Also a reusable workflow: yourphr, ngdp-accounting-addons and ngdpbase-addons call it on
-# their own issue events, so there is one copy of the logic.
+# Also a reusable workflow: yourphr, ngdp-accounting-addons, ngdpbase-addons and
+# mjs-project-template call it on their own issue events, so there is one copy of the logic.
+# Repos on another board pass `project_number` (homelab, mj-infra-flux and mjs-ha: 6).
 #
 # Needs the secret PROJECT_SYNC_TOKEN in each repo that runs it: a classic personal access
 # token with the `project` scope. GITHUB_TOKEN cannot write a user-owned Project, and
@@ -29,6 +30,11 @@ on:
         type: boolean
         default: true
   workflow_call:
+    inputs:
+      project_number:
+        description: Number of the user-owned Project to sync; callers on another board pass theirs
+        type: string
+        default: '5'
     secrets:
       PROJECT_SYNC_TOKEN:
         required: false
@@ -46,7 +52,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
       PROJECT_OWNER: jwilleke
-      PROJECT_NUMBER: '5'
+      PROJECT_NUMBER: ${{ inputs.project_number || '5' }}
       ISSUE_NODE_ID: ${{ github.event.issue.node_id }}
       DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
 
