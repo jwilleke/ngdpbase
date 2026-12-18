@@ -520,6 +520,10 @@ jobs:
 
       - name: Setup E2E test environment
         if: needs.filter.outputs.docs_only != 'true'
+        env:
+          # #1562: the boot refuses a checkout with FAST_STORAGE unset; CI's throwaway
+          # instance is deliberately the checkout's ./data.
+          FAST_STORAGE: ./data
         run: |
           # Use the seed script to create test data using the app's actual managers
           # This ensures compatibility with current user structure and password hashing
@@ -531,6 +535,8 @@ jobs:
         run: npm run test:e2e
         env:
           NODE_ENV: test
+          # #1562: explicit, so the webServer boots against the checkout's ./data on purpose.
+          FAST_STORAGE: ./data
           E2E_BASE_URL: http://localhost:3099
           # The seed step writes data/.install-complete, and from that point
           # ConfigurationManager refuses to start without an explicit base URL
