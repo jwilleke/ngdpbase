@@ -20,9 +20,9 @@
  */
 
 import { hideDeclaredPaths, NO_SECRETS, secretKeys, valueLevels } from './sensitiveValues.js';
+import type { ConfigReader } from '../types/ConfigReader.js';
 
-/** The shape of `ConfigurationManager.getProperty`. */
-export type ConfigReader = (key: string, fallback?: unknown) => unknown;
+export type { ConfigReader };
 
 export const POSTURE_KEY = 'ngdpbase.security.posture';
 
