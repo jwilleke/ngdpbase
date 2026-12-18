@@ -28,6 +28,7 @@ describe('AttachmentManager.listOwnUnusedVaultFiles (#1517)', () => {
   let storageDir: string;
   let manager: AttachmentManager;
   let vaultPages: Record<string, string[]>;
+  let held: Set<string>;
 
   function makeEngine() {
     const configManager = {
@@ -47,6 +48,13 @@ describe('AttachmentManager.listOwnUnusedVaultFiles (#1517)', () => {
         getPrivatePageOwner: (name: string) => Promise.resolve(name === DIARY ? { creator: 'molly', store: 'default' } : null),
         listVaultPages: (_c: ActorContext, owner: string, vault: string) =>
           Promise.resolve((vaultPages[`${owner}/${vault}`] ?? []).map((name) => ({ name, title: name, uuid: name })))
+      },
+      // #2838: the add-on that owns the store says which of these ids it still holds.
+      AddonsManager: {
+        heldVaultFiles: (_c: ActorContext, _owner: string, _store: string, ids: string[]) => {
+          const mine = new Set(ids.filter((id) => held.has(id)));
+          return Promise.resolve(mine.size > 0 ? { addon: 'phr', ids: mine } : null);
+        }
       },
       PolicyInformationPoint: {
         canAccessPrivateContainer: (subject: ActorContext, owner: string) => mayActInPrivateContainer(subject, owner),
@@ -74,6 +82,7 @@ describe('AttachmentManager.listOwnUnusedVaultFiles (#1517)', () => {
       await fs.writeJson(storeMetaPath(pagesDir, owner, store), { kind: store, encrypt: false, created: '2026-09-30T00:00:00.000Z' });
     }
     vaultPages = { 'molly/default': [DIARY] };
+    held = new Set();
     clearUnlockedPrivateStores();
     const engine = makeEngine();
     manager = withFilesDoor(new AttachmentManager(engine));
@@ -113,5 +122,41 @@ describe('AttachmentManager.listOwnUnusedVaultFiles (#1517)', () => {
     await fs.writeJson(storeMetaPath(pagesDir, 'molly', 'sealed'), { encrypt: true });
     const result = await manager.listOwnUnusedVaultFiles(MOLLY);
     expect(result).toContainEqual({ vault: 'sealed', locked: true, canDelete: false, files: [] });
+  });
+
+  describe('a file an add-on still holds (#2838)', () => {
+    test('is not listed as unused; an unreferenced file beside it still is', async () => {
+      const kept = idOf(await upload(MOLLY, 'default'));
+      const orphan = idOf(await upload(MOLLY, 'default'));
+      held.add(kept);
+      const result = await manager.listOwnUnusedVaultFiles(MOLLY);
+      expect(result[0].files.map((f) => f.id)).toEqual([orphan]);
+    });
+
+    test('a vault whose only unused file is held is not listed at all', async () => {
+      held.add(idOf(await upload(MOLLY, 'default')));
+      expect(await manager.listOwnUnusedVaultFiles(MOLLY)).toEqual([]);
+    });
+
+    test('deleteAttachment refuses it, names the add-on, and leaves the file; an unreferenced file is deleted', async () => {
+      const kept = idOf(await upload(MOLLY, 'default'));
+      const orphan = idOf(await upload(MOLLY, 'default'));
+      held.add(kept);
+      await expect(manager.deleteAttachment(kept, MOLLY)).rejects.toMatchObject({
+        code: 'VAULT_FILE_IN_USE',
+        message: expect.stringContaining('phr')
+      });
+      await expect(manager.deleteAttachment(orphan, MOLLY)).resolves.toBe(true);
+      held.clear();
+      expect((await manager.listOwnUnusedVaultFiles(MOLLY))[0].files.map((f) => f.id)).toEqual([kept]);
+    });
+
+    test('the Delete button is not offered for it, as the delete would refuse', async () => {
+      const kept = idOf(await upload(MOLLY, 'default'));
+      const orphan = idOf(await upload(MOLLY, 'default'));
+      held.add(kept);
+      expect(await manager.mayDeleteAttachment(MOLLY, kept)).toBe(false);
+      expect(await manager.mayDeleteAttachment(MOLLY, orphan)).toBe(true);
+    });
   });
 });

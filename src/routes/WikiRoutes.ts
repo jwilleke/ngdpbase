@@ -202,7 +202,7 @@ import type AddonsManager from '../managers/AddonsManager.js';
 import type AssetManager from '../managers/AssetManager.js';
 import type AssetService from '../managers/AssetService.js';
 import type AttachmentManager from '../managers/AttachmentManager.js';
-import { AUDIT_WRITE_FAILED } from '../managers/AttachmentManager.js';
+import { AUDIT_WRITE_FAILED, VAULT_FILE_IN_USE } from '../managers/AttachmentManager.js';
 import type AuthManager from '../managers/AuthManager.js';
 import type { AuthenticateResult, AuthAttempt, ReauthMode, TrustedNetworkEnrolment } from '../managers/AuthManager.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
@@ -6674,6 +6674,10 @@ ${panes}
     } catch (err: unknown) {
       if ((getErrorMessage(err) || '').startsWith('Permission denied')) {
         return this.refuse(this.createWikiContext(req), req, res, 'json', 'asset-delete');
+      }
+      // #2838: an add-on still holds this file; its message says which and what to do.
+      if ((err as { code?: string })?.code === VAULT_FILE_IN_USE) {
+        return res.status(409).json({ success: false, error: getErrorMessage(err) });
       }
       return res.status(500).json({
         success: false,

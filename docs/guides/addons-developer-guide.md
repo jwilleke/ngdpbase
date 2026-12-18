@@ -1572,6 +1572,14 @@ The door renders core's own wording around the kind's id ("Private store: `<id>`
 
 Your addon __never__ sees a KEK, a DEK or a recovery word, and must never ask for, store, or log one. There is no API that hands you key material, and there will not be.
 
+#### Files your database refers to ([#2838](https://github.com/jwilleke/ngdpbase/issues/2838))
+
+"Unused files in your vaults" on `/profile` lists a vault file no page of that vault mentions, and `DELETE /attachments/:id` removes it. A file you keep in your store and refer to only from your own database looks unused to both. Implement `vaultFileReferences(ctx, { owner, store, attachmentIds })` on your module and return the ids from `attachmentIds` your records still refer to. Core asks it for a store you own, before it lists files and before it deletes one:
+
+- A file you return is not listed, and `DELETE /attachments/:id` answers `409` naming your add-on, with the file untouched. A file you do not return is listed and deletable, as before.
+- Without the hook, nothing changes. If your add-on is not loaded, or the hook throws or returns something other than an array, core treats every file asked about as yours, and logs your add-on's name and the store, never a file. Fail closed: the cleanup never deletes what you may still use.
+- It is a lookup in your own records, run on each profile page view and each delete: keep it a single query over the ids given.
+
 #### What this buys you
 
 - Reads and writes through the normal manager APIs; core seals the bytes and the store's own indexes.

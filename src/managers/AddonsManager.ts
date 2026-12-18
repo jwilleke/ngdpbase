@@ -58,6 +58,7 @@ import type PageManager from './PageManager.js';
 import logger from '../utils/logger.js';
 import type { User } from '../types/User.js';
 import {
+  ADMIN_STORE_OWNER,
   countStoreCopies,
   storeKindFromConfig,
   storeKindIds,
@@ -125,6 +126,16 @@ export function flattenDottedKeys(
   return out;
 }
 
+/** What core asks `AddonModule.vaultFileReferences()` (#2838): files of one user's vault `store`. */
+export interface VaultFileReferenceQuery {
+  /** The user whose vault it is. */
+  owner: string;
+  /** The vault id, a store the add-on owns. */
+  store: string;
+  /** The files core is about to list as unused or delete. */
+  attachmentIds: string[];
+}
+
 /**
  * Standard interface that all add-ons must implement
  */
@@ -172,6 +183,18 @@ export interface AddonModule {
    * puts it in place before `register()` runs at the next start.
    */
   backupFolders?(config: Record<string, unknown>): BackupFolder[];
+
+  /**
+   * The files in a vault this add-on owns that it still holds (#2838): the
+   * subset of `query.attachmentIds` its own records refer to. Core asks before it
+   * lists a file under "Unused files in your vaults" and before it deletes one;
+   * a file named here is neither listed nor deleted, as a file a page uses is
+   * not. Implement it when the add-on keeps files in its own store and refers to
+   * them from its own database rather than from pages. Return ids from the
+   * query only; one thrown, or a result that is not an array, counts as holding
+   * every file asked about.
+   */
+  vaultFileReferences?(ctx: ActorContext, query: VaultFileReferenceQuery): Promise<string[]> | string[];
 
   /**
    * Optional health check returning add-on status details.
@@ -1970,6 +1993,41 @@ class AddonsManager extends BaseManager {
     if (addon.loaded) return 'loaded';
     if (!addon.enabled) return 'disabled';
     return 'failed';
+  }
+
+  /**
+   * Which of `attachmentIds`, files in `owner`'s vault `store`, the add-on that
+   * owns that store still holds (#2838), or null when nothing is held: the
+   * store has no add-on owner, or its owner implements no
+   * `vaultFileReferences()`. Fails closed: an owner that is not loaded, throws,
+   * or answers with something other than an array holds every file asked about,
+   * so a cleanup never deletes what the add-on may still use. The log names the
+   * add-on and the store, never a file or the error text.
+   */
+  async heldVaultFiles(
+    ctx: ActorContext,
+    owner: string,
+    store: string,
+    attachmentIds: string[]
+  ): Promise<{ addon: string; ids: ReadonlySet<string> } | null> {
+    const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    const addonName = configManager
+      ? storeKindFromConfig((key, def) => configManager.getProperty(key, def), store)?.owner
+      : undefined;
+    if (!addonName || addonName === ADMIN_STORE_OWNER || attachmentIds.length === 0) return null;
+    const everything = { addon: addonName, ids: new Set(attachmentIds) };
+    const addon = this.addons.get(addonName);
+    if (!addon?.loaded) return everything;
+    if (typeof addon.module.vaultFileReferences !== 'function') return null;
+    try {
+      const answer: unknown = await addon.module.vaultFileReferences(ctx, { owner, store, attachmentIds });
+      if (!Array.isArray(answer)) throw new TypeError('not an array');
+      const asked = new Set(attachmentIds);
+      return { addon: addonName, ids: new Set(answer.filter((id): id is string => typeof id === 'string' && asked.has(id))) };
+    } catch (err) {
+      logger.warn(`[AddonsManager] ${addonName}'s vaultFileReferences() failed for store '${store}' (${err instanceof Error ? err.name : 'error'}), so its files there are treated as in use`);
+      return everything;
+    }
   }
 
   /**
