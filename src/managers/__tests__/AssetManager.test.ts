@@ -320,6 +320,92 @@ describe('AssetManager.search()', () => {
     expect(ids).toContain('plugin-1');
     expect(pluginProvider.search).toHaveBeenCalled();
   });
+
+  // #1449: the providers were asked one after another, so a signed-in search
+  // cost the SUM of every source (an Elasticsearch fetch, then the media
+  // library, then the requester's private stores). They are independent, so
+  // the search costs the slowest one.
+  describe('concurrency (#1449)', () => {
+    function slowProvider(id: string, inFlight: { now: number; peak: number }, recordId: string) {
+      return makeProvider({
+        id,
+        search: vi.fn(async () => {
+          inFlight.now++;
+          inFlight.peak = Math.max(inFlight.peak, inFlight.now);
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          inFlight.now--;
+          return { results: [makeAssetRecord({ id: recordId, providerId: id })], total: 1, hasMore: false };
+        })
+      });
+    }
+
+    it('asks the providers at the same time, not one after another', async () => {
+      const inFlight = { now: 0, peak: 0 };
+      const { manager } = makeManager();
+      manager.registerProvider(slowProvider('p1', inFlight, 'a1'));
+      manager.registerProvider(slowProvider('p2', inFlight, 'a2'));
+      manager.registerProvider(slowProvider('p3', inFlight, 'a3'));
+
+      await manager.search({}, SEARCHER);
+
+      expect(inFlight.peak).toBe(3);
+    });
+
+    it('keeps results in provider registration order, whichever answers first', async () => {
+      const slowFirst = makeProvider({
+        id: 'slow',
+        search: vi.fn(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          return { results: [makeAssetRecord({ id: 'from-slow', providerId: 'slow', dateCreated: '2020-01-01' })], total: 1, hasMore: false };
+        })
+      });
+      const fastSecond = makeProvider({
+        id: 'fast',
+        search: vi.fn().mockResolvedValue({ results: [makeAssetRecord({ id: 'from-fast', providerId: 'fast', dateCreated: '2020-01-01' })], total: 1, hasMore: false })
+      });
+      const { manager } = makeManager();
+      manager.registerProvider(slowFirst);
+      manager.registerProvider(fastSecond);
+
+      const page = await manager.search({}, SEARCHER);
+
+      expect(page.results.map((r) => r.id)).toEqual(['from-slow', 'from-fast']);
+    });
+
+    it('searches the requester\'s private stores while the providers are still answering, and only through the requester\'s own context', async () => {
+      const events: string[] = [];
+      const provider = makeProvider({
+        id: 'local',
+        search: vi.fn(async () => {
+          events.push('provider:start');
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          events.push('provider:end');
+          return { results: [], total: 0, hasMore: false };
+        })
+      });
+      const searchPrivateStoreAttachments = vi.fn(async (_q: unknown, who: ActorContext) => {
+        events.push(`private:start:${who.username}`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        events.push('private:end');
+        return [makeAssetRecord({ id: 'mine', providerId: 'local' })];
+      });
+      const engine = {
+        getManager: vi.fn((name: string) => {
+          if (name === 'AttachmentManager') return { provider, searchPrivateStoreAttachments };
+          if (name === 'ConfigurationManager') return null;
+          return undefined;
+        })
+      };
+      const manager = new AssetManager(engine as never);
+      await manager.initialize();
+
+      const page = await manager.search({}, SEARCHER);
+
+      expect(events.indexOf('private:start:tester')).toBeLessThan(events.indexOf('provider:end'));
+      expect(searchPrivateStoreAttachments).toHaveBeenCalledWith(expect.anything(), SEARCHER);
+      expect(page.results.map((r) => r.id)).toEqual(['mine']);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
