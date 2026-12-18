@@ -396,7 +396,7 @@ describe('AssetManager.search()', () => {
           return undefined;
         })
       };
-      const manager = new AssetManager(engine as never);
+      const manager = new AssetManager(engine);
       await manager.initialize();
 
       const page = await manager.search({}, SEARCHER);
