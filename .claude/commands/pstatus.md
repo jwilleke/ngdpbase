@@ -54,11 +54,11 @@ For each open Dependabot / code-scanning / GitGuardian alert or ecosystem-audit 
 
 ### Step 3: Triage gate
 
-- Any open __issue__ with __no__ placement label (`P0` / `P1` / `P2` / `deferred` / `needs-verify`) gets
-  `needs-triage` so it shows up as awaiting a decision rather than being silently mis-ranked. An
-  `needs-verify` issue is already placed (it lands in the Needs verify band) and is never flagged. Nor is
-  an __epic__ (see below): an epic with no priority label is still placed, at the foot of the Epics
-  band.
+- Any open __issue__ with __no__ placement label (`P0` / `P1` / `P2` / `deferred` / `needs-verify`)
+  lands in the __Needs triage__ band, so it shows up as awaiting a decision rather than being silently
+  mis-ranked. No label is applied: the absence of a priority is the signal. An `needs-verify` issue is
+  already placed (it lands in the Needs verify band), and so is an __epic__ (see below): an epic with
+  no priority label sits at the foot of the Epics band.
 - Open __PRs__ are not auto-labeled; their band is derived in Step 4 (see __PR priority__). Unplaced
   PRs land in __Needs triage__ the same way unplaced issues do — never a separate unranked dump.
 
@@ -100,8 +100,7 @@ placement signals goes in the band of the __first__ that applies, highest first:
 2. `needs-verify` → 🔵 Needs verify.
 3. Epic → 🟣 Epics, whatever its `P0` / `P1` / `P2`.
 4. `P0` → 🔴, `P1` → 🟠, `P2` → 🟡.
-5. Anything else → ❓ Needs triage. `needs-triage` is the absence of a placement, never one: an item
-   that carries it alongside any signal above goes where that signal says.
+5. Anything else → ❓ Needs triage. It is the absence of a placement, never one, and has no label.
 
 __An item is an epic if it is labeled `epic` or its title starts `[EPIC]`__ (case-insensitive).
 The title is enough on its own: `epic.md` as earlier kits seeded it set the prefix but not the label,
