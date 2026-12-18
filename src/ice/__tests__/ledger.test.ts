@@ -60,4 +60,15 @@ describe('FileIceLedger', () => {
     await fs.writeJson(fileFor(scope), { form: LEDGER_FORM, scope: boundScope('core.pages', 'bob'), files: [ENTRY], items: [] });
     expect(await new FileIceLedger(dir, 100).lastFile(scope, ENTRY.sha256)).toBeNull();
   });
+
+  test('the last scan is written with the scope and read back; a ledger written without one reads as empty', async () => {
+    const scope = boundScope('core.pages', 'alice');
+    const ledger = new FileIceLedger(dir, 100);
+    expect(await ledger.lastScan(scope)).toEqual({});
+    await ledger.recordFile(scope, ENTRY);
+    expect(await ledger.lastScan(scope)).toEqual({});
+    await ledger.recordScan(scope, { 'in/a.rec': ENTRY.sha256 });
+    expect(await new FileIceLedger(dir, 100).lastScan(scope)).toEqual({ 'in/a.rec': ENTRY.sha256 });
+    expect(await ledger.lastFile(scope, ENTRY.sha256)).toEqual(ENTRY);
+  });
 });

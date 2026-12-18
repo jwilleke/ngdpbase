@@ -43,7 +43,7 @@ import { appliedGivenName, givenNameProblem } from './givenName.js';
 import { closeOriginalKeep, openOriginalKeep } from './originalKeep.js';
 import { ANY_RECEIVER } from './types.js';
 import type {
-  IceCitation, IceFileReport, IceFileStatus, IceItem, IceLedger, IceRunReport, IceRunRequest, IceUpload, IceUrlSource, KeptOriginal, LedgerFileEntry,
+  IceCitation, IceConflict, IceFileReport, IceFileStatus, IceItem, IceLedger, IceRunReport, IceRunRequest, IceUpload, IceUrlSource, KeptOriginal, LedgerFileEntry,
   LedgerOriginal, OriginalChoice, ReceiveOutcome, RegisteredReceiver, RegisteredShim, ShimTools
 } from './types.js';
 
@@ -96,11 +96,20 @@ const DONE: ReadonlySet<string> = new Set(['imported', 'unchanged', 'duplicate']
  * wrong item. `seen` is how many identical items came before it in this file.
  */
 export function itemKeyOf(sha256: string, chain: string[], item: IceItem, seen: number): string {
-  const content = createHash('sha256')
+  return `${sha256}#${chain.join('>')}#${contentDigest(item)}#${seen}`;
+}
+
+/** A hash of an item's content (kind, text, data, bytes), the same for the same content. */
+function contentDigest(item: IceItem): string {
+  return createHash('sha256')
     .update(JSON.stringify([item.kind, item.text ?? null, item.data ?? null]))
     .update(item.bytes ?? Buffer.alloc(0))
     .digest('hex');
-  return `${sha256}#${chain.join('>')}#${content}#${seen}`;
+}
+
+/** What the ledger holds for a path of a receiver with an encrypted store (#2840): its fingerprint, never the path. */
+function pathFingerprint(scanPath: string): string {
+  return createHash('sha256').update(scanPath).digest('hex');
 }
 
 /** The form of a bound scope (#2013). Scopes written before it never match one. */
@@ -341,6 +350,8 @@ interface FilePlan {
   stop?: { status: IceFileStatus; message?: string; refs?: string[]; record: boolean };
   /** Already taken, but the receiver `rechecks` some of its items: read again for those only (#2118). */
   recheck?: boolean;
+  /** The file at its path is not what the last scan held (#2840): a fresh import, though the scope may have taken these bytes before. */
+  reimport?: boolean;
 }
 
 /**
@@ -349,7 +360,7 @@ interface FilePlan {
  * scope already took it. One place, so keeping at upload decides exactly as
  * the run does.
  */
-async function planFile(upload: IceUpload, request: IceRunRequest, receiver: RegisteredReceiver, deps: IceRunDeps, scope: string): Promise<FilePlan> {
+async function planFile(upload: IceUpload, request: IceRunRequest, receiver: RegisteredReceiver, deps: IceRunDeps, scope: string, lastAtPath?: string): Promise<FilePlan> {
   if (isNoise(upload.name, deps.settings.noise)) return { last: null, shim: null, stop: { status: 'noise', record: false } };
   if (upload.bytes.length > deps.settings.maxFileBytes) {
     return { last: null, shim: null, stop: { status: 'failed', message: `larger than the ${sizeWords(deps.settings.maxFileBytes)} allowed`, record: false } };
@@ -364,9 +375,14 @@ async function planFile(upload: IceUpload, request: IceRunRequest, receiver: Reg
       : `no shim reads this file for ${receiver.id}`;
     return { file, sha256, last, shim, stop: { status: 'unreadable', message, record: true } };
   }
-  if (shim?.duplicates !== 'item' && last && DONE.has(last.status)) {
-    if (receiver.rechecks) return { file, sha256, last, shim, recheck: true };
-    return { file, sha256, last, shim, stop: { status: 'unchanged', refs: last.refs, message: `already imported ${last.at}`, record: false } };
+  if (shim?.duplicates !== 'item') {
+    // #2840: a path the last scan held is judged against that, not against everything the scope ever took.
+    const changedAtPath = lastAtPath !== undefined && lastAtPath !== sha256;
+    if (changedAtPath) return { file, sha256, last, shim, reimport: true };
+    if (lastAtPath === sha256 || (last && DONE.has(last.status))) {
+      if (receiver.rechecks) return { file, sha256, last, shim, recheck: true };
+      return { file, sha256, last, shim, stop: { status: 'unchanged', refs: last?.refs ?? [], message: last ? `already imported ${last.at}` : 'already imported', record: false } };
+    }
   }
   return { file, sha256, last, shim };
 }
@@ -397,6 +413,8 @@ function withholdingNames(ledger: IceLedger): IceLedger {
     seenItems: (scope, keys) => ledger.seenItems(scope, keys),
     recordItems: (scope, keys) => ledger.recordItems(scope, keys),
     files: (scope) => ledger.files(scope),
+    lastScan: (scope) => ledger.lastScan(scope),
+    recordScan: (scope, digests) => ledger.recordScan(scope, digests),
     recordFile: (scope, entry) => ledger.recordFile(scope, {
       name: entry.sha256.slice(0, 12), sha256: entry.sha256, size: entry.size, status: entry.status, at: entry.at, refs: [],
       ...(entry.original ? { original: { ...entry.original, name: '' } } : {})
@@ -545,6 +563,62 @@ async function refuseAll(deps: IceRunDeps, request: IceRunRequest, receiver: Reg
   }
 }
 
+/** A file a conflict check already converted, so the run does not convert it again. */
+interface Converted { leaves: ChainLeaf[]; partial: string[]; skipped: string[] }
+
+/**
+ * Before a folder scan stores anything (#2840): read each path's file that is
+ * about to be imported, and find the item keys two paths give with different
+ * content. Every file holding such a key is held back, with the message its
+ * status carries, so the order the folder lists in decides nothing. Only an
+ * item with an `itemKey` is compared; a file already unchanged is not read.
+ * A file that does not convert is left for the run to report as it does now.
+ */
+async function findConflicts(
+  files: readonly IceUpload[], request: IceRunRequest, receiver: RegisteredReceiver, deps: IceRunDeps, scope: string, spec: ChainSpec,
+  atPath: (upload: IceUpload) => string | undefined
+): Promise<{ conflicts: IceConflict[]; heldBack: Map<IceUpload, string>; converted: Map<IceUpload, Converted> }> {
+  const converted = new Map<IceUpload, Converted>();
+  // item key -> content digest -> the paths that gave it
+  const keys = new Map<string, Map<string, Set<string>>>();
+  const pathFiles = files.filter(f => f.path !== undefined);
+  if (pathFiles.length < 2) return { conflicts: [], heldBack: new Map(), converted };
+  for (const upload of pathFiles) {
+    const plan = await planFile(upload, request, receiver, deps, scope, atPath(upload));
+    if (plan.stop || plan.recheck || !plan.file || !plan.shim) continue;
+    const partial: string[] = [];
+    const skipped: string[] = [];
+    let leaves: ChainLeaf[];
+    try {
+      leaves = await convertChain(plan.shim, plan.file, [], spec, partial, skipped);
+    } catch {
+      continue;
+    }
+    converted.set(upload, { leaves, partial, skipped });
+    for (const { item } of leaves) {
+      if (!item.itemKey) continue;
+      const byContent = keys.get(item.itemKey) ?? new Map<string, Set<string>>();
+      const digest = contentDigest(item);
+      byContent.set(digest, (byContent.get(digest) ?? new Set()).add(upload.path as string));
+      keys.set(item.itemKey, byContent);
+    }
+  }
+  const conflicts: IceConflict[] = [];
+  for (const [itemKey, byContent] of keys) {
+    const paths = [...new Set([...byContent.values()].flatMap(set => [...set]))].sort();
+    if (byContent.size > 1 && paths.length > 1) conflicts.push({ itemKey, paths });
+  }
+  const heldBack = new Map<IceUpload, string>();
+  for (const upload of pathFiles) {
+    const first = conflicts.find(c => c.paths.includes(upload.path as string));
+    if (first) {
+      heldBack.set(upload, `item ${first.itemKey} differs between ${first.paths.join(', ')}; nothing was stored until they agree`);
+      converted.delete(upload);
+    }
+  }
+  return { conflicts, heldBack, converted };
+}
+
 /**
  * Run one import. Fills and returns `report`, which the caller may be
  * showing while it runs. Never throws for one file's failure; that file's
@@ -612,11 +686,30 @@ export async function runImport(siteDeps: IceRunDeps, request: IceRunRequest, ct
     report.files.push({ name: bad.name, size: bad.size, status: 'failed', message: bad.message, chain: [], refs: [], stored: 0, duplicates: 0, warnings: [] });
   }
 
+  const spec: ChainSpec = {
+    shims: deps.shims,
+    tools,
+    maxChainDepth: deps.settings.maxChainDepth,
+    done: (from, item) => receiver.accepts.includes(item.kind) && handsTo(from, receiver.id),
+    target: receiver.id
+  };
+  // #2840: a run whose files carry paths is a folder scan, judged per path against the last one.
+  const scanned = files.some(f => f.path !== undefined);
+  const pathKey = isConfidentialReceiver(receiver) ? pathFingerprint : (p: string): string => p;
+  const lastScan = scanned ? await deps.ledger.lastScan(scope) : {};
+  const atPath = (upload: IceUpload): string | undefined => upload.path === undefined ? undefined : lastScan[pathKey(upload.path)];
+  const { conflicts, heldBack, converted } = scanned
+    ? await findConflicts(files, request, receiver, deps, scope, spec, atPath)
+    : { conflicts: [], heldBack: new Map<IceUpload, string>(), converted: new Map<IceUpload, Converted>() };
+  if (conflicts.length > 0) report.conflicts = conflicts;
+  const scanFiles: Array<{ key: string; fr: IceFileReport }> = [];
+
   for (const upload of files) {
     const fr: IceFileReport = { name: upload.name, size: upload.bytes.length, status: 'failed', chain: [], refs: [], stored: 0, duplicates: 0, warnings: [] };
     report.files.push(fr);
+    if (upload.path !== undefined) scanFiles.push({ key: pathKey(upload.path), fr });
 
-    const plan = await planFile(upload, request, receiver, deps, scope);
+    const plan = await planFile(upload, request, receiver, deps, scope, atPath(upload));
     if (plan.sha256) fr.sha256 = plan.sha256;
     // #2130: the name the user gave it; a zip's files have none, and keep their own.
     // Recorded as applied (`fr.givenName`) only once something was stored under it.
@@ -652,6 +745,12 @@ export async function runImport(siteDeps: IceRunDeps, request: IceRunRequest, ct
       }
       continue;
     }
+    const conflict = heldBack.get(upload);
+    if (conflict) {
+      fr.status = 'refused';
+      fr.message = conflict;
+      continue;
+    }
     if (given.problem) {
       // Refused, not done: the next upload with another name is read again.
       fr.status = 'refused';
@@ -665,7 +764,7 @@ export async function runImport(siteDeps: IceRunDeps, request: IceRunRequest, ct
     // #2010: a file tried before and not done is read again. Its items already
     // stored are skipped by the engine's own key for them ({@link itemKeyOf}),
     // so a receiver is never handed one twice. Recorded only while the file is not done.
-    const retry = !perItem && !!plan.last;
+    const retry = !perItem && !!plan.last && !plan.reimport;
     const storedKeys: string[] = [];
 
     try {
@@ -691,16 +790,10 @@ export async function runImport(siteDeps: IceRunDeps, request: IceRunRequest, ct
       }
       const citation: IceCitation | undefined = original === 'cite' ? { name: upload.name, sha256, importedAt: now().toISOString() } : undefined;
 
-      const partial: string[] = [];
-      const skipped: string[] = [];
-      const spec: ChainSpec = {
-        shims: deps.shims,
-        tools,
-        maxChainDepth: deps.settings.maxChainDepth,
-        done: (from, item) => receiver.accepts.includes(item.kind) && handsTo(from, receiver.id),
-        target: receiver.id
-      };
-      const leaves: ChainLeaf[] = shim ? await convertChain(shim, file, [], spec, partial, skipped) : [{ item: file, chain: [] }];
+      const early = converted.get(upload);
+      const partial: string[] = early?.partial ?? [];
+      const skipped: string[] = early?.skipped ?? [];
+      const leaves: ChainLeaf[] = early?.leaves ?? (shim ? await convertChain(shim, file, [], spec, partial, skipped) : [{ item: file, chain: [] }]);
       fr.chain = leaves[0]?.chain ?? (shim ? [shim.id] : []);
       if (leaves.length === 0 && skipped.length > 0) {
         // #2118: part of its format's layout, nothing to import on its own: not content, and not recorded.
@@ -825,6 +918,18 @@ export async function runImport(siteDeps: IceRunDeps, request: IceRunRequest, ct
       for (const key of storedKeys) await deps.ledger.recordItem(scope, key);
     }
     await record();
+  }
+
+  if (scanFiles.length > 0) {
+    // #2840: what each path held when this scan ended. A file not done keeps the digest it had, so the next scan tries it again.
+    const next: Record<string, string> = {};
+    for (const { key, fr } of scanFiles) {
+      const digest = fr.sha256 && DONE.has(fr.status) ? fr.sha256 : lastScan[key];
+      if (digest) next[key] = digest;
+    }
+    const present = new Set(scanFiles.map(f => f.key));
+    report.removed = Object.keys(lastScan).filter(key => !present.has(key));
+    await deps.ledger.recordScan(scope, next);
   }
 
   // #2118: the receiver settles the run as one act, once every file is read.
