@@ -53,10 +53,15 @@ const readJson = (file: string): Record<string, unknown> =>
 /** Every literal key read by `getProperty` or `getResolvedDataPath` in `source`, with its line. */
 export function keyReads(source: string): Array<{ key: string; line: number }> {
   const out: Array<{ key: string; line: number }> = [];
-  const re = /\b(?:getProperty|getResolvedDataPath)\(\s*(['"`])(ngdpbase\.[^'"`$\s]+)\1/g;
+  // The call may carry a type argument (`getProperty<number>(`) and be optional (`getProperty?.(`).
+  const re = /\b(?:getProperty|getResolvedDataPath)(?:\?\.)?(?:<[^()]*>)?(?:\?\.)?\(\s*(['"`])(ngdpbase\.[^'"`$\s]+)\1/g;
+  const lines = source.split('\n');
   let m: RegExpExecArray | null;
   while ((m = re.exec(source)) !== null) {
-    out.push({ key: m[2], line: source.slice(0, m.index).split('\n').length });
+    const line = source.slice(0, m.index).split('\n').length;
+    // A line that is only a comment documents a key; it does not read one.
+    if (/^\s*(?:\/\/|\/\*|\*)/.test(lines[line - 1])) continue;
+    out.push({ key: m[2], line });
   }
   return out;
 }
