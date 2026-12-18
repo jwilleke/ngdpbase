@@ -22,6 +22,13 @@ import {
 import { readStoreTextSync } from '../utils/privateStoreFiles.js';
 import { assertContextCanWriteStore } from '../utils/privateStoreUnlock.js';
 import type { ActorContext } from '../context/ActorContext.js';
+import { KeyedSerial } from '../utils/keyedSerial.js';
+
+/**
+ * One queue for every store page index in this process (#1463). Providers
+ * share it, so two of them over one data folder still take turns.
+ */
+const storeIndexWrites = new KeyedSerial();
 
 /**
  * WikiEngine interface (simplified)
@@ -174,20 +181,61 @@ abstract class BasePageProvider extends BaseProvider {
     await location.io.writeText(file, JSON.stringify({ version: 1, pages }));
   }
 
+  /**
+   * Run one read-modify-write of a store's page index after every earlier one
+   * on the same index has finished (#1463). Saves of different pages used to
+   * read the index together and the last write dropped the others' entries,
+   * so a vault's page was on disk and not in its list. The task must not call
+   * another locked method: it would wait on itself.
+   */
+  protected withStoreIndex<T>(pagesDirectory: string, location: StoreFileLocation, task: () => Promise<T>): Promise<T> {
+    const file = storePageIndexPath(pagesDirectory, location.owner, location.store, this.privateStoreLayout);
+    return storeIndexWrites.run(file, task);
+  }
+
   /** Add or replace one page in its store's index. */
   protected async putStorePage(pagesDirectory: string, location: StoreFileLocation, entry: StorePageEntry): Promise<void> {
-    const pages = await this.readStorePages(pagesDirectory, location);
-    pages[entry.uuid] = entry;
-    await this.writeStorePages(pagesDirectory, location, pages);
+    await this.withStoreIndex(pagesDirectory, location, async () => {
+      const pages = await this.readStorePages(pagesDirectory, location);
+      pages[entry.uuid] = entry;
+      await this.writeStorePages(pagesDirectory, location, pages);
+    });
+  }
+
+  /**
+   * Add pages a store's index does not list yet, leaving every listed one as
+   * it is. Read again inside the lock, so a save that landed meanwhile stays.
+   *
+   * @returns How many were added
+   */
+  protected async addMissingStorePages(
+    pagesDirectory: string,
+    location: StoreFileLocation,
+    entries: StorePageEntry[]
+  ): Promise<number> {
+    if (!entries.length) return 0;
+    return this.withStoreIndex(pagesDirectory, location, async () => {
+      const pages = await this.readStorePages(pagesDirectory, location);
+      let added = 0;
+      for (const entry of entries) {
+        if (pages[entry.uuid]) continue;
+        pages[entry.uuid] = entry;
+        added++;
+      }
+      if (added) await this.writeStorePages(pagesDirectory, location, pages);
+      return added;
+    });
   }
 
   /** Remove one page from its store's index; false when it was not listed. */
   protected async dropStorePage(pagesDirectory: string, location: StoreFileLocation, uuid: string): Promise<boolean> {
-    const pages = await this.readStorePages(pagesDirectory, location);
-    if (!(uuid in pages)) return false;
-    delete pages[uuid];
-    await this.writeStorePages(pagesDirectory, location, pages);
-    return true;
+    return this.withStoreIndex(pagesDirectory, location, async () => {
+      const pages = await this.readStorePages(pagesDirectory, location);
+      if (!(uuid in pages)) return false;
+      delete pages[uuid];
+      await this.writeStorePages(pagesDirectory, location, pages);
+      return true;
+    });
   }
 
   /**
