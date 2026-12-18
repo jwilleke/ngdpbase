@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- __#2838__: an add-on that owns a vault store can implement `vaultFileReferences(ctx, { owner, store, attachmentIds })` to say which of its files it still holds. A held file is no longer listed under "Unused files in your vaults", and `DELETE /attachments/:id` refuses it with `409` naming the add-on. A store with no add-on owner, or an owner with no hook, behaves as before; an owner that is not loaded or whose hook fails holds every file. Typed in `@jwilleke/ngdpbase-types`.
+
 ### Planned
 
 - Future enhancements

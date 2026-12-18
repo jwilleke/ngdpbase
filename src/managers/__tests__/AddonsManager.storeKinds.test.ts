@@ -120,3 +120,94 @@ describe('AddonsManager — a vault an addon owns (#1414, #1505)', () => {
     expect(written.filter((w) => w.key.startsWith('ngdpbase.stores.'))).toEqual([]);
   });
 });
+
+describe('AddonsManager.heldVaultFiles: the add-on that owns a store says which files it holds (#2838)', () => {
+  let tmpDir: string;
+  let AddonsManager: any;
+  let config: Record<string, unknown>;
+  const ALICE = { username: 'alice', roles: ['reader'], isAuthenticated: true };
+
+  const load = async (): Promise<any> => {
+    const cm = {
+      getProperty: vi.fn((key: string, def: unknown) => {
+        if (key === 'ngdpbase.managers.addons-manager.enabled') return true;
+        if (key === 'ngdpbase.managers.addons-manager.addons-path') return tmpDir;
+        if (key === 'ngdpbase.page.provider.filesystem.storagedir') return path.join(tmpDir, 'pages');
+        if (key === 'ngdpbase.addons') return {};
+        return key in config ? config[key] : def;
+      }),
+      getAllProperties: vi.fn(() => ({ ...config })),
+      getResolvedDataPath: vi.fn(() => path.join(tmpDir, 'pages')),
+      getCustomProperty: vi.fn(() => null),
+      setRuntimeProperty: vi.fn()
+    };
+    const manager = new AddonsManager({ getManager: (n: string) => (n === 'ConfigurationManager' ? cm : null) });
+    await manager.initialize();
+    return manager;
+  };
+
+  /** An addon folder whose module body is `hook`: the text of its `vaultFileReferences` property, or none. */
+  const writeAddon = async (name: string, hook?: string) => {
+    const dir = path.join(tmpDir, name);
+    await fs.ensureDir(dir);
+    await fs.writeJson(path.join(dir, 'package.json'), { name, ngdpbase: {} });
+    await fs.writeFile(path.join(dir, 'index.js'),
+      `module.exports = { name: '${name}', version: '1.0.0', register: () => {}${hook ? `, vaultFileReferences: ${hook}` : ''} };`);
+  };
+
+  beforeEach(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'addons-heldvault-'));
+    config = {
+      'ngdpbase.system-category': vaultKindCategories({ default: {}, yourphr: { owner: 'yourphr', encrypt: true } }),
+      'ngdpbase.addons.yourphr.enabled': true
+    };
+    vi.resetModules();
+    const mod = await import('../AddonsManager');
+    AddonsManager = mod.default ?? mod;
+  });
+
+  afterEach(async () => {
+    await fs.remove(tmpDir).catch(() => {});
+  });
+
+  test('the owner\'s hook is asked about the store\'s files and answers with the ones it holds', async () => {
+    await writeAddon('yourphr', "(ctx, q) => q.attachmentIds.filter((id) => id === 'a') .concat(['not-asked'])");
+    const manager = await load();
+
+    const held = await manager.heldVaultFiles(ALICE, 'alice', 'yourphr', ['a', 'b']);
+
+    expect(held.addon).toBe('yourphr');
+    expect([...held.ids]).toEqual(['a']);
+  });
+
+  test('a store with no add-on owner, and an owner with no hook, hold nothing: today\'s behaviour', async () => {
+    await writeAddon('yourphr');
+    const manager = await load();
+
+    expect(await manager.heldVaultFiles(ALICE, 'alice', 'default', ['a'])).toBeNull();
+    expect(await manager.heldVaultFiles(ALICE, 'alice', 'yourphr', ['a'])).toBeNull();
+  });
+
+  test('a hook that throws fails closed: every file is held, and the log names no file', async () => {
+    await writeAddon('yourphr', "() => { throw new Error('secret-name.pdf'); }");
+    const manager = await load();
+    const { default: logger } = await import('../../utils/logger');
+    const warn = vi.spyOn(logger, 'warn');
+
+    const held = await manager.heldVaultFiles(ALICE, 'alice', 'yourphr', ['a', 'b']);
+
+    expect([...held.ids].sort()).toEqual(['a', 'b']);
+    expect(held.addon).toBe('yourphr');
+    const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(logged).toContain('yourphr');
+    expect(logged).not.toContain('secret-name.pdf');
+  });
+
+  test('an owner that is not loaded fails closed too', async () => {
+    await writeAddon('yourphr', '() => []');
+    config['ngdpbase.addons.yourphr.enabled'] = false;
+    const manager = await load();
+
+    expect([...(await manager.heldVaultFiles(ALICE, 'alice', 'yourphr', ['a']))!.ids]).toEqual(['a']);
+  });
+});
