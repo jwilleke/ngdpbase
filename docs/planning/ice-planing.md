@@ -98,7 +98,7 @@ The smallest piece that proves the engine:
 - 2 __The shim interface fits phr__, proven by a test fixture add-on in this repository (`src/managers/__tests__/__fixtures__/ice-fixture-addon`): a C-CDA shim with phr's reader shape (`xmlKind(text)` as "can I read this?", `readCcda(xml)` returning records and a partial note), a FHIR shim with per-item duplicates, and a receiver that is the add-on's own manager's door, checking its own rule and keeping originals itself. phr itself is not changed.
 - 3 __Today's converters are shims__ `core.jspwiki`, `core.html`, `core.markdown` and `core.docx` (DOCX → HTML → NCM chains), into the receiver `core.pages` (PageManager's save door, checking `page-create`). `core.files` (AttachmentManager's upload door, checking `asset-upload`) is the other core receiver. /admin/import runs the same shim code and works as before; `tests/e2e/admin-import.spec.ts` proves it.
 - __Host and manifest__: `host.registerShim(shim)` and `host.registerReceiver(receiver)` register as `<slug>.<name>`, only names the manifest's `shims` / `receivers` declare. Site configuration switches a shim with `ngdpbase.import.shims.<id>.enabled`.
-- Not built, as decided for this slice: feeds onto the engine, the takeout import, export (`out` shims are declared, not run) and PDF.
+- Not built, as decided for this slice: feeds onto the engine, the takeout import, export (`out` shims are declared, not run) and PDF. The takeout import has since moved onto the engine (the `core.takeout` shim into the `core.private-store` receiver; see [private-stores.md](../private-stores.md) and [#2180](https://github.com/jwilleke/ngdpbase/issues/2180)).
 
 ### The import screen ([#2021](https://github.com/jwilleke/ngdpbase/issues/2021), built 2026-10-24)
 

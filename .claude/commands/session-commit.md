@@ -23,10 +23,10 @@ related GitHub issues. The personal log is __never committed__.
 - Regenerate `TODO.md` from the current GitHub issue labels (same banding as `/pstatus`:
   P0 / Epics / P1 / P2 / Needs verify / Deferred / Needs triage). The `▶ Resume here` pointer is owned by `/wrap`; no need
   to preserve it here. If `/pstatus` was just run, it is already current.
-- Apply `needs-triage` to any open issue with no placement label (`P0` / `P1` / `P2` / `deferred` /
-  `needs-verify`) that is not an epic, exactly as `/pstatus` does, and place items by its precedence
-  rules. Two commands that regenerate the same file from the same
-  labels must not disagree about what an unlabeled issue means.
+- Place items by `/pstatus`'s precedence rules: an open issue with no placement label (`P0` / `P1` /
+  `P2` / `deferred` / `needs-verify`) that is not an epic goes in Needs triage, unlabelled. Two commands
+  that regenerate the same file from the same labels must not disagree about what an unlabeled issue
+  means.
 - Follow `.markdownlint-cli2.jsonc`, the control file for markdown style — including for any bare
   URL that arrives inside an issue or PR title. `TODO.md` is generated, so a violation turns the lint
   job red on a file nobody hand-edited.
