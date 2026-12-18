@@ -5,10 +5,101 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { bearerProviderIds } from '../utils/bearerProviders.js';
 import { isDawarichApiKeyPath } from '../routes/DawarichCompatRoutes.js';
 import { tokenGateRefusal } from '../security/tokenRouteMap.js';
+import { bearerChallenge, metadataUrlFor, protectedResourceAt, resourceUriFor, type ProtectedResource } from '../security/protectedResources.js';
 import logger from '../utils/logger.js';
 
 type EngineLike = { getManager: (name: string) => unknown };
 type SubjectSource = { subjectFor(username: string): Promise<NonNullable<Request['userContext']> | null> };
+type ViaTokenLike = { id: string; name: string; scopes: string[]; clientId?: string; audience?: string };
+type AuthResultLike = { success: boolean; username?: string; viaToken?: ViaTokenLike; aal?: number };
+type AuthManagerLike = {
+  authenticate?: (id: string, creds: { token?: string; audience?: string }) => Promise<AuthResultLike>;
+  getProviders?: () => Array<{ id: string; acceptsBearer?: boolean }>;
+  rolesAtSignIn?: (roles: readonly string[], signInAal: number, cap?: number) => { kept: string[]; steppedDown: string[] };
+  aalCapFor?: (username: string) => Promise<1 | 2 | 3 | 0>;
+};
+
+/** The provider that verifies this instance's own OAuth access tokens. */
+const OAUTH_PROVIDER_ID = 'oidc-bearer';
+
+/**
+ * The request's identity once a credential is verified: the account's live
+ * roles, stepped down to the sign-in level the credential carries (#1569,
+ * #1576), with the credential's scopes riding along (#946).
+ */
+async function contextFor(
+  req: Request, authManager: AuthManagerLike, result: AuthResultLike, subject: NonNullable<Request['userContext']>
+): Promise<NonNullable<Request['userContext']>> {
+  // #1576: a credential that carries its sign-in level holds only the
+  // roles that level reaches, as a web session does (#1569).
+  const aalCap = await authManager.aalCapFor?.(result.username as string);
+  const roles = result.aal !== undefined && authManager.rolesAtSignIn
+    ? authManager.rolesAtSignIn(subject.roles, result.aal, aalCap).kept
+    : subject.roles;
+  return {
+    ...subject,
+    roles,
+    ...(aalCap !== undefined ? { aalCap } : {}),
+    // #2287: a verified JWT that carries no level (not an agent token, no `aal`) has no `subject:aal`.
+    ...(!result.viaToken && result.aal === undefined ? { bearerWithoutLevel: true as const } : {}),
+    ipAddress: req.ip,
+    // #946: scopes ride on userContext so they reach both the ACL
+    // scope gate and the save path (for via-token provenance) through
+    // the WikiContext the route handler already builds. Roles above are
+    // resolved live per request — a token never carries a snapshot.
+    ...(result.viaToken ? { viaToken: result.viaToken } : {})
+  };
+}
+
+/**
+ * #2841: a request to an add-on endpoint that declared itself a protected resource
+ * (src/security/protectedResources.ts). It needs an OAuth access token bound to that
+ * endpoint's own audience, and nothing else counts: not a session, not an agent token,
+ * not x-api-key, not a token for /api. Every refusal answers here, before the route
+ * runs, with the RFC 9728 challenge; and anything that goes wrong refuses (500) rather
+ * than passing the request on, which the general path below does on purpose.
+ */
+async function protectedResource(
+  engine: EngineLike, pip: SubjectSource, resource: ProtectedResource, req: Request, res: Response, next: NextFunction
+): Promise<void> {
+  const refuse = (status: 401 | 403, metadataUrl: string, error: string, message: string, code?: 'invalid_token' | 'insufficient_scope', scope?: string[]): void => {
+    res.setHeader('WWW-Authenticate', bearerChallenge(metadataUrl, code ? { code, scope } : undefined));
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(status).json({ success: false, error, message });
+  };
+  try {
+    const base = (engine.getManager('ConfigurationManager') as { getBaseURL?: () => string } | null)?.getBaseURL?.();
+    if (!base) throw new Error('the base-url is not known');
+    const metadataUrl = metadataUrlFor(base, resource.path);
+    const header = req.headers['authorization'];
+    const token = typeof header === 'string' && /^Bearer /i.test(header) ? header.slice('Bearer '.length).trim() : '';
+    if (!token) {
+      refuse(401, metadataUrl, 'Authentication required', 'This endpoint needs an OAuth access token issued for it. Get one from the authorization server named in the WWW-Authenticate header, then send it as a Bearer token.');
+      return;
+    }
+    const authManager = engine.getManager('AuthManager') as AuthManagerLike | null;
+    const known = (authManager?.getProviders?.() ?? []).some((p) => p.id === OAUTH_PROVIDER_ID && p.acceptsBearer);
+    const invalid = (): void => refuse(401, metadataUrl, 'Invalid token', 'This access token was not issued for this endpoint, has expired, or its account can no longer sign in. Get a new one from the authorization server named in the WWW-Authenticate header.', 'invalid_token');
+    if (!known || !authManager?.authenticate) { invalid(); return; }
+    const result = await authManager.authenticate(OAUTH_PROVIDER_ID, { token, audience: resourceUriFor(base, resource.path) });
+    const subject = result.success && result.username ? await pip.subjectFor(result.username) : null;
+    if (!subject || !result.username) { invalid(); return; }
+    // Only what the endpoint named: a token cannot exercise a scope the add-on never asked for.
+    const held = (result.viaToken?.scopes ?? []).filter((s) => resource.scopes.includes(s));
+    if (!result.viaToken || held.length === 0) {
+      logger.warn(`[bearer:resource] ${resource.path}: token for ${result.username} holds none of ${resource.scopes.join(' ')}`);
+      refuse(403, metadataUrl, 'Insufficient scope', `This endpoint needs one of: ${resource.scopes.join(', ')}. Ask the authorization server for a token with one of them.`, 'insufficient_scope', resource.scopes);
+      return;
+    }
+    req.userContext = await contextFor(req, authManager, { ...result, viaToken: { ...result.viaToken, scopes: held } }, subject);
+    (req as Request & { bearerAuth?: boolean }).bearerAuth = true;
+    logger.info(`[bearer:${OAUTH_PROVIDER_ID}] Authenticated request to ${resource.path} as: ${result.username}`);
+    next();
+  } catch (err) {
+    logger.error(`[bearer:resource] ${resource.path} refused, verification failed: ${(err as Error).message}`);
+    res.status(500).json({ success: false, error: 'Verification failed', message: 'The access token could not be checked right now, so the request was refused. Try again in a moment.' });
+  }
+}
 
 /**
  * #818 / #946 — bearer trust for API clients. Runs AFTER the
@@ -27,6 +118,8 @@ type SubjectSource = { subjectFor(username: string): Promise<NonNullable<Request
  */
 export function bearerAuth(engine: EngineLike, pip: SubjectSource): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const resource = protectedResourceAt(req.path);
+    if (resource) { await protectedResource(engine, pip, resource, req, res, next); return; }
     try {
       const header = req.headers['authorization'];
       const bearer = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : '';
@@ -35,17 +128,7 @@ export function bearerAuth(engine: EngineLike, pip: SubjectSource): RequestHandl
       const apiKey = req.headers['x-api-key'];
       const keyToken = !bearer && typeof apiKey === 'string' && isDawarichApiKeyPath(req.method, req.path) ? apiKey.trim() : '';
       if (!bearer && !keyToken) { next(); return; }
-      const authManager = engine.getManager('AuthManager') as {
-        authenticate?: (id: string, creds: { token?: string }) => Promise<{
-          success: boolean;
-          username?: string;
-          viaToken?: { id: string; name: string; scopes: string[] };
-          aal?: number;
-        }>;
-        getProviders?: () => Array<{ id: string; acceptsBearer?: boolean }>;
-        rolesAtSignIn?: (roles: readonly string[], signInAal: number, cap?: number) => { kept: string[]; steppedDown: string[] };
-        aalCapFor?: (username: string) => Promise<1 | 2 | 3 | 0>;
-      } | null;
+      const authManager = engine.getManager('AuthManager') as AuthManagerLike | null;
       const candidates = bearerProviderIds(authManager?.getProviders?.() ?? []);
       const token = bearer || keyToken;
 
@@ -77,7 +160,7 @@ export function bearerAuth(engine: EngineLike, pip: SubjectSource): RequestHandl
       }
       if (!token) { next(); return; }
 
-      let result: { success: boolean; username?: string; viaToken?: { id: string; name: string; scopes: string[] }; aal?: number } = { success: false };
+      let result: AuthResultLike = { success: false };
       let matchedProvider = '';
       for (const providerId of candidates) {
         const attempt = await authManager.authenticate(providerId, { token });
@@ -90,25 +173,7 @@ export function bearerAuth(engine: EngineLike, pip: SubjectSource): RequestHandl
       if (result.success && result.username) {
         const subject = await pip.subjectFor(result.username);
         if (subject) {
-          // #1576: a credential that carries its sign-in level holds only the
-          // roles that level reaches, as a web session does (#1569).
-          const aalCap = await authManager.aalCapFor?.(result.username);
-          const roles = result.aal !== undefined && authManager.rolesAtSignIn
-            ? authManager.rolesAtSignIn(subject.roles, result.aal, aalCap).kept
-            : subject.roles;
-          req.userContext = {
-            ...subject,
-            roles,
-            ...(aalCap !== undefined ? { aalCap } : {}),
-            // #2287: a verified JWT that carries no level (not an agent token, no `aal`) has no `subject:aal`.
-            ...(!result.viaToken && result.aal === undefined ? { bearerWithoutLevel: true as const } : {}),
-            ipAddress: req.ip,
-            // #946: scopes ride on userContext so they reach both the ACL
-            // scope gate and the save path (for via-token provenance) through
-            // the WikiContext the route handler already builds. Roles above are
-            // resolved live per request — a token never carries a snapshot.
-            ...(result.viaToken ? { viaToken: result.viaToken } : {})
-          };
+          req.userContext = await contextFor(req, authManager, result, subject);
           (req as Request & { bearerAuth?: boolean }).bearerAuth = true;
           logger.info(`[bearer:${matchedProvider}] Authenticated API request as: ${result.username}`);
 
