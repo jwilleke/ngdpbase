@@ -50,6 +50,7 @@ import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
 import { applyInstanceEnvAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
+import { instanceDataLocationRefusal } from './utils/instanceDataLocation.js';
 
 const rootEnvPath = path.join(process.cwd(), '.env');
 
@@ -80,6 +81,19 @@ dotenv.config({
 });
 
 dotenv.config({ path: rootEnvPath, quiet: true });
+
+/**
+ * #1562: with FAST_STORAGE unset, `./data` is the process's start folder; from
+ * a source checkout that would make the repo's `data/` a live instance. Refuse
+ * before anything below re-owns it or writes a `.env` secret into it.
+ */
+{
+  const refusal = instanceDataLocationRefusal(process.env, process.cwd(), fs.existsSync);
+  if (refusal) {
+    console.error('🔥🔥🔥 FATAL: ' + refusal);
+    process.exit(1);
+  }
+}
 
 /**
  * #1693: become the configured run-as user (PUID/PGID) before anything below
