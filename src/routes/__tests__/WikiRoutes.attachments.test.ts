@@ -558,6 +558,28 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       // Verify
       expect(mockRes.status).toHaveBeenCalledWith(500);
     });
+
+    test('a file an add-on still holds is refused with 409 and the add-on named (#2838)', async () => {
+      const mockReq = createMockReq(
+        { username: 'testuser', isAuthenticated: true },
+        { attachmentId: 'held-id' }
+      );
+      const mockRes = createMockRes();
+      mockEngine.getManager.mockImplementation((name) => {
+        if (name === 'AttachmentManager') return mockAttachmentManager;
+        if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
+        return null;
+      });
+      mockAttachmentManager.deleteAttachment.mockRejectedValue(Object.assign(
+        new Error('This file is still used by the phr add-on, so it was not deleted. Remove it there first, then try again.'),
+        { code: 'VAULT_FILE_IN_USE' }
+      ));
+
+      await wikiRoutes.deleteAttachment(mockReq, mockRes);
+
+      expect(mockRes.status).toHaveBeenCalledWith(409);
+      expect(mockRes.json).toHaveBeenCalledWith({ success: false, error: expect.stringContaining('phr add-on') });
+    });
   });
 
   // #870 — upload with a page context must actually put the attachment ON the

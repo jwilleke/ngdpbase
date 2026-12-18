@@ -253,3 +253,16 @@ describe('@jwilleke/ngdpbase-types/testing (#1865)', () => {
     expect(formatters.escapeHtml('<b>')).toBe('&lt;b&gt;');
   });
 });
+
+describe('@jwilleke/ngdpbase-types: an add-on says which vault files it still holds (#2838)', () => {
+  test('an add-on declares vaultFileReferences on its module, with no cast', () => {
+    const errors = compileAgainstEntry(`
+      import type { ActorContext, AddonModule, VaultFileReferenceQuery } from './index.js';
+      export const mod: Pick<AddonModule, 'vaultFileReferences'> = {
+        vaultFileReferences: async (_ctx: ActorContext, query: VaultFileReferenceQuery): Promise<string[]> =>
+          query.attachmentIds.filter((id) => query.store === 'phr' && id.length > 0)
+      };
+    `);
+    expect(errors).toEqual([]);
+  }, 60_000);
+});
