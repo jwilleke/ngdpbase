@@ -121,7 +121,7 @@ describe('runImport', () => {
   });
 
   describe('per-path last scan (#2840)', () => {
-    const at = (path: string, text: string) => ({ name: path.split('/').pop() as string, path, bytes: Buffer.from(text) });
+    const at = (path: string, text: string) => ({ name: path.split('/').pop(), path, bytes: Buffer.from(text) });
     const scan = (...files: Array<ReturnType<typeof at>>): IceRunRequest => ({ source: { type: 'upload', files }, receiver: 'test.records' });
 
     test('a file at a fixed path that goes A, B, A is imported the third time, and a fourth scan of A skips it', async () => {
@@ -190,7 +190,8 @@ describe('runImport', () => {
       await run(d2, scan(at('in/a.rec', 'bp=120'), at('in/b.rec', 'bp=130')));
       const fixed = await run(d2, scan(at('in/a.rec', 'bp=120'), at('in/b.rec', 'bp=120')));
       expect(fixed.conflicts ?? []).toEqual([]);
-      expect(fixed.files.every(f => f.status === 'imported' || f.status === 'duplicate')).toBe(true);
+      // The second path holds the same bytes as the first, so the scope's fingerprint skips it.
+      expect(fixed.files.map(f => f.status)).toEqual(['imported', 'unchanged']);
     });
 
     test('a run with no paths keeps the whole-scope skip, and reports nothing removed or in conflict', async () => {

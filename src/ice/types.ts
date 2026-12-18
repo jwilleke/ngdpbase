@@ -497,6 +497,16 @@ export interface IceUpload {
   givenName?: string;
   /** The archive the engine unpacked this file from (#2118); set by the engine, never by a caller. */
   archive?: IceArchiveView;
+  /**
+   * Where the file lives in the source it is scanned from (#2840), stable
+   * from one scan to the next: a folder-relative path. Set it on every file
+   * of a scheduled folder sync, and the engine judges each file against what
+   * that path held on the last scan, not against everything the scope ever
+   * imported. A run with a path on some file is taken to list the whole
+   * source: a path the last scan had and this one lacks is reported as
+   * `removed`. Leave it off for an upload, a URL or a feed.
+   */
+  path?: string;
 }
 
 /**
@@ -613,6 +623,26 @@ export interface IceRunReport {
   finishedAt?: string;
   error?: string;
   files: IceFileReport[];
+  /**
+   * Paths the last scan had and this one lacks (#2840); set only on a run
+   * whose files carry a `path`. Nothing is deleted. A receiver with an
+   * encrypted store gets the paths' SHA-256 fingerprints, never the paths.
+   */
+  removed?: string[];
+  /**
+   * Item keys that two or more paths of this scan gave with different
+   * content (#2840), set only when there are some. Each such file is
+   * reported `refused` and nothing from it is stored, so directory order
+   * decides nothing. Only items with an `itemKey` are compared.
+   */
+  conflicts?: IceConflict[];
+}
+
+/** One item key that paths of a single scan disagree on (#2840). */
+export interface IceConflict {
+  itemKey: string;
+  /** The paths whose files hold it, sorted. */
+  paths: string[];
 }
 
 /**
@@ -683,6 +713,10 @@ export interface IceLedger {
   /** Record several item keys in one write (#2109). */
   recordItems(scope: string, itemKeys: string[]): Promise<void>;
   files(scope: string): Promise<LedgerFileEntry[]>;
+  /** What each path held on the scope's last scan (#2840): path (or its fingerprint) to SHA-256. Empty when there was none. */
+  lastScan(scope: string): Promise<Record<string, string>>;
+  /** Replace the scope's last scan (#2840). */
+  recordScan(scope: string, digests: Record<string, string>): Promise<void>;
 }
 
 // ── Export (#2120) ──────────────────────────────────────────────────────────

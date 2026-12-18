@@ -75,7 +75,7 @@ export type {
   IceShim, IceReceiver, IceItem, IceKind, IceWarning, ShimDirection, ShimAccepts, ShimTools, ShimReadResult,
   ReceiveInfo, ReceiveOutcome, IceCitation, KeptOriginal, OriginalChoice, IceOriginalChoices, OriginalKeep, IceUpload, IceSource, IceUrlSource, IceRunRequest,
   IceRecordData, FileDoneInfo, IceTarget, IceArchiveView,
-  IceRunReport, IceFileReport, IceFileStatus, RecentImport,
+  IceRunReport, IceFileReport, IceFileStatus, IceConflict, RecentImport,
   // Export sources (#2174): an add-on's list offers the Export action through `host.registerExportSource`.
   IceExportSource, ExportReadInfo, ExportOutcome, IceExportFormat, IceExportRequest, RegisteredExportSource
 } from '../../src/ice/types.js';
