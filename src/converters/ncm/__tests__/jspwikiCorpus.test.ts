@@ -14,7 +14,6 @@
  *    first, then the same fix steps (ImportManager.applyFixSteps).
  */
 import PageManager from '../../../managers/PageManager';
-import type { WikiEngine } from '../../../types/WikiEngine';
 import { withWriteDoorAllowing } from '../../../__tests__/__fixtures__/pageWriteDoor';
 import { normalizeToNcm } from '../index';
 import { CORPUS, type CorpusEntry } from './__fixtures__/jspwikiCorpus';
@@ -61,7 +60,14 @@ function leaksIn(output: string, entryPoint: EntryPoint): string[] {
  * Corpus entries the funnel does not convert yet: `<entry id>:<entry point>`
  * to the issue that closes it. The gap is visible here, in one place.
  */
-const KNOWN_GAPS: Readonly<Record<string, string>> = {};
+const KNOWN_GAPS: Readonly<Record<string, string>> = {
+  // JSPWiki import converts [{SET}]; the funnel does not yet (honouring the [[ escape).
+  'plugin/set:convert': '#2865',
+  // `[1]` is a Markdown shortcut reference, so only a known-JSPWiki source converts it.
+  'footnote/number:convert': '#1343',
+  'footnote/escape:convert': '#1343',
+  'footnote/escape:jspwiki-import': '#1343'
+};
 
 function makePageManager(): PageManager {
   const cm = {
@@ -69,7 +75,7 @@ function makePageManager(): PageManager {
     getResolvedDataPath: vi.fn((_key: string, dv: string) => dv)
   };
   const engine = { getManager: vi.fn(withWriteDoorAllowing((name: string) => (name === 'ConfigurationManager' ? cm : null))) };
-  return new PageManager(engine as unknown as WikiEngine);
+  return new PageManager(engine);
 }
 
 function run(pm: PageManager, entryPoint: EntryPoint, input: string): string {
@@ -117,7 +123,7 @@ describe('#1340 JSPWiki conversion corpus', () => {
   test('a style written inside a {{{ }}} block stays as written', () => {
     const entry = CORPUS.find((c) => c.id === 'code/block-with-style-text');
     expect(entry).toBeDefined();
-    expect(run(pm, 'convert', entry!.input)).toContain('%%small');
+    expect(run(pm, 'convert', entry?.input ?? '')).toContain('%%small');
   });
 
   test('an example inside a code block is not a leak', () => {
