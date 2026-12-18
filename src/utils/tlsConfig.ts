@@ -27,9 +27,9 @@
 import fs from 'fs';
 import tls from 'tls';
 import { X509Certificate } from 'crypto';
+import type { ConfigReader } from '../types/ConfigReader.js';
 
-/** The shape of `ConfigurationManager.getProperty`. */
-export type ConfigReader = (key: string, fallback?: unknown) => unknown;
+export type { ConfigReader };
 
 export const TLS_CERT_KEY = 'ngdpbase.server.tls.cert-file';
 export const TLS_KEY_KEY = 'ngdpbase.server.tls.key-file';

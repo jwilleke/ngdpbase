@@ -27,7 +27,8 @@ import { Agent as HttpsAgent } from 'node:https';
 import { isIP, type Socket } from 'node:net';
 import { Client, HttpConnection, type ClientOptions } from '@elastic/elasticsearch';
 import { ESSRF_BLOCKED, guardedLookup, type Resolver } from './guardedLookup.js';
-import { resolveEgressPolicy, type ConfigReader } from './egressPolicy.js';
+import { resolveEgressPolicy } from './egressPolicy.js';
+import type { ConfigReader } from '../types/ConfigReader.js';
 import { isAddressAllowed, REFUSAL, type EgressPolicy } from './ssrf.js';
 
 export interface GuardedElasticsearchOptions {
