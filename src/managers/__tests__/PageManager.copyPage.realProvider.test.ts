@@ -58,9 +58,9 @@ describe('PageManager.copyPage() on the real provider (#2822)', () => {
       AuditManager: { logAuditEvent: async () => 'id' }
     };
     const engine = { getManager: withWriteDoorAllowing((name: string) => managers[name] ?? null) };
-    provider = new VersioningFileProvider(engine as never);
+    provider = new VersioningFileProvider(engine);
     await provider.initialize();
-    pm = new PageManager(engine as never);
+    pm = new PageManager(engine);
     (pm as unknown as { provider: unknown }).provider = provider;
   });
 

@@ -157,6 +157,8 @@ export interface PageMutationInput extends CommonInput {
   rewriteOf?: { from: string; to: string } | null;
   /** A `create` from an import whose user gave the page another title (#2130): the file's own name. */
   importedFrom?: string | null;
+  /** A page copied in (#2822): the slug and the author and editor its file names, none of them the acting admin's choice of words. */
+  copied?: { slug: string; author?: string | null; editor?: string | null } | null;
 }
 
 export interface TokenInput extends CommonInput {
@@ -229,7 +231,7 @@ function tokenMetadata(viaToken: AuditViaToken | null | undefined): Record<strin
  * nothing the file does not already say.
  */
 export function buildPageMutationAuditEvent(input: PageMutationInput): AuditEvent {
-  const { op, pageName, uuid, fromPageName, rewriteOf, importedFrom, viaToken } = input;
+  const { op, pageName, uuid, fromPageName, rewriteOf, importedFrom, copied, viaToken } = input;
   const who = whoOf(input);
 
   const metadata: Record<string, unknown> = {
@@ -255,6 +257,13 @@ export function buildPageMutationAuditEvent(input: PageMutationInput): AuditEven
   // #2130: the file an imported page came from, when the user named the page otherwise.
   if (op === 'create' && importedFrom) {
     metadata.importedFrom = importedFrom;
+  }
+
+  // #2822: who the copied file says wrote it, since the actor is only who copied it in.
+  if (op === 'create' && copied) {
+    metadata.slug = copied.slug;
+    if (copied.author) metadata.author = copied.author;
+    if (copied.editor) metadata.editor = copied.editor;
   }
 
   return {

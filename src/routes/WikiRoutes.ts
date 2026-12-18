@@ -5053,6 +5053,15 @@ ${panes}
           ...(error.missingUsers.length > 0 ? { missingUsers: error.missingUsers } : {})
         });
       }
+      // The caller's own file broke a rule or lost a race for the title after the pre-check: written for the person, and trying again cannot fix it.
+      if (error instanceof PageTitleConflictError) {
+        refusedOnPurpose(req, 'page copy (title taken)');
+        return res.status(409).json({ error: 'Title already in use', message: pageTitleConflictText(error) });
+      }
+      if (error instanceof PageContentValidationError || error instanceof PageRuleRefusedError) {
+        refusedOnPurpose(req, 'page copy (page rule)');
+        return res.status(400).json({ error: 'Copy refused', message: error.message });
+      }
       if (error instanceof PageAudienceRefusedError || error instanceof PageWriteRefusedError) {
         return res.status(403).json({ error: 'Access denied', message: error.message });
       }
