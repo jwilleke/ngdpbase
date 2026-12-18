@@ -89,7 +89,8 @@ by the arguments, order by:
 
 Skip:
 
-- `deferred` and `in-review` — the operator has already placed them.
+- Any state label: `needs-answer`, `needs-verify`, `blocked`, `deferred` — each waits on someone
+  else — and `in-progress`, which another agent already holds.
 - Epics — work their child issues, not the container.
 - Issues already Stuck in the log, __unless__ you can make reversible progress without the parked
   answer. If you can, say so under the existing Stuck item rather than filing a new one.
@@ -101,7 +102,8 @@ speculative issues.
 
 ### Step 3: Work each issue — reversible only
 
-Read the whole issue, comments included; a late comment often overrides the body. Then:
+Read the whole issue, comments included; a late comment often overrides the body. Set `in-progress`
+on it when you start and clear it when you stop. Then:
 
 __Proceed__ without asking — the work can be undone by deleting a branch or a comment:
 
@@ -125,6 +127,10 @@ __Stop and record under Stuck__ — any of these, whatever the arguments say:
 - a product or design choice the issue leaves open, where two reasonable readings lead to different
   work
 - anything irreversible, or that you are not sure is reversible
+
+A Stuck item is also put on the issue, so the board shows it: comment the question with your
+recommendation, stamped `work-alone <yyyy-MM-dd HH:mm>`, and set `needs-answer` (or `blocked` when
+an outside party must act). Then move to the next issue.
 
 A standing permission counts only when it is written down — in the issue, `AGENTS.md`, or
 `work-alone.local.md`. Absent that, there is none. When you are unsure, it goes under Stuck with a

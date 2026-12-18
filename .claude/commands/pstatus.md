@@ -54,9 +54,9 @@ For each open Dependabot / code-scanning / GitGuardian alert or ecosystem-audit 
 
 ### Step 3: Triage gate
 
-- Any open __issue__ with __no__ placement label (`P0` / `P1` / `P2` / `deferred` / `in-review`) gets
+- Any open __issue__ with __no__ placement label (`P0` / `P1` / `P2` / `deferred` / `needs-verify`) gets
   `needs-triage` so it shows up as awaiting a decision rather than being silently mis-ranked. An
-  `in-review` issue is already placed (it lands in the In review band) and is never flagged. Nor is
+  `needs-verify` issue is already placed (it lands in the Needs verify band) and is never flagged. Nor is
   an __epic__ (see below): an epic with no priority label is still placed, at the foot of the Epics
   band.
 - Open __PRs__ are not auto-labeled; their band is derived in Step 4 (see __PR priority__). Unplaced
@@ -87,17 +87,17 @@ The bands, in this order (issues __and__ PRs share these bands):
 - `🟣 Epics` (epics — see below)
 - `🟠 P1`
 - `🟡 P2`
-- `🔵 In review` (items labeled `in-review` — work complete and pushed, awaiting the operator's
-  decision to close; takes precedence over a priority label so it surfaces as "ready for your call")
+- `🔵 Needs verify` (items labeled `needs-verify` — work complete and pushed, awaiting a check a PR
+  review cannot cover; takes precedence over a priority label so it surfaces as ready to check)
 - `⏸ Deferred`
 - `❓ Needs triage` (issues and PRs with no resolvable placement)
 
 __Placement precedence.__ That list is display order, not precedence. An item carrying several
 placement signals goes in the band of the __first__ that applies, highest first:
 
-1. `deferred` → ⏸ Deferred. It trumps everything, including `P0` and `in-review`: a deferred item is
+1. `deferred` → ⏸ Deferred. It trumps everything, including `P0` and `needs-verify`: a deferred item is
    not being worked, whatever its priority says.
-2. `in-review` → 🔵 In review.
+2. `needs-verify` → 🔵 Needs verify.
 3. Epic → 🟣 Epics, whatever its `P0` / `P1` / `P2`.
 4. `P0` → 🔴, `P1` → 🟠, `P2` → 🟡.
 5. Anything else → ❓ Needs triage. `needs-triage` is the absence of a placement, never one: an item
@@ -110,7 +110,7 @@ and older repos have epics filed before the label existed. Do not wait for a rel
 __An epic goes in the Epics band, whatever its priority label.__ An epic is a container for
 work that is tracked in its own issues, so ranking it beside them buries it: it reads as one more
 P0 while the issues that actually move it sit lower down. So epic outranks `P0` / `P1` / `P2` for
-band placement — but not `in-review`, since a finished epic is a decision waiting on the operator,
+band placement — but not `needs-verify`, since a finished epic is a decision waiting on the operator,
 and not `deferred`.
 
 The priority label still means something after the move: it orders the Epics band. Within the
@@ -155,12 +155,12 @@ __title text__ only; never touch the link target of the `[#N](…)` reference it
 
 Resolve related issues first (next subsection), then place the PR:
 
-1. __Explicit PR labels__ — if the PR itself has `P0` / `P1` / `P2` / `deferred` / `in-review`, use
-   that, by the same placement precedence as issues (`deferred`, then `in-review`, then priority).
+1. __Explicit PR labels__ — if the PR itself has `P0` / `P1` / `P2` / `deferred` / `needs-verify`, use
+   that, by the same placement precedence as issues (`deferred`, then `needs-verify`, then priority).
 2. __Inherit from linked issues__ — among open issues linked via `closes` / `refs` / `likely`, take
    the __highest__ priority: `P0` > `P1` > `P2`. Prefer a linked `security` issue's grade when
-   present. If every linked open issue is only `in-review` or `deferred`, place the PR with that
-   placement (`in-review` / `deferred`).
+   present. If every linked open issue is only `needs-verify` or `deferred`, place the PR with that
+   placement (`needs-verify` / `deferred`).
 3. __Else Needs triage__ — including Dependabot/Renovate PRs with no resolvable issue. Do __not__
    invent a silent default priority for unlinked deps bumps; they must show up as untriaged so
    someone grades them (or links them to a tracking issue).

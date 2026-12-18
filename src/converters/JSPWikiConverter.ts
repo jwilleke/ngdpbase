@@ -12,6 +12,7 @@
 import { IContentConverter, ConversionResult } from './IContentConverter.js';
 import { classifyWarnings } from './conversionWarning.js';
 import { jspwikiHeadings } from './ncm/fix/jspwikiHeadings.js';
+import { jspwikiDefinitions } from './ncm/fix/jspwikiDefinitions.js';
 import { jspwikiItalic } from './ncm/fix/jspwikiItalic.js';
 import { codeSpan } from './ncm/fix/jspwikiCodeMarkers.js';
 import { buildBlockMap, joinLines } from './ncm/fix/blocks.js';
@@ -371,11 +372,11 @@ class JSPWikiConverter implements IContentConverter {
 
   /**
    * Convert JSPWiki definition lists to Markdown
-   * ;term:definition -> **term**: definition
+   * ;term:definition -> - __term:__ definition
    */
   private convertDefinitionLists(content: string): string {
-    // ;term:definition -> **term**: definition
-    return content.replace(/^;([^:\n]+):(.*)$/gm, '**$1**: $2');
+    // One mapping for import and the NCM funnel (#1342); it leaves code alone.
+    return jspwikiDefinitions.apply(content).content;
   }
 
   /**
