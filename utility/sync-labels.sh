@@ -25,7 +25,6 @@ LABELS=(
   "P0|b60205|Broken — stop all work and fix it"
   "P1|d93f0b|Delivers value to the mission"
   "P2|fbca04|Nice to have"
-  "needs-triage|ededed|Open issue awaiting a priority decision"
   # --- State: why an issue is not being worked right now (at most one; none = ready) ---
   "in-progress|1d76db|An agent is working on it"
   "needs-answer|d876e3|Waiting on the operator to answer a question"
