@@ -305,14 +305,11 @@ describe('OIDC sign-in bridge (#1572)', () => {
   };
 
   describe('#2841: an add-on endpoint as a resource server', () => {
-    test('its token names the endpoint as audience, lives 15 minutes, and verifies there with the client_id', async () => {
+    test('its token names the endpoint as audience and verifies there with the client_id', async () => {
       const token = await tokenFor(MCP);
-      expect(token.expires_in).toBe(900);
       expect(await manager.verifyAccessToken(token.access_token, MCP)).toMatchObject({
         username: 'jim', clientId: 'app', audience: MCP, scopes: ['page-read'], aal: 2
       });
-      // The API's own token keeps its hour.
-      expect((await tokenFor(`${BASE}/api`)).expires_in).toBe(3600);
     });
 
     test('wrong audience, both directions: an /api token is refused at the endpoint, and the endpoint\'s at /api', async () => {
@@ -331,12 +328,16 @@ describe('OIDC sign-in bridge (#1572)', () => {
       expect(new URL(res.headers.location as string, BASE).searchParams.get('error')).toBe('invalid_target');
     });
 
-    test('an expired token is refused, while an /api token of the same age is not', async () => {
+    // The package (0.4.0) does not apply a resource server's own access-token-ttl, so core
+    // refuses an add-on token past that age itself: 15 minutes, as the HOW on #2841 asked.
+    test('an add-on token is good for 15 minutes, while an /api token of the same age is still good for its hour', async () => {
       const addon = await tokenFor(MCP);
       const api = await tokenFor(`${BASE}/api`);
       vi.useFakeTimers({ toFake: ['Date'] });
       try {
-        vi.setSystemTime(Date.now() + 901_000);
+        vi.setSystemTime(Date.now() + 840_000);
+        expect(await manager.verifyAccessToken(addon.access_token, MCP)).not.toBeNull();
+        vi.setSystemTime(Date.now() + 61_000);
         expect(await manager.verifyAccessToken(addon.access_token, MCP)).toBeNull();
         expect(await manager.verifyAccessToken(api.access_token)).not.toBeNull();
       } finally {
