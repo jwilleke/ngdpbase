@@ -98,6 +98,7 @@
   "POST /api/admin/jobs/:jobId/retry",
   "POST /api/admin/jobs/:jobId/run-now",
   "POST /api/admin/media/explain-path",
+  "POST /api/admin/pages/copy",
   "POST /api/admin/test-artifacts/sweep",
   "POST /api/calendar/events",
   "POST /api/calendar/reservations",
