@@ -218,6 +218,8 @@ export interface PageSaveOptions {
      * page, whose record names it by its vault name only.
      */
     importedFrom?: string;
+    /** A page copied in (#2822): its slug, author and editor, recorded on the `create`. */
+    copied?: { slug: string; author?: string | null; editor?: string | null };
     /**
      * Suppress the event. For writes that are a side effect of an already
      * audited operation, where a second record would describe the same act
@@ -346,6 +348,26 @@ export class PageWriteRefusedError extends Error {
     this.name = 'PageWriteRefusedError';
     this.pageName = pageName;
     this.action = action;
+  }
+}
+
+/**
+ * A page copy refused, with nothing written (#2822): `invalid` when the file
+ * lacks the title, uuid or slug a copy keeps, `exists` when a page here has
+ * the same uuid, slug or title, `missing-users` when an author or editor it
+ * names has no account here (listed in `missingUsers`; never mapped).
+ */
+const COPY_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export class PageCopyRefusedError extends Error {
+  readonly reason: 'invalid' | 'exists' | 'missing-users';
+  readonly missingUsers: string[];
+
+  constructor(reason: 'invalid' | 'exists' | 'missing-users', message: string, missingUsers: string[] = []) {
+    super(message);
+    this.name = 'PageCopyRefusedError';
+    this.reason = reason;
+    this.missingUsers = missingUsers;
   }
 }
 
@@ -2443,6 +2465,74 @@ class PageManager extends BaseManager implements CatalogSource {
   }
 
   /**
+   * Copy a page in from another instance, keeping its identity (#2822): the
+   * file's `uuid` and `slug` are written as given, so both instances know
+   * the page is the same one. It goes through `savePage` like every write, so
+   * it versions, indexes and audits (`page.create`, `importedFrom: page-copy`);
+   * the raw-frontmatter opt-out keeps the file's author, editor and dates.
+   *
+   * Refused before anything is written (see {@link PageCopyRefusedError}) when
+   * the file has no title, uuid or slug, when a page here already has any of
+   * the three, or when its `author` or `editor` `urn:uuid:` has no account
+   * here. Such a user is never mapped to another; every missing one is listed.
+   * A `uuid` that is not a plain uuid (it names the file, so `./x` or `../x`
+   * would reach another file), a `slug` with `/`, `\` or `..`, a private file
+   * (the provider would rewrite its slug and author) and an `author` or
+   * `editor` that is not a `urn:uuid:` are refused as `invalid`.
+   */
+  async copyPage(rawFileContent: string, ctx: ActorContext): Promise<PageSaveResult> {
+    if (!this.provider) {
+      throw new Error('PageManager: Provider not initialized');
+    }
+    const parsed = parsePageFrontmatter(rawFileContent);
+    const md = parsed.data;
+    const [title, uuid, slug] = ['title', 'uuid', 'slug'].map((k) => (typeof md[k] === 'string' ? (md[k]).trim() : ''));
+    if (!title || !uuid || !slug) {
+      throw new PageCopyRefusedError('invalid', 'A copied page needs a title, a uuid and a slug in its front matter');
+    }
+    if (!COPY_UUID_PATTERN.test(uuid)) {
+      throw new PageCopyRefusedError('invalid', 'The uuid in the front matter is not a uuid');
+    }
+    if (/[/\\]|\.\./.test(slug)) {
+      throw new PageCopyRefusedError('invalid', 'The slug in the front matter may not contain "/", "\\" or ".."');
+    }
+    if (md.private === true || md.private === 'true') {
+      throw new PageCopyRefusedError('invalid', 'A private page cannot be copied in: it would be given another slug and author here');
+    }
+    const notUrn = [md.author, md.editor].filter((ref) => ref !== undefined && ref !== null && !(typeof ref === 'string' && ref.startsWith('urn:uuid:')));
+    if (notUrn.length > 0) {
+      throw new PageCopyRefusedError('invalid', `The author and editor must be urn:uuid: values; not accepted: ${notUrn.map(String).join(', ')}`);
+    }
+    for (const id of [uuid, slug, title]) {
+      if (await this.provider.getPage(id, ctx)) {
+        throw new PageCopyRefusedError('exists', 'A page with the same title, uuid or slug is already here');
+      }
+    }
+    const identities = this.engine.getManager<IdentityManager>('IdentityManager');
+    const lookup = systemContext(this.engine, 'check that the users a copied page names exist here (#2822)');
+    const missingUsers: string[] = [];
+    for (const ref of new Set([md.author, md.editor])) {
+      if (typeof ref === 'string' && ref.startsWith('urn:uuid:') && !(await identities?.usernameOf(lookup, ref, { strict: true }))) {
+        missingUsers.push(ref);
+      }
+    }
+    if (missingUsers.length > 0) {
+      logger.warn(`[PageManager] copy of ${nameForLog(title, { uuid })} refused: ${missingUsers.length} author/editor user(s) missing here (#2822)`);
+      throw new PageCopyRefusedError('missing-users', 'The page names users that do not exist here', missingUsers);
+    }
+    const saved = await this.savePage(title, parsed.content, parsed.data, ctx, {
+      rawFrontmatter: true,
+      audit: {
+        op: 'create',
+        importedFrom: 'page-copy',
+        copied: { slug, author: typeof md.author === 'string' ? md.author : null, editor: typeof md.editor === 'string' ? md.editor : null }
+      }
+    });
+    logger.info(`[PageManager] copied ${nameForLog(title, { uuid })} in for ${actorOf(ctx).user} (#2822)`);
+    return saved;
+  }
+
+  /**
    * Refuse a save whose content breaks a filter rule (#1037).
    *
    * Lives here, not in the route handlers, because that is where it kept
@@ -3110,6 +3200,7 @@ class PageManager extends BaseManager implements CatalogSource {
           fromPageName: op === 'rename' ? options.moveFrom ?? pageName : null,
           rewriteOf: options.audit?.rewriteOf ?? null,
           importedFrom: op === 'create' && !parsePrivatePageName(saved.name) ? options.audit?.importedFrom ?? null : null,
+          copied: op === 'create' && !parsePrivatePageName(saved.name) ? options.audit?.copied ?? null : null,
           viaToken: viaToken,
           // #1762: forwarded like the token — the row names the proxy as `actor`.
           viaProxy: ctx.viaProxy
