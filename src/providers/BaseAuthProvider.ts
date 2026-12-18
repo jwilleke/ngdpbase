@@ -58,6 +58,8 @@ export interface AuthVerifyCredentials {
   deviceState?: string;
   /** A WebAuthn assertion and the single-use challenge it must answer — used by PasskeyAuthProvider (#448). */
   webauthn?: { response: unknown; expectedChallenge: string };
+  /** The resource indicator the token must be bound to (#2841) — used by OidcBearerAuthProvider; absent means the API's own. */
+  audience?: string;
 }
 
 /**
@@ -76,6 +78,10 @@ export interface ViaToken {
   scopes: string[];
   /** The assurance level stored with the token when it was made (#2261); absent on an older token. */
   aal?: 1 | 2 | 3;
+  /** The verified OAuth `client_id` the token was issued to (#2841); absent on an agent token. */
+  clientId?: string;
+  /** The resource the token is bound to (#2841); absent on an agent token. */
+  audience?: string;
 }
 
 /**

@@ -66,6 +66,7 @@ import type { AddonReviews, ReviewHandler } from '../types/Request.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import type { JobDefinition, JobRunContext } from '../managers/BackgroundJobManager.js';
 import { declareAddonSignedOutWrite, RESERVED_ADDON_SLUGS, type SignedOutWriteRoute } from '../security/signedOutWrites.js';
+import { declareAddonProtectedResource, type ProtectedResourceRoute } from '../security/protectedResources.js';
 import type { AddonManifest } from '../managers/AddonsManager.js';
 import type { Decision } from '../types/Policy.js';
 import type { OwnedListAsk, OwnedListDecision, OwnedRecordAsk } from '../security/ownedRecords.js';
@@ -161,6 +162,20 @@ export interface AddonHost {
    * own permission through `ApiContext.requirePermission`.
    */
   readonly allowSignedOutWrite: (route: SignedOutWriteRoute) => void;
+  /**
+   * #2841: make an endpoint of yours accept only an OAuth 2.1 access token issued for it,
+   * as an MCP server or any other add-on API an outside agent calls. Declared in
+   * `register()`: `host.declareProtectedResource({ path: '/api/<slug>/mcp', scopes: ['page-read'] })`.
+   * Core then answers a request with no valid token 401 with the RFC 9728 `WWW-Authenticate`
+   * challenge pointing at `/oidc`, and one whose token holds none of `scopes` 403, before
+   * your route runs. The path covers the endpoint and everything under it, and must be
+   * literal and under `/api/<slug>/` or `/addons/<slug>/`; scopes are permission names,
+   * never `admin-*` or `token-mint`. Your route reads the verified `client_id` from
+   * `ctx.userContext.viaToken.clientId` (the actor's metadata carries it as
+   * `oauthClientId`), and never forwards the token: call anything upstream with your own
+   * credentials. Throws on a path outside your own or a slug that is one of core's prefixes.
+   */
+  readonly declareProtectedResource: (route: ProtectedResourceRoute) => void;
   /**
    * #1823: decisions for this add-on's own records. `decide` is one stored
    * row; `list` is the filter for a list. The resource type must start with
@@ -428,6 +443,7 @@ export function buildAddonHost(
     reviews,
     registerReviewHandler: (handlerId: string, handler: ReviewHandler) => reviewDoor().registerHandler(slug, handlerId, handler),
     allowSignedOutWrite: (route: SignedOutWriteRoute) => declareAddonSignedOutWrite(slug, route),
+    declareProtectedResource: (route: ProtectedResourceRoute) => declareAddonProtectedResource(slug, route),
     access
   });
 }

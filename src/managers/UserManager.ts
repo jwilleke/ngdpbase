@@ -87,6 +87,10 @@ export interface AgentTokenGrant {
    * token made before it was stored, which then has no `subject:aal`.
    */
   aal?: 1 | 2 | 3;
+  /** The verified OAuth `client_id` the token was issued to (#2841); absent on an agent token. */
+  clientId?: string;
+  /** The resource the token is bound to (#2841); absent on an agent token. */
+  audience?: string;
 }
 
 /**
