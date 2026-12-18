@@ -80,6 +80,7 @@ function build(opts: { authenticate?: 'throws'; session?: boolean } = {}) {
     res.json({ reached: true, viaToken: ctx.viaToken, actor: actorOf(ctx) });
   };
   app.all('/api/phr/mcp', route);
+  app.all('/api/phr/mcp/:id', route);
   app.all('/api/page-source/:page', route);
   return { app, reached };
 }
@@ -160,6 +161,39 @@ describe('an add-on endpoint that requires an OAuth token (#2841)', () => {
     expect((await request(app).post('/API/PHR/MCP/')).status).toBe(401);
     expect((await request(app).post('/API/PHR/MCP/').set('Authorization', 'Bearer api-token')).status).toBe(401);
     expect(reached).toEqual([]);
+  });
+});
+
+describe('a path the normaliser refuses under a declared endpoint (#2845)', () => {
+  // Express 5 hands these to a /:id route below the endpoint; the gate must not let them by.
+  test.each([
+    ['a dot segment', '/api/phr/mcp/..'],
+    ['an encoded dot segment', '/api/phr/mcp/%2e%2e'],
+    ['an encoded slash', '/api/phr/mcp/a%2fb'],
+    ['an encoded backslash', '/api/phr/mcp/a%5cb'],
+    ['an encoded NUL', '/api/phr/mcp/%00'],
+    ['other letter case', '/API/PHR/MCP/%2E%2E']
+  ])('%s: 401 with the challenge, route does not run', async (_why, path) => {
+    const { app, reached } = build();
+    const res = await request(app).get(path);
+    expect(res.status).toBe(401);
+    expect(res.headers['www-authenticate']).toBe(`Bearer resource_metadata="${METADATA}"`);
+    expect(reached).toEqual([]);
+  });
+
+  test('a token for another audience is refused there too, and the right token reaches the route', async () => {
+    const { app, reached } = build();
+    expect((await request(app).get('/api/phr/mcp/a%2fb').set('Authorization', 'Bearer api-token')).status).toBe(401);
+    expect(reached).toEqual([]);
+    expect((await request(app).get('/api/phr/mcp/a%2fb').set('Authorization', 'Bearer mcp-token')).status).toBe(200);
+    expect(reached).toHaveLength(1);
+  });
+
+  test('a normal sub-path and an unrelated path with an encoded slash are unchanged', async () => {
+    const { app, reached } = build();
+    expect((await request(app).get('/api/phr/mcp/x')).status).toBe(401);
+    expect((await request(app).get('/api/page-source/a%2fb')).status).toBe(200);
+    expect(reached).toEqual(['GET /api/page-source/a%2fb']);
   });
 });
 
