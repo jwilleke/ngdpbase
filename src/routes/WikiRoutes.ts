@@ -192,7 +192,7 @@ import WikiContext from '../context/WikiContext.js';
 import { grantablePermissions, permissionLabel } from '../utils/permissionCatalog.js';
 import type PageManagerClass from '../managers/PageManager.js';
 import { FINISH_LAST_UPDATE } from '../utils/addonInstaller.js';
-import { PageAudienceRefusedError, PageContentValidationError, PageRuleRefusedError, PageWriteRefusedError, type PageConvertResult, type PageSaveOptions, type PageSaveResult, type ShippedPageSource, type ShippedPageSyncReport, type VaultRepairItem } from '../managers/PageManager.js';
+import { PageAudienceRefusedError, PageCopyRefusedError, PageContentValidationError, PageRuleRefusedError, PageWriteRefusedError, type PageConvertResult, type PageSaveOptions, type PageSaveResult, type ShippedPageSource, type ShippedPageSyncReport, type VaultRepairItem } from '../managers/PageManager.js';
 import { auditEventTypes } from '../utils/auditVocabulary.js';
 import { ThemeManager, getThemeManager } from '../managers/ThemeManager.js';
 import { registerDawarichCompatRoutes } from './DawarichCompatRoutes.js';
@@ -517,6 +517,8 @@ interface IPageManager {
   restoreDeletedPage(uuid: string, ctx: ActorContext): Promise<{ ok: true; title: string } | { ok: false; reason: string; detail?: string }>;
   /** #689: the admin raw editor's save, through the door with its opt-outs stated. */
   saveRawPageWithAdminOverride(name: string, raw: string, ctx: ActorContext): Promise<PageSaveResult>;
+  /** #2822: copy a page in from another instance, keeping its uuid and slug. */
+  copyPage(raw: string, ctx: ActorContext): Promise<PageSaveResult>;
   /** #1406: the shared shipped-page seeder behind Required Pages Sync */
   requiredPagesSource(): ShippedPageSource;
   addonPagesSource(addonName: string, pagesDir: string): ShippedPageSource;
@@ -5009,6 +5011,52 @@ ${panes}
       return res.json({ success: true, pageName, changed: true, systemKeywords });
     } catch (error) {
       return res.status(500).json({ error: 'Internal server error', details: plainRouteError(req, error, 'The page could not be marked as a test page. Try again in a moment.') });
+    }
+  }
+
+  /**
+   * POST /api/admin/pages/copy — copy a page in from another instance (#2822).
+   *
+   * Body: `{ "rawContent": "<the page file: front matter and body>" }`
+   *
+   * Admin only (`admin-system`, like the test-artifact routes), checked before
+   * the body is read. The write is PageManager's `copyPage`: the file's uuid
+   * and slug are kept, and it versions, indexes and audits like any other
+   * save. Answers 201; 400 for a file without title, uuid and slug; 409 when
+   * the page is already here; 422 listing the author and editor users that do
+   * not exist here (nothing is written, and nobody is mapped in their place).
+   */
+  async apiCopyPage(req: Request, res: Response) {
+    try {
+      const gate = this.createWikiContext(req, { context: WikiContext.CONTEXT.NONE, response: res });
+      if (!(await gate.hasPermission('admin-system'))) {
+        return res.status(403).json({ error: 'Access denied', message: 'Only administrators can copy pages in' });
+      }
+      const rawContent: unknown = req.body?.rawContent;
+      if (typeof rawContent !== 'string' || !rawContent.trim()) {
+        return res.status(400).json({ error: 'Bad request', message: 'rawContent (the page file) is required' });
+      }
+      const pageManager = this.engine.getManager('PageManager');
+      if (!pageManager) {
+        return res.status(500).json({ error: 'PageManager not available' });
+      }
+      const saved = await pageManager.copyPage(rawContent, req.userContext);
+      logger.info(`[WikiRoutes] Page copy by ${req.userContext?.username}: '${saved.name}' (${saved.uuid})`);
+      return res.status(201).json({ success: true, name: saved.name, uuid: saved.uuid });
+    } catch (error) {
+      if (error instanceof PageCopyRefusedError) {
+        refusedOnPurpose(req, 'page copy (refused)');
+        const status = error.reason === 'exists' ? 409 : error.reason === 'invalid' ? 400 : 422;
+        return res.status(status).json({
+          error: 'Copy refused',
+          message: error.message,
+          ...(error.missingUsers.length > 0 ? { missingUsers: error.missingUsers } : {})
+        });
+      }
+      if (error instanceof PageAudienceRefusedError || error instanceof PageWriteRefusedError) {
+        return res.status(403).json({ error: 'Access denied', message: error.message });
+      }
+      return res.status(500).json({ error: 'Internal server error', details: plainRouteError(req, error, 'The page could not be copied. Try again in a moment.') });
     }
   }
 
@@ -19442,6 +19490,10 @@ ${panes}
     // #1355: admin-only — stamp the `test-artifact` provenance keyword
     app.post('/api/page/:identifier/test-artifact', (req: Request, res: Response) =>
       void this.apiMarkTestArtifact(req, res)
+    );
+    // #2822: admin-only — copy a page in from another instance, keeping its uuid and slug
+    app.post('/api/admin/pages/copy', (req: Request, res: Response) =>
+      void this.apiCopyPage(req, res)
     );
     // #2008: admin-only — delete every test-artifact page (the E2E teardown)
     app.post('/api/admin/test-artifacts/sweep', (req: Request, res: Response) =>

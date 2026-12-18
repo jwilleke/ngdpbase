@@ -350,6 +350,24 @@ export class PageWriteRefusedError extends Error {
 }
 
 /**
+ * A page copy refused, with nothing written (#2822): `invalid` when the file
+ * lacks the title, uuid or slug a copy keeps, `exists` when a page here has
+ * the same uuid, slug or title, `missing-users` when an author or editor it
+ * names has no account here (listed in `missingUsers`; never mapped).
+ */
+export class PageCopyRefusedError extends Error {
+  readonly reason: 'invalid' | 'exists' | 'missing-users';
+  readonly missingUsers: string[];
+
+  constructor(reason: 'invalid' | 'exists' | 'missing-users', message: string, missingUsers: string[] = []) {
+    super(message);
+    this.name = 'PageCopyRefusedError';
+    this.reason = reason;
+    this.missingUsers = missingUsers;
+  }
+}
+
+/**
  * A page rule's refusal, written for the person (#2494): the shared category
  * given outside a shared folder, a write into a shared folder they may not file
  * into, a name the title rule refuses. A route may show its message as written;
@@ -2440,6 +2458,53 @@ class PageManager extends BaseManager implements CatalogSource {
       skipValidation: true,
       audit: { op: 'edit' }
     });
+  }
+
+  /**
+   * Copy a page in from another instance, keeping its identity (#2822): the
+   * file's `uuid` and `slug` are written as given, so both instances know
+   * the page is the same one. It goes through `savePage` like every write, so
+   * it versions, indexes and audits (`page.create`, `importedFrom: page-copy`);
+   * the raw-frontmatter opt-out keeps the file's author, editor and dates.
+   *
+   * Refused before anything is written (see {@link PageCopyRefusedError}) when
+   * the file has no title, uuid or slug, when a page here already has any of
+   * the three, or when its `author` or `editor` `urn:uuid:` has no account
+   * here. Such a user is never mapped to another; every missing one is listed.
+   */
+  async copyPage(rawFileContent: string, ctx: ActorContext): Promise<PageSaveResult> {
+    if (!this.provider) {
+      throw new Error('PageManager: Provider not initialized');
+    }
+    const parsed = parsePageFrontmatter(rawFileContent);
+    const md = parsed.data;
+    const [title, uuid, slug] = ['title', 'uuid', 'slug'].map((k) => (typeof md[k] === 'string' ? (md[k]).trim() : ''));
+    if (!title || !uuid || !slug) {
+      throw new PageCopyRefusedError('invalid', 'A copied page needs a title, a uuid and a slug in its front matter');
+    }
+    for (const id of [uuid, slug, title]) {
+      if (await this.provider.getPage(id, ctx)) {
+        throw new PageCopyRefusedError('exists', 'A page with the same title, uuid or slug is already here');
+      }
+    }
+    const identities = this.engine.getManager<IdentityManager>('IdentityManager');
+    const lookup = systemContext(this.engine, 'check that the users a copied page names exist here (#2822)');
+    const missingUsers: string[] = [];
+    for (const ref of new Set([md.author, md.editor])) {
+      if (typeof ref === 'string' && ref.startsWith('urn:uuid:') && !(await identities?.usernameOf(lookup, ref, { strict: true }))) {
+        missingUsers.push(ref);
+      }
+    }
+    if (missingUsers.length > 0) {
+      logger.warn(`[PageManager] copy of '${title}' refused: ${missingUsers.length} author/editor user(s) missing here (#2822)`);
+      throw new PageCopyRefusedError('missing-users', 'The page names users that do not exist here', missingUsers);
+    }
+    const saved = await this.savePage(title, parsed.content, parsed.data, ctx, {
+      rawFrontmatter: true,
+      audit: { op: 'create', importedFrom: 'page-copy' }
+    });
+    logger.info(`[PageManager] copied page '${title}' (${uuid}) in for ${actorOf(ctx).user} (#2822)`);
+    return saved;
   }
 
   /**
