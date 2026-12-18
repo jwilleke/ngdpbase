@@ -9,9 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+
+- Future enhancements
+
+## [5.56.0] - 2026-12-18
+
 ### Added
 
 - __#2838__: an add-on that owns a vault store can implement `vaultFileReferences(ctx, { owner, store, attachmentIds })` to say which of its files it still holds. A held file is no longer listed under "Unused files in your vaults", and `DELETE /attachments/:id` refuses it with `409` naming the add-on. A store with no add-on owner, or an owner with no hook, behaves as before; an owner that is not loaded or whose hook fails holds every file. Typed in `@jwilleke/ngdpbase-types`.
+
+- __#1855 (#2828)__: the Upload file dialog takes several files, a folder pick (`webkitdirectory`) or a zip. Each file keeps its relative path as a name under the chosen place, never as a location, and goes through ICE and `FileManager.put`, sealed in a sealed vault. One plain file still posts to `POST /files/upload`.
+- __#2840 (#2843)__: an ICE scheduled folder scan judges each path against its own last-scan digest, so a file reverted to an earlier content is no longer skipped as unchanged.
+- __#2841 (#2844)__: an add-on can declare an endpoint as an OAuth 2.1 protected resource with `host.declareProtectedResource`. Core answers a missing or wrong token with 401 and RFC 9728 metadata, binds the token to that endpoint's audience, and gives the route the verified `client_id`. No add-on declares one yet, so nothing changes until one does.
+
+### Fixed
+
+- __#2831__: pm2's `semver` is overridden to 7.8.6.
+
+### Changed
+
+- The agent kit synced to v1.15.0 (#2825, #2833, #2834).
 
 ### Planned
 
