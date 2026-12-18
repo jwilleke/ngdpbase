@@ -22,9 +22,9 @@
  * dropping a DENY fails open — is reported separately for #1152.
  */
 import { reconcilePolicy, type EgressPolicy } from './ssrf.js';
+import type { ConfigReader } from '../types/ConfigReader.js';
 
-/** The shape of `ConfigurationManager.getProperty`. */
-export type ConfigReader = (key: string, fallback?: unknown) => unknown;
+export type { ConfigReader };
 
 export const DENIED_RANGES_KEY = 'ngdpbase.security.egress.denied-ranges';
 export const ALLOWED_RANGES_KEY = 'ngdpbase.security.egress.allowed-ranges';
