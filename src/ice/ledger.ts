@@ -32,6 +32,8 @@ interface ScopeFile {
   scope: string;
   files: LedgerFileEntry[];
   items: string[];
+  /** The last scan: path to the digest it held (#2840). Absent in a ledger written before it. */
+  scan?: Record<string, string>;
 }
 
 /** Keeps the newest entry per fingerprint, at most `maxEntries` files and item keys per scope. */
@@ -100,6 +102,18 @@ abstract class ScopedLedger implements IceLedger {
   async files(scope: string): Promise<LedgerFileEntry[]> {
     return (await this.load(scope)).files;
   }
+
+  async lastScan(scope: string): Promise<Record<string, string>> {
+    return { ...(await this.load(scope)).scan };
+  }
+
+  recordScan(scope: string, digests: Record<string, string>): Promise<void> {
+    return this.serial(scope, async () => {
+      const data = await this.load(scope);
+      data.scan = { ...digests };
+      await this.save(data);
+    });
+  }
 }
 
 /** The ledger in memory: for tests, and for a site that keeps no import history. */
@@ -108,7 +122,7 @@ export class MemoryIceLedger extends ScopedLedger {
   constructor(maxEntries = 10_000) { super(maxEntries); }
   protected async load(scope: string): Promise<ScopeFile> {
     const held = this.scopes.get(scope);
-    return held ? { scope, files: [...held.files], items: [...held.items] } : { scope, files: [], items: [] };
+    return held ? { scope, files: [...held.files], items: [...held.items], ...(held.scan ? { scan: { ...held.scan } } : {}) } : { scope, files: [], items: [] };
   }
   protected async save(data: ScopeFile): Promise<void> {
     this.scopes.set(data.scope, data);
@@ -128,7 +142,10 @@ export class FileIceLedger extends ScopedLedger {
     if (!await fs.pathExists(file)) return { scope, files: [], items: [] };
     const data = await fs.readJson(file) as Partial<ScopeFile>;
     if (data.form !== LEDGER_FORM || data.scope !== scope) return { scope, files: [], items: [] };
-    return { scope, files: Array.isArray(data.files) ? data.files : [], items: Array.isArray(data.items) ? data.items : [] };
+    return {
+      scope, files: Array.isArray(data.files) ? data.files : [], items: Array.isArray(data.items) ? data.items : [],
+      ...(data.scan && typeof data.scan === 'object' ? { scan: data.scan } : {})
+    };
   }
 
   protected async save(data: ScopeFile): Promise<void> {
