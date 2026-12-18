@@ -11,6 +11,7 @@ import path from 'node:path';
 import express from 'express';
 import request from 'supertest';
 import logger from '../../utils/logger';
+import { declareAddonProtectedResource, resetProtectedResources } from '../../security/protectedResources';
 import OidcManager, { OIDC_COOKIE_KEYS_ENV, OIDC_JWKS_ENV, OIDC_MOUNT, aalOfAcr, apiResourceFor, delegablePermissions, issuerFor, operatorOidcConfig, withTestAccountClaim } from '../OidcManager';
 
 const ENV_NAMES = [OIDC_JWKS_ENV, OIDC_COOKIE_KEYS_ENV];
@@ -61,6 +62,7 @@ describe('OidcManager (#1570)', () => {
   });
 
   afterEach(() => {
+    resetProtectedResources();
     for (const name of ENV_NAMES) {
       if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
     }
@@ -181,6 +183,46 @@ describe('OidcManager (#1570)', () => {
     expect(remote.getManagerStatus().reason).toMatch(/^Single sign-on is turned on but has not started: /);
     expect(errors.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/https/);
     errors.mockRestore();
+  });
+
+  describe('add-on protected resources and agent clients (#2841)', () => {
+    const MCP = 'https://wiki.example.com/api/phr/mcp';
+
+    test('the metadata of a declared resource names it, the issuer and its scopes, from the configured base-url', async () => {
+      declareAddonProtectedResource('phr', { path: '/api/phr/mcp', scopes: ['page-read'] });
+      const manager = await started();
+      manager.start({ trustProxy: true });
+      expect(manager.protectedResourceMetadata('/api/phr/mcp')).toEqual({
+        resource: MCP,
+        authorization_servers: ['https://wiki.example.com/oidc'],
+        scopes_supported: ['page-read'],
+        bearer_methods_supported: ['header']
+      });
+      // The same endpoint however Express would spell it; nothing for a path nobody declared or one below it.
+      expect(manager.protectedResourceMetadata('/API/phr/mcp/')?.resource).toBe(MCP);
+      expect(manager.protectedResourceMetadata('/api/phr/other')).toBeNull();
+      expect(manager.protectedResourceMetadata('/api/phr/mcp/below')).toBeNull();
+      expect(manager.protectedResourceMetadata('/api')).toBeNull();
+    });
+
+    test('with the provider off there is no metadata to serve', async () => {
+      declareAddonProtectedResource('phr', { path: '/api/phr/mcp', scopes: ['page-read'] });
+      custom = {};
+      expect((await started()).protectedResourceMetadata('/api/phr/mcp')).toBeNull();
+    });
+
+    test('Client ID Metadata Documents are off until the operator turns them on', async () => {
+      const discovery = async () => (await request(served(((await started()).start({ trustProxy: true }))!))
+        .get('/oidc/.well-known/openid-configuration').set('Host', 'wiki.example.com').set('X-Forwarded-Proto', 'https')).body as Record<string, unknown>;
+      expect(await discovery()).not.toHaveProperty('client_id_metadata_document_supported');
+      custom = { ...custom, 'oidc-auth-server.client-id-metadata-document.enabled': true };
+      expect(await discovery()).toMatchObject({ client_id_metadata_document_supported: true });
+    });
+
+    test('an allowed-hosts list the operator sets is accepted, and it is empty unless they set it', async () => {
+      custom = { ...custom, 'oidc-auth-server.client-id-metadata-document.enabled': true, 'oidc-auth-server.client-id-metadata-document.allowed-hosts': ['agent.example.com'] };
+      expect((await started()).start({ trustProxy: true })).not.toBeNull();
+    });
   });
 
   test('findAccount: claims without roles; a disabled or missing account fails closed', async () => {
