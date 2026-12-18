@@ -114,7 +114,7 @@ describe('passkey PRF wrap (#1700)', () => {
     const fresh = randomBytes(32);
     const again = wrapKekForPasskey(envelope, kek, { credentialId: credA, prfSalt: newPasskeyPrfSalt(), prfOutput: fresh });
 
-    expect(Object.keys(again.passkeyWraps!)).toEqual([credA]);
+    expect(Object.keys(again.passkeyWraps)).toEqual([credA]);
     expect(Buffer.compare(unwrapKekWithPasskey(again, credA, fresh), kek)).toBe(0);
     expect(() => unwrapKekWithPasskey(again, credA, prfOutput)).toThrow(/passkey/i);
   });
@@ -126,8 +126,16 @@ describe('passkey PRF wrap (#1700)', () => {
 
     expect(Object.getPrototypeOf(next.passkeyWraps)).toBe(Object.prototype);
     expect(Buffer.compare(unwrapKekWithPasskey(next, '__proto__', prfOutput), created.kek)).toBe(0);
-    expect(passkeyCanUnlock(created.envelope, '__proto__')).toBe(false);
-    expect(passkeyCanUnlock(created.envelope, 'toString')).toBe(false);
+  });
+
+  test('inherited names such as toString and constructor are not credentials', async () => {
+    const { envelope } = await enrolled();
+
+    for (const name of ['__proto__', 'toString', 'constructor', 'hasOwnProperty']) {
+      expect(passkeyCanUnlock(envelope, name)).toBe(false);
+      expect(passkeyPrfSaltFor(envelope, name)).toBeNull();
+      expect(() => unwrapKekWithPasskey(envelope, name, randomBytes(32))).toThrow(/no copy/i);
+    }
   });
 
   test('passkeyCanUnlock and passkeyPrfSaltFor report per credential', async () => {
