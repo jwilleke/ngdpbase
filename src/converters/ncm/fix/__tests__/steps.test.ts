@@ -536,6 +536,17 @@ describe('jspwiki-definitions (#1342)', () => {
     expect(run(';Term:').content).toBe('- __Term:__');
   });
 
+  it('left alone: a link or URL in the term position, a whitespace-only term', () => {
+    expect(run(';[Foo|http://x.org]:def').content).toBe(';[Foo|http://x.org]:def');
+    expect(run(';http://x.org/a').content).toBe(';http://x.org/a');
+    expect(run(';  :x').lines).toEqual([]);
+  });
+
+  it('a link without a URL in the term still converts, at the colon outside it', () => {
+    expect(run(';[Page]:def').content).toBe('- __[Page]:__ def');
+    expect(run(';[a:b]:def').content).toBe('- __[a:b]:__ def');
+  });
+
   it('left alone: ;: (the indent step), a bare ;term, code, HTML, text not at line start', () => {
     expect(run(';:text').lines).toEqual([]);
     expect(run(';term only').lines).toEqual([]);
@@ -544,8 +555,8 @@ describe('jspwiki-definitions (#1342)', () => {
     expect(run('x ;a:b').lines).toEqual([]);
   });
 
-  it('left alone: an escaped [[ construct, a lone ;, prose with colons', () => {
-    expect(run('[[;a:b]').lines).toEqual([]);
+  it('left alone: a colon only inside [...], a lone ;, prose with colons', () => {
+    expect(run(';[[a:b]]').lines).toEqual([]);
     expect(run(';').lines).toEqual([]);
     expect(run('Note: see a:b\nTime 10:30; later').lines).toEqual([]);
   });
