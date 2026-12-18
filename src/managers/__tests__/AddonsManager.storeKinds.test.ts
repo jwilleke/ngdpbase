@@ -204,7 +204,7 @@ describe('AddonsManager.heldVaultFiles: the add-on that owns a store says which 
   });
 
   test('an owner that is not loaded fails closed too', async () => {
-    await writeAddon('yourphr', "() => []");
+    await writeAddon('yourphr', '() => []');
     config['ngdpbase.addons.yourphr.enabled'] = false;
     const manager = await load();
 
