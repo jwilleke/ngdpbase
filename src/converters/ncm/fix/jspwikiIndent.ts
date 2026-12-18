@@ -8,7 +8,7 @@
  * blockquote or a bullet would invent structure the author did not write.
  *
  * `;:` is never Markdown, so this runs on every NCM path. A definition with a
- * term (`;term:def`) is not this step's: the JSPWiki converter maps it.
+ * term (`;term:def`) is not this step's: `jspwiki-definitions` maps it.
  *
  * Deliberately narrow:
  *   - only a line that starts with `;:`;
