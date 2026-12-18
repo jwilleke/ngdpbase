@@ -120,6 +120,104 @@ describe('runImport', () => {
     expect(received).toHaveLength(2);
   });
 
+  describe('per-path last scan (#2840)', () => {
+    const at = (path: string, text: string) => ({ name: path.split('/').pop() as string, path, bytes: Buffer.from(text) });
+    const scan = (...files: Array<ReturnType<typeof at>>): IceRunRequest => ({ source: { type: 'upload', files }, receiver: 'test.records' });
+
+    test('a file at a fixed path that goes A, B, A is imported the third time, and a fourth scan of A skips it', async () => {
+      const { receiver, received } = recordingReceiver('test.records', ['test.record']);
+      const d = deps([recordShim()], [receiver]);
+
+      expect((await run(d, scan(at('in/a.rec', 'bp=120')))).files[0].status).toBe('imported');
+      expect((await run(d, scan(at('in/a.rec', 'bp=130')))).files[0].status).toBe('imported');
+      const reverted = await run(d, scan(at('in/a.rec', 'bp=120')));
+      expect(reverted.files[0]).toMatchObject({ status: 'imported', stored: 1 });
+      expect(received.map(r => r.item.data)).toEqual([{ key: 'bp', value: '120' }, { key: 'bp', value: '130' }, { key: 'bp', value: '120' }]);
+
+      const again = await run(d, scan(at('in/a.rec', 'bp=120')));
+      expect(again.files[0].status).toBe('unchanged');
+      expect(received).toHaveLength(3);
+    });
+
+    test('re-scanning an unchanged folder stores nothing and reports nothing removed or in conflict', async () => {
+      const { receiver, received } = recordingReceiver('test.records', ['test.record']);
+      const d = deps([recordShim()], [receiver]);
+      const files = () => [at('in/a.rec', 'bp=120'), at('in/b.rec', 'hr=60')];
+      await run(d, scan(...files()));
+      const again = await run(d, scan(...files()));
+      expect(again.files.map(f => f.status)).toEqual(['unchanged', 'unchanged']);
+      expect(received).toHaveLength(2);
+      expect(again.removed ?? []).toEqual([]);
+      expect(again.conflicts ?? []).toEqual([]);
+    });
+
+    test('a path in the last scan and gone now is listed as removed once, and nothing is deleted or stored', async () => {
+      const { receiver, received } = recordingReceiver('test.records', ['test.record']);
+      const d = deps([recordShim()], [receiver]);
+      await run(d, scan(at('in/a.rec', 'bp=120'), at('in/b.rec', 'hr=60')));
+
+      const without = await run(d, scan(at('in/a.rec', 'bp=120')));
+      expect(without.removed).toEqual(['in/b.rec']);
+      expect(without.files.map(f => f.name)).toEqual(['a.rec']);
+      expect(received).toHaveLength(2);
+
+      expect((await run(d, scan(at('in/a.rec', 'bp=120')))).removed ?? []).toEqual([]);
+    });
+
+    test('two paths giving the same item key with different content are both held back and reported, whatever their order', async () => {
+      for (const order of [['in/a.rec', 'in/b.rec'], ['in/b.rec', 'in/a.rec']]) {
+        const { receiver, received } = recordingReceiver('test.records', ['test.record']);
+        const d = deps([recordShim()], [receiver]);
+        const text: Record<string, string> = { 'in/a.rec': 'bp=120', 'in/b.rec': 'bp=130' };
+        const result = await run(d, scan(...order.map(p => at(p, text[p]))));
+
+        expect(received).toEqual([]);
+        expect(result.conflicts).toEqual([{ itemKey: 'bp', paths: ['in/a.rec', 'in/b.rec'] }]);
+        expect(result.files.map(f => f.status)).toEqual(['refused', 'refused']);
+        expect(result.files[0].message).toMatch(/bp/);
+      }
+    });
+
+    test('two paths giving the same item key with the same content are not a conflict, and a resolved conflict imports', async () => {
+      const { receiver, received } = recordingReceiver('test.records', ['test.record']);
+      const d = deps([recordShim()], [receiver]);
+      const same = await run(d, scan(at('in/a.rec', 'bp=120'), at('in/b.rec', 'bp=120')));
+      expect(same.conflicts ?? []).toEqual([]);
+      expect(received.length).toBeGreaterThan(0);
+
+      const held = recordingReceiver('test.records', ['test.record']);
+      const d2 = deps([recordShim()], [held.receiver]);
+      await run(d2, scan(at('in/a.rec', 'bp=120'), at('in/b.rec', 'bp=130')));
+      const fixed = await run(d2, scan(at('in/a.rec', 'bp=120'), at('in/b.rec', 'bp=120')));
+      expect(fixed.conflicts ?? []).toEqual([]);
+      expect(fixed.files.every(f => f.status === 'imported' || f.status === 'duplicate')).toBe(true);
+    });
+
+    test('a run with no paths keeps the whole-scope skip, and reports nothing removed or in conflict', async () => {
+      const { receiver, received } = recordingReceiver('test.records', ['test.record']);
+      const d = deps([recordShim()], [receiver]);
+      const req = (text: string): IceRunRequest => ({ source: { type: 'upload', files: [upload('a.rec', text)] }, receiver: 'test.records' });
+      await run(d, req('bp=120'));
+      await run(d, req('bp=130'));
+      const third = await run(d, req('bp=120'));
+      expect(third.files[0].status).toBe('unchanged');
+      expect(received).toHaveLength(2);
+      expect(third.removed).toBeUndefined();
+      expect(third.conflicts).toBeUndefined();
+    });
+
+    test('a receiver with an encrypted store gets a ledger that does not name the paths', async () => {
+      const { receiver } = recordingReceiver('test.records', ['test.record']);
+      receiver.keepsEncrypted = true;
+      const ledger = new MemoryIceLedger();
+      const d = deps([recordShim()], [receiver], ledger);
+      const result = await run(d, { ...scan(at('secret/hiv-results.rec', 'bp=120')), scope: 'test.records/alice' });
+      const held = Object.keys(await ledger.lastScan(result.scope));
+      expect(held).toHaveLength(1);
+      expect(held[0]).not.toContain('hiv');
+    });
+  });
+
   test('fingerprints are per scope: another person importing the same file imports it', async () => {
     const { receiver, received } = recordingReceiver('test.records', ['test.record']);
     const d = deps([recordShim()], [receiver]);
