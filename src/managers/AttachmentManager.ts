@@ -326,6 +326,16 @@ export interface AttachmentBackupData extends BackupData {
 type StoreFileAction = 'view' | 'edit' | 'delete';
 const STORE_FILE_PERMISSION: Record<StoreFileAction, string> = { view: 'asset-read', edit: 'asset-edit', delete: 'asset-delete' };
 
+/** `code` of the error {@link AttachmentManager.deleteAttachment} throws for a file an add-on still holds (#2838). */
+export const VAULT_FILE_IN_USE = 'VAULT_FILE_IN_USE';
+
+class VaultFileInUseError extends Error {
+  readonly code = VAULT_FILE_IN_USE;
+  constructor(addon: string) {
+    super(`This file is still used by the ${addon} add-on, so it was not deleted. Remove it there first, then try again.`);
+  }
+}
+
 class AttachmentManager extends BaseManager implements CatalogSource {
   /** CatalogSource identifier (Slice 5 of #755 / #759). */
   readonly sourceId = 'attachments';
@@ -1574,8 +1584,12 @@ class AttachmentManager extends BaseManager implements CatalogSource {
         continue;
       }
       const pages = new Set((pageManager ? await pageManager.listVaultPages(ctx, owner, vault) : []).map((p) => p.name));
-      const unused = (await this.attachmentProvider.listFilesInStore({ owner, store: vault, io }))
-        .filter((f) => !f.mentions.some((m) => pages.has(m)))
+      const noPage = (await this.attachmentProvider.listFilesInStore({ owner, store: vault, io }))
+        .filter((f) => !f.mentions.some((m) => pages.has(m)));
+      // #2838: a file the add-on that owns the vault still holds is in use, though no page says so.
+      const held = await this.heldByAddon(ctx, owner, vault, noPage.map((f) => f.id));
+      const unused = noPage
+        .filter((f) => !held.ids.has(f.id))
         .map((f) => ({ id: f.id, name: f.name, contentSize: f.contentSize, dateCreated: f.dateCreated }))
         .sort((a, b) => b.contentSize - a.contentSize);
       if (unused.length > 0) {
@@ -1583,6 +1597,17 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       }
     }
     return out;
+  }
+
+  /** The files of `ids` the add-on that owns vault `store` still holds (#2838), none when no add-on owns it. */
+  private async heldByAddon(
+    ctx: ActorContext,
+    owner: string,
+    store: string,
+    ids: string[]
+  ): Promise<{ addon: string; ids: ReadonlySet<string> }> {
+    const addons = this.engine.getManager<{ heldVaultFiles(c: ActorContext, o: string, s: string, i: string[]): Promise<{ addon: string; ids: ReadonlySet<string> } | null> }>('AddonsManager');
+    return (ids.length > 0 && addons ? await addons.heldVaultFiles(ctx, owner, store, ids) : null) ?? { addon: '', ids: new Set() };
   }
 
   /**
@@ -2558,9 +2583,10 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   async mayDeleteAttachment(context: ActorContext, attachmentId: string): Promise<boolean> {
     if (!this.attachmentProvider) return false;
     const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
-    return own
-      ? this.mayInVault(context, 'asset-delete', own.location.owner, own.location.store, attachmentId)
-      : this.mayDeleteSharedFile(context, attachmentId);
+    if (!own) return this.mayDeleteSharedFile(context, attachmentId);
+    const { owner, store } = own.location;
+    return (await this.mayInVault(context, 'asset-delete', owner, store, attachmentId))
+      && !(await this.heldByAddon(context, owner, store, [attachmentId])).ids.has(attachmentId);
   }
 
   /**
@@ -2587,6 +2613,12 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       : await this.mayDeleteSharedFile(context, attachmentId);
     if (!allowed) {
       throw new Error('Permission denied: You do not have permission to delete attachments');
+    }
+    // #2838: a file an add-on still holds is not deleted from here; asked after
+    // the permission, so a refusal tells no one else what an add-on keeps.
+    if (own) {
+      const held = await this.heldByAddon(context, own.location.owner, own.location.store, [attachmentId]);
+      if (held.ids.has(attachmentId)) throw new VaultFileInUseError(held.addon);
     }
 
     // #1080: read the filename BEFORE the delete — afterwards it is gone, and
