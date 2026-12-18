@@ -262,9 +262,9 @@ function hello() {
   });
 
   describe('definition lists conversion', () => {
-    it('should convert ;term:definition to **term**: definition', () => {
+    it('should convert ;term:definition to a bullet with a bold term', () => {
       const result = converter.convert(';Wiki:A collaborative website');
-      expect(result.content).toBe('**Wiki**: A collaborative website');
+      expect(result.content).toBe('- __Wiki:__ A collaborative website');
     });
   });
 

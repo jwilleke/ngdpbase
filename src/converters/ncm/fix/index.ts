@@ -21,6 +21,7 @@ import { jspwikiItalic } from './jspwikiItalic.js';
 import { jspwikiLinkLeftovers } from './jspwikiLinkLeftovers.js';
 import { jspwikiInsert } from './jspwikiInsert.js';
 import { jspwikiIndent } from './jspwikiIndent.js';
+import { jspwikiDefinitions } from './jspwikiDefinitions.js';
 import { styleClosers } from './styleClosers.js';
 import { moreInformationFooter } from './moreInformationFooter.js';
 import { jspwikiBullets } from './jspwikiBullets.js';
@@ -37,9 +38,10 @@ export type { BlockMap, ListInfo, ListItem, ItemBlock } from './blocks.js';
  * `%%` in an example stays as written); `!` headings become `#` before the
  * footer step looks for a "More Information" heading; `**`
  * bullets become list items before the marker and spacing steps look at the
- * lists.
+ * lists. `jspwikiDefinitions` follows `jspwikiIndent`, so `;:text` reaches the
+ * indent step first.
  */
-export const FIX_STEPS: readonly FixStep[] = [jspwikiCodeMarkers, jspwikiHeadings, jspwikiItalic, jspwikiLinkLeftovers, jspwikiInsert, jspwikiIndent, styleClosers, moreInformationFooter, jspwikiBullets, bulletMarkers, tightenLists];
+export const FIX_STEPS: readonly FixStep[] = [jspwikiCodeMarkers, jspwikiHeadings, jspwikiItalic, jspwikiLinkLeftovers, jspwikiInsert, jspwikiIndent, jspwikiDefinitions, styleClosers, moreInformationFooter, jspwikiBullets, bulletMarkers, tightenLists];
 
 export interface RunFixesOptions {
   /** Run exactly these step ids, in registry order. Default: every step. */
