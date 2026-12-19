@@ -157,11 +157,6 @@ const viewer = locals.viewer || '';
 
 <%- include('_vault-link-scripts') %>
 <script nonce="<%= locals.cspNonce %>">
-    // Stopping another user's link asks first, naming its owner.
-    document.addEventListener('submit', function (event) {
-        var message = event.target && event.target.getAttribute ? event.target.getAttribute('data-confirm') : null;
-        if (message && !window.confirm(message)) event.preventDefault();
-    });
     // Copy: the browser clipboard when there is one, else select the address and copy it.
     document.addEventListener('click', function (event) {
         var button = event.target.closest ? event.target.closest('[data-copy-link]') : null;
