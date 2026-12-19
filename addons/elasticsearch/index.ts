@@ -23,6 +23,12 @@
  *                                              snapshots, etc.). Users can opt-in via
  *                                              includeHidden query param.
  *                                              (default: [])
+ *   ngdpbase.addons.elasticsearch.nas-search-shares — Array of NAS share names that NAS search
+ *                                              covers (#1502). Each share is opened by its own
+ *                                              permission, nas-search-<share>, which the
+ *                                              deployment declares and delegates in its own
+ *                                              app-custom-config.json. Empty = nobody searches.
+ *                                              (default: [])
  *
  * Provider capabilities: search, thumbnail (proxied through ngdpbase).
  * Tags: sist2 `tag` field maps to AssetRecord.keywords (read-only).
@@ -36,6 +42,8 @@ import type AssetManager from '../../dist/src/managers/AssetManager.js';
 import { Sist2AssetProvider } from './src/Sist2AssetProvider.js';
 import type { AddonHost } from '../../dist/src/utils/addonHost.js';
 import adminRoutes from './routes/admin.js';
+import nasSearchRoutes from './routes/nasSearch.js';
+import { parseShares } from './src/nasSearch.js';
 
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
@@ -83,6 +91,10 @@ const elasticsearchAddon = {
       }
       pathAccess = validated;
     }
+
+    // #1502: the shares NAS search covers. Each is opened by `nas-search-<share>`,
+    // asked of policy per request; an empty or missing list opens nothing.
+    const nasShares = parseShares(config['nas-search-shares']);
 
     const rawHiddenPaths = config['hidden-paths'];
     const hiddenPaths: string[] | null = Array.isArray(rawHiddenPaths) && rawHiddenPaths.every((p) => typeof p === 'string')
@@ -139,6 +151,9 @@ const elasticsearchAddon = {
 
     // ── Mount admin route ─────────────────────────────────────────────────────
     engine.app?.use('/addons/elasticsearch', adminRoutes(engine, () => provider, storedConfig, host));
+
+    // ── Mount NAS search (#1502): gated by nas-search-<share>, not path-access ───
+    engine.app?.use('/addons/elasticsearch/api/nas-search', nasSearchRoutes(engine, () => provider, nasShares, host));
 
     const addonsManager = engine.getManager<AddonsManager>('AddonsManager');
     if (addonsManager) {

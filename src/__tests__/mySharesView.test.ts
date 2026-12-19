@@ -391,8 +391,8 @@ describe('the all-users view (slice 4 of #2247, R13, R14)', () => {
   test('your own link in the all-users view keeps the ordinary confirm', async () => {
     const doc = await render({ ...ALL, rows: [MINE], mayTag: false, mayVault: false });
     const form = doc.querySelector('tr[data-share-id="m1"] form[action="/shares/m1/revoke"]');
-    expect(form?.getAttribute('data-confirm')).toBeNull();
-    expect(form?.getAttribute('onsubmit')).toContain('confirm(');
+    expect(form?.getAttribute('data-confirm')).toBe('Stop this link? It stops working immediately.');
+    expect(form?.getAttribute('onsubmit')).toBeNull();
   });
 
   test('a manager sees a way to switch between the two views; anyone else does not', async () => {
@@ -409,9 +409,9 @@ describe('the all-users view (slice 4 of #2247, R13, R14)', () => {
     expect(doc.body.textContent).toContain('Nobody has shared anything yet.');
   });
 
-  test('a page of an ordinary person never carries the confirm attribute or the owner column', async () => {
+  test('a page of an ordinary person carries only the ordinary confirm, and no owner column', async () => {
     const doc = await render({ rows: [MINE] });
-    expect(doc.querySelector('[data-confirm]')).toBeNull();
+    for (const el of doc.querySelectorAll('[data-confirm]')) expect(el.getAttribute('data-confirm')).toBe('Stop this link? It stops working immediately.');
     expect(doc.querySelector('[data-made-by]')).toBeNull();
   });
 });
@@ -526,7 +526,8 @@ describe('the link actions read as a link and Revoke (round 8 items 1 and 2)', (
     const doc = await render({ rows: [LABELLED] });
     for (const scope of ['tr[data-share-id="r2"]', '[data-share-card="r2"]']) {
       const form = doc.querySelector(`${scope} form[action$="/revoke"]`) as Element;
-      expect(form.getAttribute('onsubmit')).toBe("return confirm('Stop this link? It stops working immediately.')");
+      expect(form.getAttribute('data-confirm')).toBe('Stop this link? It stops working immediately.');
+      expect(form.getAttribute('onsubmit')).toBeNull();
     }
   });
 });

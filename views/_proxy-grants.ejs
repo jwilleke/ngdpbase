@@ -30,8 +30,7 @@
           <td class="text-end">
             <%# The name rides in a data attribute, HTML-escaped — never built into a script string. %>
             <form action="<%= revokeBase %><%= encodeURIComponent(g.id) %>/revoke" method="POST" class="d-inline"
-                  data-confirm="<%= 'Revoke ' + g.proxy + "'s access? They can no longer act for " + (self ? 'you' : owner) + ', starting now.' %>"
-                  onsubmit="return confirm(this.dataset.confirm)">
+                  data-confirm="<%= 'Revoke ' + g.proxy + "'s access? They can no longer act for " + (self ? 'you' : owner) + ', starting now.' %>">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Revoke <%= g.proxy %>'s access">Revoke</button>
             </form>

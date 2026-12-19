@@ -469,6 +469,9 @@ export type VaultRepairResult =
 
 /** Pages named in the needs-attention list of leftover `access:` limits before the rest are only counted (#2269). */
 const LEGACY_ACCESS_LIST_MAX = 50;
+
+/** #1333: a save that takes this long (ms) logs one line saying where the time went. */
+const SLOW_SAVE_MS = 1000;
 /** How many pages `filterPagesFor` reads metadata for at once. */
 const FILTER_PAGES_BATCH = 50;
 
@@ -2986,6 +2989,16 @@ class PageManager extends BaseManager implements CatalogSource {
     // system write is still named rather than falling back to a literal.
     const actingUser = actorOf(ctx).user;
 
+    // #1333: where a save's time goes. Each phase is closed once, in order, by `lap`.
+    const saveStart = performance.now();
+    const phases: Array<[string, number]> = [];
+    let lapStart = saveStart;
+    const lap = (phase: string): void => {
+      const now = performance.now();
+      phases.push([phase, now - lapStart]);
+      lapStart = now;
+    };
+
     await this.assertContentPasses(pageName, metadata, content, ctx, {
       userName: actingUser,
       ...options
@@ -3111,6 +3124,7 @@ class PageManager extends BaseManager implements CatalogSource {
     // authority on uuid/title/slug uniqueness across the system (#510 architecture).
     // `skipConflictCheck` is the raw editor's repair path (#689): the duplicate
     // is what it was opened to fix.
+    lap('checks');
     const validationManager = this.engine.getManager<ValidationManager>('ValidationManager');
     if (validationManager && !options.skipConflictCheck) {
       const uuid = (enrichedMetadata as Record<string, unknown>).uuid as string | undefined ?? '';
@@ -3131,6 +3145,7 @@ class PageManager extends BaseManager implements CatalogSource {
         }
         throw new Error(conflict.message ?? `Page conflict: ${conflict.conflictType}`);
       }
+      lap('conflict');
     }
 
     // `preserveLastModified` reaches the provider: a metadata-only write, such
@@ -3147,18 +3162,24 @@ class PageManager extends BaseManager implements CatalogSource {
     const writeProvider = (): Promise<{ name: string; uuid: string }> => (Object.keys(providerOptions).length > 0
       ? provider.savePage(pageName, content, enrichedMetadata, ctx, providerOptions)
       : provider.savePage(pageName, content, enrichedMetadata, ctx));
+    // The write phase includes any wait for the page's write lock (#2097).
+    lapStart = performance.now();
     const saved = await (options.writeLockHeld ? writeProvider() : this.pageWrite(writeKey, writeProvider));
+    lap('write');
 
     // #1462: the shared indexes follow the save here, and nowhere else.
     const previousName = existingPage ? this.nameOf(options.moveFrom ?? pageName, existingPage) : null;
+    const indexSteps: Array<[string, number]> = [];
     const previousReferrers = await this.reconcileSharedIndexes({
       ctx,
       name: saved.name,
       uuid: saved.uuid,
       previousName,
       content,
-      metadata: enrichedMetadata
+      metadata: enrichedMetadata,
+      onStep: (what, ms) => indexSteps.push([`index:${what}`, ms])
     });
+    lap('indexes');
 
     // #1121 gap C: audit at the DOOR, not at the caller.
     //
@@ -3226,7 +3247,40 @@ class PageManager extends BaseManager implements CatalogSource {
       }
     }
 
+    lap('after');
+    this.reportSaveTiming(nameForLog(saved.name, { ...enrichedMetadata, uuid: saved.uuid }), performance.now() - saveStart, phases, indexSteps);
+
     return { content, name: saved.name, uuid: saved.uuid, previousName, previousReferrers, normalisedTitleFrom };
+  }
+
+  /** Slow-save threshold in ms (#1333); an instance field so a test can lower it. */
+  private slowSaveMs = SLOW_SAVE_MS;
+
+  /**
+   * #1333: say where a save's time went. Every phase and index step goes to
+   * the metrics histogram; a save over `slowSaveMs` also logs one line, so the
+   * answer exists with telemetry off. `label` is already safe to log (a private
+   * page goes by its uuid, #2178). Reporting never fails a save that has been written.
+   */
+  private reportSaveTiming(
+    label: string,
+    totalMs: number,
+    phases: Array<[string, number]>,
+    indexSteps: Array<[string, number]>
+  ): void {
+    try {
+      const metrics = this.engine.getManager<{ recordPageSavePhase?: (phase: string, ms: number) => void }>('MetricsManager');
+      for (const [phase, ms] of [...phases, ...indexSteps]) metrics?.recordPageSavePhase?.(phase, ms);
+      if (totalMs < this.slowSaveMs) return;
+      const fmt = ([phase, ms]: [string, number]): string => `${phase}=${Math.round(ms)}ms`;
+      const steps = indexSteps.filter(([, ms]) => ms >= 1).map(fmt).join(' ');
+      logger.warn(
+        `[PageManager] slow save of ${label}: total=${Math.round(totalMs)}ms ${phases.map(fmt).join(' ')}` +
+        (steps ? ` (${steps})` : '') + ' (#1333)'
+      );
+    } catch (err) {
+      logger.debug(`[PageManager] could not report save timing: ${String(err)}`);
+    }
   }
 
   /**
@@ -3928,6 +3982,8 @@ class PageManager extends BaseManager implements CatalogSource {
     previousName: string | null;
     content?: string;
     metadata?: Record<string, unknown>;
+    /** Called with each step's name and how long it took in ms, failed or not (#1333). */
+    onStep?: (what: string, ms: number) => void;
   }): Promise<string[]> {
     const rendering = this.engine.getManager<RenderingManager>('RenderingManager');
     const search = this.engine.getManager<SearchManager>('SearchManager');
@@ -3937,10 +3993,13 @@ class PageManager extends BaseManager implements CatalogSource {
     const { name, previousName } = change;
     const isPublic = (n: string | null): n is string => n !== null && parsePrivatePageName(n) === null;
     const step = async (what: string, run: () => unknown): Promise<void> => {
+      const began = performance.now();
       try {
         await run();
       } catch (err) {
         logger.error(`[PageManager] Shared index step '${what}' failed after a page change: ${String(err)}`);
+      } finally {
+        change.onStep?.(what, performance.now() - began);
       }
     };
 

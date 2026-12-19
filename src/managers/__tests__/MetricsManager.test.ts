@@ -121,6 +121,7 @@ describe('MetricsManager', () => {
       // None of these should throw
       expect(() => manager.recordPageView(100)).not.toThrow();
       expect(() => manager.recordPageSave(200)).not.toThrow();
+      expect(() => manager.recordPageSavePhase('write', 40)).not.toThrow();
       expect(() => manager.recordPageDelete(50)).not.toThrow();
       expect(() => manager.recordSearchRebuild(5000)).not.toThrow();
       expect(() => manager.recordPageIndexSave(30)).not.toThrow();
@@ -158,7 +159,8 @@ describe('MetricsManager', () => {
       // Should create counters and histograms. Counter #8 is cache_lookups_total (#620);
       // counter #9 is import_conversions_total (#738).
       expect(mockMeter.createCounter).toHaveBeenCalledTimes(9);
-      expect(mockMeter.createHistogram).toHaveBeenCalledTimes(7);
+      // #1333: the eighth is page_save_phase_duration_ms.
+      expect(mockMeter.createHistogram).toHaveBeenCalledTimes(8);
     });
 
     test('should create counters with correct names', async () => {
@@ -181,6 +183,7 @@ describe('MetricsManager', () => {
       const histogramNames = (mockMeter.createHistogram.mock.calls as Array<[string, ...unknown[]]>).map(c => c[0]);
       expect(histogramNames).toContain('ngdpbase_page_view_duration_ms');
       expect(histogramNames).toContain('ngdpbase_page_save_duration_ms');
+      expect(histogramNames).toContain('ngdpbase_page_save_phase_duration_ms');
       expect(histogramNames).toContain('ngdpbase_page_delete_duration_ms');
       expect(histogramNames).toContain('ngdpbase_search_rebuild_duration_ms');
       expect(histogramNames).toContain('ngdpbase_page_index_save_duration_ms');

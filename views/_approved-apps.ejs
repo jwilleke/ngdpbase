@@ -18,8 +18,7 @@
         <td class="text-end">
           <%# The name rides in a data attribute, HTML-escaped — never built into a script string. %>
           <form action="<%= revokeBase %><%= encodeURIComponent(a.grantId) %>/revoke" method="POST" class="d-inline"
-                data-confirm="Revoke access for <%= a.name %>? It will need approving again."
-                onsubmit="return confirm(this.dataset.confirm)">
+                data-confirm="Revoke access for <%= a.name %>? It will need approving again.">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
           </form>
