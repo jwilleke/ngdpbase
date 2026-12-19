@@ -11,7 +11,8 @@
  * Add-on views follow the whole contract (#1706): besides the nonce, no
  * inline event handler and no `javascript:` URL, which no nonce can allow.
  * Core views get those two checks when #1704 has moved their handlers to
- * listeners; until then they are held to the nonce only.
+ * listeners; until then each view it has moved is listed in MIGRATED_CORE_VIEWS
+ * and held to them, and the rest are held to the nonce only.
  */
 
 import fs from 'fs';
@@ -36,6 +37,16 @@ const addonViewDirs = fs.readdirSync(path.join(ROOT, 'addons'), { withFileTypes:
 
 const addonTemplates = addonViewDirs.flatMap(templatesUnder);
 const templates = [...templatesUnder(path.join(ROOT, 'views')), ...addonTemplates];
+
+/**
+ * Core views whose inline handlers #1704 has moved to delegated listeners.
+ * Each slice adds its views here; when every core view is on the list, core
+ * views are checked like add-on views and this list goes.
+ */
+const MIGRATED_CORE_VIEWS = [
+  // slice 1: confirm before submit, now public/js/confirm-submit.js
+  '_approved-apps', '_delegations', '_proxy-grants', '_shared-link-actions', 'admin-interwiki', 'admin-addons', 'my-shares'
+].map((name) => path.join(ROOT, 'views', `${name}.ejs`));
 
 describe('inline scripts carry the response nonce (#1703)', () => {
   test('the guard finds a script without it, and passes one with it or a data block', () => {
@@ -86,6 +97,14 @@ describe('add-on views have no inline handler or javascript: URL (#1706)', () =>
   });
 
   test.each(addonTemplates.map((f) => [path.relative(ROOT, f), f]))('%s', (_name, file) => {
+    const source = fs.readFileSync(file, 'utf8');
+    expect(inlineHandlers(source)).toEqual([]);
+    expect(javascriptUrls(source)).toEqual([]);
+  });
+});
+
+describe('core views moved off inline handlers keep none (#1704)', () => {
+  test.each(MIGRATED_CORE_VIEWS.map((f) => [path.relative(ROOT, f), f]))('%s', (_name, file) => {
     const source = fs.readFileSync(file, 'utf8');
     expect(inlineHandlers(source)).toEqual([]);
     expect(javascriptUrls(source)).toEqual([]);
