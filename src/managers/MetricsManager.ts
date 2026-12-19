@@ -44,6 +44,7 @@ class MetricsManager extends BaseManager {
   // Histograms
   private pageViewDuration: Histogram | null = null;
   private pageSaveDuration: Histogram | null = null;
+  private pageSavePhaseDuration: Histogram | null = null;
   private pageDeleteDuration: Histogram | null = null;
   private searchRebuildDuration: Histogram | null = null;
   private pageIndexSaveDuration: Histogram | null = null;
@@ -197,6 +198,12 @@ class MetricsManager extends BaseManager {
       description: 'Page save duration in milliseconds',
       unit: 'ms'
     });
+    // #1333: where a save's time goes. Attribute `phase` is one of a fixed set:
+    // checks, conflict, write, indexes, after, and `index:<step>` for each shared index step.
+    this.pageSavePhaseDuration = this.meter.createHistogram(`${this.prefix}_page_save_phase_duration_ms`, {
+      description: 'Page save duration by phase in milliseconds',
+      unit: 'ms'
+    });
     this.pageDeleteDuration = this.meter.createHistogram(`${this.prefix}_page_delete_duration_ms`, {
       description: 'Page delete duration in milliseconds',
       unit: 'ms'
@@ -273,6 +280,10 @@ class MetricsManager extends BaseManager {
   recordPageSave(durationMs: number): void {
     this.pageSavesTotal?.add(1);
     this.pageSaveDuration?.record(durationMs);
+  }
+
+  recordPageSavePhase(phase: string, durationMs: number): void {
+    this.pageSavePhaseDuration?.record(durationMs, { phase });
   }
 
   recordPageDelete(durationMs: number): void {

@@ -161,6 +161,20 @@ recordPageSave(durationMs: number): void
 
 ---
 
+### recordPageSavePhase(phase, durationMs)
+
+Records how long one phase of a save took (#1333).
+
+```typescript
+recordPageSavePhase(phase: string, durationMs: number): void
+```
+
+- Records: `{app}_page_save_phase_duration_ms` with the label `phase`
+- Called from: `PageManager.savePage()`, once per phase and once per shared index step (`index:<step>`)
+- A save that takes 1 s or more also logs one `slow save` warning with the same breakdown, with or without telemetry on
+
+---
+
 ### recordPageDelete(durationMs)
 
 Records a page deletion and its duration.
