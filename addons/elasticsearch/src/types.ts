@@ -56,3 +56,31 @@ export interface Sist2Document {
   /** Document author field */
   author?: string;
 }
+
+/** What a NAS search asks for (#1502). */
+export interface NasQuery {
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+/** One NAS search result. No sist2 address: opening a file is a later slice (#1502). */
+export interface NasHit {
+  id: string;
+  filename: string;
+  /** The folder, without the filename, as sist2 holds it. */
+  path: string;
+  /** The first segment of `path`: the share the file is in. */
+  share: string;
+  mime?: string;
+  size?: number;
+  /** The file's modified time, ISO 8601 (sist2 `mtime`). */
+  dateModified?: string;
+  keywords: string[];
+}
+
+export interface NasPage {
+  results: NasHit[];
+  total: number;
+  hasMore: boolean;
+}
