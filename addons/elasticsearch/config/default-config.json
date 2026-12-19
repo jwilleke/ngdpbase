@@ -7,6 +7,8 @@
   "ngdpbase.addons.elasticsearch.sist2-url": "",
   "ngdpbase.addons.elasticsearch.index-ids": [],
   "ngdpbase.addons.elasticsearch.hidden-paths": [],
+  "_comment_nas_search_shares": "#1502: the NAS shares NAS search covers, by name, e.g. [\"shared\", \"family\"]. Shipped empty: a site lists its own shares. Each share is opened by its own permission, nas-search-<share>, which the site declares under ngdpbase.permissions.definitions and delegates in ngdpbase.access.policies, both in its app-custom-config.json. With no shares listed, or no permission held, nobody searches. Names use letters, digits, '.', '_' and '-'.",
+  "ngdpbase.addons.elasticsearch.nas-search-shares": [],
   "ngdpbase.config.sensitive-values": {
     "ngdpbase.addons.elasticsearch.es-url": "sensitive",
     "ngdpbase.addons.elasticsearch.sist2-url": "sensitive"
