@@ -11,7 +11,7 @@ import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { fixPages } from '../fix-page-markdown';
+import { fixPages, recheckAfterApply } from '../fix-page-markdown';
 import { jspwikiLinkLeftovers } from '../../src/converters/ncm/fix/jspwikiLinkLeftovers';
 import { authorHtmlIn } from '../../src/rendering/markdownConverter';
 import { asHtmlPolicy, htmlPolicyViolations } from '../../src/rendering/htmlPolicy';
@@ -118,5 +118,52 @@ describe('fixPages: a page shaped like Regular Expression Syntax (#2457)', () =>
     expect(lines.join('\n')).toContain('Regular Expression Syntax');
     expect(lines.join('\n')).toContain('The <name> tag is not allowed in page content');
     expect(await fs.readFile(regex, 'utf8')).toContain(SPLIT_LINK);
+  });
+});
+
+describe('recheckAfterApply: --apply re-reads every written page from disk (#1347)', () => {
+  /** A save that writes the page file the way the door does. */
+  const writing = (files: Record<string, string>) => async (title: string, content: string): Promise<void> => {
+    await fs.writeFile(files[title], `---\ntitle: ${title}\nauthor: admin\n---\n${content}\n`, 'utf8');
+  };
+
+  it('finds nothing left when the saved pages are fixed on disk', async () => {
+    const a = await page('Alpha', DOUBLED);
+    const pass = await fixPages([a], dir, OPTIONS, writing({ Alpha: a }), () => {});
+
+    const left = await recheckAfterApply([a], dir, OPTIONS, pass.failed);
+
+    expect(left).toEqual([]);
+  });
+
+  it('names a public page that still changes after its save, though the save did not throw', async () => {
+    const a = await page('Alpha', DOUBLED);
+    const pass = await fixPages([a], dir, OPTIONS, async () => {}, () => {});
+
+    const left = await recheckAfterApply([a], dir, OPTIONS, pass.failed);
+
+    expect(left.map((c) => c.title)).toEqual(['Alpha']);
+    expect(left[0]?.steps).toEqual(['jspwiki-link-leftovers']);
+  });
+
+  it('does not count a page whose save was refused, or a private page', async () => {
+    const refused = await page('Alpha', DOUBLED);
+    const priv = path.join(dir, 'Secret.md');
+    await fs.writeFile(priv, `---\ntitle: Secret\nauthor: admin\nprivate: true\n---\n${DOUBLED}\n`, 'utf8');
+    const pass = await fixPages([refused, priv], dir, OPTIONS, async () => { throw new Error('refused'); }, () => {});
+
+    const left = await recheckAfterApply([refused, priv], dir, OPTIONS, pass.failed);
+
+    expect(pass.failed.map((f) => f.title)).toEqual(['Alpha']);
+    expect(left).toEqual([]);
+  });
+
+  it('writes nothing', async () => {
+    const a = await page('Alpha', DOUBLED);
+    const before = await fs.readFile(a, 'utf8');
+
+    await recheckAfterApply([a], dir, OPTIONS, []);
+
+    expect(await fs.readFile(a, 'utf8')).toBe(before);
   });
 });
