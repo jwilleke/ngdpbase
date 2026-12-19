@@ -26,7 +26,10 @@
  * Each page is saved on its own: a page whose save is refused (the HTML policy
  * refusing text the page already carried, say) is left as it was, named on the
  * console with the reason and in the report under Failed, and the other pages
- * are still written. The exit code is 1 when any page failed.
+ * are still written. After the writes every page is read again from disk and
+ * run through the same steps, read-only: a public page whose save did not
+ * throw and that still changes is counted as "left after apply" and named. The
+ * exit code is 1 when any page failed or any is left after apply.
  *
  * Usage:
  *   npx tsx scripts/fix-page-markdown.ts --data /path/to/pages \
@@ -145,6 +148,22 @@ export async function fixPages(
   return { changes, failed, skippedPrivate, stepCounts };
 }
 
+/**
+ * After `--apply`: read every page file again and run the steps read-only.
+ * Returns the public pages that still change, leaving out private pages (never
+ * written) and pages whose save was refused (already reported as failed).
+ */
+export async function recheckAfterApply(
+  files: string[],
+  dataDir: string,
+  options: RunFixesOptions,
+  failed: Array<{ title: string }>
+): Promise<PageChange[]> {
+  const { changes } = await fixPages(files, dataDir, options, null);
+  const failedTitles = new Set(failed.map((f) => f.title));
+  return changes.filter((c) => !c.isPrivate && !failedTitles.has(c.title));
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const get = (flag: string): string | undefined => {
@@ -180,6 +199,8 @@ async function main(): Promise<void> {
   const files = (await pageFiles(dataDir)).sort();
   const { changes, failed, skippedPrivate, stepCounts } = await fixPages(files, dataDir, options, save);
 
+  const left = apply ? await recheckAfterApply(files, dataDir, options, failed) : [];
+
   const link = (title: string): string =>
     baseUrl ? `[${title.replace(/([[\]])/g, '\\$1')}](${baseUrl}${encodeURIComponent(title)})` : title;
   const privateCount = changes.filter((c) => c.isPrivate).length;
@@ -193,7 +214,7 @@ async function main(): Promise<void> {
     `- Steps: ${stepIds.join(', ')}`,
     `- Pages ${apply ? 'changed' : 'that would change'}: ${changes.length}`,
     ...stepIds.map((id) => `  - ${id}: ${stepCounts.get(id) ?? 0}`),
-    ...(apply ? [`- Pages that failed: ${failed.length}`] : []),
+    ...(apply ? [`- Pages that failed: ${failed.length}`, `- Left after apply: ${left.length}`] : []),
     `- Private pages among them: ${privateCount}${apply ? ' (not written: a private page needs its owner\'s session)' : ' (--apply leaves them alone: a private page needs its owner\'s session)'}`,
     '',
     ...FIX_STEPS.filter((st) => stepIds.includes(st.id)).map((st) => `- ${st.id}: ${st.summary}.`),
@@ -215,14 +236,22 @@ async function main(): Promise<void> {
     out.push('', '## Failed', '');
     for (const f of failed) out.push(`- ${link(f.title)}: ${f.error}`);
   }
+  if (left.length) {
+    out.push('', '## Left after apply', '', 'Read again from disk after the writes; each still changes under the same steps.', '');
+    for (const c of left) out.push(`- ${link(c.title)}: ${c.steps.join(', ')}`);
+  }
   out.push('');
 
   await fs.ensureDir(path.dirname(reportPath));
   await fs.writeFile(reportPath, out.join('\n'), 'utf8');
 
   console.log(`Scanned ${files.length} pages: ${changes.length} ${apply ? 'changed' : 'would change'} (${stepIds.map((id) => `${id} ${stepCounts.get(id) ?? 0}`).join(', ')}); ${privateCount} private.${apply ? ` Private skipped: ${skippedPrivate.length}. Failed: ${failed.length}.` : ''}`);
+  if (apply) {
+    for (const c of left) console.error(`✗ Still changes after apply: ${c.title} (${c.steps.join(', ')})`);
+    console.log(`Left after apply: ${left.length}`);
+  }
   console.log(`Report: ${reportPath}`);
-  if (apply) process.exit(failed.length ? 1 : 0);
+  if (apply) process.exit(failed.length || left.length ? 1 : 0);
 }
 
 if (startedAs(process.argv[1], 'fix-page-markdown')) {
