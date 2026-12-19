@@ -118,13 +118,6 @@
 </div>
 
 <script nonce="<%= locals.cspNonce %>">
-// A form with data-confirm asks before it submits (a listener, not an inline
-// handler: #1706).
-document.addEventListener('click', function (e) {
-  var button = e.target.closest('button[type="submit"]');
-  var asks = button && (button.closest('[data-confirm]'));
-  if (asks && !confirm(asks.dataset.confirm)) e.preventDefault();
-});
 // #1973: Clear submissions stays disabled until the form id is typed, as a site restore asks for the site name.
 document.querySelectorAll('input.clear-confirm').forEach(function (input) {
   var button = document.getElementById(input.dataset.submit);
