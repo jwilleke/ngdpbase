@@ -28,6 +28,7 @@ import {
   unwrapDek,
   unwrapKekWithMnemonic,
   unwrapKekWithPassword,
+  wrapKekForPasskey,
   type UserKeyEnvelope
 } from './privateStoreCrypto.js';
 import { readStoreMeta, readVaultSealState, refuseUnsealedVault } from './privateStoreMeta.js';
@@ -298,6 +299,34 @@ export async function sealKekCopyFor(ctx: ActorContext, recipient: LinkPublicKey
     return await sealKekCopy(recipient, kek);
   } finally {
     kek.fill(0);
+  }
+}
+
+/**
+ * Store a passkey's copy of this context's OWN unlocked KEK in its envelope
+ * (#1700 slice 2), wrapped under the passkey's PRF output. False, writing
+ * nothing, when the context holds no key of its own (a locked vault, a token,
+ * a proxy) or has no envelope. The PRF output and the KEK copy taken here are
+ * zeroed whatever happens; neither is logged or kept.
+ */
+export async function storePasskeyKekCopy(ctx: ActorContext, args: {
+  pagesDirectory: string;
+  credentialId: string;
+  prfSalt: string;
+  prfOutput: Buffer;
+}): Promise<boolean> {
+  const handle = handleOf(ctx);
+  const kek = handle && bags.get(handle)?.username === ctx.username ? getUnlockedKek(handle) : undefined;
+  try {
+    if (!kek) return false;
+    const envelope = await readUserKeyEnvelope(args.pagesDirectory, ctx.username);
+    if (!envelope) return false;
+    const next = wrapKekForPasskey(envelope, kek, args);
+    await writeUserKeyEnvelope(privateUserKeysPath(args.pagesDirectory, ctx.username), next);
+    return true;
+  } finally {
+    kek?.fill(0);
+    args.prfOutput.fill(0);
   }
 }
 

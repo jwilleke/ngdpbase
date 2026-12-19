@@ -44,7 +44,7 @@ describe('passkey enrolment routes on a trusted network (#2780)', () => {
     const out = res();
     await r.passkeyRegisterOptions(req(), out);
     expect(out.json).toHaveBeenCalledWith({ challenge: 'r1' });
-    expect(authManager.passkeyRegistrationOptions).toHaveBeenCalledWith(expect.anything(), 'jim', expect.any(String), GRANT);
+    expect(authManager.passkeyRegistrationOptions).toHaveBeenCalledWith(expect.anything(), 'jim', expect.any(String), GRANT, undefined);
     expect(authManager.recordTrustedNetworkEnrolment).toHaveBeenCalledWith(expect.anything(), GRANT, 'options');
     expect(authManager.askForFreshSignIn).not.toHaveBeenCalled();
   });
@@ -55,7 +55,7 @@ describe('passkey enrolment routes on a trusted network (#2780)', () => {
     const editor = { username: 'molly', roles: ['vault-owner', 'editor'], isAuthenticated: true };
     await r.passkeyRegisterOptions(req({ userContext: editor, session: { username: 'molly', isAuthenticated: true, save: vi.fn((cb: () => void) => cb()) } }), out);
     expect(authManager.trustedNetworkEnrolment).toHaveBeenCalledWith(expect.anything(), editor);
-    expect(authManager.passkeyRegistrationOptions).toHaveBeenCalledWith(expect.anything(), 'molly', expect.any(String), GRANT);
+    expect(authManager.passkeyRegistrationOptions).toHaveBeenCalledWith(expect.anything(), 'molly', expect.any(String), GRANT, undefined);
     expect(authManager.recordTrustedNetworkEnrolment).toHaveBeenCalledWith(expect.anything(), GRANT, 'options');
     expect(authManager.askForFreshSignIn).not.toHaveBeenCalled();
   });

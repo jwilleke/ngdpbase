@@ -98,9 +98,15 @@ export class PasskeyAuthProvider implements AuthProvider {
     return { ...this.rp };
   }
 
-  /** Options for enrolling a passkey; `existing` keeps one authenticator from enrolling twice. */
-  async registrationOptions(username: string, displayName: string, existing: readonly CredentialRecord[]): Promise<PublicKeyCredentialCreationOptionsJSON> {
+  /**
+   * Options for enrolling a passkey; `existing` keeps one authenticator from
+   * enrolling twice. A `prfSalt` (base64, #1700) asks for the WebAuthn PRF
+   * extension with it as the eval input, in base64url like every binary field
+   * here; the browser turns it into bytes.
+   */
+  async registrationOptions(username: string, displayName: string, existing: readonly CredentialRecord[], prfSalt?: string): Promise<PublicKeyCredentialCreationOptionsJSON> {
     return generateRegistrationOptions({
+      ...(prfSalt ? { extensions: { prf: { eval: { first: Buffer.from(prfSalt, 'base64').toString('base64url') as never } } } } : {}),
       rpName: this.rp.rpName,
       rpID: this.rp.rpID,
       userName: username,

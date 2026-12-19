@@ -42,14 +42,50 @@
       response.signature = toB64url(r.signature);
       if (r.userHandle) response.userHandle = toB64url(r.userHandle);
     }
+    var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+    // #1700: the PRF output goes only to the vault-copy route, never with the credential.
+    if (ext.prf) ext = Object.assign({}, ext, { prf: { enabled: ext.prf.enabled } });
     return {
       id: cred.id,
       rawId: toB64url(cred.rawId),
       type: cred.type,
       response: response,
-      clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+      clientExtensionResults: ext,
       authenticatorAttachment: cred.authenticatorAttachment || undefined
     };
+  }
+
+  function prfFirst(ext) {
+    return ext && ext.prf && ext.prf.results && ext.prf.results.first;
+  }
+
+  // #1700: the new passkey's PRF output, for the vault copy. Some authenticators
+  // give none at create time; when they say PRF is on, one get() tap asks again.
+  // Null when the authenticator has no PRF: the passkey still signs in.
+  function prfOutputOf(cred, options) {
+    var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+    if (prfFirst(ext)) return Promise.resolve(prfFirst(ext));
+    if (!ext.prf || ext.prf.enabled === false) return Promise.resolve(null);
+    return navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)).buffer,
+      rpId: options.rp && options.rp.id,
+      allowCredentials: [{ type: 'public-key', id: cred.rawId }],
+      userVerification: 'required',
+      extensions: { prf: { eval: { first: options.extensions.prf.eval.first } } }
+    } }).then(function (again) {
+      return prfFirst(again && again.getClientExtensionResults ? again.getClientExtensionResults() : null) || null;
+    }).catch(function () { return null; });
+  }
+
+  // Post the output once and zero it whatever the answer; a refusal leaves the passkey enrolled.
+  function sendVaultCopy(cred, options) {
+    return prfOutputOf(cred, options).then(function (out) {
+      if (!out) return;
+      var bytes = new Uint8Array(out);
+      var body = { credentialId: cred.id, prfOutput: toB64url(bytes) };
+      bytes.fill(0);
+      return postJSON('/auth/passkey/register/prf', body).catch(function () {});
+    });
   }
 
   // #1525: an action that needs a fresh sign-in answers with where to give
@@ -226,15 +262,20 @@
         return;
       }
       button.disabled = true;
+      var asked;
       getJSON('/auth/passkey/register/options')
         .then(function (options) {
           options.challenge = toBuffer(options.challenge);
           options.user.id = toBuffer(options.user.id);
           (options.excludeCredentials || []).forEach(function (c) { c.id = toBuffer(c.id); });
+          // #1700: the server asks for PRF only when this session's vault is unlocked.
+          if (options.extensions && options.extensions.prf) options.extensions.prf.eval.first = toBuffer(options.extensions.prf.eval.first);
+          asked = options;
           return navigator.credentials.create({ publicKey: options });
         })
         .then(function (cred) {
-          return postJSON('/auth/passkey/register/verify', { response: credentialJSON(cred), label: labelEl ? labelEl.value : '' });
+          return postJSON('/auth/passkey/register/verify', { response: credentialJSON(cred), label: labelEl ? labelEl.value : '' })
+            .then(function () { return asked.extensions && asked.extensions.prf ? sendVaultCopy(cred, asked) : null; });
         })
         .then(function () { window.location.href = '/profile?success=Passkey+added'; })
         .catch(function (err) {

@@ -2097,13 +2097,14 @@ class AuthManager extends BaseManager {
     return allowsProvider(user?.allowedAuthMethods, providerId);
   }
 
-  async passkeyRegistrationOptions(ctx: PermissionSubject, username: string, displayName: string, via?: TrustedNetworkEnrolment): Promise<unknown> {
+  /** `prfSalt` (#1700): the route's fresh salt when the vault is unlocked, so the options ask for the passkey's PRF output. */
+  async passkeyRegistrationOptions(ctx: PermissionSubject, username: string, displayName: string, via?: TrustedNetworkEnrolment, prfSalt?: string): Promise<unknown> {
     if (!(await this.mayEnrolPasskey(ctx, username, via))) throw new Error('Permission denied');
     if (!(await this.userMayUseProvider(username, 'passkey'))) throw new PasskeyRefused('This account cannot sign in with a passkey');
     const provider = this.passkeyProvider();
     if (!provider) throw new PasskeyRefused('Passkeys are not available on this site');
     const existing = this.requireCredentialsStore().list(username).filter(c => c.kind === 'passkey');
-    return provider.registrationOptions(username, displayName, existing);
+    return provider.registrationOptions(username, displayName, existing, prfSalt);
   }
 
   /**
@@ -2201,8 +2202,8 @@ class AuthManager extends BaseManager {
     return { network: answer.network, address: answer.address };
   }
 
-  /** Record that the leave was used, for the options request or the passkey that followed (#2780). */
-  async recordTrustedNetworkEnrolment(req: Request, via: TrustedNetworkEnrolment, step: 'options' | 'verify'): Promise<void> {
+  /** Record that the leave was used, for the options request, the passkey that followed, or its vault copy (#2780, #1700). */
+  async recordTrustedNetworkEnrolment(req: Request, via: TrustedNetworkEnrolment, step: 'options' | 'verify' | 'vault copy'): Promise<void> {
     const who = typeof req.session?.username === 'string' ? req.session.username : 'anonymous';
     logger.warn(`[step-up] ${who} adding a passkey (${step}) without a fresh passkey: ${via.address} is in trusted network ${via.network} (#2780)`);
     await this.recordReauth(req, AUDIT_EVENT.REAUTH_NETWORK, 'success', 'account-security',
