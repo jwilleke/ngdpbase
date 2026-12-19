@@ -11,6 +11,7 @@ if echo "$CHANGED" | grep -qvE '(\.md$|^docs/)'; then
   npx vitest run --changed origin/master
   npm run lint:code --silent
   npm run lint:sensitive --silent
+  npm run lint:config-keys --silent
   npm run lint:backup --silent
   # Add-on compile + load check (v4.13.0 shipped two dead add-ons); slow, so
   # only when addons/ changed.

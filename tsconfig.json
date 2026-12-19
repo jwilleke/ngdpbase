@@ -66,6 +66,7 @@
     "scripts/fix-doc-descriptions.ts",
     "scripts/generate-docs-index.ts",
     "scripts/check-csrf-fetch.ts",
+    "scripts/check-config-keys.ts",
     "scripts/create-addon.ts",
     "scripts/build-types-package.ts",
     "scripts/build-media-date-package.ts",
