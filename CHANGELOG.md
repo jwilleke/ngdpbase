@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.58.0] - 2026-12-19
+
+### Added
+
+- __#1700 slice 1 (#2891)__: a vault key can be wrapped under a passkey's PRF output.
+- __#1502 slice 1 (#2899)__: Elasticsearch NAS search is gated by a permission per share.
+- __#1333 slice 1 (#2898)__: a page save times each of its phases.
+- __#1190 slices 1 to 3 (#2895, #2896, #2897)__: the shipped config declares the filter, versioning, search, markup and Authentik bearer keys, with a reason for each key kept.
+- __#2884__: a test fails when code reads a config key no shipped config declares.
+- __#2890__: a JSPWiki corpus test runs through the NCM entry points.
+
+### Fixed
+
+- __#2892__: the confirm-before-submit handler in views is a delegated listener.
+- __#2900__: `fix-page-markdown` runs from its compiled file (#1347 slice 1).
+- __#2885__: the asset sources are asked at the same time.
+- __#2886__: the server refuses to boot when instance data sits inside a checkout.
+- __#2889__: writes to a vault's page index take turns, so one save no longer drops another's entry.
+
+### Changed
+
+- The agent kit synced to v1.15.0 (#2879) and v2.0.0 (#2893).
+- __#2883__: the takeout import docs describe the ICE engine.
+
 ## [5.57.0] - 2026-12-18
 
 ### Added
