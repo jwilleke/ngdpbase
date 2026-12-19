@@ -183,7 +183,10 @@ describe('POST /auth/passkey/register/prf stores the passkey\'s vault copy (#170
   test('a PRF output that is not 32 bytes of base64url: refused, nothing written', async () => {
     const { handle, file } = await jim(true);
     const before = await fs.readFile(file, 'utf8');
-    for (const prfOutput of [undefined, 42, '', randomBytes(16).toString('base64url'), randomBytes(33).toString('base64url'), 'not base64url!']) {
+    const good = randomBytes(32).toString('base64url');
+    // The last three decode to 32 bytes all the same: only the base64url check refuses them.
+    const stray = [`${good.slice(0, 20)}!${good.slice(20)}`, `${good}=`, Buffer.from(good, 'base64url').toString('base64').replace(/=+$/, '').replace(/^./, '+')];
+    for (const prfOutput of [undefined, 42, '', randomBytes(16).toString('base64url'), randomBytes(33).toString('base64url'), 'not base64url!', ...stray]) {
       const out = res();
       await routes().r.passkeyRegisterPrf(req(handle, pending(salt()), { credentialId: CRED, prfOutput }), out);
       expect(out.status).toHaveBeenCalledWith(400);

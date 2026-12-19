@@ -7299,9 +7299,9 @@ ${panes}
       res.status(400).json({ error: 'No passkey is waiting for a vault copy. Remove the passkey and add it again.' });
       return;
     }
+    // 43 base64url characters are exactly 32 bytes.
     const prfOutput = typeof body.prfOutput === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.prfOutput) ? Buffer.from(body.prfOutput, 'base64url') : null;
-    if (!prfOutput || prfOutput.length !== 32) {
-      prfOutput?.fill(0);
+    if (!prfOutput) {
       res.status(400).json({ error: 'The passkey did not give a usable answer, so it cannot unlock your vault. It still signs you in.' });
       return;
     }
