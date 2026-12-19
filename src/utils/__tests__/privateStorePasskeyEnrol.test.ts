@@ -23,6 +23,19 @@ import {
   unlockPrivateStores
 } from '../privateStoreUnlock';
 
+// The KEK copies handed to wrapKekForPasskey, so a test can see they were zeroed after use.
+const wrappedKeks: Buffer[] = [];
+vi.mock('../privateStoreCrypto', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../privateStoreCrypto')>();
+  return {
+    ...actual,
+    wrapKekForPasskey: (...args: Parameters<typeof actual.wrapKekForPasskey>) => {
+      wrappedKeks.push(args[1]);
+      return actual.wrapKekForPasskey(...args);
+    }
+  };
+});
+
 const kdf = TEST_PRIVATE_STORE_KDF;
 const credentialId = 'cred_-0123456789abcdefABCDEF';
 
@@ -110,6 +123,19 @@ describe('storePasskeyKekCopy (#1700 slice 2)', () => {
     expect(await fs.readFile(file, 'utf8')).toBe(before);
     expect(badSalt.equals(Buffer.alloc(32))).toBe(true);
     expect(longId.equals(Buffer.alloc(32))).toBe(true);
+  });
+
+  test('the KEK copy taken from the session is zeroed after use, written or refused, and the session keeps its own', async () => {
+    const { kek } = await withKeys();
+    const ctx = session('molly', kek);
+    wrappedKeks.length = 0;
+
+    await storePasskeyKekCopy(ctx, { pagesDirectory, credentialId, prfSalt: newPasskeyPrfSalt(), prfOutput: randomBytes(32) });
+    await expect(storePasskeyKekCopy(ctx, { pagesDirectory, credentialId, prfSalt: 'not a salt', prfOutput: randomBytes(32) })).rejects.toThrow(/salt/i);
+
+    expect(wrappedKeks).toHaveLength(2);
+    for (const copy of wrappedKeks) expect(copy.equals(Buffer.alloc(32))).toBe(true);
+    expect(await storePasskeyKekCopy(ctx, { pagesDirectory, credentialId, prfSalt: newPasskeyPrfSalt(), prfOutput: randomBytes(32) })).toBe(true);
   });
 
   test('the envelope file holds no PRF output and no KEK', async () => {
