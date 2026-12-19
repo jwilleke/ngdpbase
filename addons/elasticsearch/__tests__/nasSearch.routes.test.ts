@@ -96,7 +96,7 @@ describe('the query', () => {
     await request(app(['shared'])).get(URL).query({ limit: '5000', offset: '-3' });
     expect(searchNas).toHaveBeenLastCalledWith({ q: '', limit: 100, offset: 0 }, ['shared']);
     await request(app(['shared'])).get(URL).query({ limit: '0', offset: '99999' });
-    expect(searchNas).toHaveBeenLastCalledWith({ q: '', limit: 25, offset: 9900 }, ['shared']);
+    expect(searchNas).toHaveBeenLastCalledWith({ q: '', limit: 25, offset: 9975 }, ['shared']);
     await request(app(['shared'])).get(URL).query({ limit: 'abc', offset: 'x' });
     expect(searchNas).toHaveBeenLastCalledWith({ q: '', limit: 25, offset: 0 }, ['shared']);
   });

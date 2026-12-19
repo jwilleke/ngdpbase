@@ -9,6 +9,7 @@
  * - a hit outside the held shares is dropped even if Elasticsearch returned it
  * - `content` is not returned
  */
+import { readFileSync } from 'fs';
 import type { Client } from '@elastic/elasticsearch';
 import { Sist2AssetProvider } from '../src/Sist2AssetProvider';
 import { heldShares, nasPermission, parseShares, shareFilter, shareOfPath } from '../src/nasSearch';
@@ -171,5 +172,18 @@ describe('Sist2AssetProvider.searchNas', () => {
     const p = makeProvider(client);
     await expect(p.searchNas({ q: 'x' }, ['shared'])).rejects.toThrow('index_not_found');
     expect((await p.healthCheckDetailed()).healthy).toBe(false);
+  });
+});
+
+describe('the add-on ships no shares', () => {
+  const defaults = JSON.parse(readFileSync(new URL('../config/default-config.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+
+  test('the share list is empty, so a site that lists none grants nobody NAS search', () => {
+    expect(defaults['ngdpbase.addons.elasticsearch.nas-search-shares']).toEqual([]);
+  });
+
+  test('no nas-search permission or delegating policy is shipped: each site declares its own', () => {
+    expect(Object.keys((defaults['ngdpbase.permissions.definitions'] as Record<string, unknown> | undefined) ?? {})).toEqual([]);
+    expect(JSON.stringify(defaults['ngdpbase.access.policies'] ?? [])).not.toContain('nas-search');
   });
 });
