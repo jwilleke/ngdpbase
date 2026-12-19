@@ -26,6 +26,8 @@ import type {
   ProviderCapability
 } from '../../../dist/src/types/Asset.js';
 import type { Sist2Document } from './types.js';
+import type { NasHit, NasPage, NasQuery } from './types.js';
+import { shareFilter, shareOfPath } from './nasSearch.js';
 
 /**
  * Document types sist2 treats as "document" for mimeCategory filtering.
@@ -317,6 +319,91 @@ export class Sist2AssetProvider implements AssetProvider {
       results,
       total,
       hasMore: from + results.length < total
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // searchNas (#1502)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Search the NAS, limited to `shares`: the shares the caller holds a
+   * `nas-search-<share>` permission for. This method decides nothing; the route
+   * works out `shares` through `hasPermission` and passes only those.
+   *
+   * No shares means no Elasticsearch request and an empty page. A hit whose
+   * path is outside `shares` is dropped even if Elasticsearch returned it. The
+   * result carries no sist2 address: opening a file is a later slice, and it
+   * will check the share too. `hidden-paths` does not apply here, since NAS
+   * search is meant to find backups. `content` is not returned. A failed
+   * request is thrown after being recorded for the health check, so it is not
+   * mistaken for "no matches".
+   */
+  async searchNas(query: NasQuery, shares: string[]): Promise<NasPage> {
+    if (shares.length === 0) return { results: [], total: 0, hasMore: false };
+    const size = query.limit ?? 25;
+    const from = query.offset ?? 0;
+    const text = query.q?.trim();
+
+    const filter: QueryDslQueryContainer[] = [shareFilter(shares)];
+    if (this.indexIds.length > 0) filter.push({ terms: { index: this.indexIds } });
+
+    let response;
+    try {
+      response = await this.esClient.search<Sist2Document>({
+        index: this.esIndex,
+        body: {
+          query: {
+            bool: {
+              must: text
+                ? {
+                  multi_match: {
+                    query: text,
+                    fields: ['name', 'path', 'content', 'tag'],
+                    type: 'best_fields' as QueryDslTextQueryType,
+                    fuzziness: 'AUTO'
+                  }
+                }
+                : { match_all: {} },
+              filter
+            }
+          },
+          sort: [{ mtime: { order: 'desc' } }],
+          size,
+          from,
+          _source: { excludes: ['content'] }
+        }
+      });
+      this.lastSearchError = null;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.lastSearchError = { message, at: new Date().toISOString() };
+      this.host.logger.error(`[Sist2AssetProvider] NAS search failed against index '${this.esIndex}': ${message}`);
+      throw err;
+    }
+
+    const allowed = new Set(shares);
+    const results: NasHit[] = [];
+    for (const hit of response.hits.hits) {
+      const src = hit._source;
+      if (!src || !allowed.has(shareOfPath(src.path ?? ''))) continue;
+      results.push(this._hitToNas(hit._id ?? '', src));
+    }
+    const total = typeof response.hits.total === 'number' ? response.hits.total : (response.hits.total?.value ?? 0);
+    return { results, total, hasMore: from + response.hits.hits.length < total };
+  }
+
+  private _hitToNas(id: string, src: Sist2Document): NasHit {
+    const filename = src.name && src.extension ? `${src.name}.${src.extension}` : src.name;
+    return {
+      id,
+      filename,
+      path: src.path,
+      share: shareOfPath(src.path),
+      ...(src.mime ? { mime: src.mime } : {}),
+      ...(src.size !== undefined ? { size: src.size } : {}),
+      ...(src.mtime ? { dateModified: new Date(src.mtime * 1000).toISOString() } : {}),
+      keywords: src.tag ? src.tag.split(/\s+/).filter((t) => t.length > 0) : []
     };
   }
 
