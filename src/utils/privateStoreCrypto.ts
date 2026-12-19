@@ -10,6 +10,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  hkdfSync,
   timingSafeEqual,
   pbkdf2Sync,
   randomBytes,
@@ -62,6 +63,23 @@ export interface UserKeyEnvelope {
    * until then.
    */
   personKey?: PersonKey;
+  /**
+   * A copy of the KEK per passkey (#1700, epic #1594), keyed by credential id,
+   * wrapped under a key made from that passkey's WebAuthn PRF output. The
+   * output exists only in the person's browser and in the helper call that
+   * uses it; the envelope keeps the wrap and the public salt, so nothing here
+   * opens the vault alone. Absent until a passkey is enrolled with the vault
+   * unlocked.
+   */
+  passkeyWraps?: Record<string, PasskeyWrap>;
+}
+
+/** One passkey's entry in {@link UserKeyEnvelope.passkeyWraps} (#1700). */
+export interface PasskeyWrap {
+  /** Public, 32 random bytes in base64: the PRF `eval` input the browser sends the passkey at sign-in. */
+  prfSalt: string;
+  /** The KEK under a key derived from the passkey's PRF output and its credential id. */
+  wrap: WrappedBlob;
 }
 
 export interface EncryptedStoreRecord {
@@ -93,7 +111,7 @@ function wrap(key: Buffer, plaintext: Buffer): WrappedBlob {
   };
 }
 
-function unwrap(key: Buffer, blob: WrappedBlob, kind: 'password' | 'recovery' | 'DEK' | 'catalog' | 'person'): Buffer {
+function unwrap(key: Buffer, blob: WrappedBlob, kind: 'password' | 'recovery' | 'DEK' | 'catalog' | 'person' | 'passkey'): Buffer {
   try {
     const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(blob.iv, 'base64'));
     decipher.setAuthTag(Buffer.from(blob.tag, 'base64'));
@@ -106,6 +124,7 @@ function unwrap(key: Buffer, blob: WrappedBlob, kind: 'password' | 'recovery' | 
     if (kind === 'recovery') throw new Error('recovery phrase does not unwrap the user KEK');
     if (kind === 'catalog') throw new Error('cannot decrypt catalog');
     if (kind === 'person') throw new Error('cannot unwrap the person key');
+    if (kind === 'passkey') throw new Error('passkey does not unwrap the user KEK');
     throw new Error('cannot unwrap store DEK');
   }
 }
@@ -275,6 +294,75 @@ export async function rewrapPasswordWithKek(
     kdf: { ...kdf, salt: passwordSalt.toString('base64') },
     passwordWrap: wrap(await derivePasswordKey(newPassword, passwordSalt, kdf), kek)
   };
+}
+
+const PASSKEY_WRAP_INFO = 'ngdpbase private-store passkey wrap v1';
+
+function ownPasskeyWrap(envelope: Pick<UserKeyEnvelope, 'passkeyWraps'>, credentialId: string): PasskeyWrap | null {
+  const wraps = envelope.passkeyWraps;
+  if (!wraps || !Object.hasOwn(wraps, credentialId)) return null;
+  return wraps[credentialId] ?? null;
+}
+
+function passkeyWrapKey(prfOutput: Buffer, credentialId: string): Buffer {
+  if (prfOutput.length !== KEYLEN) {
+    throw new Error('a passkey PRF output is 32 bytes. This one is not, so the passkey was not used. Sign in with the password or recovery words, and enrol the passkey again.');
+  }
+  return Buffer.from(hkdfSync('sha256', prfOutput, Buffer.from(credentialId, 'utf8'), PASSKEY_WRAP_INFO, KEYLEN));
+}
+
+/** A fresh PRF salt for a passkey about to be enrolled (#1700): public, sent to the passkey as its PRF `eval` input. */
+export function newPasskeyPrfSalt(): string {
+  return randomBytes(KEYLEN).toString('base64');
+}
+
+/**
+ * Add or replace a passkey's copy of the KEK (#1700). `prfOutput` is the 32
+ * bytes the passkey made from `prfSalt`; it is used here and never kept. The
+ * password and recovery wraps are untouched. Returns a new envelope.
+ */
+export function wrapKekForPasskey(
+  envelope: UserKeyEnvelope,
+  kek: Buffer,
+  args: { credentialId: string; prfSalt: string; prfOutput: Buffer }
+): UserKeyEnvelope {
+  if (!args.credentialId) throw new Error('a passkey copy needs the credential id. None was given, so nothing was stored.');
+  if (kek.length !== KEYLEN) throw new Error('the KEK is not 32 bytes. The vault is probably locked, so unlock it and enrol the passkey again.');
+  const key = passkeyWrapKey(args.prfOutput, args.credentialId);
+  try {
+    return {
+      ...envelope,
+      passkeyWraps: { ...envelope.passkeyWraps, [args.credentialId]: { prfSalt: args.prfSalt, wrap: wrap(key, kek) } }
+    };
+  } finally {
+    key.fill(0);
+  }
+}
+
+/** Open the KEK with a passkey's PRF output (#1700). Throws when this credential has no copy or the output is wrong. */
+export function unwrapKekWithPasskey(
+  envelope: Pick<UserKeyEnvelope, 'passkeyWraps'>,
+  credentialId: string,
+  prfOutput: Buffer
+): Buffer {
+  const entry = ownPasskeyWrap(envelope, credentialId);
+  if (!entry) throw new Error('this passkey holds no copy of the vault key. Unlock with the password or recovery words, then enrol the passkey again.');
+  const key = passkeyWrapKey(prfOutput, credentialId);
+  try {
+    return unwrap(key, entry.wrap, 'passkey');
+  } finally {
+    key.fill(0);
+  }
+}
+
+/** The PRF salt to send a passkey at sign-in, or null when it holds no copy. */
+export function passkeyPrfSaltFor(envelope: Pick<UserKeyEnvelope, 'passkeyWraps'>, credentialId: string): string | null {
+  return ownPasskeyWrap(envelope, credentialId)?.prfSalt ?? null;
+}
+
+/** True when this passkey holds a copy of the KEK: the per-passkey "can unlock" note (#1700). */
+export function passkeyCanUnlock(envelope: Pick<UserKeyEnvelope, 'passkeyWraps'>, credentialId: string): boolean {
+  return ownPasskeyWrap(envelope, credentialId) !== null;
 }
 
 export function createEncryptedStore(kek: Buffer): EncryptedStoreRecord {
