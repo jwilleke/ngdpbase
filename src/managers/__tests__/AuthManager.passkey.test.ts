@@ -129,6 +129,15 @@ describe('passkeys end to end (#448)', () => {
     expect((await signIn(am, phished)).success).toBe(false);
   });
 
+  test('#1700: a PRF salt from the route reaches the enrolment options as the PRF eval input', async () => {
+    const am = await started();
+    const salt = crypto.randomBytes(32);
+    const asked = await am.passkeyRegistrationOptions(molly, 'molly', 'Molly', undefined, salt.toString('base64')) as { extensions?: { prf?: unknown } };
+    expect(asked.extensions?.prf).toEqual({ eval: { first: salt.toString('base64url') } });
+    const plain = await am.passkeyRegistrationOptions(molly, 'molly', 'Molly') as { extensions?: { prf?: unknown } };
+    expect(plain.extensions?.prf).toBeUndefined();
+  });
+
   test('an enrolment answered for another host is not stored', async () => {
     const am = await started();
     const options = await am.passkeyRegistrationOptions(molly, 'molly', 'Molly') as { challenge: string };
