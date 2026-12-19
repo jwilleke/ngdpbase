@@ -27,7 +27,7 @@ interface Win {
   [name: string]: unknown;
 }
 
-/** Render a view and run its script; returns the window and the confirm prompts asked. */
+/** Render a view and run its script and the layout's confirm listener; returns the window and the confirm prompts asked. */
 function runPage(view: string, locals: Record<string, unknown>): { win: Win; prompts: string[] } {
   const file = path.join(VIEWS, view);
   const template = fs.readFileSync(file, 'utf8').replace(/<%- include\('(header|footer)'[^%]*%>/g, '');
@@ -53,6 +53,8 @@ function runPage(view: string, locals: Record<string, unknown>): { win: Win; pro
       win.csrfFetch = async () => ({ ok: true, json: async () => ({}) });
     }
   });
+  // The layout (left out above) loads the delegated confirm listener (#1704).
+  dom.window.eval(fs.readFileSync(path.join(VIEWS, '../public/js/confirm-submit.js'), 'utf8'));
   return { win: dom.window, prompts };
 }
 

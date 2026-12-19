@@ -25,6 +25,16 @@ export function serverRunning(): number | null {
   }
 }
 
+/**
+ * Whether the process was started as the script `name`: its `.ts` source run
+ * by tsx, or its compiled `.js` under `dist/scripts/`. A guard that matched
+ * only `.ts` made the compiled script exit 0 and do nothing (#1347).
+ */
+export function startedAs(argv1: string | undefined, name: string): boolean {
+  if (!argv1) return false;
+  return argv1.endsWith(`${name}.ts`) || argv1.endsWith(`${name}.js`);
+}
+
 /** Every current page file under `dir`: `versions/` and `deleted/` are skipped. */
 export async function pageFiles(dir: string, out: string[] = []): Promise<string[]> {
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {

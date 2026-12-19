@@ -58,8 +58,7 @@
             <% } %>
             <%# The name rides in a data attribute, HTML-escaped — never built into a script string. %>
             <form action="/profile/tokens/<%= d.kind %>/<%= encodeURIComponent(d.id) %>/revoke" method="POST" class="d-inline"
-                  data-confirm="<%= d.kind === 'token' ? 'Revoke ' + d.name + '? Anything using it stops working immediately.' : 'Revoke access for ' + d.name + '? It will need approving again.' %>"
-                  onsubmit="return confirm(this.dataset.confirm)">
+                  data-confirm="<%= d.kind === 'token' ? 'Revoke ' + d.name + '? Anything using it stops working immediately.' : 'Revoke access for ' + d.name + '? It will need approving again.' %>">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
             </form>
