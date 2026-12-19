@@ -44,7 +44,7 @@ import fs from 'fs-extra';
 import path from 'path';
 import matter from 'gray-matter';
 import { structuredPatch } from 'diff';
-import { isPrivatePageFile, openSaveThroughDoor, pageFiles, type SaveThroughDoor } from './lib/pageMigration.js';
+import { isPrivatePageFile, openSaveThroughDoor, pageFiles, startedAs, type SaveThroughDoor } from './lib/pageMigration.js';
 import { FIX_STEPS, runFixes, selectFixSteps, type RunFixesOptions } from '../src/converters/ncm/fix/index.js';
 
 /** Up to `max` changed lines, as `before → after`, from a line diff. */
@@ -225,7 +225,7 @@ async function main(): Promise<void> {
   if (apply) process.exit(failed.length ? 1 : 0);
 }
 
-if (process.argv[1] && process.argv[1].endsWith('fix-page-markdown.ts')) {
+if (startedAs(process.argv[1], 'fix-page-markdown')) {
   main().catch((err: unknown) => {
     console.error('✗ fix-page-markdown failed:', err instanceof Error ? err.message : String(err));
     process.exit(1);
