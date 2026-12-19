@@ -67,6 +67,7 @@ Histograms track the distribution of durations (in milliseconds).
 |--------|-------------|--------|
 | `{app}_page_view_duration_ms` | Time to render a page view | -- |
 | `{app}_page_save_duration_ms` | Time to save a page | -- |
+| `{app}_page_save_phase_duration_ms` | Where a save's time goes (#1333): `checks`, `conflict`, `write` (includes waiting for the page's write lock), `indexes`, `after`, and `index:<step>` for each shared index step (link graph, search, mentions, assets, ...) | `phase` |
 | `{app}_page_delete_duration_ms` | Time to delete a page | -- |
 | `{app}_search_rebuild_duration_ms` | Time to rebuild the search index | -- |
 | `{app}_page_index_save_duration_ms` | Time to write page-index.json | -- |
