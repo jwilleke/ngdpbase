@@ -7261,19 +7261,18 @@ ${panes}
     try {
       const body = req.body as { response?: unknown; label?: unknown };
       const user = wikiContext.userContext;
-      const id = await this.engine.getManager('AuthManager').passkeyRegister(
+      const stored = await this.engine.getManager('AuthManager').passkeyRegister(
         user, user.username, body.response, challenge.value, typeof body.label === 'string' ? body.label : '', gate.via
       );
-      if (!id) {
+      if (!stored) {
         res.status(400).json({ error: 'The passkey could not be verified' });
         return;
       }
-      // #1700: the response verified, so its id is the passkey just stored; its vault copy may follow.
-      const credentialId = (body.response as { id?: unknown }).id;
-      if (challenge.prfSalt && typeof credentialId === 'string') {
-        req.session.passkeyPrfPending = { credentialId, prfSalt: challenge.prfSalt, expires: Date.now() + 5 * 60_000 };
+      // #1700: the vault copy is filed under the id that was stored, never the id the request claims.
+      if (challenge.prfSalt) {
+        req.session.passkeyPrfPending = { credentialId: stored.credentialId, prfSalt: challenge.prfSalt, expires: Date.now() + 5 * 60_000 };
       }
-      res.json({ ok: true, id });
+      res.json({ ok: true, id: stored.id });
     } catch (err) {
       res.status(400).json({ error: plainRouteError(req, err, 'The passkey could not be saved. Try adding it again.') });
     }
