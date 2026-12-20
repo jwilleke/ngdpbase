@@ -195,7 +195,8 @@ The resolved URL follows the `/media/file/:id` route; access control is enforced
 | Error | Cause | Output |
 | ------- | ------- | -------- |
 | Missing src | src not provided | Error message span |
-| Invalid path | Image not found | Browser handles 404 |
+| Unknown file name | `src` is a bare name (not an `http(s)://` URL or a `/` path) and no uploaded file has it | Error span: `Image not found: NAME. Use the name of an uploaded file.` |
+| Invalid path | `src` is an `http(s)://` URL or a `/` path that does not exist | Browser handles 404 |
 
 ## CSS Classes
 
