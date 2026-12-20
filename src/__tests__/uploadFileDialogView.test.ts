@@ -45,6 +45,8 @@ async function openDialog(place: string): Promise<{ document: Document; posted: 
   const input = document.getElementById('uploadFileInput') as HTMLInputElement;
   const file = new win.File(['hello'], 'a.txt', { type: 'text/plain' });
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
+  // #2918: Upload comes on when a file is chosen, so the pick fires its change event as a browser does.
+  input.dispatchEvent(new win.Event('change', { bubbles: true }));
   const press = async () => {
     (document.getElementById('uploadFileSubmit') as HTMLButtonElement).click();
     await new Promise(r => setTimeout(r, 20));
@@ -73,12 +75,15 @@ describe('Upload file dialog (#2251)', () => {
     expect(cleared).toBe(false);
   });
 
-  test('with no file chosen it says so and uploads nothing', async () => {
+  // #2918: with no file chosen Upload is off, so a press sends nothing.
+  test('with no file chosen Upload is off and uploads nothing', async () => {
     const { document, posted, press } = await openDialog('public');
-    Object.defineProperty(document.getElementById('uploadFileInput'), 'files', { value: [], configurable: true });
+    const input = document.getElementById('uploadFileInput') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [], configurable: true });
+    input.dispatchEvent(new (document.defaultView as unknown as { Event: typeof Event }).Event('change', { bubbles: true }));
+    expect((document.getElementById('uploadFileSubmit') as HTMLButtonElement).disabled).toBe(true);
     await press();
     expect(posted).toEqual([]);
-    expect((document.getElementById('uploadFileStatus') as HTMLElement).textContent).toContain('Choose a file first');
   });
 
   // #2621: a second press re-sent the same file and redrew the same banner, which read as the dialog reloading.
