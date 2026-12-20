@@ -310,3 +310,101 @@ describe('enrolling a passkey with the vault unlocked sends its PRF output for a
     expect(out.every(b => b === 0)).toBe(true);
   });
 });
+
+describe('signing in with a passkey that holds a vault copy unlocks the vault (#1700)', () => {
+  const SALT = Buffer.from(Array.from({ length: 32 }, (_, i) => 100 + i));
+  const CRED = Buffer.from('credential-id-bytes');
+  const SIGNIN = '<div id="err" class="d-none"></div><button data-passkey-signin data-error-target="err" data-redirect="/view/Home" class="d-none">Sign in</button>';
+  const VAULT = { challenge: 'BBBB', rpId: 'wiki.example.com', credentialId: CRED.toString('base64url'), prfSalt: SALT.toString('base64url'), csrfToken: 'csrf-new' };
+
+  /** The sign-in button pressed; `vault` in the verify answer, `atGet` the second get()'s extension results. */
+  async function signIn(opts: { vault?: Record<string, unknown>; atGet?: Record<string, unknown>; getFails?: boolean; prfAnswer?: { ok: boolean; status: number } }) {
+    const dom = new JSDOM(`<!doctype html><head><meta name="csrf-token" content="csrf-old"></head><body>${SIGNIN}</body>`, { url: 'https://wiki.example.com/login', runScripts: 'outside-only' });
+    const win = dom.window as unknown as Record<string, unknown>;
+    win.PublicKeyCredential = function PublicKeyCredential() {};
+    win.Headers = Headers;
+    const posted: { url: string; raw: string; csrf: string | null }[] = [];
+    win.fetch = async (url: string, init?: { method?: string; body?: string; headers?: Headers }) => {
+      if (init?.method === 'POST') {
+        posted.push({ url, raw: init.body ?? '', csrf: init.headers ? new Headers(init.headers).get('X-CSRF-Token') : null });
+        if (url === '/auth/passkey/authenticate/prf' && opts.prfAnswer) return { ok: opts.prfAnswer.ok, status: opts.prfAnswer.status, json: async () => ({ error: 'locked' }) };
+        if (url === '/auth/passkey/authenticate/prf') return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        return { ok: true, status: 200, json: async () => ({ ok: true, redirect: '/view/Home', ...(opts.vault ? { vault: opts.vault } : {}) }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ challenge: 'AAAA', rpId: 'wiki.example.com', allowCredentials: [] }) };
+    };
+    const asked: Record<string, unknown>[] = [];
+    const cred = (ext: Record<string, unknown>) => ({
+      id: CRED.toString('base64url'), rawId: new Uint8Array(CRED).buffer, type: 'public-key',
+      response: { clientDataJSON: new Uint8Array([1]).buffer, authenticatorData: new Uint8Array([3]).buffer, signature: new Uint8Array([4]).buffer },
+      getClientExtensionResults: () => ext
+    });
+    Object.defineProperty(dom.window.navigator, 'credentials', {
+      value: {
+        get: async (o: { publicKey: Record<string, unknown> }) => {
+          asked.push(o.publicKey);
+          if (asked.length === 1) return cred({});
+          if (opts.getFails) throw new dom.window.DOMException('not allowed', 'NotAllowedError');
+          return cred(opts.atGet ?? {});
+        }
+      },
+      configurable: true
+    });
+    const caught = (code: string): string => code.replace(/window\.location\.href = /g, 'window.__went = ');
+    const context = dom.getInternalVMContext();
+    vm.runInContext(CSRF_CODE, context);
+    vm.runInContext(caught(CODE), context);
+    (dom.window.document.querySelector('[data-passkey-signin]') as HTMLButtonElement).click();
+    await new Promise(r => setTimeout(r, 30));
+    return { posted, asked, went: win.__went as string | undefined, shown: dom.window.document.getElementById('err')!.textContent ?? '' };
+  }
+
+  const prfPost = (posted: { url: string; raw: string }[]) => posted.filter(p => p.url === '/auth/passkey/authenticate/prf');
+
+  it('the sign-in options ask for no PRF; with a vault copy, asks this passkey once more with its salt and posts the new assertion with the output', async () => {
+    const out = Buffer.from(Array.from({ length: 32 }, (_, i) => 250 - i));
+    const first = new Uint8Array(out).buffer;
+    const { posted, asked, went } = await signIn({ vault: VAULT, atGet: { prf: { results: { first } } } });
+    expect(asked[0].extensions).toBeUndefined();
+    expect(asked).toHaveLength(2);
+    expect(Buffer.from(asked[1].challenge as ArrayBuffer).toString('base64url')).toBe('BBBB');
+    expect(asked[1].rpId).toBe('wiki.example.com');
+    expect(asked[1].userVerification).toBe('required');
+    expect((asked[1].allowCredentials as { id: ArrayBuffer }[]).map(c => Buffer.from(c.id))).toEqual([CRED]);
+    expect(Buffer.from((asked[1].extensions as { prf: { eval: { first: ArrayBuffer } } }).prf.eval.first)).toEqual(SALT);
+    const sent = prfPost(posted);
+    expect(sent).toHaveLength(1);
+    const body = JSON.parse(sent[0].raw) as { response: { id: string; clientExtensionResults: Record<string, unknown> }; prfOutput: string };
+    expect(body.prfOutput).toBe(out.toString('base64url'));
+    expect(body.response.id).toBe(CRED.toString('base64url'));
+    expect(JSON.stringify(body.response)).not.toContain(out.toString('base64url'));
+    expect(JSON.stringify(body.response)).not.toContain(out.toString('base64'));
+    expect(sent[0].csrf).toBe('csrf-new');
+    expect(new Uint8Array(first).every(b => b === 0)).toBe(true);
+    expect(went).toBe('/view/Home');
+  });
+
+  it('no vault copy: no second tap, nothing posted, on to the page', async () => {
+    const { posted, asked, went } = await signIn({});
+    expect(asked).toHaveLength(1);
+    expect(posted.map(p => p.url)).toEqual(['/auth/passkey/authenticate/verify']);
+    expect(went).toBe('/view/Home');
+  });
+
+  it.each([
+    ['no PRF output from the second tap', { vault: VAULT, atGet: {} }],
+    ['the second tap refused', { vault: VAULT, getFails: true }]
+  ])('%s: nothing posted, still signed in and on to the page', async (_name, opts) => {
+    const { posted, went, shown } = await signIn(opts);
+    expect(prfPost(posted)).toEqual([]);
+    expect(went).toBe('/view/Home');
+    expect(shown).toBe('');
+  });
+
+  it('the server refuses the unlock: on to the page all the same, the output zeroed', async () => {
+    const out = new Uint8Array(32).fill(7);
+    const { went } = await signIn({ vault: VAULT, atGet: { prf: { results: { first: out.buffer } } }, prfAnswer: { ok: false, status: 409 } });
+    expect(went).toBe('/view/Home');
+    expect(out.every(b => b === 0)).toBe(true);
+  });
+});

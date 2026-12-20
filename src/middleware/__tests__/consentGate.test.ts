@@ -70,6 +70,11 @@ describe('consentGate (#1603)', () => {
     expect((await run(engineWith(tos), { path: p, session: signedIn({ consentPending: true }) as never })).next).toBe(true);
   });
 
+  test('a passkey sign-in\'s vault unlock (#1700) is reachable while asked, as the password\'s unlock happens before the prompt', async () => {
+    const r = await run(engineWith(tos), { path: '/auth/passkey/authenticate/prf', method: 'POST', session: signedIn({ consentPending: true }) as never }, { accept: 'application/json', 'content-type': 'application/json' });
+    expect(r.next).toBe(true);
+  });
+
   test('an agent or app token is never held', async () => {
     expect((await run(engineWith(tos), { path: '/view/Main', bearerAuth: true, session: signedIn({ consentPending: true }) as never })).next).toBe(true);
   });
