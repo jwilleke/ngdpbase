@@ -61,7 +61,8 @@
 
   // #1700: the new passkey's PRF output, for the vault copy. Some authenticators
   // give none at create time; when they say PRF is on, one get() tap asks again.
-  // Null when the authenticator has no PRF: the passkey still signs in.
+  // Safari may refuse that get() without a fresh click. Null when no output
+  // came: the passkey still signs in.
   function prfOutputOf(cred, options) {
     var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
     if (prfFirst(ext)) return Promise.resolve(prfFirst(ext));
@@ -78,15 +79,20 @@
   }
 
   // Post the output once and zero it whatever the answer; a refusal leaves the passkey enrolled.
+  // True only when the server kept the copy.
   function sendVaultCopy(cred, options) {
     return prfOutputOf(cred, options).then(function (out) {
-      if (!out) return;
+      if (!out) return false;
       var bytes = new Uint8Array(out);
       var body = { credentialId: cred.id, prfOutput: toB64url(bytes) };
       bytes.fill(0);
-      return postJSON('/auth/passkey/register/prf', body).catch(function () {});
+      return postJSON('/auth/passkey/register/prf', body).then(function () { return true; }, function () { return false; });
     });
   }
+
+  var ADDED = '/profile?success=Passkey+added';
+  // #1700: the copy was asked for and not kept; said on the page, the passkey stays added.
+  var ADDED_NO_COPY = '/profile?success=' + encodeURIComponent('Passkey added. It signs you in, but it holds no copy of your vault key, so it will not unlock your vault. Remove it and add it again to try once more.');
 
   // #1525: an action that needs a fresh sign-in answers with where to give
   // one; go there, and come back to this page after.
@@ -277,7 +283,7 @@
           return postJSON('/auth/passkey/register/verify', { response: credentialJSON(cred), label: labelEl ? labelEl.value : '' })
             .then(function () { return asked.extensions && asked.extensions.prf ? sendVaultCopy(cred, asked) : null; });
         })
-        .then(function () { window.location.href = '/profile?success=Passkey+added'; })
+        .then(function (copied) { window.location.href = copied === false ? ADDED_NO_COPY : ADDED; })
         .catch(function (err) {
           button.disabled = false;
           showError(errorEl, err && err.name === 'InvalidStateError' ? 'This device already has a passkey for this site.' : (err.message || 'Adding the passkey failed.'));
