@@ -87,8 +87,8 @@ describe('unlockPrivateStoresWithPasskey (#1700 slice 3)', () => {
 
     expect(await unlock(handle, Buffer.from(prfOutput))).toBe(true);
 
-    expect(Buffer.compare(getUnlockedKek(handle)!, kek)).toBe(0);
-    expect(Buffer.compare(getUnlockedDek(handle, 'yourphr')!, unwrapDek(kek, store))).toBe(0);
+    expect(Buffer.compare(getUnlockedKek(handle), kek)).toBe(0);
+    expect(Buffer.compare(getUnlockedDek(handle, 'yourphr'), unwrapDek(kek, store))).toBe(0);
   });
 
   test('the caller\'s PRF output and the KEK the copy gave are zeroed after use; the bag keeps its own copy', async () => {

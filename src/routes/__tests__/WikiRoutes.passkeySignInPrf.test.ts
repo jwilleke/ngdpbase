@@ -50,6 +50,11 @@ function routes(authenticate: (c: { webauthn: { response: { id?: string }; expec
   };
   const managers: Record<string, unknown> = {
     AuthManager: authManager,
+    // profile-manage: anyone signed in, as the route's own subject says.
+    PolicyDecisionPoint: {
+      permits: vi.fn(async (subject: { isAuthenticated?: boolean }) => subject.isAuthenticated === true),
+      holds: vi.fn(async (subject: { isAuthenticated?: boolean }) => subject.isAuthenticated === true)
+    },
     AuditManager: { logAuthentication: vi.fn().mockResolvedValue('a'), logAuditEvent: vi.fn().mockResolvedValue('a') },
     UserManager: { getUser: vi.fn().mockResolvedValue({ username: 'molly' }) },
     ConfigurationManager: { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: () => pagesDirectory }
@@ -63,7 +68,13 @@ const session = (extra: Record<string, unknown> = {}): Record<string, unknown> =
   save: vi.fn((cb: (e?: unknown) => void) => cb()),
   ...extra
 });
-const req = (s: Record<string, unknown>, body: unknown = {}) => ({ session: s, body, ip: '1.2.3.4', get: () => 'ua', headers: {}, query: {}, params: {}, method: 'POST' });
+/** The request, its subject read from the session as app.ts does. */
+const req = (s: Record<string, unknown>, body: unknown = {}) => ({
+  session: s, body, ip: '1.2.3.4', get: () => 'ua', headers: {}, query: {}, params: {}, method: 'POST', originalUrl: '/auth/passkey/authenticate/prf',
+  userContext: s.isAuthenticated === true
+    ? { username: s.username, roles: ['vault-owner'], isAuthenticated: true, ...(typeof s.privateStoreHandle === 'string' ? { privateStoreHandle: s.privateStoreHandle } : {}) }
+    : { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }
+});
 
 /** Molly's keys on disk; with `copy`, a passkey copy under CRED that `prfOutput` opens. */
 async function molly(copy = true) {
@@ -173,7 +184,7 @@ describe('POST /auth/passkey/authenticate/prf unlocks the vault after a passkey 
     expect(authManager.authenticate).toHaveBeenCalledWith('passkey', { webauthn: { response: { id: CRED }, expectedChallenge: 'chal-u' } }, expect.anything());
     expect(out.json).toHaveBeenCalledWith({ ok: true });
     expect(typeof s.privateStoreHandle).toBe('string');
-    expect(Buffer.compare(getUnlockedKek(s.privateStoreHandle as string)!, kek)).toBe(0);
+    expect(Buffer.compare(getUnlockedKek(s.privateStoreHandle as string), kek)).toBe(0);
     expect(s.passkeyUnlockPending).toBeUndefined();
     expect(s.isAuthenticated).toBe(true);
   });
@@ -186,7 +197,7 @@ describe('POST /auth/passkey/authenticate/prf unlocks the vault after a passkey 
     s.privateStoreHandle = handle;
     await r.passkeyAuthenticatePrf(req(s, { response: { id: CRED }, prfOutput: prfOutput.toString('base64url') }), res());
     expect(s.privateStoreHandle).toBe(handle);
-    expect(Buffer.compare(getUnlockedKek(handle)!, kek)).toBe(0);
+    expect(Buffer.compare(getUnlockedKek(handle), kek)).toBe(0);
   });
 
   test('the key is dropped by the session-end path', async () => {
@@ -280,15 +291,28 @@ describe('POST /auth/passkey/authenticate/prf unlocks the vault after a passkey 
   });
 
   test.each([
-    ['nothing pending', { passkeyUnlockPending: undefined }],
-    ['an expired pending unlock', { passkeyUnlockPending: { challenge: 'chal-u', credentialId: CRED, expires: Date.now() - 1 } }],
-    ['a session not signed in', { isAuthenticated: undefined, username: undefined }]
-  ])('%s: refused before any check', async (_name, change) => {
+    ['nothing pending', { passkeyUnlockPending: undefined }, 400],
+    ['an expired pending unlock', { passkeyUnlockPending: { challenge: 'chal-u', credentialId: CRED, expires: Date.now() - 1 } }, 400],
+    ['a session not signed in', { isAuthenticated: undefined, username: undefined }, 401]
+  ])('%s: refused before any check', async (_name, change, status) => {
     const { prfOutput } = await molly();
     const { r, authManager } = routes();
     const s = { ...signedIn(), ...change };
     const out = res();
     await r.passkeyAuthenticatePrf(req(s, { response: { id: CRED }, prfOutput: prfOutput.toString('base64url') }), out);
+    expect(out.status).toHaveBeenCalledWith(status);
+    expect(authManager.authenticate).not.toHaveBeenCalled();
+    expect(s.privateStoreHandle).toBeUndefined();
+    expect(s.passkeyUnlockPending).toBeUndefined();
+  });
+
+  test('a subject that is not the session\'s person (a token riding on it) is refused before any check', async () => {
+    const { prfOutput } = await molly();
+    const { r, authManager } = routes();
+    const s = signedIn();
+    const q = { ...req(s, { response: { id: CRED }, prfOutput: prfOutput.toString('base64url') }), userContext: { username: 'jim', roles: ['vault-owner'], isAuthenticated: true } };
+    const out = res();
+    await r.passkeyAuthenticatePrf(q, out);
     expect(out.status).toHaveBeenCalledWith(400);
     expect(authManager.authenticate).not.toHaveBeenCalled();
     expect(s.privateStoreHandle).toBeUndefined();
@@ -316,7 +340,7 @@ describe('POST /auth/passkey/authenticate/prf unlocks the vault after a passkey 
     await r.passkeyAuthenticatePrf(req(s, { response: { id: CRED }, prfOutput: prfOutput.toString('base64url') }), out);
     expect(out.json).toHaveBeenCalledWith({ ok: true });
     expect(unwraps).toEqual([]);
-    expect(Buffer.compare(getUnlockedKek(handle)!, kek)).toBe(0);
+    expect(Buffer.compare(getUnlockedKek(handle), kek)).toBe(0);
   });
 
   test('no output and no key is logged or answered, right or wrong', async () => {

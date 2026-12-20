@@ -90,6 +90,33 @@
     });
   }
 
+  // #1700: after a sign-in with a passkey that holds a vault copy, ask that
+  // passkey once more, with its salt, and post the new assertion with the PRF
+  // output. The sign-in options name no passkey, so they cannot ask for it.
+  // The session is new, so the server sends its CSRF token. Whatever happens,
+  // the person is signed in; a refusal leaves the vault locked.
+  function unlockVault(vault) {
+    return navigator.credentials.get({ publicKey: {
+      challenge: toBuffer(vault.challenge),
+      rpId: vault.rpId,
+      allowCredentials: [{ type: 'public-key', id: toBuffer(vault.credentialId) }],
+      userVerification: 'required',
+      extensions: { prf: { eval: { first: toBuffer(vault.prfSalt) } } }
+    } }).then(function (cred) {
+      var out = prfFirst(cred && cred.getClientExtensionResults ? cred.getClientExtensionResults() : null);
+      if (!out) return null;
+      var bytes = new Uint8Array(out);
+      var body = { response: credentialJSON(cred), prfOutput: toB64url(bytes) };
+      bytes.fill(0);
+      return window.csrfFetch('/auth/passkey/authenticate/prf', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': vault.csrfToken || '' },
+        body: JSON.stringify(body)
+      });
+    }).catch(function () { return null; });
+  }
+
   var ADDED = '/profile?success=Passkey+added';
   // #1700: the copy was asked for and not kept; said on the page, the passkey stays added.
   var ADDED_NO_COPY = '/profile?success=' + encodeURIComponent('Passkey added. It signs you in, but it holds no copy of your vault key, so it will not unlock your vault. Remove it and add it again to try once more.');
@@ -181,6 +208,7 @@
         .then(function (cred) {
           return postJSON('/auth/passkey/authenticate/verify', { response: credentialJSON(cred), redirect: button.dataset.redirect || '/' });
         })
+        .then(function (out) { return out.vault ? unlockVault(out.vault).then(function () { return out; }) : out; })
         .then(function (out) { window.location.href = out.redirect || '/'; })
         .catch(function (err) {
           button.disabled = false;

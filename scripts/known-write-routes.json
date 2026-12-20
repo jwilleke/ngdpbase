@@ -124,6 +124,7 @@
   "POST /auth/magic-link/verify",
   "POST /auth/oauth/:name",
   "POST /auth/oauth/:name/connect",
+  "POST /auth/passkey/authenticate/prf",
   "POST /auth/passkey/authenticate/verify",
   "POST /auth/passkey/client-error",
   "POST /auth/passkey/reauth/verify",

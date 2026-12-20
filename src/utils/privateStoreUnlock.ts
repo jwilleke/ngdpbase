@@ -20,6 +20,7 @@ import {
   assertEncryptedStoreWritable,
   newPersonKey,
   openKekCopy,
+  passkeyPrfSaltFor,
   personPublicKey,
   recoveryWordsId,
   rewrapPassword,
@@ -27,6 +28,7 @@ import {
   rewrapPasswordWithKek,
   unwrapDek,
   unwrapKekWithMnemonic,
+  unwrapKekWithPasskey,
   unwrapKekWithPassword,
   wrapKekForPasskey,
   type UserKeyEnvelope
@@ -209,6 +211,45 @@ export async function unlockPrivateStoresWithMnemonic(args: {
   }
   await unlockWithKek(args, envelope, kek);
   return true;
+}
+
+/**
+ * Unlock with a passkey's PRF output at sign-in (#1700 slice 3), into the
+ * session's handle. The output opens that passkey's copy of the KEK; from
+ * there it is the password path's, shared. Call it only after the passkey's
+ * assertion has verified. A wrong or short output, a passkey with no copy or
+ * a person with no keys returns `false`, unlocking and writing nothing. The
+ * caller's `prfOutput` and the KEK the copy gives are zeroed whatever
+ * happens; neither is logged, stored or returned.
+ */
+export async function unlockPrivateStoresWithPasskey(args: {
+  handle: string;
+  username: string;
+  credentialId: string;
+  prfOutput: Buffer;
+  pagesDirectory: string;
+}): Promise<boolean> {
+  let kek: Buffer | undefined;
+  try {
+    const envelope = await readUserKeyEnvelope(args.pagesDirectory, args.username);
+    if (!envelope) return false;
+    try {
+      kek = unwrapKekWithPasskey(envelope, args.credentialId, args.prfOutput);
+    } catch {
+      return false;
+    }
+    await unlockWithKek(args, envelope, kek);
+    return true;
+  } finally {
+    kek?.fill(0);
+    args.prfOutput.fill(0);
+  }
+}
+
+/** The public PRF salt of `username`'s passkey `credentialId`, or null when it holds no vault copy or they have no keys (#1700). */
+export async function passkeyPrfSaltOf(pagesDirectory: string, username: string, credentialId: string): Promise<string | null> {
+  const envelope = await readUserKeyEnvelope(pagesDirectory, username);
+  return envelope ? passkeyPrfSaltFor(envelope, credentialId) : null;
 }
 
 /** The user's key envelope, or null when they have none (or it is not one). */

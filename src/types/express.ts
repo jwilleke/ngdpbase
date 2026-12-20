@@ -44,6 +44,12 @@ declare module 'express-session' {
      */
     passkeyPrfPending?: { credentialId: string; prfSalt: string; expires: number };
     /**
+     * #1700 slice 3: after a passkey sign-in, the passkey that signed in (it holds a
+     * vault copy) and a fresh challenge for the tap that brings its PRF output (five
+     * minutes, once). Never the PRF output or a key.
+     */
+    passkeyUnlockPending?: { challenge: string; credentialId: string; expires: number };
+    /**
      * #421: an authenticator-app seed offered on /profile/totp, until a code confirms it (10 minutes).
      * Sealed for the account by `totpEnrolmentStart`; the plain seed never enters the session.
      */

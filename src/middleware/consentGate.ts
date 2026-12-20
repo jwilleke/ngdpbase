@@ -32,8 +32,12 @@ import type { ActorContext } from '../context/ActorContext.js';
 import { ApiError, sendApiError } from '../context/ApiContext.js';
 import { reauthReturnTo } from '../managers/AuthManager.js';
 
-/** Reachable while a prompt is pending: the prompt, signing in and out, a fresh sign-in, and the health checks. */
-const OPEN_PREFIXES = [CONSENT_PATH, '/logout', '/login', '/auth/reauth', '/health'];
+/**
+ * Reachable while a prompt is pending: the prompt, signing in and out, a fresh
+ * sign-in, the vault unlock that ends a passkey sign-in (#1700; the password
+ * unlocks before the prompt), and the health checks.
+ */
+const OPEN_PREFIXES = [CONSENT_PATH, '/logout', '/login', '/auth/reauth', '/auth/passkey/authenticate/prf', '/health'];
 
 interface ConsentGateManager {
   addonForPath(path: string): string | null;

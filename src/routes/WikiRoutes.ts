@@ -145,11 +145,13 @@ import {
   kekFor,
   endSessionKeys,
   holdsOwnUnlockedKey,
+  passkeyPrfSaltOf,
   storePasskeyKekCopy,
   newPrivateStoreHandle,
   setUnlockedDek,
   unlockPrivateStores,
   unlockPrivateStoresWithMnemonic,
+  unlockPrivateStoresWithPasskey,
   unlockPrivateStoresWithPassword
 } from '../utils/privateStoreUnlock.js';
 import { endSession } from '../utils/sessionEnd.js';
@@ -7601,13 +7603,108 @@ ${panes}
     }
     const done = await authManager.completeSignIn(req, result, { method: 'passkey', returnTo: safeRedirect(body.redirect) }); // #1758: the one completion step
     logger.info(`👤 User logged in with a passkey: ${result.username}`);
+    const vault = await this.offerPasskeyUnlock(req, (body.response as { id?: unknown } | undefined)?.id);
     req.session.save((err) => {
       if (err) {
         res.status(500).json({ error: 'Session save failed' });
         return;
       }
-      res.json({ ok: true, redirect: done.next ?? safeRedirect(body.redirect) }); // #1041; #1743: a pending connection is confirmed first
+      res.json({ ok: true, redirect: done.next ?? safeRedirect(body.redirect), ...(vault ? { vault } : {}) }); // #1041; #1743: a pending connection is confirmed first
     });
+  }
+
+  /**
+   * After a passkey sign-in has completed (#1700 slice 3): when the passkey
+   * that signed in holds a vault copy, what the browser needs to ask it for
+   * its PRF output: a fresh challenge, the passkey's credential id and its
+   * public PRF salt (base64url, as every binary field the browser is sent),
+   * and the new session's CSRF token. The sign-in options cannot carry the
+   * salt: they name no account and no passkey, and listing every passkey
+   * with a copy would tell anyone who has one. Null, keeping nothing, when it
+   * has no copy or the person has no keys.
+   */
+  private async offerPasskeyUnlock(req: Request, credentialId: unknown): Promise<Record<string, string> | null> {
+    const username = req.session.username;
+    // The response's id is the one the stored passkey was found by and verified against.
+    if (typeof username !== 'string' || typeof credentialId !== 'string' || !credentialId) return null;
+    try {
+      const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+      const prfSalt = pagesDirectory ? await passkeyPrfSaltOf(pagesDirectory, username, credentialId) : null;
+      if (!prfSalt) return null;
+      const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string; rpId?: string };
+      req.session.passkeyUnlockPending = { challenge: options.challenge, credentialId, expires: Date.now() + 5 * 60_000 };
+      return {
+        challenge: options.challenge,
+        ...(options.rpId ? { rpId: options.rpId } : {}),
+        credentialId,
+        prfSalt: Buffer.from(prfSalt, 'base64').toString('base64url'),
+        csrfToken: String(req.session.csrfToken ?? '')
+      };
+    } catch {
+      logger.warn('[passkey] could not offer a vault unlock after a passkey sign-in; the vault stays locked (#1700)');
+      return null;
+    }
+  }
+
+  /**
+   * POST /auth/passkey/authenticate/prf — unlock the vault after a passkey
+   * sign-in (#1700 slice 3). The browser sends a second assertion from the
+   * passkey that signed in, against the challenge {@link offerPasskeyUnlock}
+   * kept, with that passkey's PRF output. The output's shape is checked
+   * first, then the assertion is verified, and only then is the copy opened,
+   * into the session's private-store handle as the password unlock does, so
+   * sign-out drops it. Any refusal leaves the vault locked and the person
+   * signed in. The output is zeroed after use and never logged or answered.
+   */
+  async passkeyAuthenticatePrf(req: Request, res: Response): Promise<void> {
+    const pending = req.session?.passkeyUnlockPending;
+    if (req.session) delete req.session.passkeyUnlockPending;
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'json'))) return;
+    const user = wikiContext.userContext;
+    const username = user.username;
+    // The session's own person: never a token, a share or a proxy riding on it.
+    if (typeof username !== 'string' || username !== req.session.username || !pending || Date.now() > pending.expires) {
+      res.status(400).json({ error: 'No passkey sign-in is waiting to unlock your vault. Unlock it with your password or recovery words.' });
+      return;
+    }
+    const body = req.body as { response?: unknown; prfOutput?: unknown };
+    // 43 base64url characters are exactly 32 bytes.
+    const prfOutput = typeof body.prfOutput === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.prfOutput) ? Buffer.from(body.prfOutput, 'base64url') : null;
+    if (!prfOutput) {
+      res.status(400).json({ error: 'The passkey did not give a usable answer, so your vault stays locked. You are signed in; unlock it with your password or recovery words.' });
+      return;
+    }
+    try {
+      const authManager = this.engine.getManager<AuthManager>('AuthManager');
+      const result = authManager
+        ? await authManager.authenticate('passkey', { webauthn: { response: body.response, expectedChallenge: pending.challenge } }, this.attemptFrom(req, 'sign-in'))
+        : { success: false, username: undefined };
+      const answeredBy = (body.response as { id?: unknown } | undefined)?.id;
+      if (!result.success || result.username !== username || answeredBy !== pending.credentialId) {
+        res.status(401).json({ error: 'That passkey did not confirm this sign-in, so your vault stays locked. You are signed in; unlock it with your password or recovery words.' });
+        return;
+      }
+      const held = typeof req.session.privateStoreHandle === 'string' ? req.session.privateStoreHandle : undefined;
+      // Already unlocked in this session (the words, say): left as it is.
+      if (held && holdsOwnUnlockedKey(user)) {
+        res.json({ ok: true });
+        return;
+      }
+      const handle = held ?? newPrivateStoreHandle();
+      if (!(await this.unlockStoresWithPasskey(username, handle, pending.credentialId, prfOutput))) {
+        res.status(409).json({ error: 'This passkey did not unlock your vault. You are signed in; unlock it with your password or recovery words, then remove the passkey and add it again.' });
+        return;
+      }
+      req.session.privateStoreHandle = handle;
+      logger.info(`[passkey] ${username} unlocked their vault with a passkey (#1700)`);
+      req.session.save((err) => {
+        if (err) { res.status(500).json({ error: 'Your vault was unlocked but the session could not be saved. Reload the page.' }); return; }
+        res.json({ ok: true });
+      });
+    } finally {
+      prfOutput.fill(0);
+    }
   }
 
   /**
@@ -7722,6 +7819,24 @@ ${panes}
     // #1764: the same door as the person's own Revoke; it asks user-edit for someone else's.
     const revoked = await this.engine.getManager('AuthManager').revokeDelegation(wikiContext.userContext, username, 'app', req.params.grantId).catch(() => false);
     res.redirect(`/admin/users/${encodeURIComponent(username)}/edit?${revoked ? 'success=Access+revoked' : 'error=Not+found'}`);
+  }
+
+  /**
+   * {@link unlockStoresWithPassword} with a passkey's PRF output (#1700 slice
+   * 3), into the session's `handle`. True when the vault unlocked; the
+   * output is zeroed either way. A failure after the unlock (adopting sealed
+   * pages) is logged and leaves it unlocked, as with the password.
+   */
+  private async unlockStoresWithPasskey(username: string, handle: string, credentialId: string, prfOutput: Buffer): Promise<boolean> {
+    const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+    if (!pagesDirectory) { prfOutput.fill(0); return false; }
+    if (!(await unlockPrivateStoresWithPasskey({ handle, username, credentialId, prfOutput, pagesDirectory }))) return false;
+    try {
+      await this.adoptSealedPages(username, handle);
+    } catch {
+      logger.warn('[private-store] sealed pages were not adopted after a passkey unlock');
+    }
+    return true;
   }
 
   /**
@@ -19659,6 +19774,7 @@ ${panes}
     app.post('/auth/passkey/reauth/verify', (req: Request, res: Response) => { void this.passkeyReauthVerify(req, res); });
     app.get('/auth/passkey/authenticate/options', (req: Request, res: Response) => { void this.passkeyAuthenticateOptions(req, res); });
     app.post('/auth/passkey/authenticate/verify', (req: Request, res: Response) => { void this.passkeyAuthenticateVerify(req, res); });
+    app.post('/auth/passkey/authenticate/prf', (req: Request, res: Response) => { void this.passkeyAuthenticatePrf(req, res); }); // #1700
     app.post('/auth/passkey/client-error', (req: Request, res: Response) => { void this.passkeyClientError(req, res); }); // #2779
     app.get('/profile/totp', (req: Request, res: Response) => { void this.totpEnrolPage(req, res); }); // #421
     app.post('/profile/totp', (req: Request, res: Response) => { void this.totpEnrolConfirm(req, res); });
