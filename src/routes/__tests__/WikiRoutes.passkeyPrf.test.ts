@@ -93,6 +93,16 @@ describe('passkey enrolment options ask for PRF only with the vault unlocked (#1
     expect(authManager.passkeyRegistrationOptions.mock.calls[0][4]).toBeUndefined();
     expect((q.session as { passkeyChallenge?: { prfSalt?: string } }).passkeyChallenge?.prfSalt).toBeUndefined();
   });
+
+  test('another person\'s unlocked bag: no salt, no PRF asked, as the vault copy would refuse it', async () => {
+    const handle = newPrivateStoreHandle();
+    unlockPrivateStores(handle, 'molly', randomBytes(32));
+    const { r, authManager } = routes();
+    const q = req(handle);
+    await r.passkeyRegisterOptions(q, res());
+    expect(authManager.passkeyRegistrationOptions.mock.calls[0][4]).toBeUndefined();
+    expect((q.session as { passkeyChallenge?: { prfSalt?: string } }).passkeyChallenge?.prfSalt).toBeUndefined();
+  });
 });
 
 describe('passkey enrolment verify remembers the new passkey for its vault copy (#1700)', () => {
