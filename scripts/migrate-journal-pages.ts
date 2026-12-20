@@ -2,7 +2,7 @@
 /**
  * Make the imported journal pages journal pages (#2911, part of #2908 and
  * #1463): `system-category: journal`, `journal-date` from the title, and the
- * audience set to any signed-in user (`Authenticated`). `user-keywords`, the
+ * audience set to the value of the required `--audience <name>`. `user-keywords`, the
  * body and every other key stay as they are.
  *
  * Which pages: public pages whose title contains `journal` (any case) or that
@@ -33,9 +33,9 @@
  * Directory Scan and a Search Index Rebuild afterwards.
  *
  * Usage, from the repo root:
- *   npx tsx scripts/migrate-journal-pages.ts --data <pages dir>
- *   npx tsx scripts/migrate-journal-pages.ts --data <pages dir> --apply --backup <new dir outside the page store>
- *   npx tsx scripts/migrate-journal-pages.ts --data <pages dir> --recheck
+ *   npx tsx scripts/migrate-journal-pages.ts --data <pages dir> --audience <name>
+ *   npx tsx scripts/migrate-journal-pages.ts --data <pages dir> --audience <name> --apply --backup <new dir outside the page store>
+ *   npx tsx scripts/migrate-journal-pages.ts --data <pages dir> --audience <name> --recheck
  *
  * Current pages only: `versions/` and `deleted/` are skipped.
  */
@@ -46,7 +46,6 @@ import matter from 'gray-matter';
 import { journalDateOf } from '../addons/journal/managers/JournalDataManager.js';
 import { pageFiles, serverRunning, startedAs } from './lib/pageMigration.js';
 
-const AUDIENCE = 'Authenticated';
 const DATE_SHAPE = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/;
 
 export interface FieldChange {
@@ -81,11 +80,17 @@ export interface Recheck {
 const isJournal = (v: unknown): boolean => String(v ?? '').toLowerCase() === 'journal';
 const hasValue = (v: unknown): boolean => v !== undefined && v !== null && v !== '';
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : hasValue(v) ? [String(v)] : []);
-const audienceIsSet = (v: unknown): boolean => list(v).length === 1 && list(v)[0] === AUDIENCE;
+const audienceIsSet = (v: unknown, audience: string): boolean => list(v).length === 1 && list(v)[0] === audience;
 
 function isPrivateFile(dataDir: string, file: string, data: Record<string, unknown>): boolean {
   const parts = path.relative(dataDir, file).split(path.sep);
   return data['private'] === true || parts.includes('private') || parts.includes('vaults');
+}
+
+/** Page files are UUID-named, so an unparsable page is judged by its text: a `title:` with journal in it, or `system-category: journal`. */
+function rawLooksJournal(raw: string): boolean {
+  const head = /^---[ \t]*\r?\n([\s\S]*?)(?:\r?\n---[ \t]*(?:\r?\n|$)|$)/.exec(raw)?.[1] ?? '';
+  return /^title:.*journal/im.test(head) || /^system-category:\s*['"]?journal['"]?\s*$/im.test(head);
 }
 
 type Page = { title: string; file: string; data: Record<string, unknown> };
@@ -102,7 +107,7 @@ async function readPages(dataDir: string): Promise<{ pages: Page[]; skippedPriva
     try {
       data = { ...(matter(raw).data as Record<string, unknown>) };
     } catch {
-      if (/journal/i.test(path.basename(file))) unreadable.push(path.relative(dataDir, file));
+      if (rawLooksJournal(raw)) unreadable.push(path.relative(dataDir, file));
       continue;
     }
     const title = hasValue(data['title']) ? String(data['title']) : path.basename(file, '.md');
@@ -118,20 +123,20 @@ async function readPages(dataDir: string): Promise<{ pages: Page[]; skippedPriva
 
 const looksJournal = (p: Page): boolean => /journal/i.test(p.title) || isJournal(p.data['system-category']);
 
-function fieldChanges(data: Record<string, unknown>, date: string): FieldChange[] {
+function fieldChanges(data: Record<string, unknown>, date: string, audience: string): FieldChange[] {
   const out: FieldChange[] = [];
   if (!isJournal(data['system-category'])) {
     out.push({ field: 'system-category', before: String(data['system-category'] ?? '(none)'), after: 'journal' });
   }
   out.push({ field: 'journal-date', before: '(none)', after: date });
-  if (!audienceIsSet(data['audience'])) {
-    out.push({ field: 'audience', before: list(data['audience']).join(', ') || '(none)', after: AUDIENCE });
+  if (!audienceIsSet(data['audience'], audience)) {
+    out.push({ field: 'audience', before: list(data['audience']).join(', ') || '(none)', after: audience });
   }
   return out;
 }
 
 /** The dry run: reads the store, writes nothing. */
-export async function planJournalMigration(dataDir: string): Promise<Plan> {
+export async function planJournalMigration(dataDir: string, audience: string): Promise<Plan> {
   const { pages, skippedPrivate, unreadable, scanned } = await readPages(dataDir);
   const plan: Plan = {
     changes: [],
@@ -157,16 +162,16 @@ export async function planJournalMigration(dataDir: string): Promise<Plan> {
       });
       continue;
     }
-    const fields = fieldChanges(page.data, date);
+    const fields = fieldChanges(page.data, date, audience);
     plan.changes.push({ title: page.title, file: rel, date, fields });
   }
   return plan;
 }
 
 /** Reads the pages again: how many are journal pages with a `journal-date`, and which still differ. */
-export async function recheckJournalPages(dataDir: string): Promise<Recheck> {
+export async function recheckJournalPages(dataDir: string, audience: string): Promise<Recheck> {
   const { pages } = await readPages(dataDir);
-  const plan = await planJournalMigration(dataDir);
+  const plan = await planJournalMigration(dataDir, audience);
   const result: Recheck = { differences: plan.changes, datable: 0, journalWithDate: 0, leftAlone: [] };
   for (const page of pages.filter(looksJournal)) {
     const own = hasValue(page.data['journal-date']);
@@ -183,7 +188,7 @@ export async function recheckJournalPages(dataDir: string): Promise<Recheck> {
  * page has is replaced where it stands; a missing one is added after the last
  * key. The text after the closing fence is never read, so it cannot change.
  */
-export function editFrontmatter(raw: string, date: string): string {
+export function editFrontmatter(raw: string, date: string, audience: string): string {
   const m = /^(---[ \t]*\r?\n)([\s\S]*?)(\r?\n---[ \t]*(?:\r?\n|$))/.exec(raw);
   if (!m) throw new Error('no frontmatter block');
   const eol = m[1].endsWith('\r\n') ? '\r\n' : '\n';
@@ -210,7 +215,7 @@ export function editFrontmatter(raw: string, date: string): string {
 
   if (!isJournal(data['system-category'])) set('system-category', ['system-category: journal']);
   set('journal-date', [`journal-date: '${date}'`]);
-  if (!audienceIsSet(data['audience'])) set('audience', ['audience:', `  - ${AUDIENCE}`]);
+  if (!audienceIsSet(data['audience'], audience)) set('audience', ['audience:', `  - ${audience}`]);
 
   return m[1] + blocks.flat().join(eol) + m[3] + raw.slice(m[0].length);
 }
@@ -269,11 +274,16 @@ export async function run(argv: string[], out: (line: string) => void = console.
     out('✗ --data <page store directory> is required and must exist');
     return 1;
   }
+  const audience = get('--audience');
+  if (!audience || audience.startsWith('--')) {
+    out('✗ --audience <name> is required: the audience written to each page. There is no default.');
+    return 1;
+  }
   const apply = argv.includes('--apply');
   const backupDir = get('--backup');
 
   if (argv.includes('--recheck')) {
-    const result = await recheckJournalPages(dataDir);
+    const result = await recheckJournalPages(dataDir, audience);
     printRecheck(result, out);
     return result.differences.length ? 1 : 0;
   }
@@ -297,8 +307,9 @@ export async function run(argv: string[], out: (line: string) => void = console.
     out(`Backup written to ${backupDir}. Remove it 7 days after the re-check passes.`);
   }
 
-  const plan = await planJournalMigration(dataDir);
+  const plan = await planJournalMigration(dataDir, audience);
   out(`# Journal pages: ${apply ? 'apply' : 'dry run, nothing is written'}`);
+  out(`Audience it ${apply ? 'writes' : 'would write'}: ${audience}`);
   out('');
   const failed: Array<{ title: string; error: string }> = [];
   let written = 0;
@@ -307,7 +318,7 @@ export async function run(argv: string[], out: (line: string) => void = console.
     if (!apply) continue;
     try {
       const file = path.join(dataDir, c.file);
-      await writeAtomically(file, editFrontmatter(await fs.readFile(file, 'utf8'), c.date));
+      await writeAtomically(file, editFrontmatter(await fs.readFile(file, 'utf8'), c.date, audience));
       written++;
     } catch (err) {
       failed.push({ title: c.title, error: err instanceof Error ? err.message : String(err) });
@@ -328,10 +339,10 @@ export async function run(argv: string[], out: (line: string) => void = console.
   );
 
   if (!apply) {
-    out('Nothing was written. Apply with --apply --backup <new dir outside the page store>.');
+    out('Nothing was written. Apply with --audience <name> --apply --backup <new dir outside the page store>.');
     return 0;
   }
-  const after = await recheckJournalPages(dataDir);
+  const after = await recheckJournalPages(dataDir, audience);
   printRecheck(after, out);
   out('Next: start the server, run a Directory Scan and a Search Index Rebuild so the page index and search find the new values.');
   out(`The backup at ${backupDir} is removed 7 days after the re-check passes.`);
