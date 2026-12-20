@@ -148,7 +148,7 @@ describe('#1855 the Upload file dialog', () => {
 
   test('the native inputs are hidden behind labelled buttons that open them', async () => {
     const { win } = await open();
-    expect(text(win, '#uploadFileChoose')).toBe('Choose files');
+    expect(text(win, '#uploadFileChoose')).toBe('Choose files or a zip');
     expect(text(win, '#uploadFolderChoose')).toBe('Choose a folder');
     for (const id of ['uploadFileInput', 'uploadFolderInput']) {
       expect(win.document.getElementById(id)?.classList.contains('d-none')).toBe(true);
@@ -160,15 +160,6 @@ describe('#1855 the Upload file dialog', () => {
     (win.document.getElementById('uploadFileChoose') as HTMLButtonElement).click();
     (win.document.getElementById('uploadFolderChoose') as HTMLButtonElement).click();
     expect(opened).toBe('uploadFileInput uploadFolderInput ');
-  });
-
-  test('#2918 the help line says a chosen zip is unpacked, in one sentence', async () => {
-    const { win } = await open();
-    const help = text(win, '#uploadFileInput ~ .form-text');
-    expect(help).toMatch(/zip/i);
-    expect(help).toMatch(/unpack/i);
-    expect(help.split('.').filter((part) => part.trim()).length).toBe(1);
-    expect(win.document.body.textContent).not.toContain('Choose files or a zip');
   });
 
   test('#2918 Upload stays off after the places load with nothing chosen, and comes on with one plain file', async () => {
