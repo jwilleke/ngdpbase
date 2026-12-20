@@ -144,7 +144,7 @@ import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCo
 import {
   kekFor,
   endSessionKeys,
-  hasUnlockedKey,
+  holdsOwnUnlockedKey,
   storePasskeyKekCopy,
   newPrivateStoreHandle,
   setUnlockedDek,
@@ -7231,7 +7231,7 @@ ${panes}
     try {
       const user = wikiContext.userContext;
       // #1700: only a session whose vault is unlocked can give the new passkey a copy of its key, so only it asks for PRF.
-      const prfSalt = hasUnlockedKey(user) ? newPasskeyPrfSalt() : undefined;
+      const prfSalt = holdsOwnUnlockedKey(user) ? newPasskeyPrfSalt() : undefined;
       const options = await this.engine.getManager('AuthManager').passkeyRegistrationOptions(
         user, user.username, String((user as { displayName?: string }).displayName ?? user.username), gate.via, prfSalt
       ) as { challenge: string };

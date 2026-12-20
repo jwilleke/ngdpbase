@@ -316,7 +316,7 @@ export async function storePasskeyKekCopy(ctx: ActorContext, args: {
   prfOutput: Buffer;
 }): Promise<boolean> {
   const handle = handleOf(ctx);
-  const kek = handle && bags.get(handle)?.username === ctx.username ? getUnlockedKek(handle) : undefined;
+  const kek = handle && holdsOwnUnlockedKey(ctx) ? getUnlockedKek(handle) : undefined;
   try {
     if (!kek) return false;
     const envelope = await readUserKeyEnvelope(args.pagesDirectory, ctx.username);
@@ -566,6 +566,17 @@ export async function assertContextCanWriteStore(ctx: ActorContext, args: {
 export function hasUnlockedKey(ctx: ActorContext | undefined): boolean {
   const handle = handleOf(ctx);
   return !!handle && bags.get(handle)?.kek !== undefined;
+}
+
+/**
+ * Whether this context's session holds its own person's unlocked key: the bag
+ * is unlocked and belongs to `ctx.username` (#1700). What a passkey's vault
+ * copy needs, so enrolment asks for PRF only when the copy can be stored.
+ */
+export function holdsOwnUnlockedKey(ctx: ActorContext | undefined): boolean {
+  const handle = handleOf(ctx);
+  const bag = handle ? bags.get(handle) : undefined;
+  return !!bag && bag.username === ctx?.username;
 }
 
 /** The user KEK this context's session holds, if any. */
