@@ -507,3 +507,59 @@ describe('JournalDataManager — authors stored as identity @ids (#2097)', () =>
     expect((await m.listAll(alice)).map((e) => e.author).sort()).toEqual(['', 'alice', 'alice']);
   });
 });
+
+// #2908: a journal page with no journal-date takes its date from the leading
+// YYYY-MM-DD of its own title.
+describe('JournalDataManager — date from the title (#2908)', () => {
+  function undated(title: string, slug: string): MockPage {
+    const page = makeMockPage({ slug, title });
+    delete page.metadata['journal-date'];
+    return page;
+  }
+
+  it('lists a page with no journal-date under the leading date of its title', async () => {
+    const { engine } = makeMockEngine([undated('2018-03-09-1-journal-jim', 'j1')]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2018-03-09']);
+  });
+
+  it('lets an explicit journal-date win over the title', async () => {
+    const page = makeMockPage({ slug: 'j1', title: '2018-03-09-1-journal-jim', journalDate: '2020-05-06' });
+    const { engine } = makeMockEngine([page]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2020-05-06']);
+  });
+
+  it('leaves out a page with no journal-date and no date in its title', async () => {
+    const { engine } = makeMockEngine([undated('Some notes', 'j1')]);
+    expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
+  });
+
+  it('leaves out a title that does not lead with the date', async () => {
+    const { engine } = makeMockEngine([undated('Journal — 2026-05-24', 'j1')]);
+    expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
+  });
+
+  it('leaves out a leading date that is not on the calendar', async () => {
+    const { engine } = makeMockEngine([
+      undated('2018-13-45-1-journal-jim', 'j1'),
+      undated('2019-02-29-1-journal-jim', 'j2')
+    ]);
+    expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
+  });
+
+  it('dates a private vault entry from its title, not its path', async () => {
+    const page = undated('2012-07-15-2-journal-alice', 'unused');
+    const { engine } = makeMockEngine([], [{ owner: 'alice', name: 'vaults/alice/default/2012-07-15-2-journal-alice', page }]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2012-07-15']);
+  });
+
+  it('feeds getBySlug, countByAuthor and listByAuthor the same date', async () => {
+    const { engine } = makeMockEngine([undated('2018-03-09-1-journal-jim', 'j1')]);
+    const m = new JournalDataManager(engine);
+    expect((await m.getBySlug('2018-03-09-1-journal-jim', alice))?.journalDate).toBe('2018-03-09');
+    expect(await m.countByAuthor('alice', alice)).toBe(1);
+    expect((await m.listByAuthor('alice', alice)).map(e => e.journalDate)).toEqual(['2018-03-09']);
+  });
+});
