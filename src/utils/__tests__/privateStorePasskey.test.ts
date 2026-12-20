@@ -6,6 +6,7 @@
 
 import { randomBytes } from 'crypto';
 import {
+  PASSKEY_CREDENTIAL_ID_MAX_LENGTH,
   TEST_PRIVATE_STORE_KDF,
   createUserKeys,
   newPasskeyPrfSalt,
@@ -154,6 +155,27 @@ describe('passkey PRF wrap (#1700)', () => {
     expect(JSON.stringify(rewrapped.passkeyWraps)).toBe(JSON.stringify(envelope.passkeyWraps));
     expect(Buffer.compare(unwrapKekWithPasskey(rewrapped, credA, prfOutput), kek)).toBe(0);
     expect(Buffer.compare(unwrapKekWithMnemonic(rewrapped, mnemonic), kek)).toBe(0);
+  });
+
+  test('a PRF salt that is not exactly 32 bytes of base64 is refused before it reaches the envelope (slice 2)', async () => {
+    const { envelope, kek } = await enrolled();
+    const good = newPasskeyPrfSalt();
+
+    for (const prfSalt of ['', 'not base64!', randomBytes(31).toString('base64'), randomBytes(33).toString('base64'), good.replace(/=$/, ''), `${good} `, Buffer.from(good, 'base64').toString('base64url')]) {
+      expect(() => wrapKekForPasskey(envelope, kek, { credentialId: credB, prfSalt, prfOutput: randomBytes(32) })).toThrow(/salt/i);
+    }
+    expect(() => wrapKekForPasskey(envelope, kek, { credentialId: credB, prfSalt: good, prfOutput: randomBytes(32) })).not.toThrow();
+  });
+
+  test('a credential id longer than WebAuthn allows, or not base64url, is refused (slice 2)', async () => {
+    const { envelope, kek } = await enrolled();
+    const longest = 'A'.repeat(PASSKEY_CREDENTIAL_ID_MAX_LENGTH);
+
+    expect(() => wrapKekForPasskey(envelope, kek, { credentialId: `${longest}A`, prfSalt: newPasskeyPrfSalt(), prfOutput: randomBytes(32) })).toThrow(/credential id/i);
+    for (const credentialId of ['has space', 'slash/plus+', 'pad=', 'line\nbreak']) {
+      expect(() => wrapKekForPasskey(envelope, kek, { credentialId, prfSalt: newPasskeyPrfSalt(), prfOutput: randomBytes(32) })).toThrow(/credential id/i);
+    }
+    expect(passkeyCanUnlock(wrapKekForPasskey(envelope, kek, { credentialId: longest, prfSalt: newPasskeyPrfSalt(), prfOutput: randomBytes(32) }), longest)).toBe(true);
   });
 
   test('the PRF salt is 32 random bytes in base64 and differs each time', () => {

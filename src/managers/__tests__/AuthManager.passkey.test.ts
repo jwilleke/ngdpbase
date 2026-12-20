@@ -85,8 +85,8 @@ describe('passkeys end to end (#448)', () => {
 
   const enrol = async (am: AuthManager, device = softwareAuthenticator()) => {
     const options = await am.passkeyRegistrationOptions(molly, 'molly', 'Molly') as { challenge: string };
-    const id = await am.passkeyRegister(molly, 'molly', device.create(options.challenge), options.challenge, 'Test phone');
-    return { id, device };
+    const stored = await am.passkeyRegister(molly, 'molly', device.create(options.challenge), options.challenge, 'Test phone');
+    return { id: stored?.id, device };
   };
 
   const signIn = async (am: AuthManager, device: ReturnType<typeof softwareAuthenticator>, replay?: number) => {
@@ -127,6 +127,22 @@ describe('passkeys end to end (#448)', () => {
     const phished = softwareAuthenticator('evil.example', 'https://evil.example');
     // Planted directly would fail the store signature; here it was simply never enrolled for this host.
     expect((await signIn(am, phished)).success).toBe(false);
+  });
+
+  test('#1700: a PRF salt from the route reaches the enrolment options as the PRF eval input', async () => {
+    const am = await started();
+    const salt = crypto.randomBytes(32);
+    const asked = await am.passkeyRegistrationOptions(molly, 'molly', 'Molly', undefined, salt.toString('base64')) as { extensions?: { prf?: unknown } };
+    expect(asked.extensions?.prf).toEqual({ eval: { first: salt.toString('base64url') } });
+    const plain = await am.passkeyRegistrationOptions(molly, 'molly', 'Molly') as { extensions?: { prf?: unknown } };
+    expect(plain.extensions?.prf).toBeUndefined();
+  });
+
+  test('#1700: enrolment returns the stored passkey\'s credential id with its row id', async () => {
+    const am = await started();
+    const options = await am.passkeyRegistrationOptions(molly, 'molly', 'Molly') as { challenge: string };
+    const response = softwareAuthenticator().create(options.challenge);
+    expect(await am.passkeyRegister(molly, 'molly', response, options.challenge, 'Test phone')).toEqual({ id: expect.any(String), credentialId: response.id });
   });
 
   test('an enrolment answered for another host is not stored', async () => {

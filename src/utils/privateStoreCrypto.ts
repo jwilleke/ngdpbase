@@ -298,6 +298,19 @@ export async function rewrapPasswordWithKek(
 
 const PASSKEY_WRAP_INFO = 'ngdpbase private-store passkey wrap v1';
 
+/** WebAuthn caps a credential id at 1023 bytes; this is its base64url length. */
+export const PASSKEY_CREDENTIAL_ID_MAX_LENGTH = 1364;
+
+/** A base64url credential id no longer than WebAuthn allows (#1700 slice 2): the envelope's key, so never arbitrary text. */
+function isPasskeyCredentialId(credentialId: string): boolean {
+  return credentialId.length <= PASSKEY_CREDENTIAL_ID_MAX_LENGTH && /^[A-Za-z0-9_-]+$/.test(credentialId);
+}
+
+/** Exactly 32 bytes in canonical base64, as {@link newPasskeyPrfSalt} makes it (#1700 slice 2). */
+function isPasskeyPrfSalt(prfSalt: string): boolean {
+  return Buffer.from(prfSalt, 'base64').length === KEYLEN && Buffer.from(prfSalt, 'base64').toString('base64') === prfSalt;
+}
+
 function ownPasskeyWrap(envelope: Pick<UserKeyEnvelope, 'passkeyWraps'>, credentialId: string): PasskeyWrap | null {
   const wraps = envelope.passkeyWraps;
   if (!wraps || !Object.hasOwn(wraps, credentialId)) return null;
@@ -327,6 +340,8 @@ export function wrapKekForPasskey(
   args: { credentialId: string; prfSalt: string; prfOutput: Buffer }
 ): UserKeyEnvelope {
   if (!args.credentialId) throw new Error('a passkey copy needs the credential id. None was given, so nothing was stored.');
+  if (!isPasskeyCredentialId(args.credentialId)) throw new Error('the passkey credential id is not a WebAuthn credential id, so nothing was stored. Add the passkey again.');
+  if (!isPasskeyPrfSalt(args.prfSalt)) throw new Error('the passkey PRF salt is not 32 bytes of base64, so nothing was stored. Add the passkey again.');
   if (kek.length !== KEYLEN) throw new Error('the KEK is not 32 bytes. The vault is probably locked, so unlock it and enrol the passkey again.');
   const key = passkeyWrapKey(args.prfOutput, args.credentialId);
   try {

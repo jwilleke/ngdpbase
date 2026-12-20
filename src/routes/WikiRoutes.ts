@@ -144,6 +144,8 @@ import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCo
 import {
   kekFor,
   endSessionKeys,
+  holdsOwnUnlockedKey,
+  storePasskeyKekCopy,
   newPrivateStoreHandle,
   setUnlockedDek,
   unlockPrivateStores,
@@ -183,7 +185,7 @@ import {
 } from '../utils/privateStorePath.js';
 import { pageUrl, type PageAction } from '../utils/pageUrl.js';
 import { FORBIDDEN_TITLE_CHARS, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
-import { createUserKeys, mnemonicWordCount, recoveryWordsId } from '../utils/privateStoreCrypto.js';
+import { createUserKeys, mnemonicWordCount, newPasskeyPrfSalt, recoveryWordsId } from '../utils/privateStoreCrypto.js';
 import type { Article } from '../types/Schema.js';
 import { buildConceptSchemeJsonLd } from '../utils/buildConceptSchemeJsonLd.js';
 import { renderFootnoteListHtml } from '../plugins/FootnotesPlugin.js';
@@ -7179,16 +7181,21 @@ ${panes}
   }
 
   /** Keep a WebAuthn challenge for one later verify, five minutes at most (#448). */
-  private keepPasskeyChallenge(req: Request, value: string, purpose: 'register' | 'authenticate' | 'reauth'): void {
-    req.session.passkeyChallenge = { value, purpose, expires: Date.now() + 5 * 60_000 };
+  private keepPasskeyChallenge(req: Request, value: string, purpose: 'register' | 'authenticate' | 'reauth', prfSalt?: string): void {
+    req.session.passkeyChallenge = { value, purpose, expires: Date.now() + 5 * 60_000, ...(prfSalt ? { prfSalt } : {}) };
   }
 
   /** Take the pending challenge for `purpose`, once; null when absent, expired or for the other purpose. */
   private takePasskeyChallenge(req: Request, purpose: 'register' | 'authenticate' | 'reauth'): string | null {
+    return this.takePasskeyChallengeWithSalt(req, purpose)?.value ?? null;
+  }
+
+  /** {@link takePasskeyChallenge}, with the PRF salt an enrolment's options asked with (#1700). */
+  private takePasskeyChallengeWithSalt(req: Request, purpose: 'register' | 'authenticate' | 'reauth'): { value: string; prfSalt?: string } | null {
     const pending = req.session?.passkeyChallenge;
     if (req.session) delete req.session.passkeyChallenge;
     if (!pending || pending.purpose !== purpose || Date.now() > pending.expires) return null;
-    return pending.value;
+    return { value: pending.value, prfSalt: pending.prfSalt };
   }
 
   /**
@@ -7202,7 +7209,7 @@ ${panes}
     wikiContext: WikiContext,
     req: Request,
     res: Response,
-    step: 'options' | 'verify'
+    step: 'options' | 'verify' | 'vault copy'
   ): Promise<{ ok: boolean; via?: TrustedNetworkEnrolment }> {
     if (await wikiContext.hasPermission('account-security')) return { ok: true };
     if (await wikiContext.holdsPermission('account-security')) {
@@ -7223,10 +7230,12 @@ ${panes}
     if (!gate.ok) return;
     try {
       const user = wikiContext.userContext;
+      // #1700: only a session whose vault is unlocked can give the new passkey a copy of its key, so only it asks for PRF.
+      const prfSalt = holdsOwnUnlockedKey(user) ? newPasskeyPrfSalt() : undefined;
       const options = await this.engine.getManager('AuthManager').passkeyRegistrationOptions(
-        user, user.username, String((user as { displayName?: string }).displayName ?? user.username), gate.via
+        user, user.username, String((user as { displayName?: string }).displayName ?? user.username), gate.via, prfSalt
       ) as { challenge: string };
-      this.keepPasskeyChallenge(req, options.challenge, 'register');
+      this.keepPasskeyChallenge(req, options.challenge, 'register', prfSalt);
       res.json(options);
     } catch (err) {
       // #2494: why a passkey can not be added here is written for the person; trying again would not change it.
@@ -7244,7 +7253,7 @@ ${panes}
     const wikiContext = this.createWikiContext(req);
     const gate = await this.permittedToAddPasskey(wikiContext, req, res, 'verify');
     if (!gate.ok) return;
-    const challenge = this.takePasskeyChallenge(req, 'register');
+    const challenge = this.takePasskeyChallengeWithSalt(req, 'register');
     if (!challenge) {
       res.status(400).json({ error: 'The enrolment request expired; try again' });
       return;
@@ -7252,16 +7261,59 @@ ${panes}
     try {
       const body = req.body as { response?: unknown; label?: unknown };
       const user = wikiContext.userContext;
-      const id = await this.engine.getManager('AuthManager').passkeyRegister(
-        user, user.username, body.response, challenge, typeof body.label === 'string' ? body.label : '', gate.via
+      const stored = await this.engine.getManager('AuthManager').passkeyRegister(
+        user, user.username, body.response, challenge.value, typeof body.label === 'string' ? body.label : '', gate.via
       );
-      if (!id) {
+      if (!stored) {
         res.status(400).json({ error: 'The passkey could not be verified' });
         return;
       }
-      res.json({ ok: true, id });
+      // #1700: the vault copy is filed under the id that was stored, never the id the request claims.
+      if (challenge.prfSalt) {
+        req.session.passkeyPrfPending = { credentialId: stored.credentialId, prfSalt: challenge.prfSalt, expires: Date.now() + 5 * 60_000 };
+      }
+      res.json({ ok: true, id: stored.id });
     } catch (err) {
       res.status(400).json({ error: plainRouteError(req, err, 'The passkey could not be saved. Try adding it again.') });
+    }
+  }
+
+  /**
+   * POST /auth/passkey/register/prf — the vault copy for the passkey just
+   * enrolled (#1700 slice 2). The browser sends the passkey's PRF output; the
+   * credential id must be the one the verify step kept, and the salt is the
+   * one the server made for its options, so only the output comes from the
+   * request. Needs the vault unlocked in this session. The output is zeroed
+   * after use and never logged.
+   */
+  async passkeyRegisterPrf(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    const gate = await this.permittedToAddPasskey(wikiContext, req, res, 'vault copy');
+    if (!gate.ok) return;
+    const pending = req.session.passkeyPrfPending;
+    delete req.session.passkeyPrfPending;
+    const body = req.body as { credentialId?: unknown; prfOutput?: unknown };
+    const credentialId = typeof body.credentialId === 'string' ? body.credentialId : '';
+    if (!pending || Date.now() > pending.expires || !credentialId || credentialId !== pending.credentialId) {
+      res.status(400).json({ error: 'No passkey is waiting for a vault copy. Remove the passkey and add it again.' });
+      return;
+    }
+    // 43 base64url characters are exactly 32 bytes.
+    const prfOutput = typeof body.prfOutput === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.prfOutput) ? Buffer.from(body.prfOutput, 'base64url') : null;
+    if (!prfOutput) {
+      res.status(400).json({ error: 'The passkey did not give a usable answer, so it cannot unlock your vault. It still signs you in.' });
+      return;
+    }
+    const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+    try {
+      if (!(await storePasskeyKekCopy(wikiContext.userContext, { pagesDirectory, credentialId, prfSalt: pending.prfSalt, prfOutput }))) {
+        res.status(409).json({ error: 'Your vault is locked in this session, so this passkey cannot unlock it. It still signs you in.' });
+        return;
+      }
+      logger.info(`[passkey] ${wikiContext.userContext.username} gave a passkey a copy of their vault key (#1700)`);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(400).json({ error: plainRouteError(req, err, 'The vault copy for this passkey could not be saved. The passkey still signs you in.') });
     }
   }
 
@@ -19574,6 +19626,7 @@ ${panes}
     // #448: passkeys. Enrolling needs a signed-in person; signing in does not.
     app.get('/auth/passkey/register/options', (req: Request, res: Response) => { void this.passkeyRegisterOptions(req, res); });
     app.post('/auth/passkey/register/verify', (req: Request, res: Response) => { void this.passkeyRegisterVerify(req, res); });
+    app.post('/auth/passkey/register/prf', (req: Request, res: Response) => { void this.passkeyRegisterPrf(req, res); }); // #1700
     // #1525: step-up's prompt and its two ways to answer.
     // #1523: two-step sign-in.
     app.get('/login/second-factor', (req: Request, res: Response) => { void this.secondFactorPage(req, res); });

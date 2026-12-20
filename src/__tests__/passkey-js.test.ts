@@ -204,3 +204,109 @@ describe('a passkey prompt the browser refused says why, and tells the server (#
     expect(urls).toEqual(['/auth/passkey/authenticate/options']);
   });
 });
+
+describe('enrolling a passkey with the vault unlocked sends its PRF output for a vault copy (#1700)', () => {
+  const SALT = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1));
+  const CRED = Buffer.from('credential-id-bytes');
+  const ENROL = '<div id="err" class="d-none"></div><input id="label" value="Phone"><button data-passkey-enrol data-label-input="label" data-error-target="err" class="d-none">Add</button>';
+
+  /** The enrol button pressed with `atCreate` as the create() extension results; what was posted, asked and where the page went. */
+  async function enrol(opts: { atCreate: Record<string, unknown>; atGet?: Record<string, unknown>; askPrf?: boolean; prfAnswer?: { ok: boolean; status: number } }) {
+    const dom = new JSDOM(`<!doctype html><head><meta name="csrf-token" content="t"></head><body>${ENROL}</body>`, { url: 'https://wiki.example.com/profile', runScripts: 'outside-only' });
+    const win = dom.window as unknown as Record<string, unknown>;
+    win.PublicKeyCredential = function PublicKeyCredential() {};
+    win.Headers = Headers;
+    const posted: { url: string; raw: string }[] = [];
+    win.fetch = async (url: string, init?: { method?: string; body?: string }) => {
+      if (init?.method === 'POST') {
+        posted.push({ url, raw: init.body ?? '' });
+        if (url === '/auth/passkey/register/prf' && opts.prfAnswer) return { ok: opts.prfAnswer.ok, status: opts.prfAnswer.status, json: async () => ({ error: 'locked' }) };
+        return { ok: true, status: 200, json: async () => ({ ok: true, id: 'row-1' }) };
+      }
+      const options: Record<string, unknown> = { challenge: 'AAAA', user: { id: 'AAAA', name: 'jim' }, rp: { id: 'wiki.example.com', name: 'Wiki' }, excludeCredentials: [] };
+      if (opts.askPrf !== false) options.extensions = { prf: { eval: { first: SALT.toString('base64url') } } };
+      return { ok: true, status: 200, json: async () => options };
+    };
+    const created: unknown[] = [];
+    const asked: Record<string, unknown>[] = [];
+    const cred = (ext: Record<string, unknown>) => ({
+      id: CRED.toString('base64url'), rawId: new Uint8Array(CRED).buffer, type: 'public-key',
+      response: { clientDataJSON: new Uint8Array([1]).buffer, attestationObject: new Uint8Array([2]).buffer, authenticatorData: new Uint8Array([3]).buffer, signature: new Uint8Array([4]).buffer, getTransports: () => ['internal'] },
+      getClientExtensionResults: () => ext
+    });
+    Object.defineProperty(dom.window.navigator, 'credentials', {
+      value: {
+        create: async (o: unknown) => { created.push(o); return cred(opts.atCreate); },
+        get: async (o: { publicKey: Record<string, unknown> }) => { asked.push(o.publicKey); return cred(opts.atGet ?? {}); }
+      },
+      configurable: true
+    });
+    const caught = (code: string): string => code.replace(/window\.location\.href = /g, 'window.__went = ');
+    const context = dom.getInternalVMContext();
+    vm.runInContext(CSRF_CODE, context);
+    vm.runInContext(caught(CODE), context);
+    (dom.window.document.querySelector('[data-passkey-enrol]') as HTMLButtonElement).click();
+    await new Promise(r => setTimeout(r, 30));
+    return { posted, created, asked, went: win.__went as string | undefined, shown: dom.window.document.getElementById('err')!.textContent ?? '' };
+  }
+
+  const NO_COPY = /^Passkey added\. It signs you in, but it holds no copy of your vault key/;
+  const said = (went: string | undefined) => new URLSearchParams((went ?? '').split('?')[1] ?? '').get('success') ?? '';
+
+  const prfPost = (posted: { url: string; raw: string }[]) => posted.filter(p => p.url === '/auth/passkey/register/prf').map(p => JSON.parse(p.raw) as Record<string, unknown>);
+
+  it('PRF at create: posts the output with the credential id, keeps it off the verify post, zeroes it, and goes on', async () => {
+    const out = Buffer.from(Array.from({ length: 32 }, (_, i) => 200 - i));
+    const first = new Uint8Array(out).buffer;
+    const { posted, created, asked, went } = await enrol({ atCreate: { prf: { enabled: true, results: { first } } } });
+    const ext = (created[0] as { publicKey: { extensions: { prf: { eval: { first: ArrayBuffer } } } } }).publicKey.extensions;
+    expect(Buffer.from(ext.prf.eval.first)).toEqual(SALT);
+    expect(prfPost(posted)).toEqual([{ credentialId: CRED.toString('base64url'), prfOutput: out.toString('base64url') }]);
+    const verify = posted.find(p => p.url === '/auth/passkey/register/verify').raw;
+    for (const enc of ['base64', 'base64url', 'hex'] as const) expect(verify).not.toContain(out.toString(enc));
+    expect(JSON.parse(verify).response.clientExtensionResults.prf).toEqual({ enabled: true });
+    expect(new Uint8Array(first).every(b => b === 0)).toBe(true);
+    expect(asked).toHaveLength(0);
+    expect(went).toBe('/profile?success=Passkey+added');
+  });
+
+  it('PRF enabled but no output at create: asks once more with get(), this passkey and the salt, and posts that output', async () => {
+    const out = Buffer.from(Array.from({ length: 32 }, (_, i) => i * 3));
+    const { posted, asked, went } = await enrol({ atCreate: { prf: { enabled: true } }, atGet: { prf: { results: { first: new Uint8Array(out).buffer } } } });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].rpId).toBe('wiki.example.com');
+    expect(asked[0].userVerification).toBe('required');
+    expect((asked[0].allowCredentials as { id: ArrayBuffer }[]).map(c => Buffer.from(c.id))).toEqual([CRED]);
+    expect(Buffer.from((asked[0].extensions as { prf: { eval: { first: ArrayBuffer } } }).prf.eval.first)).toEqual(SALT);
+    expect(prfPost(posted)).toEqual([{ credentialId: CRED.toString('base64url'), prfOutput: out.toString('base64url') }]);
+    expect(went).toBe('/profile?success=Passkey+added');
+  });
+
+  it.each([[{}], [{ prf: { enabled: false } }]])('no PRF from the authenticator (%j): stores nothing, asks nothing more, enrols, and says it holds no vault copy', async (atCreate) => {
+    const { posted, asked, went } = await enrol({ atCreate });
+    expect(posted.map(p => p.url)).toEqual(['/auth/passkey/register/verify']);
+    expect(asked).toHaveLength(0);
+    expect(said(went)).toMatch(NO_COPY);
+  });
+
+  it('no output from the second tap either (Safari without a fresh gesture): stores nothing, enrols, and says it holds no vault copy', async () => {
+    const { posted, asked, went } = await enrol({ atCreate: { prf: { enabled: true } }, atGet: {} });
+    expect(asked).toHaveLength(1);
+    expect(prfPost(posted)).toEqual([]);
+    expect(said(went)).toMatch(NO_COPY);
+  });
+
+  it('a locked vault (no PRF asked): no get(), no vault copy posted', async () => {
+    const { posted, asked, went } = await enrol({ askPrf: false, atCreate: {} });
+    expect(posted.map(p => p.url)).toEqual(['/auth/passkey/register/verify']);
+    expect(asked).toHaveLength(0);
+    expect(went).toBe('/profile?success=Passkey+added');
+  });
+
+  it('the server refuses the vault copy: the passkey is still added, the page says it holds no vault copy, and the output is still zeroed', async () => {
+    const out = new Uint8Array(32).fill(7);
+    const { went } = await enrol({ atCreate: { prf: { enabled: true, results: { first: out.buffer } } }, prfAnswer: { ok: false, status: 409 } });
+    expect(said(went)).toMatch(NO_COPY);
+    expect(out.every(b => b === 0)).toBe(true);
+  });
+});

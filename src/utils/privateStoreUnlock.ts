@@ -28,6 +28,7 @@ import {
   unwrapDek,
   unwrapKekWithMnemonic,
   unwrapKekWithPassword,
+  wrapKekForPasskey,
   type UserKeyEnvelope
 } from './privateStoreCrypto.js';
 import { readStoreMeta, readVaultSealState, refuseUnsealedVault } from './privateStoreMeta.js';
@@ -101,6 +102,24 @@ export function getSessionUserIndex(sessionId: string): UserCatalog | undefined 
  */
 async function writeUserKeyEnvelope(file: string, envelope: unknown): Promise<void> {
   await writeFileAtomic(file, JSON.stringify(envelope), 'utf8', { mode: secretFileMode(), fsync: true });
+}
+
+/**
+ * Each read, change and write of one user-keys.json runs alone (#1700): a
+ * password change and a passkey's vault copy landing together would each
+ * write back the file as it read it, and lose the other's wrap. One process;
+ * the queue for a file is dropped once it is empty.
+ */
+const envelopeQueues = new Map<string, Promise<unknown>>();
+async function underEnvelopeLock<T>(file: string, work: () => Promise<T>): Promise<T> {
+  const run = (envelopeQueues.get(file) ?? Promise.resolve()).then(work, work);
+  const tail = run.catch(() => undefined);
+  envelopeQueues.set(file, tail);
+  try {
+    return await run;
+  } finally {
+    if (envelopeQueues.get(file) === tail) envelopeQueues.delete(file);
+  }
 }
 
 function wipeCopy(bag: UnlockedBag): void {
@@ -262,7 +281,12 @@ async function storeDeks(pagesDirectory: string, username: string, kek: Buffer):
  */
 async function ensurePersonKey(pagesDirectory: string, username: string, envelope: UserKeyEnvelope, kek: Buffer): Promise<void> {
   if (envelope.personKey) return;
-  await writeUserKeyEnvelope(privateUserKeysPath(pagesDirectory, username), { ...envelope, personKey: await newPersonKey(kek) });
+  const file = privateUserKeysPath(pagesDirectory, username);
+  await underEnvelopeLock(file, async () => {
+    const current = await readUserKeyEnvelope(pagesDirectory, username);
+    if (!current || current.personKey) return;
+    await writeUserKeyEnvelope(file, { ...current, personKey: await newPersonKey(kek) });
+  });
 }
 
 /** Whether `username` has keys at all, i.e. a store that can be encrypted. */
@@ -298,6 +322,36 @@ export async function sealKekCopyFor(ctx: ActorContext, recipient: LinkPublicKey
     return await sealKekCopy(recipient, kek);
   } finally {
     kek.fill(0);
+  }
+}
+
+/**
+ * Store a passkey's copy of this context's OWN unlocked KEK in its envelope
+ * (#1700 slice 2), wrapped under the passkey's PRF output. False, writing
+ * nothing, when the context holds no key of its own (a locked vault, a token,
+ * a proxy) or has no envelope. The PRF output and the KEK copy taken here are
+ * zeroed whatever happens; neither is logged or kept.
+ */
+export async function storePasskeyKekCopy(ctx: ActorContext, args: {
+  pagesDirectory: string;
+  credentialId: string;
+  prfSalt: string;
+  prfOutput: Buffer;
+}): Promise<boolean> {
+  const handle = handleOf(ctx);
+  const kek = handle && holdsOwnUnlockedKey(ctx) ? getUnlockedKek(handle) : undefined;
+  try {
+    if (!kek) return false;
+    const file = privateUserKeysPath(args.pagesDirectory, ctx.username);
+    return await underEnvelopeLock(file, async () => {
+      const envelope = await readUserKeyEnvelope(args.pagesDirectory, ctx.username);
+      if (!envelope) return false;
+      await writeUserKeyEnvelope(file, wrapKekForPasskey(envelope, kek, args));
+      return true;
+    });
+  } finally {
+    kek?.fill(0);
+    args.prfOutput.fill(0);
   }
 }
 
@@ -381,12 +435,14 @@ export async function rewrapUserKeysOnPasswordChange(args: {
   newPassword: string;
 }): Promise<void> {
   const keysPath = privateUserKeysPath(args.pagesDirectory, args.username);
-  if (!await fs.pathExists(keysPath)) return;
-  const raw = await fs.readJson(keysPath) as unknown;
-  if (!isUserKeyEnvelope(raw)) return;
-  const next = await rewrapPassword(raw, args.oldPassword, args.newPassword);
-  await fs.ensureDir(privateUserDir(args.pagesDirectory, args.username));
-  await writeUserKeyEnvelope(keysPath, next);
+  await underEnvelopeLock(keysPath, async () => {
+    if (!await fs.pathExists(keysPath)) return;
+    const raw = await fs.readJson(keysPath) as unknown;
+    if (!isUserKeyEnvelope(raw)) return;
+    const next = await rewrapPassword(raw, args.oldPassword, args.newPassword);
+    await fs.ensureDir(privateUserDir(args.pagesDirectory, args.username));
+    await writeUserKeyEnvelope(keysPath, next);
+  });
 }
 
 /**
@@ -403,20 +459,23 @@ export async function resetPasswordWrapWithMnemonic(args: {
   words: string;
   newPassword: string;
 }): Promise<boolean> {
-  const envelope = await readUserKeyEnvelope(args.pagesDirectory, args.username);
-  if (!envelope) return false;
-  let kek: Buffer;
-  try {
-    kek = unwrapKekWithMnemonic(envelope, args.words);
-  } catch {
-    return false;
-  }
-  try {
-    await writeUserKeyEnvelope(privateUserKeysPath(args.pagesDirectory, args.username), await rewrapPasswordWithKek(envelope, kek, args.newPassword));
-  } finally {
-    kek.fill(0);
-  }
-  return true;
+  const file = privateUserKeysPath(args.pagesDirectory, args.username);
+  return underEnvelopeLock(file, async () => {
+    const envelope = await readUserKeyEnvelope(args.pagesDirectory, args.username);
+    if (!envelope) return false;
+    let kek: Buffer;
+    try {
+      kek = unwrapKekWithMnemonic(envelope, args.words);
+    } catch {
+      return false;
+    }
+    try {
+      await writeUserKeyEnvelope(file, await rewrapPasswordWithKek(envelope, kek, args.newPassword));
+    } finally {
+      kek.fill(0);
+    }
+    return true;
+  });
 }
 
 /** A fresh handle for a session's key bag: random, never the session id. */
@@ -537,6 +596,17 @@ export async function assertContextCanWriteStore(ctx: ActorContext, args: {
 export function hasUnlockedKey(ctx: ActorContext | undefined): boolean {
   const handle = handleOf(ctx);
   return !!handle && bags.get(handle)?.kek !== undefined;
+}
+
+/**
+ * Whether this context's session holds its own person's unlocked key: the bag
+ * is unlocked and belongs to `ctx.username` (#1700). What a passkey's vault
+ * copy needs, so enrolment asks for PRF only when the copy can be stored.
+ */
+export function holdsOwnUnlockedKey(ctx: ActorContext | undefined): boolean {
+  const handle = handleOf(ctx);
+  const bag = handle ? bags.get(handle) : undefined;
+  return !!bag && bag.username === ctx?.username;
 }
 
 /** The user KEK this context's session holds, if any. */

@@ -40,6 +40,17 @@ describe('PasskeyAuthProvider (#448)', () => {
     expect(typeof options.challenge).toBe('string');
   });
 
+  test('#1700: enrolment options with a PRF salt ask for the PRF extension, its eval input the salt in base64url', async () => {
+    const salt = Buffer.from(Array.from({ length: 32 }, (_, i) => 250 - i));
+    const options = await new PasskeyAuthProvider(RP, store()).registrationOptions('molly', 'Molly', [], salt.toString('base64'));
+    expect(options.extensions).toEqual(expect.objectContaining({ prf: { eval: { first: salt.toString('base64url') } } }));
+  });
+
+  test('#1700: enrolment options without a PRF salt ask for no PRF', async () => {
+    const options = await new PasskeyAuthProvider(RP, store()).registrationOptions('molly', 'Molly', []);
+    expect(options.extensions?.prf).toBeUndefined();
+  });
+
   test('sign-in options ask for user verification and name no one', async () => {
     const options = await new PasskeyAuthProvider(RP, store()).authenticationOptions();
     expect(options.rpId).toBe('wiki.example.com');

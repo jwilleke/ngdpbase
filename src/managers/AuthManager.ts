@@ -2097,20 +2097,23 @@ class AuthManager extends BaseManager {
     return allowsProvider(user?.allowedAuthMethods, providerId);
   }
 
-  async passkeyRegistrationOptions(ctx: PermissionSubject, username: string, displayName: string, via?: TrustedNetworkEnrolment): Promise<unknown> {
+  /** `prfSalt` (#1700): the route's fresh salt when the vault is unlocked, so the options ask for the passkey's PRF output. */
+  async passkeyRegistrationOptions(ctx: PermissionSubject, username: string, displayName: string, via?: TrustedNetworkEnrolment, prfSalt?: string): Promise<unknown> {
     if (!(await this.mayEnrolPasskey(ctx, username, via))) throw new Error('Permission denied');
     if (!(await this.userMayUseProvider(username, 'passkey'))) throw new PasskeyRefused('This account cannot sign in with a passkey');
     const provider = this.passkeyProvider();
     if (!provider) throw new PasskeyRefused('Passkeys are not available on this site');
     const existing = this.requireCredentialsStore().list(username).filter(c => c.kind === 'passkey');
-    return provider.registrationOptions(username, displayName, existing);
+    return provider.registrationOptions(username, displayName, existing, prfSalt);
   }
 
   /**
    * Verify an enrolment against the challenge the caller kept, and store the
-   * passkey (#448). Returns the credential id, or null when it does not verify.
+   * passkey (#448). Returns the stored row's id and the passkey's own
+   * credential id, read from the verified authenticator data rather than the
+   * response's claimed `id` (#1700), or null when it does not verify.
    */
-  async passkeyRegister(ctx: PermissionSubject, username: string, response: unknown, expectedChallenge: string, label: string, via?: TrustedNetworkEnrolment): Promise<string | null> {
+  async passkeyRegister(ctx: PermissionSubject, username: string, response: unknown, expectedChallenge: string, label: string, via?: TrustedNetworkEnrolment): Promise<{ id: string; credentialId: string } | null> {
     if (!(await this.mayEnrolPasskey(ctx, username, via))) throw new Error('Permission denied');
     if (!(await this.userMayUseProvider(username, 'passkey'))) throw new Error('This account cannot sign in with a passkey');
     credentialLabel(label); // refuse before the challenge is spent on a verification
@@ -2120,7 +2123,8 @@ class AuthManager extends BaseManager {
     if (!verified) return null;
     const input: CredentialInput = { kind: 'passkey', subject: verified.subject, secret: verified.secret, label: credentialLabel(label) };
     // #2780: the leave covers this one passkey; storing it asks the same question, so it is answered the same way.
-    return via ? this.storeCredential(ctx, username, input, `from trusted network ${via.network} (#2780)`) : this.addCredential(ctx, username, input);
+    const id = via ? await this.storeCredential(ctx, username, input, `from trusted network ${via.network} (#2780)`) : await this.addCredential(ctx, username, input);
+    return { id, credentialId: verified.subject };
   }
 
   /** Options for signing in with a passkey (#448); anyone may ask. */
@@ -2201,8 +2205,8 @@ class AuthManager extends BaseManager {
     return { network: answer.network, address: answer.address };
   }
 
-  /** Record that the leave was used, for the options request or the passkey that followed (#2780). */
-  async recordTrustedNetworkEnrolment(req: Request, via: TrustedNetworkEnrolment, step: 'options' | 'verify'): Promise<void> {
+  /** Record that the leave was used, for the options request, the passkey that followed, or its vault copy (#2780, #1700). */
+  async recordTrustedNetworkEnrolment(req: Request, via: TrustedNetworkEnrolment, step: 'options' | 'verify' | 'vault copy'): Promise<void> {
     const who = typeof req.session?.username === 'string' ? req.session.username : 'anonymous';
     logger.warn(`[step-up] ${who} adding a passkey (${step}) without a fresh passkey: ${via.address} is in trusted network ${via.network} (#2780)`);
     await this.recordReauth(req, AUDIT_EVENT.REAUTH_NETWORK, 'success', 'account-security',

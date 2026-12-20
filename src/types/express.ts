@@ -36,7 +36,13 @@ declare module 'express-session' {
     /** How this session signed in: provider, factors with their times, amr / aal / acr (#1523). */
     signIn?: SignInRecord;
     /** A pending WebAuthn challenge (#448): single-use, tied to its purpose, short-lived. */
-    passkeyChallenge?: { value: string; purpose: 'register' | 'authenticate' | 'reauth'; expires: number };
+    passkeyChallenge?: { value: string; purpose: 'register' | 'authenticate' | 'reauth'; expires: number; prfSalt?: string };
+    /**
+     * #1700: the passkey just enrolled with the vault unlocked, and the public PRF salt
+     * its options asked with, until the browser sends its PRF output (five minutes).
+     * Never the PRF output or a key.
+     */
+    passkeyPrfPending?: { credentialId: string; prfSalt: string; expires: number };
     /**
      * #421: an authenticator-app seed offered on /profile/totp, until a code confirms it (10 minutes).
      * Sealed for the account by `totpEnrolmentStart`; the plain seed never enters the session.
