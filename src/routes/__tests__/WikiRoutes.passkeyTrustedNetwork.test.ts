@@ -12,7 +12,7 @@ function routes(grant: unknown) {
   const authManager = {
     stepUpNeeded: vi.fn(() => true),
     passkeyRegistrationOptions: vi.fn().mockResolvedValue({ challenge: 'r1' }),
-    passkeyRegister: vi.fn().mockResolvedValue('cred-1'),
+    passkeyRegister: vi.fn().mockResolvedValue({ id: 'cred-1', credentialId: 'x' }),
     trustedNetworkEnrolment: vi.fn(() => grant),
     recordTrustedNetworkEnrolment: vi.fn().mockResolvedValue(undefined),
     askForFreshSignIn: vi.fn().mockResolvedValue({ reauth: '/auth/reauth?next=%2Fprofile' }),

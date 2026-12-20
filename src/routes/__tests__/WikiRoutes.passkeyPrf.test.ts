@@ -23,7 +23,7 @@ function routes(permits = true) {
   const authManager = {
     stepUpNeeded: vi.fn(() => false),
     passkeyRegistrationOptions: vi.fn().mockResolvedValue({ challenge: 'r1' }),
-    passkeyRegister: vi.fn().mockResolvedValue('row-1'),
+    passkeyRegister: vi.fn().mockResolvedValue({ id: 'row-1', credentialId: CRED }),
     trustedNetworkEnrolment: vi.fn(() => null),
     recordTrustedNetworkEnrolment: vi.fn().mockResolvedValue(undefined),
     askForFreshSignIn: vi.fn().mockResolvedValue({ reauth: '/auth/reauth?next=%2Fprofile' }),
@@ -104,6 +104,15 @@ describe('passkey enrolment verify remembers the new passkey for its vault copy 
     const kept = (q.session as { passkeyPrfPending?: { credentialId: string; prfSalt: string; expires: number } }).passkeyPrfPending;
     expect(kept).toEqual({ credentialId: CRED, prfSalt, expires: expect.any(Number) });
     expect(kept.expires).toBeLessThanOrEqual(Date.now() + 5 * 60_000);
+  });
+
+  test('the pending id is the stored passkey\'s, never the id the request claims', async () => {
+    const { r } = routes();
+    const q = req('h', { passkeyChallenge: { value: 'r1', purpose: 'register', expires: Date.now() + 60_000, prfSalt: salt() } }, { response: { id: 'someOtherCredential' }, label: 'Phone' });
+    const out = res();
+    await r.passkeyRegisterVerify(q, out);
+    expect((q.session as { passkeyPrfPending?: { credentialId: string } }).passkeyPrfPending?.credentialId).toBe(CRED);
+    expect(out.json).toHaveBeenCalledWith({ ok: true, id: 'row-1' });
   });
 
   test('without a salt, or when the passkey did not verify, nothing is pending', async () => {
