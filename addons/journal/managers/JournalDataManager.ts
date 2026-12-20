@@ -33,6 +33,24 @@ export interface JournalQueryOptions {
   mood?: string;
 }
 
+/**
+ * The date a journal page is listed under (#2908): its `journal-date`, else
+ * the first valid `YYYY-MM-DD` anywhere in its own title (JSPWiki imports are
+ * named `2018-03-09-1-journal-jim`; others read `Journal — 2026-05-24`). An
+ * impossible date such as `2018-13-45` is skipped and the next candidate is
+ * tried, so the first VALID one wins. '' when the title has none.
+ */
+export function journalDateOf(metadata: Record<string, unknown>, title: string | undefined): string {
+  const explicit = metadata['journal-date'];
+  if (typeof explicit === 'string' && explicit) return explicit;
+  for (const m of (title ?? '').matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)) {
+    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const real = new Date(Date.UTC(y, mo - 1, d));
+    if (real.getUTCFullYear() === y && real.getUTCMonth() === mo - 1 && real.getUTCDate() === d) return m[0];
+  }
+  return '';
+}
+
 // ── Manager ───────────────────────────────────────────────────────────────────
 
 /**
@@ -105,8 +123,8 @@ class JournalDataManager implements JournalAuthorCounter {
   /**
    * Every journal entry this requester may list: the public ones, from the
    * shared search index, and the requester's own private ones, from their
-   * stores (#1456). Pages without a journal-date are left out (defensive —
-   * system-category could be set without the journal addon seeding the entry).
+   * stores (#1456). Pages with neither a journal-date nor a date in
+   * their title are left out (#2908).
    */
   private async loadAllEntries(ctx: ActorContext): Promise<JournalIndexEntry[]> {
     const sm = this.engine.getManager<SearchManager>('SearchManager');
@@ -139,7 +157,7 @@ class JournalDataManager implements JournalAuthorCounter {
           slug:         (m['slug'] as string | undefined) ?? p.title ?? '',
           title:        (m['title'] as string | undefined) ?? p.title ?? '',
           author:       (m['author'] as string | undefined) ?? '',
-          journalDate:  (m['journal-date'] as string | undefined) ?? '',
+          journalDate:  journalDateOf(m, p.title),
           mood:         m['mood'] as string | undefined,
           // #799 — tags source from user-keywords (the legacy `journal-tags`
           // field is retired).
