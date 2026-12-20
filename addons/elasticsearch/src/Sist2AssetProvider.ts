@@ -5,8 +5,8 @@ import type { AddonHost } from '../../../dist/src/utils/addonHost.js';
  *
  * sist2 (https://github.com/simon987/sist2) indexes a filesystem into Elasticsearch
  * and exposes file/thumbnail serving via its own HTTP search UI. This provider
- * bridges that index into ngdpbase's AssetManager so sist2-indexed files appear
- * alongside wiki attachments in the asset browser.
+ * gives NAS search (#1502) its read access to that index. It is not registered
+ * with the AssetManager (#1449): sist2 files are NAS search, not asset search.
  *
  * Capabilities: search, thumbnail (proxied through ngdpbase).
  * Tags are read-only: sist2 `tag` field maps to AssetRecord.keywords.
