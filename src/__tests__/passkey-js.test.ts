@@ -250,6 +250,9 @@ describe('enrolling a passkey with the vault unlocked sends its PRF output for a
     return { posted, created, asked, went: win.__went as string | undefined, shown: dom.window.document.getElementById('err')!.textContent ?? '' };
   }
 
+  const NO_COPY = /^Passkey added\. It signs you in, but it holds no copy of your vault key/;
+  const said = (went: string | undefined) => new URLSearchParams((went ?? '').split('?')[1] ?? '').get('success') ?? '';
+
   const prfPost = (posted: { url: string; raw: string }[]) => posted.filter(p => p.url === '/auth/passkey/register/prf').map(p => JSON.parse(p.raw) as Record<string, unknown>);
 
   it('PRF at create: posts the output with the credential id, keeps it off the verify post, zeroes it, and goes on', async () => {
@@ -279,18 +282,18 @@ describe('enrolling a passkey with the vault unlocked sends its PRF output for a
     expect(went).toBe('/profile?success=Passkey+added');
   });
 
-  it.each([[{}], [{ prf: { enabled: false } }]])('no PRF from the authenticator (%j): stores nothing, asks nothing more, and the passkey still enrols', async (atCreate) => {
+  it.each([[{}], [{ prf: { enabled: false } }]])('no PRF from the authenticator (%j): stores nothing, asks nothing more, enrols, and says it holds no vault copy', async (atCreate) => {
     const { posted, asked, went } = await enrol({ atCreate });
     expect(posted.map(p => p.url)).toEqual(['/auth/passkey/register/verify']);
     expect(asked).toHaveLength(0);
-    expect(went).toBe('/profile?success=Passkey+added');
+    expect(said(went)).toMatch(NO_COPY);
   });
 
-  it('no output from the second tap either: stores nothing and the passkey still enrols', async () => {
+  it('no output from the second tap either (Safari without a fresh gesture): stores nothing, enrols, and says it holds no vault copy', async () => {
     const { posted, asked, went } = await enrol({ atCreate: { prf: { enabled: true } }, atGet: {} });
     expect(asked).toHaveLength(1);
     expect(prfPost(posted)).toEqual([]);
-    expect(went).toBe('/profile?success=Passkey+added');
+    expect(said(went)).toMatch(NO_COPY);
   });
 
   it('a locked vault (no PRF asked): no get(), no vault copy posted', async () => {
@@ -300,10 +303,10 @@ describe('enrolling a passkey with the vault unlocked sends its PRF output for a
     expect(went).toBe('/profile?success=Passkey+added');
   });
 
-  it('the server refuses the vault copy: the passkey is still added and the output is still zeroed', async () => {
+  it('the server refuses the vault copy: the passkey is still added, the page says it holds no vault copy, and the output is still zeroed', async () => {
     const out = new Uint8Array(32).fill(7);
     const { went } = await enrol({ atCreate: { prf: { enabled: true, results: { first: out.buffer } } }, prfAnswer: { ok: false, status: 409 } });
-    expect(went).toBe('/profile?success=Passkey+added');
+    expect(said(went)).toMatch(NO_COPY);
     expect(out.every(b => b === 0)).toBe(true);
   });
 });
