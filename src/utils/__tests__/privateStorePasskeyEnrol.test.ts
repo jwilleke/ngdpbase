@@ -13,12 +13,14 @@ import {
   createUserKeys,
   newPasskeyPrfSalt,
   unwrapKekWithPasskey,
+  unwrapKekWithPassword,
   type UserKeyEnvelope
 } from '../privateStoreCrypto';
 import { privateUserKeysPath } from '../privateStorePath';
 import {
   clearUnlockedPrivateStores,
   newPrivateStoreHandle,
+  rewrapUserKeysOnPasswordChange,
   storePasskeyKekCopy,
   unlockPrivateStores
 } from '../privateStoreUnlock';
@@ -136,6 +138,20 @@ describe('storePasskeyKekCopy (#1700 slice 2)', () => {
     expect(wrappedKeks).toHaveLength(2);
     for (const copy of wrappedKeks) expect(copy.equals(Buffer.alloc(32))).toBe(true);
     expect(await storePasskeyKekCopy(ctx, { pagesDirectory, credentialId, prfSalt: newPasskeyPrfSalt(), prfOutput: randomBytes(32) })).toBe(true);
+  });
+
+  test.each(['password first', 'passkey first'])('a password change landing with the copy keeps both (%s)', async (order) => {
+    const { kek, file } = await withKeys();
+    const prfOutput = randomBytes(32);
+    const kept = Buffer.from(prfOutput);
+    const change = () => rewrapUserKeysOnPasswordChange({ pagesDirectory, username: 'molly', oldPassword: 'pw', newPassword: 'pw2' });
+    const copy = () => storePasskeyKekCopy(session('molly', kek), { pagesDirectory, credentialId, prfSalt: newPasskeyPrfSalt(), prfOutput });
+
+    await Promise.all(order === 'password first' ? [change(), copy()] : [copy(), change()]);
+
+    const envelope = await fs.readJson(file) as UserKeyEnvelope;
+    expect(Buffer.compare(await unwrapKekWithPassword(envelope, 'pw2'), kek)).toBe(0);
+    expect(Buffer.compare(unwrapKekWithPasskey(envelope, credentialId, kept), kek)).toBe(0);
   });
 
   test('the envelope file holds no PRF output and no KEK', async () => {
