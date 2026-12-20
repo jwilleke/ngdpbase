@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { backupStore, planJournalMigration, recheckJournalPages, run } from '../migrate-journal-pages';
 
 const ROOT = '/tmp/2911';
+// A role name for the tests only: the real audience is not decided.
+const AUD = 'TestAudience';
 let work: string;
 let store: string;
 
@@ -84,18 +86,18 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
 describe('planJournalMigration (the dry run)', () => {
   it('plans the imported page: category, date from the title, audience; keywords stay', async () => {
     await seed();
-    const plan = await planJournalMigration(store);
+    const plan = await planJournalMigration(store, AUD);
     const page = plan.changes.find((c) => c.title === '2018-03-09-1-journal-jim');
     expect(page?.date).toBe('2018-03-09');
     expect(page?.fields.map((f) => f.field)).toEqual(['system-category', 'journal-date', 'audience']);
     expect(page?.fields[0]).toMatchObject({ before: 'general', after: 'journal' });
     expect(page?.fields[1]).toMatchObject({ after: '2018-03-09' });
-    expect(page?.fields[2]).toMatchObject({ before: 'admin, editor, contributor', after: 'Authenticated' });
+    expect(page?.fields[2]).toMatchObject({ before: 'admin, editor, contributor', after: AUD });
   });
 
   it('takes the first valid date anywhere in the title', async () => {
     await seed();
-    const plan = await planJournalMigration(store);
+    const plan = await planJournalMigration(store, AUD);
     const page = plan.changes.find((c) => c.title === 'Journal — 2026-05-24');
     expect(page?.date).toBe('2026-05-24');
     expect(page?.fields.map((f) => f.field)).toEqual(['journal-date', 'audience']);
@@ -103,14 +105,14 @@ describe('planJournalMigration (the dry run)', () => {
 
   it('leaves a page with a journal-date alone and counts it', async () => {
     await seed();
-    const plan = await planJournalMigration(store);
+    const plan = await planJournalMigration(store, AUD);
     expect(plan.changes.map((c) => c.title)).not.toContain('2019-05-01-1-journal-jim');
     expect(plan.totals.alreadyDated).toBe(1);
   });
 
   it('lists the pages it cannot date, with the reason', async () => {
     await seed();
-    const plan = await planJournalMigration(store);
+    const plan = await planJournalMigration(store, AUD);
     const byTitle = Object.fromEntries(plan.cannotDate.map((c) => [c.title, c.reason]));
     expect(Object.keys(byTitle).sort()).toEqual(['2018-13-45-1-journal-jim', 'Journal notes']);
     expect(byTitle['2018-13-45-1-journal-jim']).toMatch(/not a calendar date/);
@@ -119,7 +121,7 @@ describe('planJournalMigration (the dry run)', () => {
 
   it('ignores a non-journal page that has a date in its title', async () => {
     await seed();
-    const plan = await planJournalMigration(store);
+    const plan = await planJournalMigration(store, AUD);
     const named = [...plan.changes.map((c) => c.title), ...plan.cannotDate.map((c) => c.title)];
     expect(named).not.toContain('2020-01-01 Meeting notes');
     expect(plan.totals.notJournal).toBe(1);
@@ -127,7 +129,7 @@ describe('planJournalMigration (the dry run)', () => {
 
   it('never plans a private or vault page: widening its audience would publish it', async () => {
     await seed();
-    const plan = await planJournalMigration(store);
+    const plan = await planJournalMigration(store, AUD);
     const named = plan.changes.map((c) => c.title);
     expect(named).not.toContain('2017-01-01-1-journal-jim');
     expect(named).not.toContain('2016-02-02-1-journal-jim');
@@ -137,9 +139,63 @@ describe('planJournalMigration (the dry run)', () => {
   it('writes nothing', async () => {
     await seed();
     const before = await snapshot(work);
-    await planJournalMigration(store);
-    await run(['--data', store], () => {});
+    await planJournalMigration(store, AUD);
+    await run(['--data', store, '--audience', AUD], () => {});
     expect(await snapshot(work)).toEqual(before);
+  });
+});
+
+describe('--audience', () => {
+  it('is required: the dry run refuses without it and writes nothing', async () => {
+    await seed();
+    const before = await snapshot(work);
+    const lines: string[] = [];
+    expect(await run(['--data', store], (l) => lines.push(l))).toBe(1);
+    expect(lines.join('\n')).toMatch(/--audience/);
+    expect(await snapshot(work)).toEqual(before);
+  });
+
+  it('is required for --apply and --recheck too', async () => {
+    await seed();
+    const before = await snapshot(work);
+    expect(await run(['--data', store, '--apply', '--backup', path.join(work, 'bk')], () => {})).toBe(1);
+    expect(await run(['--data', store, '--recheck'], () => {})).toBe(1);
+    expect(await snapshot(work)).toEqual(before);
+  });
+
+  it('is printed by the dry run as the value it would write', async () => {
+    await seed();
+    const lines: string[] = [];
+    expect(await run(['--data', store, '--audience', AUD], (l) => lines.push(l))).toBe(0);
+    expect(lines.join('\n')).toContain(`audience: admin, editor, contributor → ${AUD}`);
+  });
+});
+
+describe('pages it cannot parse', () => {
+  const UUID_A = '3f2a9c1e-6b7d-4e58-9a10-2c4d5e6f7a81';
+  const UUID_B = '9b8c7d6e-5f4a-4b3c-8d2e-1f0a9b8c7d6e';
+
+  it('reports a UUID-named page whose title says journal, and not one whose title does not', async () => {
+    const bad = path.join(store, `${UUID_A}.md`);
+    await fs.writeFile(bad, '---\ntitle: 2018-03-09-1-journal-jim\nauthor: [jim\n---\nBody\n', 'utf8');
+    const other = path.join(store, `${UUID_B}.md`);
+    await fs.writeFile(other, '---\ntitle: Meeting notes\nauthor: [jim\n---\nBody\n', 'utf8');
+    const plan = await planJournalMigration(store, AUD);
+    expect(plan.cannotDate.map((c) => c.file)).toEqual([`${UUID_A}.md`]);
+    expect(plan.cannotDate[0].reason).toMatch(/does not parse/);
+    expect(plan.totals.unreadable).toBe(1);
+  });
+
+  it('reports a UUID-named page that says system-category: journal', async () => {
+    await fs.writeFile(path.join(store, `${UUID_A}.md`), '---\nsystem-category: journal\ntitle: x: y: [\n---\nBody\n', 'utf8');
+    const plan = await planJournalMigration(store, AUD);
+    expect(plan.cannotDate.map((c) => c.file)).toEqual([`${UUID_A}.md`]);
+  });
+
+  it('does not report a journal-named file whose content is not journal', async () => {
+    await fs.writeFile(path.join(store, 'journal-club.md'), '---\ntitle: Club\nauthor: [jim\n---\nBody\n', 'utf8');
+    const plan = await planJournalMigration(store, AUD);
+    expect(plan.cannotDate).toEqual([]);
   });
 });
 
@@ -148,7 +204,7 @@ describe('--apply', () => {
     await seed();
     const before = await snapshot(work);
     const lines: string[] = [];
-    const code = await run(['--data', store, '--apply'], (l) => lines.push(l));
+    const code = await run(['--data', store, '--apply', '--audience', AUD], (l) => lines.push(l));
     expect(code).toBe(1);
     expect(lines.join('\n')).toMatch(/--backup/);
     expect(await snapshot(work)).toEqual(before);
@@ -158,7 +214,7 @@ describe('--apply', () => {
     await seed();
     const backup = path.join(work, 'bk');
     await fs.ensureDir(backup);
-    const code = await run(['--data', store, '--apply', '--backup', backup], () => {});
+    const code = await run(['--data', store, '--apply', '--backup', backup, '--audience', AUD], () => {});
     expect(code).toBe(1);
     expect(await fs.readdir(backup)).toEqual([]);
   });
@@ -166,7 +222,7 @@ describe('--apply', () => {
   it('refuses a backup directory inside the page store', async () => {
     await seed();
     const before = await snapshot(work);
-    const code = await run(['--data', store, '--apply', '--backup', path.join(store, 'bk')], () => {});
+    const code = await run(['--data', store, '--apply', '--backup', path.join(store, 'bk'), '--audience', AUD], () => {});
     expect(code).toBe(1);
     expect(await snapshot(work)).toEqual(before);
   });
@@ -175,7 +231,7 @@ describe('--apply', () => {
     await seed();
     const backup = path.join(work, 'backups', '2908-test');
     const lines: string[] = [];
-    const code = await run(['--data', store, '--apply', '--backup', backup], (l) => lines.push(l));
+    const code = await run(['--data', store, '--apply', '--backup', backup, '--audience', AUD], (l) => lines.push(l));
     expect(code).toBe(0);
     const out = lines.join('\n');
     expect(out).toContain(backup);
@@ -189,7 +245,7 @@ describe('--apply', () => {
     const files = await seed();
     const before = await snapshot(store);
     const raw = await fs.readFile(files.imported, 'utf8');
-    const code = await run(['--data', store, '--apply', '--backup', path.join(work, 'bk')], () => {});
+    const code = await run(['--data', store, '--apply', '--backup', path.join(work, 'bk'), '--audience', AUD], () => {});
     expect(code).toBe(0);
 
     const after = await fs.readFile(files.imported, 'utf8');
@@ -198,7 +254,7 @@ describe('--apply', () => {
     expect(parsed.content).toBe(matter(raw).content);
     expect(parsed.data['system-category']).toBe('journal');
     expect(parsed.data['journal-date']).toBe('2018-03-09');
-    expect(parsed.data['audience']).toEqual(['Authenticated']);
+    expect(parsed.data['audience']).toEqual([AUD]);
     expect(parsed.data['user-keywords']).toEqual(['journal']);
     expect(Object.keys(parsed.data)).toEqual([
       'title', 'uuid', 'system-category', 'author', 'audience', 'user-keywords', 'lastModified', 'journal-date'
@@ -218,16 +274,16 @@ describe('--apply', () => {
 
   it('leaves no temporary file in any folder', async () => {
     await seed();
-    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk')], () => {});
+    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk'), '--audience', AUD], () => {});
     const names = Object.keys(await snapshot(store)).map((p) => path.basename(p));
     expect(names.filter((n) => !n.endsWith('.md'))).toEqual([]);
   });
 
   it('is a no-op when run again', async () => {
     await seed();
-    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk1')], () => {});
+    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk1'), '--audience', AUD], () => {});
     const once = await snapshot(store);
-    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk2')], () => {});
+    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk2'), '--audience', AUD], () => {});
     expect(await snapshot(store)).toEqual(once);
   });
 });
@@ -235,11 +291,11 @@ describe('--apply', () => {
 describe('--recheck', () => {
   it('lists the differences before the apply and reports 0 after it', async () => {
     await seed();
-    const before = await recheckJournalPages(store);
+    const before = await recheckJournalPages(store, AUD);
     expect(before.differences.map((d) => d.title).sort()).toEqual(['2018-03-09-1-journal-jim', 'Journal — 2026-05-24']);
 
-    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk')], () => {});
-    const after = await recheckJournalPages(store);
+    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk'), '--audience', AUD], () => {});
+    const after = await recheckJournalPages(store, AUD);
     expect(after.differences).toEqual([]);
     expect(after.journalWithDate).toBe(2);
     expect(after.datable).toBe(3);
@@ -250,12 +306,12 @@ describe('--recheck', () => {
   it('prints the count and exits 1 while differences remain, 0 when none', async () => {
     await seed();
     const lines: string[] = [];
-    expect(await run(['--data', store, '--recheck'], (l) => lines.push(l))).toBe(1);
+    expect(await run(['--data', store, '--recheck', '--audience', AUD], (l) => lines.push(l))).toBe(1);
     expect(lines.join('\n')).toMatch(/2 differences/);
 
-    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk')], () => {});
+    await run(['--data', store, '--apply', '--backup', path.join(work, 'bk'), '--audience', AUD], () => {});
     const again: string[] = [];
-    expect(await run(['--data', store, '--recheck'], (l) => again.push(l))).toBe(0);
+    expect(await run(['--data', store, '--recheck', '--audience', AUD], (l) => again.push(l))).toBe(0);
     expect(again.join('\n')).toMatch(/0 differences/);
     expect(again.join('\n')).toMatch(/2 of 3 pages/);
   });
