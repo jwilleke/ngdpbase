@@ -2097,11 +2097,11 @@ function showUploadFile(pageName) {
         const descInput = document.getElementById('uploadFileDescription');
         const chosen = uploadFileChosen();
         if (chosen.length === 1 && !descInput.value) descInput.value = chosen[0].name;
-        if (!placeSelect.disabled) submit.disabled = false;
+        uploadFileSyncSubmit();
     };
     document.getElementById('uploadFileInput').addEventListener('change', picked);
     document.getElementById('uploadFolderInput').addEventListener('change', picked);
-    placeSelect.addEventListener('change', function () { submit.disabled = false; });
+    placeSelect.addEventListener('change', uploadFileSyncSubmit);
     submit.addEventListener('click', function () { uploadFileSubmit(modal); });
     modalEl.addEventListener('hidden.bs.modal', function () { this.remove(); });
 
@@ -2127,7 +2127,7 @@ function showUploadFile(pageName) {
                 placeSelect.appendChild(option);
             });
             placeSelect.disabled = false;
-            submit.disabled = false;
+            uploadFileSyncSubmit();
         })
         .catch(function () {
             uploadFileAlert(statusDiv, 'danger', 'Could not load the places you may upload to.');
@@ -2149,6 +2149,12 @@ function uploadFileStep(step) {
     const done = step === 'result';
     document.getElementById('uploadFileClose').className = 'btn ' + (done ? 'btn-primary' : 'btn-secondary');
     document.getElementById('uploadFileSubmit').className = 'btn ' + (done ? 'btn-secondary' : 'btn-primary');
+}
+
+/** #2918: Upload is on only once the places are loaded and a file or folder is chosen. */
+function uploadFileSyncSubmit() {
+    document.getElementById('uploadFileSubmit').disabled =
+        document.getElementById('uploadFilePlace').disabled || uploadFileChosen().length === 0;
 }
 
 /** What the person chose: files, a folder's files, or both. */
