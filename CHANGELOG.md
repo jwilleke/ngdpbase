@@ -13,6 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.59.0] - 2026-12-20
+
+### Added
+
+- __#1700 slice 2 (#2906)__: passkey enrolment stores a PRF vault copy, and the page says when none was kept.
+- __#2911 (#2913, #2914)__: `migrate-journal-pages` migrates imported journal pages (category, journal-date, audience) with a dry run, `--apply` after a backup, and `--recheck`; `--audience` is required.
+- __#1347 slice 2 (#2905)__: `fix-page-markdown` re-reads each page after `--apply` and says so when a step still changes it.
+
+### Fixed
+
+- __#2909__: an undated journal page takes its date from its title, so `/my/journal` lists the imported pages (#2908).
+- __#2912__: sist2 is out of asset search and stays in NAS search (#1449).
+
+### Changed
+
+- The agent kit synced to v2.0.0 (#2910).
+
 ## [5.58.0] - 2026-12-19
 
 ### Added
