@@ -672,6 +672,47 @@ describe('Image (via PluginManager)', () => {
       expect(result).toContain('src="nonexistent.jpg"');
     });
 
+    it('says Image not found when the name matches no uploaded file (#2920)', async () => {
+      const mockAttachmentManager = { resolveAttachmentSrc: vi.fn().mockResolvedValue(null) };
+      const context = makeContextWithAttachmentManager(mockAttachmentManager);
+      const result = await ImagePlugin.execute(context, { src: 'no-such-file.jpg' });
+
+      expect(result).toBe(
+        '<span class="error">Image not found: no-such-file.jpg. Use the name of an uploaded file.</span>'
+      );
+      expect(result).not.toContain('<img');
+    });
+
+    it('escapes the name in the Image not found message (#2920)', async () => {
+      const mockAttachmentManager = { resolveAttachmentSrc: vi.fn().mockResolvedValue(null) };
+      const context = makeContextWithAttachmentManager(mockAttachmentManager);
+      const result = await ImagePlugin.execute(context, { src: '<b>x.jpg' });
+
+      expect(result).toContain('Image not found: &lt;b&gt;x.jpg.');
+      expect(result).not.toContain('<b>');
+    });
+
+    it('says Image not found for a bare name when no AttachmentManager is available (#2920)', async () => {
+      const result = await ImagePlugin.execute(mockContext, { src: 'no-such-file.jpg' });
+
+      expect(result).toContain('Image not found: no-such-file.jpg.');
+      expect(result).not.toContain('<img');
+    });
+
+    it('keeps http(s) URLs and / paths when the resolver returns null (#2920)', async () => {
+      const mockAttachmentManager = { resolveAttachmentSrc: vi.fn().mockResolvedValue(null) };
+      const context = makeContextWithAttachmentManager(mockAttachmentManager);
+
+      const web = await ImagePlugin.execute(context, { src: 'https://example.com/a.jpg' });
+      expect(web).toContain('src="https://example.com/a.jpg"');
+
+      const plain = await ImagePlugin.execute(context, { src: 'http://example.com/a.jpg' });
+      expect(plain).toContain('src="http://example.com/a.jpg"');
+
+      const local = await ImagePlugin.execute(context, { src: '/images/test.jpg' });
+      expect(local).toContain('src="/images/test.jpg"');
+    });
+
     it('uses raw src when no AttachmentManager is available', async () => {
       // mockContext has no AttachmentManager
       const params = { src: 'photo.jpg' };
