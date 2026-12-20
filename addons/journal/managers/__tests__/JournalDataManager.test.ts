@@ -508,8 +508,8 @@ describe('JournalDataManager — authors stored as identity @ids (#2097)', () =>
   });
 });
 
-// #2908: a journal page with no journal-date takes its date from the leading
-// YYYY-MM-DD of its own title.
+// #2908: a journal page with no journal-date takes its date from the first valid
+// YYYY-MM-DD in its own title.
 describe('JournalDataManager — date from the title (#2908)', () => {
   function undated(title: string, slug: string): MockPage {
     const page = makeMockPage({ slug, title });
@@ -535,15 +535,26 @@ describe('JournalDataManager — date from the title (#2908)', () => {
     expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
   });
 
-  it('leaves out a title that does not lead with the date', async () => {
-    const { engine } = makeMockEngine([undated('Journal — 2026-05-24', 'j1')]);
-    expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
+  it('takes the date from the middle or end of a title', async () => {
+    const { engine } = makeMockEngine([
+      undated('Journal — 2026-05-24', 'j1'),
+      undated('Journal — jim — 2026-05-05', 'j2')
+    ]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2026-05-24', '2026-05-05']);
   });
 
-  it('leaves out a leading date that is not on the calendar', async () => {
+  it('takes the first valid date when an impossible one comes first', async () => {
+    const { engine } = makeMockEngine([undated('Journal 2018-13-45 then 2019-04-01', 'j1')]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2019-04-01']);
+  });
+
+  it('leaves out a date that is not on the calendar', async () => {
     const { engine } = makeMockEngine([
       undated('2018-13-45-1-journal-jim', 'j1'),
-      undated('2019-02-29-1-journal-jim', 'j2')
+      undated('2019-02-29-1-journal-jim', 'j2'),
+      undated('Journal 2018-13-45', 'j3')
     ]);
     expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
   });
