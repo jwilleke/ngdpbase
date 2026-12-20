@@ -343,6 +343,27 @@ describe('POST /auth/passkey/authenticate/prf unlocks the vault after a passkey 
     expect(Buffer.compare(getUnlockedKek(handle), kek)).toBe(0);
   });
 
+  test('the output the route decodes is zeroed on every path, including those that never reach the unwrap', async () => {
+    const { prfOutput } = await molly();
+    const decoded: Buffer[] = [];
+    const from = Buffer.from.bind(Buffer) as (value: string, encoding?: BufferEncoding) => Buffer;
+    vi.spyOn(Buffer, 'from').mockImplementation(((value: string, encoding?: BufferEncoding) => {
+      const bytes = from(value, encoding);
+      if (encoding === 'base64url' && bytes.length === 32) decoded.push(bytes);
+      return bytes;
+    }) as typeof Buffer.from);
+    const cases = [
+      routes(async () => ({ success: false })),
+      routes(async () => ({ success: true, username: 'jim' })),
+      routes()
+    ];
+    for (const { r } of cases) {
+      await r.passkeyAuthenticatePrf(req(signedIn(), { response: { id: CRED }, prfOutput: prfOutput.toString('base64url') }), res());
+    }
+    expect(decoded).toHaveLength(3);
+    for (const bytes of decoded) expect(bytes.equals(Buffer.alloc(32))).toBe(true);
+  });
+
   test('no output and no key is logged or answered, right or wrong', async () => {
     const { kek, prfOutput } = await molly();
     const wrong = randomBytes(32);
