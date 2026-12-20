@@ -35,18 +35,20 @@ export interface JournalQueryOptions {
 
 /**
  * The date a journal page is listed under (#2908): its `journal-date`, else
- * the leading `YYYY-MM-DD` of its own title (JSPWiki imports are named
- * `2018-03-09-1-journal-jim`). '' when neither gives a real calendar date.
+ * the first valid `YYYY-MM-DD` anywhere in its own title (JSPWiki imports are
+ * named `2018-03-09-1-journal-jim`; others read `Journal — 2026-05-24`). An
+ * impossible date such as `2018-13-45` is skipped and the next candidate is
+ * tried, so the first VALID one wins. '' when the title has none.
  */
 export function journalDateOf(metadata: Record<string, unknown>, title: string | undefined): string {
   const explicit = metadata['journal-date'];
   if (typeof explicit === 'string' && explicit) return explicit;
-  const lead = /^(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(title ?? '');
-  if (!lead) return '';
-  const [y, mo, d] = [Number(lead[1]), Number(lead[2]), Number(lead[3])];
-  const real = new Date(Date.UTC(y, mo - 1, d));
-  const onCalendar = real.getUTCFullYear() === y && real.getUTCMonth() === mo - 1 && real.getUTCDate() === d;
-  return onCalendar ? `${lead[1]}-${lead[2]}-${lead[3]}` : '';
+  for (const m of (title ?? '').matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)) {
+    const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const real = new Date(Date.UTC(y, mo - 1, d));
+    if (real.getUTCFullYear() === y && real.getUTCMonth() === mo - 1 && real.getUTCDate() === d) return m[0];
+  }
+  return '';
 }
 
 // ── Manager ───────────────────────────────────────────────────────────────────
@@ -121,7 +123,7 @@ class JournalDataManager implements JournalAuthorCounter {
   /**
    * Every journal entry this requester may list: the public ones, from the
    * shared search index, and the requester's own private ones, from their
-   * stores (#1456). Pages with neither a journal-date nor a leading date in
+   * stores (#1456). Pages with neither a journal-date nor a date in
    * their title are left out (#2908).
    */
   private async loadAllEntries(ctx: ActorContext): Promise<JournalIndexEntry[]> {
