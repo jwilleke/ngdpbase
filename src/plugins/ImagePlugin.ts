@@ -90,6 +90,13 @@ const ImagePlugin: SimplePlugin = {
       const resolved = attachmentManager
         ? await attachmentManager.resolveAttachmentSrc(rawSrc, context.pageName, context.userContext as ActorContext)
         : null;
+
+      // An unmatched bare name used to render a broken <img>. A URL or a / path
+      // is not an attachment name, so it passes through unchanged (#2920).
+      const isUrlOrPath = /^https?:\/\//i.test(rawSrc) || rawSrc.startsWith('/');
+      if (!resolved && !isUrlOrPath) {
+        return `<span class="error">Image not found: ${context.formatters.escapeHtml(rawSrc)}. Use the name of an uploaded file.</span>`;
+      }
       const src = resolved?.url ?? rawSrc;
 
       const alt = opts.alt ? String(opts.alt) : opts.caption ? String(opts.caption) : defaultAlt;

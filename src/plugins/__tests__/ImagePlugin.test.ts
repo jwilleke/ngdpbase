@@ -28,6 +28,7 @@ import path from 'path';
 import type { WikiEngine } from '../../types/WikiEngine';
 import fs from 'fs-extra';
 import PluginManager from '../../managers/PluginManager';
+import { escapeHtml } from '../../utils/pluginFormatters';
 const localTestImage = '/images/test.jpg';
 const internetTestImage = 'https://picsum.photos/id/1/200/300';
 
@@ -83,6 +84,7 @@ describe('Image (via PluginManager)', () => {
     };
 
     mockContext = {
+      formatters: { escapeHtml },
       engine: {
         getManager: vi.fn().mockImplementation((name) => {
           if (name === 'ConfigurationManager') {
