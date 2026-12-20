@@ -8,7 +8,7 @@ Each addon below is off until `ngdpbase.addons.<slug>.enabled` is true. Descript
 | --- | --- |
 | `calendar` | Event calendar with FullCalendar UI and RFC 5545 support. Depends on `forms` |
 | `demo` | Public demo instance content and the read-only demo-admin role |
-| `elasticsearch` | Elasticsearch external asset provider (sist2/S3/NAS) |
+| `elasticsearch` | Elasticsearch NAS search over a sist2 index (not part of asset search) |
 | `feeds` | Data-ingestion framework — external feeds as CatalogSources |
 | `forms` | Generic schema-driven forms — define JSON forms, render on pages, store submissions, trigger hooks |
 | `journal` | Personal journal — entries are pages with timeline rendering |

@@ -2,9 +2,11 @@
 /**
  * Elasticsearch External Asset Add-on for ngdpbase
  *
- * Registers a read-only Sist2AssetProvider with the AssetManager so that
- * an Elasticsearch-indexed asset source (NAS via sist2, S3, or any compatible
- * crawler) is browsable and searchable from the asset picker.
+ * Builds a read-only Sist2AssetProvider over an Elasticsearch-indexed source
+ * (NAS via sist2, S3, or any compatible crawler) and serves it through NAS
+ * search (#1502), gated by its own permission per share. It is not registered
+ * with the AssetManager, so it is not part of asset search or the asset picker
+ * (#1449).
  *
  * Configuration keys (in app-custom-config.json):
  *   ngdpbase.addons.elasticsearch.enabled    — true/false (default: false)
@@ -30,7 +32,7 @@
  *                                              app-custom-config.json. Empty = nobody searches.
  *                                              (default: [])
  *
- * Provider capabilities: search, thumbnail (proxied through ngdpbase).
+ * Provider capabilities: search, thumbnail (proxied through ngdpbase), used by NAS search.
  * Tags: sist2 `tag` field maps to AssetRecord.keywords (read-only).
  */
 
@@ -38,7 +40,6 @@ import path from 'path';
 import type { WikiEngine } from '../../dist/src/types/WikiEngine.js';
 import type AddonsManager from '../../dist/src/managers/AddonsManager.js';
 import type { AddonStatusDetails } from '../../dist/src/managers/AddonsManager.js';
-import type AssetManager from '../../dist/src/managers/AssetManager.js';
 import { Sist2AssetProvider } from './src/Sist2AssetProvider.js';
 import type { AddonHost } from '../../dist/src/utils/addonHost.js';
 import adminRoutes from './routes/admin.js';
@@ -135,15 +136,11 @@ const elasticsearchAddon = {
       }
     }
 
-    const assetManager = engine.getManager<AssetManager>('AssetManager');
-    if (assetManager) {
-      assetManager.registerProvider(provider);
-    } else {
-      // AssetManager may not be initialised yet — defer registration
-      // by listening for the manager-ready event if the engine supports it.
-      // For now, log a warning; the provider will be unavailable.
-      logger.warn('[elasticsearch addon] AssetManager not available — sist2 provider not registered');
-    }
+    // #1449: the provider is NOT registered with the AssetManager. sist2 is NAS
+    // search, a different search from asset search with its own permission
+    // (#1502, nas-search-<share>). Registered, every all-sources asset search
+    // asked it for 9,999 documents (~2.5 s) and listed the library photos
+    // MediaManager already lists. NAS search below is the only door to it.
 
     // ── Register addon-local views directory ──────────────────────────────────
     const existing = (engine.app?.get('views') as string | string[]) ?? [];

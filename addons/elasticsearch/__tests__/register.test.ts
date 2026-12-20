@@ -13,7 +13,7 @@ import elasticsearchAddon from '../index';
 import { Sist2AssetProvider } from '../src/Sist2AssetProvider';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
 
-const mounted = vi.hoisted(() => ({ getProvider: null as null | (() => unknown), shares: null as unknown }));
+const mounted = vi.hoisted(() => ({ getProvider: null, shares: null }));
 vi.mock('../routes/nasSearch', () => ({
   default: (_engine: unknown, getProvider: () => unknown, shares: unknown) => {
     mounted.getProvider = getProvider;
@@ -43,7 +43,7 @@ describe('elasticsearch addon register (#1449)', () => {
     const assetManager = { registerProvider: vi.fn() };
     const engine = engineWith(assetManager);
     await elasticsearchAddon.register(
-      engine as never,
+      engine,
       { 'es-url': 'http://es.example.test:9200', 'nas-search-shares': ['shared'] },
       buildAddonHost('elasticsearch', {})
     );
@@ -54,7 +54,7 @@ describe('elasticsearch addon register (#1449)', () => {
     const assetManager = { registerProvider: vi.fn() };
     const engine = engineWith(assetManager);
     await elasticsearchAddon.register(
-      engine as never,
+      engine,
       { 'es-url': 'http://es.example.test:9200', 'nas-search-shares': ['shared'] },
       buildAddonHost('elasticsearch', {})
     );
