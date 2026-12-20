@@ -148,7 +148,7 @@ describe('#1855 the Upload file dialog', () => {
 
   test('the native inputs are hidden behind labelled buttons that open them', async () => {
     const { win } = await open();
-    expect(text(win, '#uploadFileChoose')).toBe('Choose files or a zip');
+    expect(text(win, '#uploadFileChoose')).toBe('Choose files');
     expect(text(win, '#uploadFolderChoose')).toBe('Choose a folder');
     for (const id of ['uploadFileInput', 'uploadFolderInput']) {
       expect(win.document.getElementById(id)?.classList.contains('d-none')).toBe(true);
@@ -160,6 +160,39 @@ describe('#1855 the Upload file dialog', () => {
     (win.document.getElementById('uploadFileChoose') as HTMLButtonElement).click();
     (win.document.getElementById('uploadFolderChoose') as HTMLButtonElement).click();
     expect(opened).toBe('uploadFileInput uploadFolderInput ');
+  });
+
+  test('#2918 the help line says a chosen zip is unpacked, in one sentence', async () => {
+    const { win } = await open();
+    const help = text(win, '#uploadFileInput ~ .form-text');
+    expect(help).toMatch(/zip/i);
+    expect(help).toMatch(/unpack/i);
+    expect(help.split('.').filter((part) => part.trim()).length).toBe(1);
+    expect(win.document.body.textContent).not.toContain('Choose files or a zip');
+  });
+
+  test('#2918 Upload stays off after the places load with nothing chosen, and comes on with one plain file', async () => {
+    const { win } = await open();
+    const upload = win.document.getElementById('uploadFileSubmit') as HTMLButtonElement;
+    expect((win.document.getElementById('uploadFilePlace') as HTMLSelectElement).disabled).toBe(false);
+    expect(upload.disabled).toBe(true);
+    choose(win, 'uploadFileInput', [{ name: 'one.txt' }]);
+    expect(upload.disabled).toBe(false);
+  });
+
+  test('#2918 changing the place with nothing chosen leaves Upload off; with a file chosen it stays on', async () => {
+    const { win } = await open();
+    const upload = win.document.getElementById('uploadFileSubmit') as HTMLButtonElement;
+    const place = win.document.getElementById('uploadFilePlace') as HTMLSelectElement;
+    const changed = (): void => { place.dispatchEvent(new (win as unknown as { Event: typeof Event }).Event('change')); };
+    place.value = 'public';
+    changed();
+    expect(upload.disabled).toBe(true);
+    choose(win, 'uploadFolderInput', [{ name: 'a.txt', relative: 'photos/a.txt' }]);
+    expect(upload.disabled).toBe(false);
+    place.value = 'vault:vault';
+    changed();
+    expect(upload.disabled).toBe(false);
   });
 
   test('the files picker is the one full-width control; the folder pick is a link button on the same row', async () => {
