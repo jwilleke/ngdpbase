@@ -287,12 +287,13 @@ describe('Image (via PluginManager)', () => {
       expect(result).not.toContain('/images/images/');
     });
 
-    it('uses raw src when no AttachmentManager available (relative filename)', async () => {
+    it('says Image not found for a relative filename when no AttachmentManager available', async () => {
       const params = { src: 'local-image.jpg' };
       const result = await ImagePlugin.execute(mockContext, params);
 
-      // No AttachmentManager — raw src used as-is
-      expect(result).toContain('src="local-image.jpg"');
+      // No AttachmentManager: a bare name cannot be an upload, so it is reported (#2920)
+      expect(result).toContain('Image not found: local-image.jpg.');
+      expect(result).not.toContain('<img');
     });
 
     it('preserves absolute URLs without modification', async () => {
@@ -661,7 +662,7 @@ describe('Image (via PluginManager)', () => {
       );
     });
 
-    it('uses raw src when resolveAttachmentSrc returns null (not found)', async () => {
+    it('says Image not found when resolveAttachmentSrc returns null', async () => {
       const mockAttachmentManager = {
         resolveAttachmentSrc: vi.fn().mockResolvedValue(null)
       };
@@ -670,8 +671,9 @@ describe('Image (via PluginManager)', () => {
       const params = { src: 'nonexistent.jpg' };
       const result = await ImagePlugin.execute(context, params);
 
-      // Falls back to raw src — no error, no /images/ prefix added
-      expect(result).toContain('src="nonexistent.jpg"');
+      // No fall back to the raw src (#2920)
+      expect(result).toContain('Image not found: nonexistent.jpg.');
+      expect(result).not.toContain('src="nonexistent.jpg"');
     });
 
     it('says Image not found when the name matches no uploaded file (#2920)', async () => {
@@ -715,12 +717,12 @@ describe('Image (via PluginManager)', () => {
       expect(local).toContain('src="/images/test.jpg"');
     });
 
-    it('uses raw src when no AttachmentManager is available', async () => {
+    it('says Image not found for a bare name when no AttachmentManager is available', async () => {
       // mockContext has no AttachmentManager
       const params = { src: 'photo.jpg' };
       const result = await ImagePlugin.execute(mockContext, params);
 
-      expect(result).toContain('src="photo.jpg"');
+      expect(result).toContain('Image not found: photo.jpg.');
     });
   });
 
