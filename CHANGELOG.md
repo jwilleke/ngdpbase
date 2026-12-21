@@ -13,6 +13,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.60.0] - 2026-12-21
+
+### Added
+
+- __#1700 slice 3 (#2924)__: signing in with a passkey unlocks the private vault, using the passkey's PRF output.
+- __#2941 (#2942)__: `GET /auth/oauth/:name/start` starts OIDC sign-in from an identity provider's app tile; the launch URL pattern is in the docs.
+- __#2917 (#2935)__: `fix-page-markdown --apply --as-group-member` lets a member of the site's group run it offline, and `migrate-journal-pages` keeps a page's mode.
+- __#1340 (#2928)__: the JSPWiki syntax corpus, its inventories and the render harness are committed as fixtures.
+
+### Fixed
+
+- __#2929 (#2930)__: every account can read public pages, attachments and search them, after a password sign-in steps `admin` down.
+- __#2932__: a journal page with no `journal-date` and no date in its title is listed in `/my/journal` under its created date (#2908).
+- __#2931__: a journal entry whose `journal-date` is not in quotes is listed in `/my/journal` (#2889).
+- __#2933 (#2934)__: the vault index carries each page's `system-category`, `/my/journal` lists the private side from it, and an indexed page that cannot be read is logged.
+- __#2918 (#2919)__: Upload stays off until a file or folder is chosen.
+- __#2920 (#2921)__: the Image plugin says `Image not found` for a bare name that matches no uploaded file.
+
+### Changed
+
+- The agent kit synced to v2.0.0 (#2922, #2943).
+- __#2927 (#2939)__: Dependabot ignores ts-ics 2.4.10.
+
 ## [5.59.0] - 2026-12-20
 
 ### Added
