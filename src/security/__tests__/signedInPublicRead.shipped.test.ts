@@ -4,7 +4,8 @@
  * An account holding admin + vault-owner and no reader signs in with a
  * password; admin (required-aal 2) steps down, leaving vault-owner, which no
  * shipped policy granted page-read. The public page anonymous visitors read
- * was refused with default_deny.
+ * was refused with default_deny. An agent token or an OAuth access token at
+ * AAL1 steps admin down the same way.
  *
  * Run against the SHIPPED policies and role levels, a real PolicyEvaluator,
  * PolicyDecisionPoint and PolicyInformationPoint. The session's roles come from
@@ -105,5 +106,37 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
     expect(await may(anonymous, 'view', meta())).toBe(true);
     expect(await may(anonymous, 'view', meta({ author: 'alice' }), formatPrivatePageName('alice', 'default', 'Diary'))).toBe(false);
     expect(await may(anonymous, 'view', meta({ audience: ['editor'] }))).toBe(false);
+  });
+
+  describe('a bearer token at AAL1: an agent token and an OAuth access token', () => {
+    const READS = ['page-read', 'asset-read', 'search-page'];
+    // As bearerAuth's contextFor builds it: the account's roles at the token's level, its scopes alongside.
+    const tokenActor = (viaToken: Record<string, unknown>) =>
+      ({ username: 'jim', isAuthenticated: true, roles: am.rolesAtSignIn(['admin', 'vault-owner'], 1).kept, viaToken });
+    const actors = {
+      'agent token': () => tokenActor({ id: 't1', name: 'mcp', scopes: [...READS, 'admin-system'] }),
+      'OAuth access token': () => tokenActor({ id: 't2', name: 'oauth', clientId: 'c1', audience: 'https://example.test/api', scopes: [...READS, 'admin-system'] })
+    };
+
+    for (const [kind, actor] of Object.entries(actors)) {
+      test(`${kind}: admin steps down, and it views a public page, reads attachments and searches`, async () => {
+        expect(actor().roles).toEqual(['vault-owner']);
+        expect(await may(actor(), 'view', meta())).toBe(true);
+        expect(await pdp.permits(actor() as never, 'asset-read')).toBe(true);
+        expect(await pdp.permits(actor() as never, 'search-page')).toBe(true);
+      });
+
+      test(`${kind}: still refused a vault page, an audience it is not in, and admin actions its scope names`, async () => {
+        expect(await may(actor(), 'view', meta({ author: 'alice' }), formatPrivatePageName('alice', 'default', 'Diary'))).toBe(false);
+        expect(await may(actor(), 'view', meta({ audience: ['editor'] }))).toBe(false);
+        expect(await pdp.permits(actor() as never, 'admin-system')).toBe(false);
+      });
+    }
+
+    test('a token without a read scope is refused the read, whatever the policy grants', async () => {
+      const noRead = tokenActor({ id: 't3', name: 'narrow', scopes: ['search-page'] });
+      expect(await may(noRead, 'view', meta())).toBe(false);
+      expect(await pdp.permits(noRead as never, 'asset-read')).toBe(false);
+    });
   });
 });
