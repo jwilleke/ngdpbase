@@ -131,6 +131,12 @@ updates:
       # the engine moves.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # ts-ics 2.4.10 writes an apostrophe in an ORGANIZER name as ^' (RFC 6868
+      # escape) and adds a stray ^' at both ends of the name, which fails
+      # addons/calendar/__tests__/manage.routes.test.ts. 2.4.9 is correct.
+      # Lift this when a later ts-ics fixes it (#2927, #2925).
+      - dependency-name: "ts-ics"
+        versions: ["2.4.10"]
     labels:
       - dependencies
 

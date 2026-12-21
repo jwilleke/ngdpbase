@@ -48,6 +48,10 @@ interface MockPrivatePage {
   owner: string;
   name: string;
   page: MockPage;
+  /** The `system-category` the owner's vault index holds for it (#2933); none when the index predates the field. */
+  indexCategory?: string;
+  /** The page's uuid in the vault index. */
+  indexUuid?: string;
 }
 
 /** A page's version history as the page door returns it, newest first, or an error for a provider that keeps none. */
@@ -79,7 +83,13 @@ function makeMockEngine(pages: MockPage[], privatePages: MockPrivatePage[] = [],
   const getPagesByCreator = vi.fn(async (username: string) =>
     privatePages
       .filter(p => p.owner === username)
-      .map(p => ({ name: p.name, title: p.page.title, isPrivate: true })));
+      .map(p => ({
+        name: p.name,
+        title: p.page.title,
+        isPrivate: true,
+        ...(p.indexUuid ? { uuid: p.indexUuid } : {}),
+        ...(p.indexCategory !== undefined ? { systemCategory: p.indexCategory } : {})
+      })));
 
   // #1962: the page-list door decides which shared-index names the requester
   // may open; `refused` names the ones it turns down.
@@ -653,5 +663,71 @@ describe('JournalDataManager — created date as the last fallback (#2908)', () 
     expect(journalDateOf({ lastModified: '2025-01-01T00:00:00.000Z' }, 'x', '2023-01-01T00:00:00.000Z')).toBe('2023-01-01');
     expect(journalDateOf({ lastModified: '2025-01-01T00:00:00.000Z' }, 'x')).toBe('2025-01-01');
     expect(journalDateOf({}, 'x')).toBe('');
+  });
+});
+
+describe('JournalDataManager — the private side comes from the vault index (#2933)', () => {
+  const journalName = 'vaults/alice/default/Entry A';
+  const noteName = 'vaults/alice/default/Shopping';
+
+  function hostWithLog(): { host: { systemContext: () => never; logger: { warn: ReturnType<typeof vi.fn> } }; warn: ReturnType<typeof vi.fn> } {
+    const warn = vi.fn();
+    return { host: { systemContext: () => alice, logger: { warn } }, warn };
+  }
+
+  function journalPage(): MockPage {
+    return makeMockPage({ slug: 'a', author: 'alice', journalDate: '2026-03-01', isPrivate: true });
+  }
+
+  it('lists an indexed journal entry, whatever the case of its category', async () => {
+    const { engine } = makeMockEngine([], [
+      { owner: 'alice', name: journalName, page: journalPage(), indexCategory: 'Journal' }
+    ]);
+    expect((await new JournalDataManager(engine).listAll(alice)).map(e => e.name)).toEqual([journalName]);
+  });
+
+  it('does not open a private page its index entry says is not a journal page', async () => {
+    const { engine, getPage } = makeMockEngine([], [
+      { owner: 'alice', name: journalName, page: journalPage(), indexCategory: 'journal' },
+      { owner: 'alice', name: noteName, page: makeMockPage({ slug: 'n' }), indexCategory: 'general' }
+    ]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.name)).toEqual([journalName]);
+    expect(getPage.mock.calls.map(c => c[0])).not.toContain(noteName);
+  });
+
+  it('logs an indexed journal entry whose page cannot be read, with its name, and lists the rest', async () => {
+    const { host, warn } = hostWithLog();
+    const { engine } = makeMockEngine([], [
+      { owner: 'alice', name: journalName, page: journalPage(), indexCategory: 'journal' },
+      { owner: 'alice', name: 'vaults/alice/default/Broken', page: journalPage(), indexCategory: 'journal', indexUuid: 'uuid-broken' }
+    ]);
+    // The mock opens a private page only for its owner: this one reads as missing.
+    const pm = (engine as { getManager(n: string): { getPage: ReturnType<typeof vi.fn> } }).getManager('PageManager');
+    const open = pm.getPage.getMockImplementation() as (n: string, c: unknown) => Promise<unknown>;
+    pm.getPage.mockImplementation(async (n: string, c: unknown) => n.endsWith('/Broken') ? null : open(n, c));
+    const entries = await new JournalDataManager(engine, host).listAll(alice);
+    expect(entries.map(e => e.name)).toEqual([journalName]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('uuid-broken');
+    expect(String(warn.mock.calls[0][0])).toContain('alice');
+  });
+
+  it('still opens an entry whose index has no category yet, and logs it when it cannot be read', async () => {
+    const { host, warn } = hostWithLog();
+    const { engine, getPage } = makeMockEngine([], [
+      { owner: 'alice', name: journalName, page: journalPage() }
+    ]);
+    // An index that predates the field: neither entry carries a category. The second names a page that is not there.
+    const pm = (engine as { getManager(n: string): { getPagesByCreator: ReturnType<typeof vi.fn> } }).getManager('PageManager');
+    pm.getPagesByCreator.mockResolvedValue([
+      { name: journalName, title: 'Entry A', isPrivate: true },
+      { name: 'vaults/alice/default/Gone', title: 'Gone', uuid: 'uuid-gone', isPrivate: true }
+    ]);
+    const entries = await new JournalDataManager(engine, host).listAll(alice);
+    expect(entries.map(e => e.name)).toEqual([journalName]);
+    expect(getPage.mock.calls.map(c => c[0])).toContain(journalName);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('uuid-gone');
   });
 });

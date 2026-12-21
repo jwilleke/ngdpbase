@@ -63,6 +63,19 @@ export function journalDateOf(metadata: Record<string, unknown>, title: string |
   return utcDateOf(metadata['created']) || utcDateOf(firstVersionAt) || utcDateOf(metadata['lastModified']);
 }
 
+/** What the manager takes from the add-on host: a system context (#1813) and the log (#2933). */
+export interface JournalHost {
+  systemContext(reason: string): ActorContext;
+  logger?: { warn(message: string): void };
+}
+
+/** A private page named for a log line: its owner, its store and its uuid, never its title (#1461). */
+function pageForLog(name: string, uuid: string | undefined): string {
+  const vault = /^vaults\/([^/]+)\/([^/]+)\//.exec(name);
+  const where = vault ? `a page in ${vault[1]}'s store '${vault[2]}'` : `a page '${name}'`;
+  return `${where} (uuid ${uuid ?? 'unknown'})`;
+}
+
 // ── Manager ───────────────────────────────────────────────────────────────────
 
 /**
@@ -99,9 +112,9 @@ class JournalDataManager implements JournalAuthorCounter {
   readonly description = 'Journal entry query helpers over SearchManager + PageManager';
   private readonly engine: WikiEngine;
   /** Core's system context maker (#1813), for reading an author's username (#2097). */
-  private readonly host: { systemContext(reason: string): ActorContext } | null;
+  private readonly host: JournalHost | null;
 
-  constructor(engine: WikiEngine, host: { systemContext(reason: string): ActorContext } | null = null) {
+  constructor(engine: WikiEngine, host: JournalHost | null = null) {
     this.engine = engine;
     this.host = host;
   }
@@ -161,16 +174,29 @@ class JournalDataManager implements JournalAuthorCounter {
     // policies, so its names go through the page-list door — the decision
     // `/view` makes — before anything is read or listed.
     const publicNames = await pm.filterPagesFor(ctx, (await sm.searchByCategory('journal')).map(r => r.name));
-    const ownPrivateNames = ctx.username
-      ? (await pm.getPagesByCreator(ctx.username, ctx)).flatMap(e => (e.isPrivate && e.name ? [e.name] : []))
+    // #2933: the viewer's own vault index says which of their pages are journal
+    // pages (`systemCategory`), so a page is opened only to show it. An entry
+    // the index has no category for yet (a page that could not be read when the
+    // index was filled) is opened to find out, as before.
+    const ownPrivate = ctx.username
+      ? (await pm.getPagesByCreator(ctx.username, ctx)).flatMap(e => {
+        if (!e.isPrivate || !e.name) return [];
+        if (e.systemCategory !== undefined && e.systemCategory.toLowerCase() !== 'journal') return [];
+        return [{ name: e.name, uuid: e.uuid }];
+      })
       : [];
-    const pages = await Promise.all([...publicNames, ...ownPrivateNames].map(async name => ({
+    const uuidOf = new Map(ownPrivate.map(e => [e.name, e.uuid]));
+    const pages = await Promise.all([...publicNames, ...ownPrivate.map(e => e.name)].map(async name => ({
       name,
       page: await pm.getPage(name, ctx)
     })));
 
     const entries = (await Promise.all(pages.map(async ({ name, page: p }) => {
-      if (!p) return [];
+      if (!p) {
+        // #2933: an indexed page that will not open is said so, not dropped silently.
+        this.host?.logger?.warn(`[journal] Not listed: ${pageForLog(name, uuidOf.get(name))} is in the index but could not be read`);
+        return [];
+      }
       const m = (p.metadata ?? {}) as Record<string, unknown>;
       // A private page reached by its path is a journal entry only if it says so.
       const category = m['system-category'];

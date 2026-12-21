@@ -204,6 +204,11 @@ export interface RecentChangeEntry {
   isPrivate?: boolean;
   creator?: string;
   /**
+   * A private page's `system-category`, from its store's index (#2933); absent
+   * until the index has been filled for it (a page that could not be read).
+   */
+  systemCategory?: string;
+  /**
    * The page's name, where it is not its title: a private page's
    * `private/{owner}/{store}/{title}` (#1456). Link with it.
    */
