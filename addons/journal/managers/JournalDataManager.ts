@@ -33,14 +33,26 @@ export interface JournalQueryOptions {
   mood?: string;
 }
 
+/** An ISO timestamp, a YAML Date or an epoch number as `YYYY-MM-DD` in UTC, or '' when it is none of them. */
+function utcDateOf(raw: unknown): string {
+  const at = raw instanceof Date ? raw
+    : typeof raw === 'string' && raw.trim() ? new Date(raw.trim())
+      : typeof raw === 'number' ? new Date(raw)
+        : null;
+  return at && !isNaN(at.getTime()) ? at.toISOString().slice(0, 10) : '';
+}
+
 /**
  * The date a journal page is listed under (#2908): its `journal-date`, else
  * the first valid `YYYY-MM-DD` anywhere in its own title (JSPWiki imports are
  * named `2018-03-09-1-journal-jim`; others read `Journal — 2026-05-24`). An
  * impossible date such as `2018-13-45` is skipped and the next candidate is
- * tried, so the first VALID one wins. '' when the title has none.
+ * tried, so the first VALID one wins. Failing both, the date the page was
+ * created: its front-matter `created`, else `firstVersionAt` (the time of its
+ * first saved version), else its `lastModified`, cut to `YYYY-MM-DD` in UTC.
+ * '' only when the page carries no usable time at all.
  */
-export function journalDateOf(metadata: Record<string, unknown>, title: string | undefined): string {
+export function journalDateOf(metadata: Record<string, unknown>, title: string | undefined, firstVersionAt?: unknown): string {
   const explicit = metadata['journal-date'];
   if (typeof explicit === 'string' && explicit) return explicit;
   // #2889: an unquoted `journal-date: 2026-08-02` is read from YAML as a Date, at UTC midnight.
@@ -50,7 +62,7 @@ export function journalDateOf(metadata: Record<string, unknown>, title: string |
     const real = new Date(Date.UTC(y, mo - 1, d));
     if (real.getUTCFullYear() === y && real.getUTCMonth() === mo - 1 && real.getUTCDate() === d) return m[0];
   }
-  return '';
+  return utcDateOf(metadata['created']) || utcDateOf(firstVersionAt) || utcDateOf(metadata['lastModified']);
 }
 
 // ── Manager ───────────────────────────────────────────────────────────────────
@@ -123,10 +135,24 @@ class JournalDataManager implements JournalAuthorCounter {
   // ── Helpers ──────────────────────────────────────────────────────────────────
 
   /**
+   * When a page's first version was saved, or undefined when its provider keeps
+   * no history or the requester may not read it (#2908). The history is newest
+   * first, so the oldest entry is the last.
+   */
+  private async firstVersionAt(pm: PageManager, name: string, ctx: ActorContext): Promise<string | undefined> {
+    try {
+      const read = await pm.readVersionHistory(name, ctx);
+      return read.ok ? read.value[read.value.length - 1]?.timestamp : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Every journal entry this requester may list: the public ones, from the
    * shared search index, and the requester's own private ones, from their
-   * stores (#1456). Pages with neither a journal-date nor a date in
-   * their title are left out (#2908).
+   * stores (#1456). A page with neither a journal-date nor a date in its
+   * title is listed under the date it was created (#2908).
    */
   private async loadAllEntries(ctx: ActorContext): Promise<JournalIndexEntry[]> {
     const sm = this.engine.getManager<SearchManager>('SearchManager');
@@ -145,31 +171,33 @@ class JournalDataManager implements JournalAuthorCounter {
       page: await pm.getPage(name, ctx)
     })));
 
-    const entries = pages
-      .flatMap(({ name, page: p }) => {
-        if (!p) return [];
-        const m = (p.metadata ?? {}) as Record<string, unknown>;
-        // A private page reached by its path is a journal entry only if it says so.
-        const category = m['system-category'];
-        if (typeof category !== 'string' || category.toLowerCase() !== 'journal') return [];
-        const uk = m['user-keywords'];
-        return [{
-          uuid:         (m['uuid'] as string | undefined) ?? '',
-          name,
-          slug:         (m['slug'] as string | undefined) ?? p.title ?? '',
-          title:        (m['title'] as string | undefined) ?? p.title ?? '',
-          author:       (m['author'] as string | undefined) ?? '',
-          journalDate:  journalDateOf(m, p.title),
-          mood:         m['mood'] as string | undefined,
-          // #799 — tags source from user-keywords (the legacy `journal-tags`
-          // field is retired).
-          tags:         Array.isArray(uk) ? (uk as unknown[]).map(String) : [],
-          // #802 Slice 4: `private:true` is the sole privacy signal.
-          isPrivate:    m['private'] === true,
-          lastModified: (m['lastModified'] as string | undefined) ?? ''
-        } satisfies JournalIndexEntry];
-      })
-      .filter(e => e.journalDate);
+    const entries = (await Promise.all(pages.map(async ({ name, page: p }) => {
+      if (!p) return [];
+      const m = (p.metadata ?? {}) as Record<string, unknown>;
+      // A private page reached by its path is a journal entry only if it says so.
+      const category = m['system-category'];
+      if (typeof category !== 'string' || category.toLowerCase() !== 'journal') return [];
+      const uk = m['user-keywords'];
+      // #2908: only a page with no date of its own, and no `created`, reads its
+      // history: the first version's time stands in for its creation.
+      const hasOwnDate = journalDateOf({ 'journal-date': m['journal-date'], created: m['created'] }, p.title) !== '';
+      const journalDate = journalDateOf(m, p.title, hasOwnDate ? undefined : await this.firstVersionAt(pm, name, ctx));
+      return [{
+        uuid:         (m['uuid'] as string | undefined) ?? '',
+        name,
+        slug:         (m['slug'] as string | undefined) ?? p.title ?? '',
+        title:        (m['title'] as string | undefined) ?? p.title ?? '',
+        author:       (m['author'] as string | undefined) ?? '',
+        journalDate,
+        mood:         m['mood'] as string | undefined,
+        // #799 — tags source from user-keywords (the legacy `journal-tags`
+        // field is retired).
+        tags:         Array.isArray(uk) ? (uk as unknown[]).map(String) : [],
+        // #802 Slice 4: `private:true` is the sole privacy signal.
+        isPrivate:    m['private'] === true,
+        lastModified: (m['lastModified'] as string | undefined) ?? ''
+      } satisfies JournalIndexEntry];
+    }))).flat();
     for (const entry of entries) entry.author = await this.authorName(entry.author);
     return entries;
   }
