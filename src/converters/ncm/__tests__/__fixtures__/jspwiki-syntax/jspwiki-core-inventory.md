@@ -1,3 +1,6 @@
+<!-- markdownlint-disable-file MD038 -->
+<!-- MD038: the inventory documents JSPWiki syntax whose meaning depends on leading or trailing spaces, so the spaces inside these code spans are the content. -->
+
 # JSPWiki core markup inventory (derived from parser code)
 
 Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited as `L<n>`), `LinkParser.java` (`LP L<n>`), `MarkupParser.java` (`MP L<n>`), `JSPWikiMarkupParserTest.java` (cited as `T:<method>`), plus helper classes fetched read-only from the same tree where the parser delegates (`LinkParsingOperations`, `TextUtil`, `VariableContent`, `PluginContent`, `DefaultPluginManager`, `DefaultAclManager`). `TextFormattingRules.txt` is secondary; where it disagrees with the code, the code is reported.
@@ -25,21 +28,21 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
 
 ## Constructs
 
-- **Plain text (no paragraph markup when there is no blank line)** — id `plain-text`
+- __Plain text (no paragraph markup when there is no blank line)__ — id `plain-text`
   - Input `plain-text`: `"Hello!"`
   - Renders: Plain text, no `<p>`: `Hello!` (T:testExtraExclamation). `paragraphify` (L1904-1943) only wraps content when some `<p>` already exists (L1907). Text is HTML-escaped by `flushPlainText` (L425-426) via `TextUtil.escapeHTMLEntities`.
   - Markdown migration: Printed as-is.
   - Edge cases / variants:
     - `plain-text--two-words`: `"Hello world"` — Same: `Hello world` (derived).
     - `plain-text--exclamation-midline`: `"Wow! Really!"` — `!` is only a heading at line start (L1807-1811): literal (derived).
-- **Single newline inside text** — id `soft-newline`
+- __Single newline inside text__ — id `soft-newline`
   - Input `soft-newline`: `"''This is a\ntest.''"`
   - Renders: The newline is kept as a literal `\n` in the text; no `<br>`: `<i>This is a\ntest.</i>` (T:testItalicAcrossLinebreak; L1775-1778).
   - Markdown migration: The `\n` is stripped by `TextElementDecorator`, so `a\nb` becomes `ab` (words glued) — upstream `testBoldAndItalic` shows this.
   - Edge cases / variants:
     - `soft-newline--plain`: `"Line one\nLine two"` — `Line one\nLine two`, no `<p>` (derived).
     - `soft-newline--crlf`: `"Line one\r\nLine two"` — `\r` is ignored everywhere (L1736-1738): same as LF (derived).
-- **Paragraphs (blank line)** — id `paragraph`
+- __Paragraphs (blank line)__ — id `paragraph`
   - Input `paragraph`: `"1\n\n2\n\n3"`
   - Renders: `<p>1\n</p><p>2\n</p>\n<p>3</p>` (T:testParagraph). At a blank line `startBlockLevel()` (L1207-1221) closes the open `<p>` (adding a cosmetic `\n`), then a new `<p>` is opened unless the next line starts with `{{{`, `----`, `%%` or one of `*#!;` (L1754-1761). The first paragraph is wrapped afterwards by `paragraphify`. Unclosed `__`/`''` are closed at the break and re-opened in the next paragraph (L1217-1218, L1764-1773).
   - Markdown migration: `<p>` → blank-line-separated block (`MarkdownPDecorator` prints a line separator before and after; empty `<p>` skipped).
@@ -51,13 +54,13 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `paragraph--bold-across`: `"__This is a\n\ntest.__"` — Bold is closed and restarted: `<p><b>This is a\n</b></p><p><b>test.</b></p>` (T:testBoldAcrossParagraph).
     - `paragraph--crlf`: `"a\r\n\r\nb"` — `<p>a\n</p><p>b</p>` (derived; `\r` ignored).
     - `paragraph--before-pre`: `"a\n\n{{{\nb\n}}}"` — No `<p>` is ever created (next line starts with `{{{`), so nothing is wrapped: `a\n<pre>\nb\n</pre>` (derived).
-- **Whitespace-only line is NOT a blank line** — id `whitespace-only-line`
+- __Whitespace-only line is NOT a blank line__ — id `whitespace-only-line`
   - Input `whitespace-only-line`: `"a\n   \nb"`
   - Renders: No paragraph break: `a\n   \nb` (derived). A space is a CHARACTER token that clears `m_newLine` (L1683-1686), so the following `\n` is treated as a soft newline (L1775-1778), never as a paragraph change.
   - Markdown migration: Text newlines stripped → `a   b` (collapsed by the whitespace trimmer).
   - Edge cases / variants:
     - `whitespace-only-line--tab`: `"a\n\t\nb"` — Same with a tab (derived).
-- **Text following a block element is not wrapped in <p>** — id `bare-text-after-block`
+- __Text following a block element is not wrapped in `<p>`__ — id `bare-text-after-block`
   - Input `bare-text-after-block`: `"!Hello\nThis is a test"`
   - Renders: `<h4 id="section-testpage-Hello">Hello<a class="hashlink" href="#section-testpage-Hello">#</a></h4>\nThis is a test` (T:testHeading1). `paragraphify` only wraps content before the first block element; later loose text stays bare unless a blank line precedes it.
   - Markdown migration: Heading then text on the next line.
@@ -65,7 +68,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `bare-text-after-block--list`: `"A list:\n* One\n continuing.\n* Two\n* Three\nShould be normal."` — `A list:\n<ul><li>One\n continuing.\n</li><li>Two\n</li><li>Three\n</li></ul>Should be normal.` (T:testMultilineList2).
     - `bare-text-after-block--table`: `"|a\nbc"` — `<table class="wikitable" border="1"><tr class="odd"><td>a</td></tr>\n</table>bc` (T:testTable4).
     - `bare-text-after-block--later-paragraph`: `"!H\ntext\n\nmore"` — `<h4 ...>H<a class="hashlink" ...>#</a></h4>\ntext\n<p>more</p>` — `text` stays bare even though the page has a `<p>` (derived).
-- **Block constructs need no preceding blank line** — id `block-without-blank-line`
+- __Block constructs need no preceding blank line__ — id `block-without-blank-line`
   - Input `block-without-blank-line`: `"text\n* item"`
   - Renders: `text\n<ul><li>item</li></ul>` (derived; cf. T:testList1 `A list:\n<ul>...`). Lists, rules, tables, definitions, headings and `{{{` blocks all start on any line start.
   - Markdown migration: Text and list on adjacent lines (the Markdown list decorator emits its own leading newline).
@@ -74,7 +77,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `block-without-blank-line--table`: `"Testtable\n||header|cell\n\n|cell||header"` — `<p>Testtable\n</p><table class="wikitable" border="1"><tr class="odd"><th>header</th><td>cell</td></tr>\n</table><p />\n<table class="wikitable" border="1"><tr class="odd"><td>cell</td><th>header</th></tr></table>` (T:testTable5). `|` is not in the no-`<p>` list at L1757-1760, so a blank line before a table emits an empty `<p />`.
     - `block-without-blank-line--dl`: `"text\n;a:b"` — `text\n<dl><dt>a</dt><dd>b</dd></dl>` (derived).
     - `block-without-blank-line--heading`: `"text\n!H"` — `text\n<h4 ...>H...</h4>` (derived; no `<p>` is open so no nesting — contrast `heading-inside-paragraph`).
-- **Leading whitespace disables every line-start construct** — id `line-start-sensitivity`
+- __Leading whitespace disables every line-start construct__ — id `line-start-sensitivity`
   - Input `line-start-sensitivity`: `" !not a heading"`
   - Renders: Literal ` !not a heading` (derived). Indentation has no meaning of its own (no indented code blocks); its only role is list-item continuation (L1656).
   - Markdown migration: Printed as text.
@@ -85,7 +88,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `line-start-sensitivity--dl`: `" ;a:b"` — Literal (derived).
     - `line-start-sensitivity--pre`: `" {{{x}}}"` — Becomes the INLINE form: ` <span class="inline-code">x</span>` (derived; `isBlock = m_newLine`, L1794).
     - `line-start-sensitivity--tab`: `"\t!x"` — Literal (derived).
-- **Heading `!` (small)** — id `heading-small`
+- __Heading `!` (small)__ — id `heading-small`
   - Input `heading-small`: `"!Hello\nThis is a test"`
   - Renders: `<h4 id="section-testpage-Hello">Hello<a class="hashlink" href="#section-testpage-Hello">#</a></h4>\nThis is a test` (T:testHeading1). One `!` → `<h4>` (L1164-1167, L669-671). The heading runs to end of line (`closeHeadings` at `\n`, L1743, L1868-1879); the rest of the line is parsed as normal inline markup. Note the inverted scale: fewer `!` = smaller.
   - Markdown migration: `<h4>` → `#### Hello`.
@@ -94,13 +97,13 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `heading-small--link`: `"![Hello|http://www.google.com/?p=a&c=d]"` — `<h4 id="section-testpage-Hello"><a class="external" href="http://www.google.com/?p=a&amp;c=d">Hello</a><a class="hashlink" href="#section-testpage-Hello">#</a></h4>` (T:testHeadingHyperlinks3).
     - `heading-small--midline`: `"Hello!"` — Not a heading (T:testExtraExclamation).
     - `heading-small--escaped`: `"~!not heading"` — Tilde escape: literal `!not heading` (derived; L1596-1603).
-- **Heading `!!` (medium)** — id `heading-medium`
+- __Heading `!!` (medium)__ — id `heading-medium`
   - Input `heading-medium`: `"!!Hello, testing 1, 2, 3"`
   - Renders: `<h3 id="section-testpage-HelloTesting123">Hello, testing 1, 2, 3<a class="hashlink" href="#section-testpage-HelloTesting123">#</a></h3>` (T:testHeading2; L1159-1163).
   - Markdown migration: `<h3>` → `### ...`.
   - Edge cases / variants:
     - `heading-medium--bold`: `"!!__Bold__ title"` — `<h3 id="section-testpage-BoldTitle"><b>Bold</b> title...</h3>` — id built from the plain text of the parsed title (L639-652) (derived).
-- **Heading `!!!` (large)** — id `heading-large`
+- __Heading `!!!` (large)__ — id `heading-large`
   - Input `heading-large`: `"!!!Hello there, how are you doing?"`
   - Renders: `<h2 id="section-testpage-HelloThereHowAreYouDoing">Hello there, how are you doing?<a class="hashlink" href="#section-testpage-HelloThereHowAreYouDoing">#</a></h2>` (T:testHeading3; L1154-1158).
   - Markdown migration: `<h2>` → `## ...`.
@@ -108,17 +111,17 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `heading-large--link`: `"!!![Hello]"` — `<h2 id="section-testpage-Hello"><a class="createpage" href="/test/Edit.jsp?page=Hello" title="Create &quot;Hello&quot;">Hello</a><a class="hashlink" href="#section-testpage-Hello">#</a></h2>` (T:testHeadingHyperlinks).
     - `heading-large--external-link`: `"!!![Hello|http://www.google.com/]"` — `<h2 id="section-testpage-Hello"><a class="external" href="http://www.google.com/">Hello</a>...</h2>` (T:testHeadingHyperlinks2).
     - `heading-large--four-bangs`: `"!!!!Four"` — Only three `!` are consumed; the fourth is text: `<h2>` whose text is `!Four` (derived; L1154-1158). There is no `<h1>` and no level beyond `!!!`.
-- **Heading ids and duplicate headings** — id `heading-anchor-ids`
+- __Heading ids and duplicate headings__ — id `heading-anchor-ids`
   - Input `heading-anchor-ids`: `"!Dup\n!Dup"`
   - Renders: Ids are `section-` + encoded page name + `-` + `wikifyLink(title)` (legacy clean: only letters, digits, `._`; word starts capitalised), with `%` and `/` replaced by `_` (L620-637). Repeats get `-2`, `-3`… : second id `section-testpage-Dup-2` (derived; L624-630). Non-ASCII is percent-encoded then `%`→`_` (see T:testHyperlinksNamed4: `Zoltán` → `Zolt_E1n`).
   - Markdown migration: Ids and hashlinks are lost (not emitted in WYSIWYG mode).
   - Edge cases / variants:
     - `heading-anchor-ids--punctuation`: `"!!What's new? (2024)"` — Id `section-testpage-WhatSNew2024` (derived: `'`, `?`, space, parens are dropped and the next letter capitalised).
-- **Heading directly after paragraph text nests inside <p> (quirk)** — id `heading-inside-paragraph`
+- __Heading directly after paragraph text nests inside `<p>` (quirk)__ — id `heading-inside-paragraph`
   - Input `heading-inside-paragraph`: `"a\n\nb\n!H"`
   - Renders: `<p>a\n</p><p>b\n<h4 id="section-testpage-H">H<a class="hashlink" href="#section-testpage-H">#</a></h4></p>` (derived). `handleHeading` (L1150-1176) never calls `startBlockLevel()`, so an open `<p>` is not closed; lists, rules, tables, `;` and `{{{` all do call it. Without a preceding blank line there is no open `<p>` and no nesting (see `block-without-blank-line--heading`).
   - Markdown migration: Paragraph text followed by `#### H` inside the same paragraph block.
-- **Bold `__text__`** — id `bold`
+- __Bold `__text__`__ — id `bold`
   - Input `bold`: `"__This is a\ntest.__"`
   - Renders: `<b>This is a\ntest.</b>` (T:testBoldAcrossLinebreak). Each `__` toggles `<b>` (L1033-1048); there is no pairing check, no word-boundary rule, and no `**` bold. Bold may span lines; it is force-closed by any block start and re-opened after a paragraph break (L1207-1221, L1769-1773).
   - Markdown migration: `<b>` → `**text**` (`MarkdownPlainTextBoldDecorator`).
@@ -130,7 +133,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `bold--unclosed`: `"__open"` — `<b>open</b>` — never closed explicitly, serialised closed (derived).
     - `bold--camelcase`: `"__BoldHyperLink__"` — With page existing and camelCase on: `<b><a class="wikipage" href="/test/Wiki.jsp?page=BoldHyperLink">BoldHyperLink</a></b>` (T:testCCLinkBold).
     - `bold--escaped`: `"~__not bold~__"` — `__not bold__` (derived; `~_` escapes the whole run of `_`, L1602-1603).
-- **Italic `''text''`** — id `italic`
+- __Italic `''text''`__ — id `italic`
   - Input `italic`: `"''italic''"`
   - Renders: `<i>italic</i>` (derived; cf. T:testCCLinkItalic). Two apostrophes toggle `<i>` (L1054-1070). A single `'` is literal. No `*`/`/` emphasis exists.
   - Markdown migration: `<i>` → `_text_`.
@@ -139,14 +142,14 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `italic--apostrophe`: `"don't"` — Literal (derived).
     - `italic--midword`: `"it''s"` — `it<i>s</i>` — no word-boundary rule (derived).
     - `italic--escaped`: `"~''not italic~''"` — `''not italic''` (derived).
-- **Bold/italic nesting and crossing** — id `bold-italic-nesting`
+- __Bold/italic nesting and crossing__ — id `bold-italic-nesting`
   - Input `bold-italic-nesting`: `"__This ''is'' a test.__"`
   - Renders: `<b>This <i>is</i> a test.</b>` (T:testBoldItalic). Closing is `popElement` (L529-548): it closes everything up to the nearest matching element, but the other flag stays set.
   - Markdown migration: `**This _is_ a test.**`.
   - Edge cases / variants:
     - `bold-italic-nesting--crossed`: `"__a ''b__ c''"` — `<b>a <i>b</i></b> c'` (derived): closing `__` also closes the inner `<i>`; the later `''` finds no `<i>`, `popElement` returns null, and one apostrophe is output while the other is swallowed.
     - `bold-italic-nesting--italic-outer`: `"''a __b__ c''"` — `<i>a <b>b</b> c</i>` (derived).
-- **Monospace `{{text}}`** — id `monospace-tt`
+- __Monospace `{{text}}`__ — id `monospace-tt`
   - Input `monospace-tt`: `"1{{2345}}6"`
   - Renders: `1<tt>2345</tt>6` (T:testTT; L1087-1088, L1115-1118). Content IS parsed as wiki markup (links, bold work) — unlike `{{{`. Can span lines. Force-closed at block starts and NOT re-opened after a paragraph break (only `<i>`/`<b>` are restarted, L1217-1218).
   - Markdown migration: `<tt>` → `` `text` `` (single backticks, `MarkdownCodeDecorator`).
@@ -157,7 +160,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `monospace-tt--unclosed`: `"{{open"` — `<tt>open</tt>` (derived).
     - `monospace-tt--across-paragraph`: `"{{a\n\nb}}"` — `<p><tt>a\n</tt></p><p>b}</p>` (derived): the break closes `<tt>`, then the orphan `}}` loses a brace (see `stray-close-braces`).
     - `monospace-tt--four-braces`: `"a {{{{x}}}}"` — `{{{` wins over `{{` (L1074-1086): `a <span class="inline-code">{x</span>}` (derived).
-- **Inline preformatted `{{{text}}}` (not at line start)** — id `code-inline`
+- __Inline preformatted `{{{text}}}` (not at line start)__ — id `code-inline`
   - Input `code-inline`: `"1{{{2345}}}6"`
   - Renders: `1<span class="inline-code">2345</span>6` (T:testPre). When `{{{` is not at line start (`m_newLine` false) it opens `<span class="inline-code">` (L1085). Inside, the parser is in escaping mode (L1623-1653): no wiki markup, no CamelCase, `<`, `>`, `&` escaped, `\r` dropped, newlines kept; only `}}}` (or `~}}}`) ends it. Escaping mode ignores `allowHTML`.
   - Markdown migration: `span.inline-code` → ` ``text`` ` (DOUBLE backticks, `MarkdownPlainTextMonospaceDecorator` via `monospace=true` for class `inline-code`).
@@ -170,7 +173,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `code-inline--multiline`: `"x {{{\ncode\n}}} y"` — Newlines kept inside the span: `x <span class="inline-code">\ncode\n</span> y` (derived).
     - `code-inline--in-list`: `"* {{{x}}}"` — Inline (the bullet already cleared line-start): `<ul><li><span class="inline-code">x</span></li></ul>` (derived).
     - `code-inline--pipe-in-table`: `"|{{{a|b}}}|c"` — `|` inside is literal: one cell with the span `a|b`, then a cell `c` (derived).
-- **Preformatted block `{{{ ... }}}` at line start** — id `code-block`
+- __Preformatted block `{{{ ... }}}` at line start__ — id `code-block`
   - Input `code-block`: `"1\r\n{{{\r\nZippadii\r\n}}}"`
   - Renders: `1\n<pre>\nZippadii\n</pre>` (T:testPreWithLines). At line start `{{{` calls `startBlockLevel()` and opens `<pre>` (L1080-1082). The newline right after `{{{` is kept. A blank line before `{{{` does not open a `<p>` (L1757). Same escaping rules as `code-inline`.
   - Markdown migration: `<pre>` → a line with ` `` ` + content + ` `` ` (double backticks with preserved newlines, NOT a fenced block): upstream `testPre` shows `\n``hallo``\n`.
@@ -185,7 +188,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `code-block--markup-inside`: `"{{{\n----\n* not list\n!not heading\n|not table\n[NotLink]\n}}}"` — Everything literal inside `<pre>` (derived).
     - `code-block--entity-inside`: `"{{{\n&nbsp; <b>\n}}}"` — `<pre>\n&amp;nbsp; &lt;b&gt;\n</pre>` (derived).
     - `code-block--four-braces-doc-start`: `"{{{{x}}}}"` — `<pre>{x</pre>}` (derived).
-- **Escaping inside `{{{ }}}` with `~`** — id `code-escape-closer`
+- __Escaping inside `{{{ }}}` with `~`__ — id `code-escape-closer`
   - Input `code-escape-closer`: `"1{{{{{{2345~}}}}}}6"`
   - Renders: `1<span class="inline-code">{{{2345}}}</span>6` (T:testPreEscape2). In escaping mode `~` followed by 3+ `}` emits a literal `}}}` and pushes the remaining braces back (L1636-1647); `~` followed by fewer than 3 `}` is a literal `~`.
   - Markdown migration: Content carried into the double-backtick span.
@@ -193,7 +196,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `code-escape-closer--spaced`: `"1 {{{ {{{ 2345 ~}}} }}} 6"` — `1 <span class="inline-code"> {{{ 2345 }}} </span> 6` (T:testPreEscape3).
     - `code-escape-closer--two-braces`: `"1{{{ {{{2345~}} }}}6"` — `1<span class="inline-code"> {{{2345~}} </span>6` (T:testPreEscape4).
     - `code-escape-closer--escaped-opener`: `"1~{{{2345}}}6"` — Outside, `~{` escapes the opener; the unmatched `}}}` is then literal: `1{{{2345}}}6` (T:testPreEscape; L1112).
-- **Unmatched `}}` and `}}}` outside code** — id `stray-close-braces`
+- __Unmatched `}}` and `}}}` outside code__ — id `stray-close-braces`
   - Input `stray-close-braces`: `"a}}b"`
   - Renders: `a}b` — one brace is lost (derived): `handleClosebrace` consumes both `}`, returns the result of `popElement("tt")` which is null when no `<tt>` is open (L1115-1118), so only the first `}` is written back as a character.
   - Markdown migration: Text.
@@ -201,7 +204,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `stray-close-braces--triple`: `"a}}}b"` — `a}}}b` — an unmatched `}}}` is re-emitted as text (L1112) (derived).
     - `stray-close-braces--single`: `"a}b"` — Literal (derived).
     - `stray-close-braces--escaped`: `"a~}}b"` — `a}}b` (derived; `~}` escapes the run).
-- **Bulleted list `*`** — id `list-unordered`
+- __Bulleted list `*`__ — id `list-unordered`
   - Input `list-unordered`: `"A list:\n* One\n* Two\n* Three\n"`
   - Renders: `A list:\n<ul><li>One\n</li><li>Two\n</li><li>Three\n</li></ul>` (T:testList1). `*` at line start → `handleGeneralList` (L1236-1324). Only spaces after the bullets are eaten (`readWhile(" ")`, L1318); the space is optional. The line's trailing `\n` stays inside the `<li>`.
   - Markdown migration: `* item` lines (`MarkdownUlDecorator`/`MarkdownLiDecorator`), preceded by a newline.
@@ -210,7 +213,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `list-unordered--tab`: `"*\ttab"` — Tab is not eaten: `<ul><li>\ttab</li></ul>` (derived).
     - `list-unordered--camelcase`: `"*HyperLink"` — `<ul><li><a class="wikipage" href="/test/Wiki.jsp?page=HyperLink">HyperLink</a></li></ul>` (T:testCCLinkInList).
     - `list-unordered--bold-not-emphasis`: `"*bold* text"` — No `*emphasis*`: a list item whose text is `bold* text` (derived).
-- **Numbered list `#`** — id `list-ordered`
+- __Numbered list `#`__ — id `list-ordered`
   - Input `list-ordered`: `"# One\n# Two\n# Three\n## Three.One"`
   - Renders: `<ol><li>One\n</li><li>Two\n</li><li>Three\n<ol><li>Three.One</li></ol></li></ol>` (derived; same machinery as `*`). There is no start-number syntax.
   - Markdown migration: `1. item` for every item (`MarkdownOlDecorator`), nested levels indented 4 spaces.
@@ -218,7 +221,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `list-ordered--empty-second-level`: `"A\n\n##\n\nB"` — `<p>A\n</p><ol><li><ol><li>\n</li></ol></li></ol><p>B</p>` (T:testEmptySecondLevelList2).
     - `list-ordered--hashtag`: `"#hashtag"` — Any `#` at line start is a list: `<ol><li>hashtag</li></ol>` (derived).
     - `list-ordered--escaped`: `"~#1 is not a list"` — `#1 is not a list` (derived).
-- **Nested lists by repeating the bullet** — id `list-nesting`
+- __Nested lists by repeating the bullet__ — id `list-nesting`
   - Input `list-nesting`: `"*Item A\n**Numbered 1\n**Numbered 2\n***Numbered3\n*Item B\n"`
   - Renders: `<ul><li>Item A<ul><li>Numbered 1</li><li>Numbered 2<ul><li>Numbered3</li></ul></li></ul></li><li>Item B</li></ul>` with newlines removed (T:testNestedList2). Deeper levels nest inside the current `<li>` (L1259-1265); shallower levels pop (L1266-1275).
   - Markdown migration: Nested items indented by 4 spaces per level.
@@ -226,7 +229,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `list-nesting--two-levels`: `"*Item A\n**Numbered 1\n**Numbered 2\n*Item B\n"` — (T:testNestedList).
     - `list-nesting--empty-second-level`: `"A\n\n**\n\nB"` — `<p>A\n</p><ul><li><ul><li>\n</li></ul></li></ul><p>B</p>` (T:testEmptySecondLevelList).
     - `list-nesting--skip-level`: `"* a\n*** c"` — Missing levels get empty wrapper items: `<ul><li>a\n<ul><li><ul><li>c</li></ul></li></ul></li></ul>` (derived).
-- **Mixed `*`/`#` lists (PHPWiki-style prefix inheritance)** — id `list-mixed`
+- __Mixed `*`/`#` lists (PHPWiki-style prefix inheritance)__ — id `list-mixed`
   - Input `list-mixed`: `"*Item A\n##Numbered 1\n##Numbered 2\n*Item B\n"`
   - Renders: `<ul><li>Item A<ol><li>Numbered 1</li><li>Numbered 2</li></ol></li><li>Item B</li></ul>` (newlines removed; T:testMixedList). With `m_allowPHPWikiStyleLists` (always true, L111) the leading bullet characters are replaced by the previous line's prefix and only the LAST character's type counts (L1244-1255): `##` under `*` means `*#`.
   - Markdown migration: Bullets and `1.` items at the corresponding indentation.
@@ -237,14 +240,14 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `list-mixed--same-level-3`: `"* bullet 1\n## number 2\n** bullet 3\n## number 4\n* bullet 5\n"` — `<ul><li>bullet 1<ol><li>number 2</li></ol><ul><li>bullet 3</li></ul><ol><li>number 4</li></ol></li><li>bullet 5</li></ul>` (T:testMixedListOnSameLevel3).
     - `list-mixed--same-level-4`: `"# number 1\n** bullet 2\n## number 3\n** bullet 4\n# number 5\n"` — `<ol><li>number 1<ul><li>bullet 2</li></ul><ol><li>number 3</li></ol><ul><li>bullet 4</li></ul></li><li>number 5</li></ol>` (T:testMixedListOnSameLevel4).
     - `list-mixed--top-level-switch`: `"* a\n# b"` — Top-level type change closes the list and starts a sibling: `<ul><li>a\n</li></ul><ol><li>b</li></ol>` (derived; L1281-1314).
-- **Multi-line list items (continuation lines start with a space)** — id `list-continuation`
+- __Multi-line list items (continuation lines start with a space)__ — id `list-continuation`
   - Input `list-continuation`: `"A list:\n* One\n continuing.\n* Two\n* Three\n"`
   - Renders: `A list:\n<ul><li>One\n continuing.\n</li><li>Two\n</li><li>Three\n</li></ul>` (T:testMultilineList1). A line starting with a space keeps the list open (L1656) and its text (including the leading space) joins the current `<li>`.
   - Markdown migration: Continuation text joined into the item (newline stripped).
   - Edge cases / variants:
     - `list-continuation--no-indent`: `"* a\nb"` — No leading space → the list ends: `<ul><li>a\n</li></ul>b` (derived).
     - `list-continuation--tab-indent`: `"* a\n\tb"` — Tab does not continue (only `' '` is checked at L1656): list ends, `\tb` follows (derived).
-- **What ends a list** — id `list-termination`
+- __What ends a list__ — id `list-termination`
   - Input `list-termination`: `"* a\n\n* b"`
   - Renders: Any line start that is not `*`, `#` or space unwinds all open lists (L1655-1658, `unwindGeneralList` L1326-1334) — including a blank line. So a blank line splits one list into two: `<ul><li>a\n</li></ul><ul><li>b</li></ul>` (derived). No `<p>` is opened before a `*`/`#` line (L1760).
   - Markdown migration: Two Markdown lists.
@@ -252,7 +255,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `list-termination--heading`: `"* a\n!H"` — List closed, then `<h4>` (derived).
     - `list-termination--table`: `"* item\n|a|b"` — List closed, then a table — tables cannot live inside list items (derived).
     - `list-termination--then-paragraph`: `"* a\n\nb"` — `<ul><li>a\n</li></ul><p>b</p>` (derived).
-- **Definition list `;term:definition`** — id `definition-list`
+- __Definition list `;term:definition`__ — id `definition-list`
   - Input `definition-list`: `";Bar:Foo"`
   - Renders: `<dl><dt>Bar</dt><dd>Foo</dd></dl>` (T:testDescription2). `;` at line start opens `<dl><dt>` (L1337-1345); the FIRST `:` closes `<dt>` and opens `<dd>` (L1819-1825); later colons are text. Every line is its own `<dl>` — the `\n` closes it (L1745). Not multi-line.
   - Markdown migration: `dt` → plain text, `dd` → `: text`, wrapped in newlines: `Bar: Foo` (`MarkdownDtDecorator`/`MarkdownDdDecorator`; bold terms become `**term**: def`, see upstream `testDefinitionList`).
@@ -269,7 +272,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `definition-list--next-line`: `";a:b\ncontinued"` — `<dl><dt>a</dt><dd>b</dd></dl>\ncontinued` (derived).
     - `definition-list--midline`: `"a ; b : c"` — Literal (derived).
     - `definition-list--tilde-cannot-escape`: `"~;a:b"` — `;` is not in the tilde-escape set (L1596-1598): output `~;a:b` with the tilde visible; use `~ ;a:b` instead (derived).
-- **Horizontal rule `----`** — id `hr`
+- __Horizontal rule `----`__ — id `hr`
   - Input `hr`: `"----"`
   - Renders: `<hr />` (T:testRuler). Needs 4+ dashes at line start; extra dashes are swallowed (L1133-1137); `startBlockLevel()` first. Text after the dashes on the same line continues as ordinary inline text.
   - Markdown migration: `<hr>` → `* * *`.
@@ -283,7 +286,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `hr--escaped`: `"~----"` — Literal `----` (derived).
     - `hr--then-paragraph`: `"----\n\ntext"` — `<hr />\n<p>text</p>` (derived).
     - `hr--space-between`: `"- - - -"` — Literal (derived).
-- **Forced line break (two backslashes)** — id `line-break`
+- __Forced line break (two backslashes)__ — id `line-break`
   - Input `line-break`: `"1\\\\2"`
   - Renders: `1<br />2` (T:testLinebreak; L1017-1031). Works anywhere in a line, not only at the end.
   - Markdown migration: `<br>` → two trailing spaces + newline (`MarkdownBrDecorator`).
@@ -293,13 +296,13 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `line-break--single-backslash`: `"a\\b"` — Literal (derived).
     - `line-break--four`: `"a\\\\\\\\b"` — Three make a clear-break, the fourth is text: `a<br clear="all" />\b` (derived).
     - `line-break--in-pre`: `"{{{\na\\\\b\n}}}"` — Literal inside `<pre>` (derived).
-- **Clearing line break (three backslashes)** — id `line-break-clear`
+- __Clearing line break (three backslashes)__ — id `line-break-clear`
   - Input `line-break-clear`: `"1\\\\\\2"`
   - Renders: `1<br clear="all" />2` (T:testLinebreakClear; L1019-1024).
   - Markdown migration: Same as a plain `<br>` (clear is lost).
   - Edge cases / variants:
     - `line-break-clear--five`: `"a\\\\\\\\\\b"` — `a<br clear="all" /><br />b` (derived).
-- **Tables `| cell | cell`** — id `table`
+- __Tables `| cell | cell`__ — id `table`
   - Input `table`: `"|| heading || heading2 \n| Cell 1 | Cell 2 \n| Cell 3 | Cell 4\n\n"`
   - Renders: `<table class="wikitable" border="1"><tr class="odd"><th> heading </th><th> heading2 </th></tr>\n<tr><td> Cell 1 </td><td> Cell 2 </td></tr>\n<tr class="odd"><td> Cell 3 </td><td> Cell 4</td></tr>\n</table><p />` (T:testTable1). `|` at line start opens the table (with `startBlockLevel()`) and a `<tr>`; odd rows get `class="odd"` (L1549-1562). `||` → `<th>`, `|` → `<td>` (L1565-1579). Cell whitespace is preserved (no trimming). Each `\n` closes the `<tr>` (L1746-1748); the table ends at the first line that does not start with `|` (L1660-1663). There is no `<thead>`/`<tbody>`, no alignment syntax, and no colspan/rowspan in the core parser.
   - Markdown migration: Each row → `| cell | cell ` on its own line (`MarkdownTdDecorator`/`MarkdownThDecorator` both print `| `). Because JSPWiki emits no `<thead>`, the `|---|` separator (`MarkdownTheadDecorator`) is never produced — the output is not a valid GFM table and header cells are indistinguishable from data cells.
@@ -311,7 +314,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `table--escaped-pipe`: `"|Cell 1| Cell~| 2\n|[Cell 3|ReallyALink]|Cell 4\n\n"` — `~|` is a literal bar: `<td> Cell| 2</td>` (T:testTableLinkEscapedBar).
     - `table--styled-cell`: `"|%%(foo:bar;)test%%|no test\n"` — `<table class="wikitable" border="1"><tr class="odd"><td><span style="foo:bar;">test</span></td><td>no test</td></tr>\n</table>` (T:testSpanStyleTable).
     - `table--linebreak-in-cell`: `"|a\\\\b|c"` — `<td>a<br />b</td><td>c</td>` (derived).
-- **Table delimiter edge cases** — id `table-edge`
+- __Table delimiter edge cases__ — id `table-edge`
   - Input `table-edge`: `"|a|b|"`
   - Renders: A trailing `|` is NOT optional-and-ignored: it opens one more, empty cell, serialised as `<td />`: `<table class="wikitable" border="1"><tr class="odd"><td>a</td><td>b</td><td /></tr></table>` (derived; the last cell is closed only via `popElement("tr")`, which pads the `<tr>`, not the `<td>`, L540-542).
   - Markdown migration: Adds a trailing empty `| ` cell per row.
@@ -322,11 +325,11 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `table-edge--midline-bar`: `"a | b"` — Outside a table a non-initial `|` is literal (L1544-1546) (derived).
     - `table-edge--two-tables`: `"|a|b\n\n|c|d"` — Blank line → two tables with `<p />` between (derived; cf. T:testTable5).
     - `table-edge--row-classes`: `"|1\n|2\n|3\n|4"` — Rows alternate `class="odd"` / no class starting with odd (L1557-1560) (derived).
-- **How `[...]` is classified (order matters)** — id `link-dispatch`
+- __How `[...]` is classified (order matters)__ — id `link-dispatch`
   - Input `link-dispatch`: `"[Main] [http://x.org/] [JSPWiki:Main] [#1] [1] [{$pagename}] [{SET a=b}]"`
   - Renders: `handleOpenbracket` (L1347-1410) scans to the first `]` (plugins: to the balancing `}]`), across newlines, then `handleHyperlinks` (L864-1004) tests in this order: `{ALLOW`/`{DENY` → ACL (L868); `{SET` → metadata (L872); `{INSERT` or `{` not followed by `$` → plugin (L876); then `LinkParser` splits `text|ref|attrs` (LP L193-315) and: text starts with `{$` → variable (L907); ref starts with a known URI scheme → external/image (L910); ref contains `:` anywhere → InterWiki (L919); ref starts with `#` → footnote anchor (L952); ref is all digits (optional leading `-`, or empty) → footnote reference (L955); existing attachment → attachment/image (L962-970); ref contains `#` → page section link (L971-984); else page link (L985-995).
   - Markdown migration: Each kind is covered in its own entry.
-- **Internal page link `[Page]` / `[text|Page]`** — id `link-page`
+- __Internal page link `[Page]` / `[text|Page]`__ — id `link-page`
   - Input `link-page`: `"This should be a [hyperlink]"`
   - Renders: Page exists: `This should be a <a class="wikipage" href="/test/Wiki.jsp?page=Hyperlink">hyperlink</a>` (T:testHyperlinks2). Missing page: `<a class="createpage" href="/test/Edit.jsp?page=X" title="Create &quot;X&quot;">text</a>` (T:testHyperlinksPluralMatch2; L282-285). Link text with no `|` is the raw bracket content, untrimmed; with `|` both parts are trimmed (LP L220-222).
   - Markdown migration: `[text](Page)`; when text equals the target, `[Page]()` (the JSPWiki-Markdown wiki-link form, `MarkdownADecorator`). Missing pages: `Edit.jsp?page=` is stripped by `trimLink`, giving the same forms.
@@ -344,7 +347,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-page--across-newline`: `"[foo\nbar]"` — The scanner crosses newlines; text `foo\nbar`, target cleaned to `FooBar` (derived).
     - `link-page--closing-bracket-first`: `"[a [b] c]"` — Scan stops at the first `]`: link text `a [b` (target `A B`), then literal ` c]` (derived).
     - `link-page--stray-close`: `"] This ] should be a HyperLink], and ThisToo."` — Unmatched `]` is literal (T:testHyperlinksCC6).
-- **Page-name normalisation in links** — id `link-page-name-cleaning`
+- __Page-name normalisation in links__ — id `link-page-name-cleaning`
   - Input `link-page-name-cleaning`: `"[?phobous]"`
   - Renders: `<a class="createpage" href="/test/Edit.jsp?page=Phobous" title="Create &quot;Phobous&quot;">?phobous</a>` (T:testPunctuatedWikiNames2). Targets go through `MarkupParser.cleanLink` = `TextUtil.cleanString(link, " ()&+,-=._$")` (MP L348-350): trim, collapse whitespace, drop other characters, capitalise the first letter and any letter after a dropped character (a space does NOT trigger capitalisation). Existing-page lookup additionally tries the legacy `wikifyLink` form, which is why `[hyperlink too]` finds `HyperlinkToo`. (`TextFormattingRules.txt` says new pages are named `ThisIsAlsoALink`; the code keeps the spaces.)
   - Markdown migration: Target text only.
@@ -358,14 +361,14 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-page-name-cleaning--leading-dot`: `"Link [.testpage_]"` — (T:testExtraPagename3).
     - `link-page-name-cleaning--scandic`: `"Link [ÅäTest]"` — `href="/test/Wiki.jsp?page=%C5%E4Test"` (T:testScandicPagename1).
     - `link-page-name-cleaning--slash`: `"[Foo/Bar]"` — Not an attachment → `/` is dropped: target `FooBar` (derived).
-- **Link text is never parsed as markup** — id `link-text-literal`
+- __Link text is never parsed as markup__ — id `link-text-literal`
   - Input `link-text-literal`: `"[__bold__|Main]"`
   - Renders: Link text is added as escaped text (`createAnchor` L253-261), so markup is literal: `<a ... href=".../Main">__bold__</a>` (derived). HTML in link text is escaped (T:testXSS1, T:testHyperlinkJS1).
   - Markdown migration: `[__bold__](Main)`.
   - Edge cases / variants:
     - `link-text-literal--html`: `"[<b>x</b>|Main]"` — `&lt;b&gt;x&lt;/b&gt;` as link text (derived).
     - `link-text-literal--pipe-escape`: `"[a~|b|Main]"` — `~` is not processed inside brackets; split happens at the first `|`: text `a~`, ref `b`, attrs `Main` ignored (derived).
-- **Empty link** — id `link-empty`
+- __Empty link__ — id `link-empty`
   - Input `link-empty`: `"Empty link: []"`
   - Renders: `Empty link: <u></u>` (T:testEmptyLink). An empty target switches the type to EMPTY → `<u>text</u>` (L272-274, L287-289).
   - Markdown migration: `<u>` → `<!---->text{style:'text-decoration:underline;'}` (`MarkdownUnderlineDecorator`).
@@ -373,7 +376,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-empty--text-no-target`: `"[text|]"` — `<u>text</u>` (derived: empty ref → `isNumber("")` is true → footnote-ref path → EMPTY).
     - `link-empty--space`: `"[ ]"` — Target cleans to empty: `<u> </u>` (derived).
     - `link-empty--no-text`: `"[|Main]"` — Anchor to Main with empty text (derived).
-- **External link `[url]` / `[text|url]`** — id `link-external`
+- __External link `[url]` / `[text|url]`__ — id `link-external`
   - Input `link-external`: `"This should be a [link|http://www.regex.fi/]"`
   - Renders: `This should be a <a class="external" href="http://www.regex.fi/">link</a>` (T:testHyperlinksExt2). A ref is external when it starts with one of the IANA schemes in `LinkParsingOperations.EXTERNAL_LINKS` (`http: https: ftp: mailto: news: file: rtsp: mms: ldap: gopher: nntp: telnet: wais: prospero: imap: nfs: tip: pop: dav: sip: sips: tel: fax: modem: urn: go: h323: ipp: tftp: im: smb:` …). With `useOutlinkImage=true` (shipped default) an `<img class="outlink" src="/images/out.png" alt="" />` follows (L917, L714-727). `rel="nofollow"` when `useRelNofollow` (L333-335).
   - Markdown migration: `[link](http://www.regex.fi/)`; when text equals the URL, `[http://...]()` (upstream `testAnchor`). The outlink icon is ignored (`isNotIgnorableWikiMarkupLink`).
@@ -388,7 +391,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-external--file`: `"[file:///etc/hosts]"` — External — `file:` is on the list (derived).
     - `link-external--ampersand`: `"[Example|https://example.com/?a=1&b=2]"` — `href="https://example.com/?a=1&amp;b=2"` (derived; cf. T:testHeadingHyperlinks3).
     - `link-external--protocol-relative`: `"[x|//example.com/]"` — Not a known scheme and no colon → treated as a page name, cleaned to `Example.com` (derived).
-- **Link attributes `[text|ref|name='value' ...]`** — id `link-attributes`
+- __Link attributes `[text|ref|name='value' ...]`__ — id `link-attributes`
   - Input `link-attributes`: `"[Acme|http://www.acme.com/|id='foo' rel='Next']"`
   - Renders: `<a class="external" href="http://www.acme.com/" id="foo" rel="Next">Acme</a>` (derived from LP L226-306 and L370-377). Only parsed if the third part contains `='`; values must be single-quoted. Allowed names: `accesskey charset class dir hreflang id lang rel rev style tabindex target title type` (LP L160-162); `target` only `_blank _self _parent _top` and it also adds `rel="noreferrer"` (LP L165-166, L271-275). The first invalid name/value stops parsing (earlier attributes are kept, LP L298-305). Attributes apply to page, external, InterWiki, footnote and attachment anchors, but NOT to inline images (`handleImageLink` passes none, L776-786).
   - Markdown migration: Extra attributes → `[Acme](http://www.acme.com/){id='foo' rel='Next'}` (`MarkdownADecorator` three-arg form; upstream `testAnchor`).
@@ -400,7 +403,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-attributes--double-quotes`: `"[Acme|http://www.acme.com/|title=\"x\"]"` — No `='` → ignored entirely (derived).
     - `link-attributes--rel-then-target`: `"[Acme|http://www.acme.com/|rel='Next' target='_blank']"` — The implicit `rel="noreferrer"` added by `target` overwrites `rel="Next"` (derived).
     - `link-attributes--page-link`: `"[Home|Main|title='Home page']"` — Page link with `title="Home page"` (derived).
-- **InterWiki link `[Wiki:Page]`** — id `link-interwiki`
+- __InterWiki link `[Wiki:Page]`__ — id `link-interwiki`
   - Input `link-interwiki`: `"This should be a [link|JSPWiki:HyperLink]"`
   - Renders: `This should be a <a class="interwiki" href="http://jspwiki-wiki.apache.org/Wiki.jsp?page=HyperLink">link</a>` (T:testHyperlinksInterWiki1). Any ref containing `:` that is not an external scheme is InterWiki (`interWikiLinkAt` = `indexOf(':')`). The URL template from `jspwiki.interWikiRef.<Name>` gets `%s` replaced by the raw, un-encoded page part (L934-937). Outlink icon added only if the result is an external URL (L944-946). Unknown prefix → `<span class="error">No InterWiki reference defined in properties for Wiki called "X"!</span>` (L947-949).
   - Markdown migration: Not resolved in WYSIWYG mode: `[link](JSPWiki:HyperLink)` or `[JSPWiki:HyperLink]()`.
@@ -411,7 +414,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-interwiki--colon-in-title`: `"[Note: see this]"` — A colon in an ordinary page title makes it InterWiki: error span for wiki `Note` (derived).
     - `link-interwiki--relative`: `"[Edit:Main]"` — Relative template `Edit.jsp?page=%s`: `<a class="interwiki" href="Edit.jsp?page=Main">Edit:Main</a>`, no outlink icon (derived).
     - `link-interwiki--image`: `"[JSPWiki:logo.png]"` — Resolved URL matches the inline-image pattern → `<img class="inline" ...>` (derived; L939-941).
-- **Link to a heading on another page `[Page#heading]`** — id `link-section`
+- __Link to a heading on another page `[Page#heading]`__ — id `link-section`
   - Input `link-section`: `"This should be a [here|HyperLink#heading]"`
   - Renders: `<a class="wikipage" href="/test/Wiki.jsp?page=HyperLink#section-HyperLink-Heading">here</a>` (T:testHyperlinksNamed1). The fragment is `section-` + encoded `Page-` + `wikifyLink(section)` with `%`→`_` (L971-981) — i.e. the same scheme as heading ids. Missing page → plain create link, fragment dropped (L982-983).
   - Markdown migration: `trimLink` rewrites `...#section-Page-Heading` to `Page#Heading`: `[here](HyperLink#Heading)`.
@@ -421,7 +424,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-section--non-ascii`: `"This should be a [HyperLink#headingwithnonASCIIZoltán]"` — `#section-HyperLink-HeadingwithnonASCIIZolt_E1n` (T:testHyperlinksNamed4).
     - `link-section--same-page`: `"[#heading]"` — There is no same-page section syntax: a ref starting with `#` is a FOOTNOTE ANCHOR, `<a class="footnote" name="ref-testpage-heading">[#heading]</a>` (derived; L952-954).
     - `link-section--missing-page`: `"[NoSuchPage#x]"` — `<a class="createpage" href="/test/Edit.jsp?page=NoSuchPage" ...>NoSuchPage#x</a>` (derived).
-- **Footnote reference `[1]` / `[text|1]`** — id `footnote-ref`
+- __Footnote reference `[1]` / `[text|1]`__ — id `footnote-ref`
   - Input `footnote-ref`: `"Footnote[1]"`
   - Renders: `Footnote<a class="footnoteref" href="#ref-testpage-1">[1]</a>` (T:testFootnote1). Triggered when the ref passes `TextUtil.isNumber` (digits, optional leading `-`) — L955-957, L293-295. The visible text is `[` + link text + `]`.
   - Markdown migration: `#ref-Page-N` is recognised as a footnote link: `[1]()`; with custom text `[text](1)` (upstream `testAnchor`).
@@ -430,7 +433,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `footnote-ref--negative`: `"[-5]"` — `isNumber` accepts a leading minus: footnote ref `href="#ref-testpage--5"` text `[-5]` (derived).
     - `footnote-ref--decimal`: `"[1.5]"` — Not a number → page link to `1.5` (derived).
     - `footnote-ref--padded`: `"[ 1 ]"` — No `|`, so the ref is ` 1 ` with spaces → not a number → page link `1` (derived).
-- **Footnote target `[#1]` / `[text|#1]`** — id `footnote-anchor`
+- __Footnote target `[#1]` / `[text|#1]`__ — id `footnote-anchor`
   - Input `footnote-anchor`: `"[#2356] Footnote."`
   - Renders: `<a class="footnote" name="ref-testpage-2356">[#2356]</a> Footnote.` (T:testFootnote2; L297-305). Any ref starting with `#` is a footnote anchor — not only numbers. Text is escaped unless `allowHTML` (L300-304).
   - Markdown migration: The anchor has no `href`, so it is emitted as its text: literal `[#2356]` stays in the Markdown.
@@ -439,7 +442,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `footnote-anchor--html-allowed`: `"This should be a [#1 <b>bold</b>]"` — With `allowHTML=true`: text not escaped, `[#1 <b>bold</b>]` (T:testNoEscapeHTMLWhenHTMLAllowed).
     - `footnote-anchor--named`: `"[The other footnote|#2] The other footnote."` — `<a class="footnote" name="ref-testpage-2">[The other footnote]</a> The other footnote.` (derived; from TextFormattingRules.txt).
     - `footnote-anchor--word`: `"[#note]"` — `name="ref-testpage-note"` (derived).
-- **Attachment link `[Page/file.ext]` / `[file.ext]`** — id `link-attachment`
+- __Attachment link `[Page/file.ext]` / `[file.ext]`__ — id `link-attachment`
   - Input `link-attachment`: `"This should be an [attachment link|Test/TestAtt.txt]"`
   - Renders: With the attachment stored: `This should be an <a class="attachment" href="/test/attach/Test/TestAtt.txt">attachment link</a><a href="/test/PageInfo.jsp?page=Test/TestAtt.txt" class="infolink"><img src="/test/images/attachment_small.png" border="0" alt="(info)" /></a>` (T:testAttachmentLink; L342-364). Resolution is by `AttachmentManager.getAttachmentInfoName` — only EXISTING attachments; a bare `file.ext` is relative to the current page. `download=""` is added for force-download types (L347-349). The info icon depends on `useAttachmentImage` (L354-363).
   - Markdown migration: `attach?page=` and the current page prefix are stripped by `trimLink`: `[attachment link](Test/TestAtt.txt)`; the info link is dropped.
@@ -448,7 +451,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `link-attachment--relative`: `"[TestAtt.txt]"` — Attachment of the current page (T:testCollectingLinksAttachment collects `testpage/TestAtt.txt`).
     - `link-attachment--image`: `"[Test/pic.png]"` — Existing image attachment → `<img class="inline" src="/test/attach/Test/pic.png" alt="Test/pic.png" />` (derived; L965-967).
     - `link-attachment--missing`: `"[Test/missing.txt]"` — No such attachment → ordinary page link; `/` dropped by cleaning (derived).
-- **Inline image by URL pattern** — id `inline-image`
+- __Inline image by URL pattern__ — id `inline-image`
   - Input `inline-image`: `"Link [test|http://www.ecyrd.com/test.png]"`
   - Renders: `Link <img class="inline" src="http://www.ecyrd.com/test.png" alt="test" />` (T:testInlineImages). External (or InterWiki/attachment) refs whose lower-cased URL matches a glob in `jspwiki.translatorReader.inlinePattern.*` become `<img>` (L913-914, `isImageLink`). Shipped default pattern is only `*.png`; the glob must match the whole URL. The link text becomes `alt`.
   - Markdown migration: A plain `<img>` → `[src]()` — the alt text is lost (`MarkdownImageDecorator` simple form).
@@ -461,14 +464,14 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `inline-image--query`: `"[http://x.org/a.png?w=2]"` — `*.png` does not match → external link (derived).
     - `inline-image--attrs-ignored`: `"[pic|http://x.org/a.png|class='x']"` — Attributes are not applied to images (derived).
     - `inline-image--gif`: `"[http://x.org/a.gif]"` — Not in any configured pattern → external link (derived).
-- **Image that links somewhere `[target|image-url]`** — id `image-link`
+- __Image that links somewhere `[target|image-url]`__ — id `image-link`
   - Input `image-link`: `"Link [http://link.to/|http://foobar.jpg]"`
   - Renders: `Link <a class="external" href="http://link.to/"><img class="inline" src="http://foobar.jpg" alt="http://link.to/" /></a>` (T:testInlineImagesLink). In `handleImageLink` (L776-786) the link TEXT is the link target: an external URL → IMAGELINK; an existing page → IMAGEWIKILINK; otherwise it is only alt text.
   - Markdown migration: `<a><img></a>` → `[{Image src='http://foobar.jpg' alt='http://link.to/' link='http://link.to/'}]()` (translateImage path; attribute order align/height/width/alt/caption/link/border/style).
   - Edge cases / variants:
     - `image-link--page`: `"Link [SandBox|http://foobar.jpg]"` — With page SandBox: `<a class="wikipage" href="/test/Wiki.jsp?page=SandBox"><img class="inline" src="http://foobar.jpg" alt="SandBox" /></a>` (T:testInlineImagesLink3).
     - `image-link--missing-page`: `"[NoSuchPage|http://x.org/a.png]"` — Missing page → just `<img ... alt="NoSuchPage" />` (derived).
-- **CamelCase auto-links (only when `camelCaseLinks=true`)** — id `camelcase`
+- __CamelCase auto-links (only when `camelCaseLinks=true`)__ — id `camelcase`
   - Input `camelcase`: `"This should be a HyperLink."`
   - Renders: Page exists: `This should be a <a class="wikipage" href="/test/Wiki.jsp?page=HyperLink">HyperLink</a>.` (T:testHyperlinksCC). Missing: `createpage` link (T:testHyperlinksCCNonExistant). Done in `flushPlainText` (L435-484) with `WIKIWORD_REGEX` (L148): preceded by start-of-text-run or non-alphanumerics, then uppercase+, lowercase+, uppercase+, alnum*. Off by default (`jspwiki.properties`); per-page override via page attribute read at parser init (L187-193). Never inside `{{{ }}}`.
   - Markdown migration: Rendered links → `[HyperLink]()` (only if the source engine had camelCase on).
@@ -486,7 +489,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `camelcase--acronym`: `"HTML is not a WikiWord"` — `HTML` has no lowercase run → no link; `WikiWord` → link (derived).
     - `camelcase--digit`: `"Web2Go"` — Digit breaks the pattern → no link (derived).
     - `camelcase--mc`: `"McDonald"` — Matches (upper, lower, upper, alnum) → link (derived).
-- **Suppressing CamelCase with `~` or `[`** — id `camelcase-escape`
+- __Suppressing CamelCase with `~` or `[`__ — id `camelcase-escape`
   - Input `camelcase-escape`: `"This should not be a ~HyperLink."`
   - Renders: `This should not be a HyperLink.` (T:testHyperlinksCCNegated). A prefix ending in `~` suppresses the link and the tilde is removed; a prefix containing `[` suppresses without removal (L451-464). With camelCase OFF nothing strips the tilde: `~HyperLink` renders as `~HyperLink` (derived — `handleTilde` only escapes its special characters, L1596-1608).
   - Markdown migration: In WYSIWYG mode the `~` is kept (L453-455), so the Markdown contains `~HyperLink`.
@@ -495,7 +498,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `camelcase-escape--mid`: `"The page ~ASamplePage is not a hyperlink."` — (T:testHyperlinksCCNegated3).
     - `camelcase-escape--quoted`: `"The page \"~ASamplePage\" is not a hyperlink."` — `The page &quot;ASamplePage&quot; is not a hyperlink.` (T:testHyperlinksCCNegated4).
     - `camelcase-escape--double-bracket`: `"This should not be a [[HyperLink]"` — `This should not be a [HyperLink]` (T:testNoHyperlink).
-- **Bare URLs (only with `camelCaseLinks=true`)** — id `bare-url`
+- __Bare URLs (only with `camelCaseLinks=true`)__ — id `bare-url`
   - Input `bare-url`: `"This should be a link: http://www.foo.bar/ANewHope/.  Is it?"`
   - Renders: `This should be a link: <a class="external" href="http://www.foo.bar/ANewHope/">http://www.foo.bar/ANewHope/</a>.  Is it?` (T:testHyperlinksCCURLs3). Bare URLs are recognised by the SAME CamelCase regex (L148), so with the shipped default (`camelCaseLinks=false`) they are plain text; `plainUris` is reserved and unused (L132-134). Only `http://`, `https://`, `mailto:` are matched; allowed characters `[A-Za-z0-9_/.+?#-@=&;~%]` (no `:` after the scheme, no `,`, no parentheses). One trailing `.` or `,` is excluded (L467-472, L743-746). Image URLs become inline images (L750-751).
   - Markdown migration: `[http://...]()`.
@@ -513,7 +516,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `bare-url--image`: `"https://example.com/a.png"` — `<img class="inline" src="https://example.com/a.png" alt="https://example.com/a.png" />` (derived).
     - `bare-url--escaped`: `"~http://example.com/"` — Tilde removed, no link (derived; L451-464).
     - `bare-url--ftp`: `"ftp://example.com/"` — Never auto-linked (scheme not in the regex) (derived).
-- **`[[` literal bracket** — id `double-bracket-escape`
+- __`[[` literal bracket__ — id `double-bracket-escape`
   - Input `double-bracket-escape`: `"[[HyperLink], and this [[Neither]."`
   - Renders: `[HyperLink], and this [Neither].` (T:testNoHyperlink3). A run of N `[` outputs N-1 `[` as text and the rest is ordinary text (L1352-1371); the matching `]` is just a literal.
   - Markdown migration: WYSIWYG mode keeps both brackets (L1353-1355), so `[[HyperLink]` survives verbatim — in Markdown that is text followed by a bracket, not an escape.
@@ -522,14 +525,14 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `double-bracket-escape--plugin`: `"There is [[{NoPlugin}] here."` — `There is [{NoPlugin}] here.` (T:testNoPlugin).
     - `double-bracket-escape--at-end`: `"What if this is the last char [["` — `What if this is the last char [` (T:testErroneousHyperlink2).
     - `double-bracket-escape--tilde`: `"~[NotALink]"` — Same effect via tilde: `[NotALink]` (derived).
-- **Unterminated `[` swallows the rest of the page** — id `unterminated-bracket`
+- __Unterminated `[` swallows the rest of the page__ — id `unterminated-bracket`
   - Input `unterminated-bracket`: `"What if this is the last char ["`
   - Renders: `What if this is the last char ` — the `[` itself disappears (T:testErroneousHyperlink). If no `]` is found before end of input, everything after the `[` is emitted as escaped plain text with CamelCase disabled (L1399-1407): no paragraphs, bold, lists etc. for the rest of the page.
   - Markdown migration: Text.
   - Edge cases / variants:
     - `unterminated-bracket--rest-of-page`: `"a [b\n\n__c__"` — `a b\n\n__c__` — no `<p>`, no `<b>` (derived).
     - `unterminated-bracket--plugin`: `"Test [{INSERT SamplePlugin\n\na+b{}\nGlob.\n}"` — `Test {INSERT SamplePlugin\n\na+b{}\nGlob.\n}` (T:testPluginNoEnd).
-- **Tilde escape `~x`** — id `tilde-escape`
+- __Tilde escape `~x`__ — id `tilde-escape`
   - Input `tilde-escape`: `"~__not bold~__"`
   - Renders: `__not bold__` (derived). `~` followed by one of `| ~ \ * # - ! ' _ [ { ] } %` outputs that character plus the whole run of identical characters that follows, literally (L1596-1605). Any other following character: the `~` is a literal tilde (L1606-1608). `;` and `:` cannot be escaped this way.
   - Markdown migration: WYSIWYG mode keeps the tilde (L1599-1601): `~__not bold~__` appears verbatim in the Markdown.
@@ -544,7 +547,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `tilde-escape--other-char`: `"~x"` — Literal `~x` (derived).
     - `tilde-escape--close-bracket`: `"~] and ~}"` — `] and }` (derived).
     - `tilde-escape--backslashes`: `"~\\\\\\"` — All three backslashes literal (derived).
-- **`~ ` (tilde + space) is a zero-width separator** — id `tilde-space`
+- __`~ ` (tilde + space) is a zero-width separator__ — id `tilde-space`
   - Input `tilde-space`: `"H2%%sub 2%%~ O"`
   - Renders: `H2<span class="sub">2</span>O` (T:testBlankEscape). `~` followed by a space consumes both and outputs nothing (L1589-1594). It also clears line-start state, so it neutralises any line-start construct, and it separates a closing `%%` from following letters.
   - Markdown migration: WYSIWYG keeps `~ ` (L1590-1592) → literal `~ ` in the Markdown.
@@ -552,7 +555,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `tilde-space--join`: `"a~ b"` — `ab` (derived).
     - `tilde-space--escape-dl`: `"~ ;a:b"` — `;a:b` literal (derived).
     - `tilde-space--escape-heading`: `"~ !x"` — `!x` literal (derived).
-- **Plugin `[{Name args}]` / `[{INSERT Name WHERE args}]`** — id `plugin`
+- __Plugin `[{Name args}]` / `[{INSERT Name WHERE args}]`__ — id `plugin`
   - Input `plugin`: `"[{INSERT org.apache.wiki.plugin.SamplePlugin WHERE text=test}]"`
   - Renders: `test` — the plugin's HTML output inserted in place (T:testPluginInsert). Recognised by `{INSERT` or `{` not followed by `$` (L876-897). Name pattern `\{?(INSERT)?\s*([\w\._]+)[ \t]*(WHERE)?[ \t]*` (`DefaultPluginManager`); arguments are `name=value` or `name='quoted value'` pairs (StreamTokenizer, `\'` escapes a quote). The bracket scanner balances nested `[{`…`}]` (L1375-1397). Plugin output is not re-parsed as wiki text.
   - Markdown migration: Echoed as source with `()` appended by `JSPWikiToMarkdownMarkupParser`: `[{INSERT org.apache.wiki.plugin.SamplePlugin WHERE text=test}]()`; newlines in the command become `<br/>` → hard breaks. `Image` and `Form*` plugins are executed instead and converted by the image/form handlers (`[{Image src='...'}]()`).
@@ -571,7 +574,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `plugin--inline-in-text`: `"Today: [{INSERT JavaScriptPlugin}] ''day''."` — (T:testPluginInsertJS).
     - `plugin--then-paragraph`: `"[{Counter}]\n\n__File type sniffing__ is a way of identifying the content type of a document.\n\nIn UNIX, the file(1) command can be used."` — `<p>1\n</p><p><b>File type sniffing</b> ...</p>\n<p>In UNIX, ...</p>` (T:testParagraph6).
     - `plugin--toc`: `"[{TableOfContents}]"` — Core plugin, typical page usage (derived: output depends on the plugin).
-- **Multi-line plugins and plugin body** — id `plugin-body`
+- __Multi-line plugins and plugin body__ — id `plugin-body`
   - Input `plugin-body`: `"Test [{INSERT SamplePlugin\ntext=PageContent\n\n123\n456\n}]"`
   - Renders: `Test PageContent (123+456+)` (T:testMultilinePluginBodyContent). Arguments may span lines; everything after the first empty line is passed as the `_body` parameter (`DefaultPluginManager.parseArgs`).
   - Markdown migration: Echoed source; body newlines become `<br/>` then Markdown hard breaks (upstream `testPlugin`).
@@ -585,11 +588,11 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `plugin-body--double-brace-end`: `"Test [{INSERT SamplePlugin\n\na[]+b{}\nGlob.\n}}]"` — `Test  (a[]+b{}+Glob.+})` (T:testPluginEnd6).
     - `plugin-body--nested`: `"Test [{INSERT SamplePlugin\n\n[{SamplePlugin}]\nGlob.\n}}]"` — `Test  ([{SamplePlugin}]+Glob.+})` (T:testNestedPlugin1).
     - `plugin-body--nested-variable`: `"[{SET foo='bar'}]Test [{INSERT SamplePlugin\n\n[{SamplePlugin text='[{$foo}]'}]\nGlob.\n}}]"` — `Test  ([{SamplePlugin text='[bar]'}]+Glob.+})` (T:testNestedPlugin2).
-- **Unknown plugin** — id `plugin-error`
+- __Unknown plugin__ — id `plugin-error`
   - Input `plugin-error`: `"Test [{SamplePlugino foo='bar'}]"`
   - Renders: `Test JSPWiki : testpage - Plugin insertion failed: Could not find plugin SamplePlugino<span class="error">JSPWiki : testpage - Plugin insertion failed: Could not find plugin SamplePlugino</span>` — the message appears twice (T:testMissingPlugin; L885-895).
   - Markdown migration: Echoed as `[{SamplePlugino foo='bar'}]()` (not executed).
-- **Variable `[{$name}]`** — id `variable`
+- __Variable `[{$name}]`__ — id `variable`
   - Input `variable`: `"[{$pagename}]"`
   - Renders: `testpage` (T:testVariableInsert). A `VariableContent` node (L907-909) is evaluated at render time and XML-escaped (`VariableContent.getValue`). Unknown variable → the plain text `No such variable: ...` (no error span: `makeError(...).getText()`). Detection looks at the link TEXT, so a `|ref` part is ignored.
   - Markdown migration: Echoed as `[{$pagename}]`. The `()` suffix is probably lost because `VariableContent` overrides `getText()` (uncertain).
@@ -599,7 +602,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `variable--unknown`: `"[{$nosuchvar}]"` — Plain-text `No such variable: ...` message (derived).
     - `variable--with-ref`: `"[{$pagename}|Other]"` — Still a variable (`testpage`), the ref is ignored (derived; L907).
     - `variable--escaped-value`: `"Foobar.[{SET name='<b>danger</b>'}] [{$name}]"` — `Foobar. &lt;b&gt;danger&lt;/b&gt;` (T:testSetHTML).
-- **Page metadata `[{SET name=value}]`** — id `metadata-set`
+- __Page metadata `[{SET name=value}]`__ — id `metadata-set`
   - Input `metadata-set`: `"Foobar.[{SET name=foo}]"`
   - Renders: `Foobar.` — renders nothing; sets page attribute `name=foo` (T:testSet1; L822-851). Name/value split on the first `=`, both trimmed; one leading and one trailing `'` stripped; `{$var}` references in the value are expanded (L842). Detection is a PREFIX test on `{SET` (`isMetadata`), checked before plugins.
   - Markdown migration: Echoed as `[{SET name=foo}]()`.
@@ -611,7 +614,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `metadata-set--invalid`: `"[{SET foo}]"` — Renders NOTHING: the `Invalid SET found` error element is returned by `handleMetadata` but never added to the document (L845-848) (derived).
     - `metadata-set--prefix-quirk`: `"[{SETTINGS x=y}]"` — Anything starting `{SET` is metadata: sets `x=y`, renders nothing (derived).
     - `metadata-set--alias`: `"[{SET alias='Main'}]"` — Common page-redirect attribute; renders nothing (derived).
-- **Access control `[{ALLOW action principals}]`** — id `acl`
+- __Access control `[{ALLOW action principals}]`__ — id `acl`
   - Input `acl`: `"[{ALLOW view Admin}]"`
   - Renders: Renders nothing; adds an ACL entry to the page (L788-817). Only parsed when a user database and authorizer exist (L206-208). `DefaultAclManager.parseAcl` skips the first token, so `[{DENY ...}]` (also matched by `isAccessRule`) GRANTS exactly like `ALLOW`. Principals are comma-separated. Invalid rules produce an error element that is never attached (L812-814) → nothing visible.
   - Markdown migration: Echoed as `[{ALLOW view Admin}]()`.
@@ -619,7 +622,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `acl--multiple`: `"[{ALLOW edit Janne,Admin}]"` — Two principals (derived).
     - `acl--deny`: `"[{DENY view Guest}]"` — Parsed as a grant of `view` to Guest (derived).
     - `acl--invalid`: `"[{ALLOW}]"` — Nothing rendered (derived).
-- **Inline style/class `%%class text%%`, `%%(css)text%%`** — id `style-span`
+- __Inline style/class `%%class text%%`, `%%(css)text%%`__ — id `style-span`
   - Input `style-span`: `"%%foo test%%\n"`
   - Renders: `<span class="foo">test</span>\n` (T:testSpanStyle1). `handleDiv` (L1441-1530): after `%%`, `(` starts inline CSS (balanced parens, backslashes dropped, L1415-1433); a letter starts a class name read up to `(`/space/tab/CR/LF, where `.` separates classes and every char outside `[A-Za-z0-9_-]` is deleted (L1464-1467; non-ASCII letters too). `%%class(css)` gives both. ONE space/tab after the class is consumed. If anything non-blank follows on the same line it is a `<span>`, otherwise a `<div>` (L1512-1522). Attribute order is `style` then `class`.
   - Markdown migration: Class span → `text {.foo}`; style span → `text { style=' foo: bar;' }` (styles lower-cased and normalised; `font-weight:bold` → `**`, `font-style:italic` → `_`) (`MarkdownPlainTextCssDecorator`/`...CssSpecialDecorator`).
@@ -638,7 +641,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `style-span--close-then-letter`: `"H2%%sub 2%%O"` — `%%` followed directly by a letter is parsed as a NEW opener (class `O`; nothing follows on the line so it is an empty `<div>` nested in the span) instead of a close (derived) — hence the `%%~ O` idiom.
     - `style-span--slash-close-then-letter`: `"%%(color:red)a/%b"` — Same trap for `/%`: opens class `b` instead of closing (derived).
     - `style-span--class-swallows-closer`: `"%%foo%% text"` — The class name is read up to whitespace, so `foo%%` is cleaned to `foo` and the intended closer is consumed: `<span class="foo">text</span>` left open (derived).
-- **Block style/class `%%class` … `%%` on their own lines** — id `style-div`
+- __Block style/class `%%class` … `%%` on their own lines__ — id `style-div`
   - Input `style-div`: `"%%foo\ntest\n%%\n"`
   - Renders: `<div class="foo">\ntest\n</div>\n` (T:testDivStyle1). Opening a div calls `startBlockLevel()` (closes the open `<p>`); the newline after the opener stays inside the div. A blank line before `%%` does not open a `<p>` (L1759). Blank lines inside the div create `<p>` elements inside it.
   - Markdown migration: `\n` + content + ` {.foo}` + `\n` (class) or ` { style='...' }` (CSS) — the attribute block is appended after the content.
@@ -652,7 +655,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `style-div--slash-close`: `"%%foo\ntest\n/%\n"` — `/%` closes the div (derived).
     - `style-div--unclosed`: `"%%foo\ntext"` — Div runs to end of page (derived).
     - `style-div--trailing-space`: `"%%foo   \ntext\n%%"` — Whitespace-only remainder → still a div (derived; `eol.trim().isEmpty()`).
-- **Stray `%%` / `/%`** — id `style-close-stray`
+- __Stray `%%` / `/%`__ — id `style-close-stray`
   - Input `style-close-stray`: `"100%% sure"`
   - Renders: `100 sure` — `%%` not followed by `(` or a letter is a close; with nothing open it is silently deleted (L1477-1492) (derived).
   - Markdown migration: Text.
@@ -660,13 +663,13 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `style-close-stray--single-percent`: `"50% off"` — Literal (derived).
     - `style-close-stray--slash-percent`: `"a/%b"` — With no open block `/` and `%` are literal: `a/%b` (derived).
     - `style-close-stray--digit-after`: `"%%1abc x%%"` — A digit cannot start a class, so both `%%` are treated as closes and vanish: `1abc x` (derived).
-- **`javascript:` in `%%(...)` styles** — id `style-javascript`
+- __`javascript:` in `%%(...)` styles__ — id `style-javascript`
   - Input `style-javascript`: `"%%(visibility: hidden; background-image:url(javascript:alert('X')))%%\nTEST"`
   - Renders: `<span class="error">Attempt to output javascript!</span>\nTEST` (T:testSpanJavascript). The CSS is HTML-unescaped and rejected if it contains `javascript:` (L1496-1509); no block is opened, so the following `%%` closes nothing.
   - Markdown migration: Error span → `Attempt to output javascript! {.error}`.
   - Edge cases / variants:
     - `style-javascript--entity-obfuscated`: `"%%(background:url(&#106;avascript:alert(1)))x%%"` — Entities are decoded before the check → same error, then `x` (derived).
-- **Raw HTML is escaped (allowHTML=false)** — id `html-escaping`
+- __Raw HTML is escaped (allowHTML=false)__ — id `html-escaping`
   - Input `html-escaping`: `"<b>Test</b>"`
   - Renders: `&lt;b&gt;Test&lt;/b&gt;` (T:testHTML). `flushPlainText` escapes `<`, `>`, `"` and bare `&` (L425-426). With `jspwiki.translatorReader.allowHTML=true` text passes through raw (T:testHTMLWhenAllowed: `<p>` → `<p>`), but `{{{ }}}` content is always escaped.
   - Markdown migration: The decoded text `<b>Test</b>` is printed as-is into the Markdown source (becomes live HTML for a Markdown renderer that allows HTML) — likely.
@@ -676,7 +679,7 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `html-escaping--quotes`: `"a \"q\" 'q'"` — `a &quot;q&quot; 'q'` (derived).
     - `html-escaping--script`: `"<script>alert(1)</script>"` — Escaped (derived).
     - `html-escaping--comparison`: `"a > b < c"` — `a &gt; b &lt; c` (derived).
-- **HTML entities pass through** — id `entities`
+- __HTML entities pass through__ — id `entities`
   - Input `entities`: `"& &darr; foo&nbsp;bar &nbsp;&quot; &#2020;&"`
   - Renders: `&amp; &darr; foo&nbsp;bar &nbsp;&quot; &#2020;&amp;` (T:testHTMLEntities). `TextUtil.escapeHTMLEntities` keeps any `&` + letters/digits (or `#` + …) + `;` untouched and escapes other `&` — it checks the shape only, not whether the entity exists.
   - Markdown migration: Decoded characters in the Markdown text.
@@ -687,19 +690,19 @@ Source of truth: Apache JSPWiki `master` — `JSPWikiMarkupParser.java` (cited a
     - `entities--bare-ampersand`: `"AT&T"` — `AT&amp;T` (derived).
     - `entities--bogus`: `"&bogus;"` — Passed through raw as `&bogus;` (derived).
     - `entities--double-ampersand`: `"a && b"` — `a &amp;&amp; b` (derived).
-- **No typographic substitution** — id `typography-none`
+- __No typographic substitution__ — id `typography-none`
   - Input `typography-none`: `"It's -- \"quoted\" (c) ... 1/2"`
   - Renders: `It's -- &quot;quoted&quot; (c) ... 1/2` (derived): the parser has no smart quotes, dash, ellipsis or symbol conversion; only HTML escaping.
   - Markdown migration: Text.
-- **Characters illegal in XML** — id `control-characters`
+- __Characters illegal in XML__ — id `control-characters`
   - Input `control-characters`: `"Test \u001d foo"`
   - Renders: Output contains a JDOM error message instead of the text (T:testIllegalXML; `IllegalDataException` caught in `flushPlainText`, L489-492, and `cleanupSuspectData` L1698-1707 renders bad chars as `0x..`).
   - Markdown migration: Error text.
-- **Other characters with no meaning of their own** — id `punctuation-literals`
+- __Other characters with no meaning of their own__ — id `punctuation-literals`
   - Input `punctuation-literals`: `"a: b / c % d ] e } f"`
   - Renders: All literal (derived): `:` only matters inside a `;` definition line, `/` only before `%` with an open `%%` block, `%` only as `%%`, and lone `]`/`}` are text.
   - Markdown migration: Text.
-- **Very long lines** — id `line-length-limit`
+- __Very long lines__ — id `line-length-limit`
   - Renders: Look-ahead (`peekAheadLine`, used for headings, the `%%` span/div decision and the paragraph decision) pushes back at most `PUSHBACK_BUFFER_SIZE` = 10240 characters (MP L50, L405-418); longer lines are truncated for the look-ahead with a warning (T:testDeadlySpammer only asserts no crash). No corpus input (it would need a generated 10K+ character line).
   - Markdown migration: n/a.
 

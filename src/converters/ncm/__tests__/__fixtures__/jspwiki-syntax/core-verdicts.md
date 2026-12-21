@@ -1,3 +1,6 @@
+<!-- markdownlint-disable-file MD038 -->
+<!-- MD038: the inventory documents JSPWiki syntax whose meaning depends on leading or trailing spaces, so the spaces inside these code spans are the content. -->
+
 # JSPWiki core syntax — ngdpbase meaning verdicts
 
 Source: `core-compare.json` (408 inputs, 68 constructs). All 408 rows read; the one truncated `ngdpbase` field (`link-dispatch`, cut at 700 chars) was checked against the full HTML in `core-render.json`.

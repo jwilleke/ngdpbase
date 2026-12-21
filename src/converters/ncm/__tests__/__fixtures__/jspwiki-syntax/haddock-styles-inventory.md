@@ -1,6 +1,6 @@
 # Apache JSPWiki Haddock template -- dynamic & CSS style inventory
 
-Derived from code in the `apache/jspwiki` master sources (verified identical to upstream master on 2026-09-12). Where the live wiki pages (https://jspwiki-wiki.apache.org, pages "Haddock Template", "Haddock Styles", "Haddock Styles Test page", and style sub-pages) disagree, the code wins and the disagreement is noted.
+Derived from code in the `apache/jspwiki` master sources (verified identical to upstream master on 2026-09-12). Where the live wiki pages (<https://jspwiki-wiki.apache.org>, pages "Haddock Template", "Haddock Styles", "Haddock Styles Test page", and style sub-pages) disagree, the code wins and the disagreement is noted.
 
 ## Sources and abbreviations
 
@@ -536,7 +536,7 @@ Derived from code in the `apache/jspwiki` master sources (verified identical to 
 - What it does: less/type.less:771-786: full-width animated yellow striped progress bar with ':after' text 'UNDER CONSTRUCTION'.
 - Child structure: Empty.
 
-### 55. %%hidden / %%hide / %%invisible / %%show + responsive %%hidden-xs...
+### 55. %%hidden / %%hide / %%invisible / %%show + responsive %%hidden-xs
 
 - Kind: CSS only
 - Markup / variants: `%%hidden`, `%%hide`, `%%invisible`, `%%show`, `%%hidden-xs|sm|md|lg|print`, `%%visible-*`.
