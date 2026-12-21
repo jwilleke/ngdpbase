@@ -1,0 +1,2042 @@
+[
+  {
+    "id": "plain-text",
+    "source": "Hello!",
+    "html": "<p>Hello!</p>"
+  },
+  {
+    "id": "plain-text--two-words",
+    "source": "Hello world",
+    "html": "<p>Hello world</p>"
+  },
+  {
+    "id": "plain-text--exclamation-midline",
+    "source": "Wow! Really!",
+    "html": "<p>Wow! Really!</p>"
+  },
+  {
+    "id": "soft-newline",
+    "source": "''This is a\ntest.''",
+    "html": "<p>''This is a<br /> test.''</p>"
+  },
+  {
+    "id": "soft-newline--plain",
+    "source": "Line one\nLine two",
+    "html": "<p>Line one<br /> Line two</p>"
+  },
+  {
+    "id": "soft-newline--crlf",
+    "source": "Line one\r\nLine two",
+    "html": "<p>Line one<br /> Line two</p>"
+  },
+  {
+    "id": "paragraph",
+    "source": "1\n\n2\n\n3",
+    "html": "<p>1</p> <p>2</p> <p>3</p>"
+  },
+  {
+    "id": "paragraph--links",
+    "source": "[WikiEtiquette]\r\n\r\n[Search]",
+    "html": "<p><a data-target=\"WikiEtiquette\" data-link-type=\"internal\" href=\"/view/WikiEtiquette\" class=\"wiki-link wikipage\">WikiEtiquette</a></p> <p><a data-target=\"Search\" data-link-type=\"internal\" title=\"Create page: Search\" style=\"color: red;\" href=\"/edit/Search\" class=\"wiki-link redlink\">Search</a></p>"
+  },
+  {
+    "id": "paragraph--leading-blank-lines",
+    "source": "\r\n\r\n!Testi\r\n\r\nFoo.",
+    "html": "<p>!Testi</p> <p>Foo.</p>"
+  },
+  {
+    "id": "paragraph--three-newlines",
+    "source": "a\n\n\nb",
+    "html": "<p>a</p> <p>b</p>"
+  },
+  {
+    "id": "paragraph--trailing-blank",
+    "source": "text\n\n",
+    "html": "<p>text</p>"
+  },
+  {
+    "id": "paragraph--bold-across",
+    "source": "__This is a\n\ntest.__",
+    "html": "<p>__This is a</p> <p>test.__</p>"
+  },
+  {
+    "id": "paragraph--crlf",
+    "source": "a\r\n\r\nb",
+    "html": "<p>a</p> <p>b</p>"
+  },
+  {
+    "id": "paragraph--before-pre",
+    "source": "a\n\n{{{\nb\n}}}",
+    "html": "<p>a</p> <p>{{{<br /> b<br /> }}}</p>"
+  },
+  {
+    "id": "whitespace-only-line",
+    "source": "a\n   \nb",
+    "html": "<p>a</p> <p>b</p>"
+  },
+  {
+    "id": "whitespace-only-line--tab",
+    "source": "a\n\t\nb",
+    "html": "<p>a</p> <p>b</p>"
+  },
+  {
+    "id": "bare-text-after-block",
+    "source": "!Hello\nThis is a test",
+    "html": "<p>!Hello<br /> This is a test</p>"
+  },
+  {
+    "id": "bare-text-after-block--list",
+    "source": "A list:\n* One\n continuing.\n* Two\n* Three\nShould be normal.",
+    "html": "<p>A list:</p> <ul> <li>One<br /> continuing.</li> <li>Two</li> <li>Three<br /> Should be normal.</li> </ul>"
+  },
+  {
+    "id": "bare-text-after-block--table",
+    "source": "|a\nbc",
+    "html": "<table class=\"table\"> <tbody> <tr> </tr> </tbody> </table> <p>bc</p>"
+  },
+  {
+    "id": "bare-text-after-block--later-paragraph",
+    "source": "!H\ntext\n\nmore",
+    "html": "<p>!H<br /> text</p> <p>more</p>"
+  },
+  {
+    "id": "block-without-blank-line",
+    "source": "text\n* item",
+    "html": "<p>text</p> <ul> <li>item</li> </ul>"
+  },
+  {
+    "id": "block-without-blank-line--hr",
+    "source": "text\n----\nmore",
+    "html": "<h2 id=\"text\">text</h2> <p>more</p>"
+  },
+  {
+    "id": "block-without-blank-line--table",
+    "source": "Testtable\n||header|cell\n\n|cell||header",
+    "html": "<p>Testtable</p> <table class=\"table\"> <thead> <tr> </tr> </thead> </table> <table class=\"table\"> <tbody> <tr> <td>cell</td> <td></td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "block-without-blank-line--dl",
+    "source": "text\n;a:b",
+    "html": "<p>text<br /> ;a:b</p>"
+  },
+  {
+    "id": "block-without-blank-line--heading",
+    "source": "text\n!H",
+    "html": "<p>text<br /> !H</p>"
+  },
+  {
+    "id": "line-start-sensitivity",
+    "source": " !not a heading",
+    "html": "<p>!not a heading</p>"
+  },
+  {
+    "id": "line-start-sensitivity--list",
+    "source": " * not a list",
+    "html": "<ul> <li>not a list</li> </ul>"
+  },
+  {
+    "id": "line-start-sensitivity--hr",
+    "source": " ----",
+    "html": "<hr />"
+  },
+  {
+    "id": "line-start-sensitivity--table",
+    "source": " |a|b",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>a</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "line-start-sensitivity--dl",
+    "source": " ;a:b",
+    "html": "<p>;a:b</p>"
+  },
+  {
+    "id": "line-start-sensitivity--pre",
+    "source": " {{{x}}}",
+    "html": "<p>{{{x}}}</p>"
+  },
+  {
+    "id": "line-start-sensitivity--tab",
+    "source": "\t!x",
+    "html": "<pre><code>!x </code></pre>"
+  },
+  {
+    "id": "heading-small",
+    "source": "!Hello\nThis is a test",
+    "html": "<p>!Hello<br /> This is a test</p>"
+  },
+  {
+    "id": "heading-small--leading-space",
+    "source": "! Spaced",
+    "html": "<p>! Spaced</p>"
+  },
+  {
+    "id": "heading-small--link",
+    "source": "![Hello|http://www.google.com/?p=a&c=d]",
+    "html": "<p>!<a data-target=\"http://www.google.com/?p=a&c=d\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.google.com/?p=a&c=d\" class=\"wiki-link external-link\">Hello</a></p>"
+  },
+  {
+    "id": "heading-small--midline",
+    "source": "Hello!",
+    "html": "<p>Hello!</p>"
+  },
+  {
+    "id": "heading-small--escaped",
+    "source": "~!not heading",
+    "html": "<p>~!not heading</p>"
+  },
+  {
+    "id": "heading-medium",
+    "source": "!!Hello, testing 1, 2, 3",
+    "html": "<p>!!Hello, testing 1, 2, 3</p>"
+  },
+  {
+    "id": "heading-medium--bold",
+    "source": "!!__Bold__ title",
+    "html": "<p>!!<strong>Bold</strong> title</p>"
+  },
+  {
+    "id": "heading-large",
+    "source": "!!!Hello there, how are you doing?",
+    "html": "<p>!!!Hello there, how are you doing?</p>"
+  },
+  {
+    "id": "heading-large--link",
+    "source": "!!![Hello]",
+    "html": "<p>!!!<a data-target=\"Hello\" data-link-type=\"internal\" title=\"Create page: Hello\" style=\"color: red;\" href=\"/edit/Hello\" class=\"wiki-link redlink\">Hello</a></p>"
+  },
+  {
+    "id": "heading-large--external-link",
+    "source": "!!![Hello|http://www.google.com/]",
+    "html": "<p>!!!<a data-target=\"http://www.google.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.google.com/\" class=\"wiki-link external-link\">Hello</a></p>"
+  },
+  {
+    "id": "heading-large--four-bangs",
+    "source": "!!!!Four",
+    "html": "<p>!!!!Four</p>"
+  },
+  {
+    "id": "heading-anchor-ids",
+    "source": "!Dup\n!Dup",
+    "html": "<p>!Dup<br /> !Dup</p>"
+  },
+  {
+    "id": "heading-anchor-ids--punctuation",
+    "source": "!!What's new? (2024)",
+    "html": "<p>!!What's new? (2024)</p>"
+  },
+  {
+    "id": "heading-inside-paragraph",
+    "source": "a\n\nb\n!H",
+    "html": "<p>a</p> <p>b<br /> !H</p>"
+  },
+  {
+    "id": "bold",
+    "source": "__This is a\ntest.__",
+    "html": "<p><strong>This is a test.</strong></p>"
+  },
+  {
+    "id": "bold--empty",
+    "source": "____",
+    "html": "<hr />"
+  },
+  {
+    "id": "bold--single-underscore",
+    "source": "snake_case_name",
+    "html": "<p>snake_case_name</p>"
+  },
+  {
+    "id": "bold--dunder-identifier",
+    "source": "call __init__ now",
+    "html": "<p>call <strong>init</strong> now</p>"
+  },
+  {
+    "id": "bold--triple",
+    "source": "___x___",
+    "html": "<p><strong><em>x</em></strong></p>"
+  },
+  {
+    "id": "bold--unclosed",
+    "source": "__open",
+    "html": "<p>__open</p>"
+  },
+  {
+    "id": "bold--camelcase",
+    "source": "__BoldHyperLink__",
+    "html": "<p><strong>BoldHyperLink</strong></p>"
+  },
+  {
+    "id": "bold--escaped",
+    "source": "~__not bold~__",
+    "html": "<p><sub><strong>not bold</sub></strong></p>"
+  },
+  {
+    "id": "italic",
+    "source": "''italic''",
+    "html": "<p>''italic''</p>"
+  },
+  {
+    "id": "italic--empty",
+    "source": "''''",
+    "html": "<p>''''</p>"
+  },
+  {
+    "id": "italic--apostrophe",
+    "source": "don't",
+    "html": "<p>don't</p>"
+  },
+  {
+    "id": "italic--midword",
+    "source": "it''s",
+    "html": "<p>it''s</p>"
+  },
+  {
+    "id": "italic--escaped",
+    "source": "~''not italic~''",
+    "html": "<p><sub>''not italic</sub>''</p>"
+  },
+  {
+    "id": "bold-italic-nesting",
+    "source": "__This ''is'' a test.__",
+    "html": "<p><strong>This ''is'' a test.</strong></p>"
+  },
+  {
+    "id": "bold-italic-nesting--crossed",
+    "source": "__a ''b__ c''",
+    "html": "<p><strong>a ''b</strong> c''</p>"
+  },
+  {
+    "id": "bold-italic-nesting--italic-outer",
+    "source": "''a __b__ c''",
+    "html": "<p>''a <strong>b</strong> c''</p>"
+  },
+  {
+    "id": "monospace-tt",
+    "source": "1{{2345}}6",
+    "html": "<p>1{{2345}}6</p>"
+  },
+  {
+    "id": "monospace-tt--across-lines",
+    "source": "1{{\n2345\n}}6",
+    "html": "<p>1{{<br /> 2345<br /> }}6</p>"
+  },
+  {
+    "id": "monospace-tt--link-inside",
+    "source": "1{{\n2345\n[a link]\n}}6",
+    "html": "<p>1{{<br /> 2345<br /> <a data-target=\"a link\" data-link-type=\"internal\" title=\"Create page: a link\" style=\"color: red;\" href=\"/edit/a%20link\" class=\"wiki-link redlink\">a link</a><br /> }}6</p>"
+  },
+  {
+    "id": "monospace-tt--markup-inside",
+    "source": "{{__b__}}",
+    "html": "<p>{{<strong>b</strong>}}</p>"
+  },
+  {
+    "id": "monospace-tt--unclosed",
+    "source": "{{open",
+    "html": "<p>{{open</p>"
+  },
+  {
+    "id": "monospace-tt--across-paragraph",
+    "source": "{{a\n\nb}}",
+    "html": "<p>{{a</p> <p>b}}</p>"
+  },
+  {
+    "id": "monospace-tt--four-braces",
+    "source": "a {{{{x}}}}",
+    "html": "<p>a {{{{x}}}}</p>"
+  },
+  {
+    "id": "code-inline",
+    "source": "1{{{2345}}}6",
+    "html": "<p>1{{{2345}}}6</p>"
+  },
+  {
+    "id": "code-inline--after-text",
+    "source": "foo\n\nbar{{{2345}}}6",
+    "html": "<p>foo</p> <p>bar{{{2345}}}6</p>"
+  },
+  {
+    "id": "code-inline--not-nested",
+    "source": "1 {{{ {{{ 2345 }}} }}} 6",
+    "html": "<p>1 {{{ {{{ 2345 }}} }}} 6</p>"
+  },
+  {
+    "id": "code-inline--markup-literal",
+    "source": "a {{{__not bold__ [NotLink] ''x''}}} b",
+    "html": "<p>a {{{<strong>not bold</strong> <a data-target=\"NotLink\" data-link-type=\"internal\" title=\"Create page: NotLink\" style=\"color: red;\" href=\"/edit/NotLink\" class=\"wiki-link redlink\">NotLink</a> ''x''}}} b</p>"
+  },
+  {
+    "id": "code-inline--html-and-entities",
+    "source": "a{{{<b>&amp;</b>}}}",
+    "html": "<p>a{{{<b>&amp;</b>}}}</p>"
+  },
+  {
+    "id": "code-inline--tilde-inside",
+    "source": "1{{{ ~ }}}6",
+    "html": "<p>1{{{ ~ }}}6</p>"
+  },
+  {
+    "id": "code-inline--multiline",
+    "source": "x {{{\ncode\n}}} y",
+    "html": "<p>x {{{<br /> code<br /> }}} y</p>"
+  },
+  {
+    "id": "code-inline--in-list",
+    "source": "* {{{x}}}",
+    "html": "<ul> <li>{{{x}}}</li> </ul>"
+  },
+  {
+    "id": "code-inline--pipe-in-table",
+    "source": "|{{{a|b}}}|c",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>{{{a</td> <td>b}}}</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "code-block",
+    "source": "1\r\n{{{\r\nZippadii\r\n}}}",
+    "html": "<p>1<br /> {{{<br /> Zippadii<br /> }}}</p>"
+  },
+  {
+    "id": "code-block--single-line-doc-start",
+    "source": "{{{ <br /> }}}",
+    "html": "<p>{{{ <br /> }}}</p>"
+  },
+  {
+    "id": "code-block--html",
+    "source": "1\n{{{ <b> }}}",
+    "html": "<p>1<br /> {{{ <b> }}}</p>"
+  },
+  {
+    "id": "code-block--camelcase",
+    "source": "1\n{{{ CamelCase }}}",
+    "html": "<p>1<br /> {{{ CamelCase }}}</p>"
+  },
+  {
+    "id": "code-block--double-brace-inside",
+    "source": "{{{\ncode.}}\n",
+    "html": "<p>{{{<br /> code.}}</p>"
+  },
+  {
+    "id": "code-block--single-brace-inside",
+    "source": "{{{\ncode.}\n",
+    "html": "<p>{{{<br /> code.}</p>"
+  },
+  {
+    "id": "code-block--unclosed",
+    "source": "{{{\nno end",
+    "html": "<p>{{{<br /> no end</p>"
+  },
+  {
+    "id": "code-block--text-after-closer",
+    "source": "{{{\nx\n}}} tail",
+    "html": "<p>{{{<br /> x<br /> }}} tail</p>"
+  },
+  {
+    "id": "code-block--markup-inside",
+    "source": "{{{\n----\n* not list\n!not heading\n|not table\n[NotLink]\n}}}",
+    "html": "<h2 id=\"\">{{{</h2> <ul> <li>not list<br /> !not heading</li> </ul> <table class=\"table\"> <tbody> <tr> </tr> </tbody> </table> <p><a data-target=\"NotLink\" data-link-type=\"internal\" title=\"Create page: NotLink\" style=\"color: red;\" href=\"/edit/NotLink\" class=\"wiki-link redlink\">NotLink</a><br /> }}}</p>"
+  },
+  {
+    "id": "code-block--entity-inside",
+    "source": "{{{\n&nbsp; <b>\n}}}",
+    "html": "<p>{{{<br /> &nbsp; <b><br /> }}}</p>"
+  },
+  {
+    "id": "code-block--four-braces-doc-start",
+    "source": "{{{{x}}}}",
+    "html": "<p>{{{{x}}}}</p>"
+  },
+  {
+    "id": "code-escape-closer",
+    "source": "1{{{{{{2345~}}}}}}6",
+    "html": "<p>1{{{{{{2345~}}}}}}6</p>"
+  },
+  {
+    "id": "code-escape-closer--spaced",
+    "source": "1 {{{ {{{ 2345 ~}}} }}} 6",
+    "html": "<p>1 {{{ {{{ 2345 ~}}} }}} 6</p>"
+  },
+  {
+    "id": "code-escape-closer--two-braces",
+    "source": "1{{{ {{{2345~}} }}}6",
+    "html": "<p>1{{{ {{{2345~}} }}}6</p>"
+  },
+  {
+    "id": "code-escape-closer--escaped-opener",
+    "source": "1~{{{2345}}}6",
+    "html": "<p>1~{{{2345}}}6</p>"
+  },
+  {
+    "id": "stray-close-braces",
+    "source": "a}}b",
+    "html": "<p>a}}b</p>"
+  },
+  {
+    "id": "stray-close-braces--triple",
+    "source": "a}}}b",
+    "html": "<p>a}}}b</p>"
+  },
+  {
+    "id": "stray-close-braces--single",
+    "source": "a}b",
+    "html": "<p>a}b</p>"
+  },
+  {
+    "id": "stray-close-braces--escaped",
+    "source": "a~}}b",
+    "html": "<p>a~}}b</p>"
+  },
+  {
+    "id": "list-unordered",
+    "source": "A list:\n* One\n* Two\n* Three\n",
+    "html": "<p>A list:</p> <ul> <li>One</li> <li>Two</li> <li>Three</li> </ul>"
+  },
+  {
+    "id": "list-unordered--no-space",
+    "source": "*item",
+    "html": "<p>*item</p>"
+  },
+  {
+    "id": "list-unordered--tab",
+    "source": "*\ttab",
+    "html": "<ul> <li>tab</li> </ul>"
+  },
+  {
+    "id": "list-unordered--camelcase",
+    "source": "*HyperLink",
+    "html": "<p>*HyperLink</p>"
+  },
+  {
+    "id": "list-unordered--bold-not-emphasis",
+    "source": "*bold* text",
+    "html": "<p><em>bold</em> text</p>"
+  },
+  {
+    "id": "list-ordered",
+    "source": "# One\n# Two\n# Three\n## Three.One",
+    "html": "<h1 id=\"one\">One</h1> <h1 id=\"two\">Two</h1> <h1 id=\"three\">Three</h1> <h2 id=\"threeone\">Three.One</h2>"
+  },
+  {
+    "id": "list-ordered--empty-second-level",
+    "source": "A\n\n##\n\nB",
+    "html": "<p>A</p> <h1 id=\"\">#</h1> <p>B</p>"
+  },
+  {
+    "id": "list-ordered--hashtag",
+    "source": "#hashtag",
+    "html": "<h1 id=\"hashtag\">hashtag</h1>"
+  },
+  {
+    "id": "list-ordered--escaped",
+    "source": "~#1 is not a list",
+    "html": "<p>~#1 is not a list</p>"
+  },
+  {
+    "id": "list-nesting",
+    "source": "*Item A\n**Numbered 1\n**Numbered 2\n***Numbered3\n*Item B\n",
+    "html": "<p>*Item A<br /> **Numbered 1<br /> **Numbered 2<br /> ***Numbered3<br /> *Item B</p>"
+  },
+  {
+    "id": "list-nesting--two-levels",
+    "source": "*Item A\n**Numbered 1\n**Numbered 2\n*Item B\n",
+    "html": "<p>*Item A<br /> **Numbered 1<br /> **Numbered 2<br /> *Item B</p>"
+  },
+  {
+    "id": "list-nesting--empty-second-level",
+    "source": "A\n\n**\n\nB",
+    "html": "<p>A</p> <p>**</p> <p>B</p>"
+  },
+  {
+    "id": "list-nesting--skip-level",
+    "source": "* a\n*** c",
+    "html": "<ul> <li>a<br /> *** c</li> </ul>"
+  },
+  {
+    "id": "list-mixed",
+    "source": "*Item A\n##Numbered 1\n##Numbered 2\n*Item B\n",
+    "html": "<p>*Item A</p> <h2 id=\"numbered-1\">Numbered 1</h2> <h2 id=\"numbered-2\">Numbered 2</h2> <p>*Item B</p>"
+  },
+  {
+    "id": "list-mixed--reversed",
+    "source": "#Item A\n**Numbered 1\n**Numbered 2\n#Item B\n",
+    "html": "<h1 id=\"item-a\">Item A</h1> <p>**Numbered 1<br /> **Numbered 2</p> <h1 id=\"item-b\">Item B</h1>"
+  },
+  {
+    "id": "list-mixed--same-level",
+    "source": "* bullet A\n** bullet A_1\n*# number A_1\n* bullet B\n",
+    "html": "<ul> <li>bullet A<br /> ** bullet A_1<br /> *# number A_1</li> <li>bullet B</li> </ul>"
+  },
+  {
+    "id": "list-mixed--same-level-2",
+    "source": "* bullet A\n** bullet A_1\n## number A_1\n* bullet B\n",
+    "html": "<ul> <li>bullet A<br /> ** bullet A_1</li> </ul> <h2 id=\"number-a_1\">number A_1</h2> <ul> <li>bullet B</li> </ul>"
+  },
+  {
+    "id": "list-mixed--same-level-3",
+    "source": "* bullet 1\n## number 2\n** bullet 3\n## number 4\n* bullet 5\n",
+    "html": "<ul> <li>bullet 1</li> </ul> <h2 id=\"number-2\">number 2</h2> <p>** bullet 3</p> <h2 id=\"number-4\">number 4</h2> <ul> <li>bullet 5</li> </ul>"
+  },
+  {
+    "id": "list-mixed--same-level-4",
+    "source": "# number 1\n** bullet 2\n## number 3\n** bullet 4\n# number 5\n",
+    "html": "<h1 id=\"number-1\">number 1</h1> <p>** bullet 2</p> <h2 id=\"number-3\">number 3</h2> <p>** bullet 4</p> <h1 id=\"number-5\">number 5</h1>"
+  },
+  {
+    "id": "list-mixed--top-level-switch",
+    "source": "* a\n# b",
+    "html": "<ul> <li>a</li> </ul> <h1 id=\"b\">b</h1>"
+  },
+  {
+    "id": "list-continuation",
+    "source": "A list:\n* One\n continuing.\n* Two\n* Three\n",
+    "html": "<p>A list:</p> <ul> <li>One<br /> continuing.</li> <li>Two</li> <li>Three</li> </ul>"
+  },
+  {
+    "id": "list-continuation--no-indent",
+    "source": "* a\nb",
+    "html": "<ul> <li>a<br /> b</li> </ul>"
+  },
+  {
+    "id": "list-continuation--tab-indent",
+    "source": "* a\n\tb",
+    "html": "<ul> <li>a<br /> b</li> </ul>"
+  },
+  {
+    "id": "list-termination",
+    "source": "* a\n\n* b",
+    "html": "<ul> <li><p>a</p></li> <li><p>b</p></li> </ul>"
+  },
+  {
+    "id": "list-termination--heading",
+    "source": "* a\n!H",
+    "html": "<ul> <li>a<br /> !H</li> </ul>"
+  },
+  {
+    "id": "list-termination--table",
+    "source": "* item\n|a|b",
+    "html": "<ul> <li>item</li> </ul> <table class=\"table\"> <tbody> <tr> <td>a</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "list-termination--then-paragraph",
+    "source": "* a\n\nb",
+    "html": "<ul> <li>a</li> </ul> <p>b</p>"
+  },
+  {
+    "id": "definition-list",
+    "source": ";Bar:Foo",
+    "html": "<p>;Bar:Foo</p>"
+  },
+  {
+    "id": "definition-list--empty-term",
+    "source": ";:Foo",
+    "html": "<p>;:Foo</p>"
+  },
+  {
+    "id": "definition-list--empty-both",
+    "source": ";:",
+    "html": "<p>;:</p>"
+  },
+  {
+    "id": "definition-list--colon-in-def",
+    "source": ";Bar:Foo :-)",
+    "html": "<p>;Bar:Foo :-)</p>"
+  },
+  {
+    "id": "definition-list--smileys",
+    "source": ";Bar:Foo :-) ;-) :*]",
+    "html": "<p>;Bar:Foo :-) ;-) :*]</p>"
+  },
+  {
+    "id": "definition-list--term-only",
+    "source": ";term",
+    "html": "<p>;term</p>"
+  },
+  {
+    "id": "definition-list--consecutive",
+    "source": ";a:b\n;c:d",
+    "html": "<p>;a:b<br /> ;c:d</p>"
+  },
+  {
+    "id": "definition-list--smiley-line",
+    "source": ";-) hi",
+    "html": "<p>;-) hi</p>"
+  },
+  {
+    "id": "definition-list--url-term",
+    "source": ";http://x.org:c",
+    "html": "<p>;http://x.org:c</p>"
+  },
+  {
+    "id": "definition-list--link-term",
+    "source": ";[Main]:home",
+    "html": "<p>;<a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">Main</a>:home</p>"
+  },
+  {
+    "id": "definition-list--next-line",
+    "source": ";a:b\ncontinued",
+    "html": "<p>;a:b<br /> continued</p>"
+  },
+  {
+    "id": "definition-list--midline",
+    "source": "a ; b : c",
+    "html": "<p>a ; b : c</p>"
+  },
+  {
+    "id": "definition-list--tilde-cannot-escape",
+    "source": "~;a:b",
+    "html": "<p>~;a:b</p>"
+  },
+  {
+    "id": "hr",
+    "source": "----",
+    "html": "<hr />"
+  },
+  {
+    "id": "hr--long",
+    "source": "------",
+    "html": "<hr />"
+  },
+  {
+    "id": "hr--text-after",
+    "source": "----Foo",
+    "html": "<p>----Foo</p>"
+  },
+  {
+    "id": "hr--midline",
+    "source": "Bar----Foo",
+    "html": "<p>Bar----Foo</p>"
+  },
+  {
+    "id": "hr--one",
+    "source": "-",
+    "html": "<p>-</p>"
+  },
+  {
+    "id": "hr--two",
+    "source": "--",
+    "html": "<p>--</p>"
+  },
+  {
+    "id": "hr--three",
+    "source": "---",
+    "html": "<hr />"
+  },
+  {
+    "id": "hr--escaped",
+    "source": "~----",
+    "html": "<p>~----</p>"
+  },
+  {
+    "id": "hr--then-paragraph",
+    "source": "----\n\ntext",
+    "html": "<hr /> <p>text</p>"
+  },
+  {
+    "id": "hr--space-between",
+    "source": "- - - -",
+    "html": "<hr />"
+  },
+  {
+    "id": "line-break",
+    "source": "1\\\\2",
+    "html": "<p>1<br>2</p>"
+  },
+  {
+    "id": "line-break--end-of-line",
+    "source": "\r\n[Recent Changes]\\\\\r\n[WikiEtiquette]\r\n\r\n[Find pages|Search]\\\\\r\n[Unused pages|UnusedPages]",
+    "html": "<p><a data-target=\"Recent Changes\" data-link-type=\"internal\" href=\"/view/Recent%20Changes\" class=\"wiki-link wikipage\">Recent Changes</a><br><br /> <a data-target=\"WikiEtiquette\" data-link-type=\"internal\" href=\"/view/WikiEtiquette\" class=\"wiki-link wikipage\">WikiEtiquette</a></p> <p><a data-target=\"Search\" data-link-type=\"internal\" title=\"Create page: Search\" style=\"color: red;\" href=\"/edit/Search\" class=\"wiki-link redlink\">Find pages</a><br><br /> <a data-target=\"UnusedPages\" data-link-type=\"internal\" href=\"/view/UnusedPages\" class=\"wiki-link wikipage\">Unused pages</a></p>"
+  },
+  {
+    "id": "line-break--escaped",
+    "source": "1~\\\\2",
+    "html": "<p>1~<br>2</p>"
+  },
+  {
+    "id": "line-break--single-backslash",
+    "source": "a\\b",
+    "html": "<p>a\\b</p>"
+  },
+  {
+    "id": "line-break--four",
+    "source": "a\\\\\\\\b",
+    "html": "<p>a<br class=\"wiki-clearfix\">\\b</p>"
+  },
+  {
+    "id": "line-break--in-pre",
+    "source": "{{{\na\\\\b\n}}}",
+    "html": "<p>{{{<br /> a<br>b<br /> }}}</p>"
+  },
+  {
+    "id": "line-break-clear",
+    "source": "1\\\\\\2",
+    "html": "<p>1<br class=\"wiki-clearfix\">2</p>"
+  },
+  {
+    "id": "line-break-clear--five",
+    "source": "a\\\\\\\\\\b",
+    "html": "<p>a<br class=\"wiki-clearfix\"><br>b</p>"
+  },
+  {
+    "id": "table",
+    "source": "|| heading || heading2 \n| Cell 1 | Cell 2 \n| Cell 3 | Cell 4\n\n",
+    "html": "<table class=\"table\"> <thead> <tr> <th>heading</th> </tr> </thead> <tbody> <tr> <td>Cell 1</td> </tr> <tr> <td>Cell 3</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table--no-spaces",
+    "source": "||heading||heading2\n|Cell 1| Cell 2\n| Cell 3 |Cell 4\n\n",
+    "html": "<table class=\"table\"> <thead> <tr> <th>heading</th> </tr> </thead> <tbody> <tr> <td>Cell 1</td> </tr> <tr> <td>Cell 3</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table--no-header",
+    "source": "|Cell 1| Cell 2\n| Cell 3 |Cell 4\n\n",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>Cell 1</td> </tr> <tr> <td>Cell 3</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table--mixed-cells",
+    "source": "Testtable\n||header|cell\n\n|cell||header",
+    "html": "<p>Testtable</p> <table class=\"table\"> <thead> <tr> </tr> </thead> </table> <table class=\"table\"> <tbody> <tr> <td>cell</td> <td></td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table--link-with-pipe",
+    "source": "|Cell 1| Cell 2\n|[Cell 3|ReallyALink]|Cell 4\n\n",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>Cell 1</td> </tr> <tr> <td><a data-target=\"ReallyALink\" data-link-type=\"internal\" title=\"Create page: ReallyALink\" style=\"color: red;\" href=\"/edit/ReallyALink\" class=\"wiki-link redlink\">Cell 3</a></td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table--escaped-pipe",
+    "source": "|Cell 1| Cell~| 2\n|[Cell 3|ReallyALink]|Cell 4\n\n",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>Cell 1</td> <td>Cell~</td> </tr> <tr> <td><a data-target=\"ReallyALink\" data-link-type=\"internal\" title=\"Create page: ReallyALink\" style=\"color: red;\" href=\"/edit/ReallyALink\" class=\"wiki-link redlink\">Cell 3</a></td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table--styled-cell",
+    "source": "|%%(foo:bar;)test%%|no test\n",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>%%(foo:bar;)test%%</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table--linebreak-in-cell",
+    "source": "|a\\\\b|c",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>a<br>b</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table-edge",
+    "source": "|a|b|",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>a</td> <td>b</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table-edge--trailing-header",
+    "source": "||a||b||",
+    "html": "<table class=\"table\"> <thead> <tr> <th>a</th> <th>b</th> </tr> </thead> </table>"
+  },
+  {
+    "id": "table-edge--triple-bar",
+    "source": "|||x",
+    "html": "<table class=\"table\"> <thead> <tr> </tr> </thead> </table>"
+  },
+  {
+    "id": "table-edge--empty-cell",
+    "source": "|a||b",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>a</td> <td></td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table-edge--midline-bar",
+    "source": "a | b",
+    "html": "<p>a | b</p>"
+  },
+  {
+    "id": "table-edge--two-tables",
+    "source": "|a|b\n\n|c|d",
+    "html": "<table class=\"table\"> <tbody> <tr> <td>a</td> </tr> </tbody> </table> <table class=\"table\"> <tbody> <tr> <td>c</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table-edge--row-classes",
+    "source": "|1\n|2\n|3\n|4",
+    "html": "<table class=\"table\"> <tbody> <tr> </tr> <tr> </tr> <tr> </tr> <tr> </tr> </tbody> </table>"
+  },
+  {
+    "id": "link-dispatch",
+    "source": "[Main] [http://x.org/] [JSPWiki:Main] [#1] [1] [{$pagename}] [{SET a=b}]",
+    "html": "<p><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">Main</a> <a data-target=\"http://x.org/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://x.org/\" class=\"wiki-link external-link\">http://x.org/</a> <a data-target=\"JSPWiki:Main\" data-link-type=\"interwiki\" title=\"Apache JSPWiki Documentation: JSPWiki:Main\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://jspwiki-wiki.apache.org/Wiki.jsp?page=Main\" class=\"wiki-link interwiki-link interwiki-jspwiki\">JSPWiki:Main</a> <a data-target=\"#1\" data-link-type=\"anchor\" href=\"#1\" class=\"wiki-link anchor-link\">#1</a> <a data-target=\"1\" data-link-type=\"internal\" title=\"Create page: 1\" style=\"color: red;\" href=\"/edit/1\" class=\"wiki-link redlink\">1</a> <span data-variable=\"pagename\" class=\"wiki-variable\">Probe</span> <span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p>"
+  },
+  {
+    "id": "link-page",
+    "source": "This should be a [hyperlink]",
+    "html": "<p>This should be a <a data-target=\"hyperlink\" data-link-type=\"internal\" title=\"Create page: hyperlink\" style=\"color: red;\" href=\"/edit/hyperlink\" class=\"wiki-link redlink\">hyperlink</a></p>"
+  },
+  {
+    "id": "link-page--alias",
+    "source": "This should be a [here|HyperLink]",
+    "html": "<p>This should be a <a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink\" class=\"wiki-link redlink\">here</a></p>"
+  },
+  {
+    "id": "link-page--spaces-in-name",
+    "source": "This should be a [hyperlink too]",
+    "html": "<p>This should be a <a data-target=\"hyperlink too\" data-link-type=\"internal\" title=\"Create page: hyperlink too\" style=\"color: red;\" href=\"/edit/hyperlink%20too\" class=\"wiki-link redlink\">hyperlink too</a></p>"
+  },
+  {
+    "id": "link-page--untrimmed-text",
+    "source": "This should be a [  HyperLink  ].",
+    "html": "<p>This should be a <a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink\" class=\"wiki-link redlink\">HyperLink</a>.</p>"
+  },
+  {
+    "id": "link-page--trimmed-alias",
+    "source": "[ here | HyperLink ]",
+    "html": "<p><a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink\" class=\"wiki-link redlink\">here</a></p>"
+  },
+  {
+    "id": "link-page--missing",
+    "source": "This should be a [HyperLinks]",
+    "html": "<p>This should be a <a data-target=\"HyperLinks\" data-link-type=\"internal\" title=\"Create page: HyperLinks\" style=\"color: red;\" href=\"/edit/HyperLinks\" class=\"wiki-link redlink\">HyperLinks</a></p>"
+  },
+  {
+    "id": "link-page--plural",
+    "source": "This should be a [HyperLinks]",
+    "html": "<p>This should be a <a data-target=\"HyperLinks\" data-link-type=\"internal\" title=\"Create page: HyperLinks\" style=\"color: red;\" href=\"/edit/HyperLinks\" class=\"wiki-link redlink\">HyperLinks</a></p>"
+  },
+  {
+    "id": "link-page--two-camel",
+    "source": "[DiscussionAboutWiki] [WikiMarkupDevelopment].",
+    "html": "<p><a data-target=\"DiscussionAboutWiki\" data-link-type=\"internal\" title=\"Create page: DiscussionAboutWiki\" style=\"color: red;\" href=\"/edit/DiscussionAboutWiki\" class=\"wiki-link redlink\">DiscussionAboutWiki</a> <a data-target=\"WikiMarkupDevelopment\" data-link-type=\"internal\" title=\"Create page: WikiMarkupDevelopment\" style=\"color: red;\" href=\"/edit/WikiMarkupDevelopment\" class=\"wiki-link redlink\">WikiMarkupDevelopment</a>.</p>"
+  },
+  {
+    "id": "link-page--space-page",
+    "source": "[Foo bar]",
+    "html": "<p><a data-target=\"Foo bar\" data-link-type=\"internal\" title=\"Create page: Foo bar\" style=\"color: red;\" href=\"/edit/Foo%20bar\" class=\"wiki-link redlink\">Foo bar</a></p>"
+  },
+  {
+    "id": "link-page--many-spaces",
+    "source": "[Foo        bar]",
+    "html": "<p><a data-target=\"Foo bar\" data-link-type=\"internal\" title=\"Create page: Foo bar\" style=\"color: red;\" href=\"/edit/Foo%20%20%20%20%20%20%20%20bar\" class=\"wiki-link redlink\">Foo bar</a></p>"
+  },
+  {
+    "id": "link-page--form3-no-attrs",
+    "source": "[a|b|c]",
+    "html": "<p><a data-target=\"b\" data-link-type=\"internal\" title=\"Create page: b\" style=\"color: red;\" href=\"/edit/b\" class=\"wiki-link redlink\">a</a></p>"
+  },
+  {
+    "id": "link-page--across-newline",
+    "source": "[foo\nbar]",
+    "html": "<p><a data-target=\"foo bar\" data-link-type=\"internal\" title=\"Create page: foo bar\" style=\"color: red;\" href=\"/edit/foo%0Abar\" class=\"wiki-link redlink\">foo bar</a></p>"
+  },
+  {
+    "id": "link-page--closing-bracket-first",
+    "source": "[a [b] c]",
+    "html": "<p><a data-target=\"a [b\" data-link-type=\"internal\" title=\"Create page: a [b\" style=\"color: red;\" href=\"/edit/a%20%5Bb\" class=\"wiki-link redlink\">a [b</a> c]</p>"
+  },
+  {
+    "id": "link-page--stray-close",
+    "source": "] This ] should be a HyperLink], and ThisToo.",
+    "html": "<p>] This ] should be a HyperLink], and ThisToo.</p>"
+  },
+  {
+    "id": "link-page-name-cleaning",
+    "source": "[?phobous]",
+    "html": "<p><a data-target=\"?phobous\" data-link-type=\"internal\" title=\"Create page: ?phobous\" style=\"color: red;\" href=\"/edit/%3Fphobous\" class=\"wiki-link redlink\">?phobous</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--leading-dash",
+    "source": "[-phobous]",
+    "html": "<p><a data-target=\"-phobous\" data-link-type=\"internal\" title=\"Create page: -phobous\" style=\"color: red;\" href=\"/edit/-phobous\" class=\"wiki-link redlink\">-phobous</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--parens",
+    "source": "[Brightness (apical)]",
+    "html": "<p><a data-target=\"Brightness (apical)\" data-link-type=\"internal\" title=\"Create page: Brightness (apical)\" style=\"color: red;\" href=\"/edit/Brightness%20(apical)\" class=\"wiki-link redlink\">Brightness (apical)</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--ampersand",
+    "source": "[Foo&Bar]",
+    "html": "<p><a data-target=\"Foo&Bar\" data-link-type=\"internal\" title=\"Create page: Foo&Bar\" style=\"color: red;\" href=\"/edit/Foo%26Bar\" class=\"wiki-link redlink\">Foo&amp;Bar</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--ampersand-spaced",
+    "source": "[Foo & Bar]",
+    "html": "<p><a data-target=\"Foo & Bar\" data-link-type=\"internal\" title=\"Create page: Foo & Bar\" style=\"color: red;\" href=\"/edit/Foo%20%26%20Bar\" class=\"wiki-link redlink\">Foo &amp; Bar</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--underscore",
+    "source": "Link [test_page]",
+    "html": "<p>Link <a data-target=\"test_page\" data-link-type=\"internal\" title=\"Create page: test_page\" style=\"color: red;\" href=\"/edit/test_page\" class=\"wiki-link redlink\">test_page</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--dot",
+    "source": "Link [test.page]",
+    "html": "<p>Link <a data-target=\"test.page\" data-link-type=\"internal\" title=\"Create page: test.page\" style=\"color: red;\" href=\"/edit/test.page\" class=\"wiki-link redlink\">test.page</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--leading-dot",
+    "source": "Link [.testpage_]",
+    "html": "<p>Link <a data-target=\".testpage_\" data-link-type=\"internal\" title=\"Create page: .testpage_\" style=\"color: red;\" href=\"/edit/.testpage_\" class=\"wiki-link redlink\">.testpage_</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--scandic",
+    "source": "Link [ÅäTest]",
+    "html": "<p>Link <a data-target=\"ÅäTest\" data-link-type=\"internal\" title=\"Create page: ÅäTest\" style=\"color: red;\" href=\"/edit/%C3%85%C3%A4Test\" class=\"wiki-link redlink\">ÅäTest</a></p>"
+  },
+  {
+    "id": "link-page-name-cleaning--slash",
+    "source": "[Foo/Bar]",
+    "html": "<p><a data-target=\"Foo/Bar\" data-link-type=\"internal\" title=\"Create page: Foo/Bar\" style=\"color: red;\" href=\"/edit/Foo%2FBar\" class=\"wiki-link redlink\">Foo/Bar</a></p>"
+  },
+  {
+    "id": "link-text-literal",
+    "source": "[__bold__|Main]",
+    "html": "<p><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">__bold__</a></p>"
+  },
+  {
+    "id": "link-text-literal--html",
+    "source": "[<b>x</b>|Main]",
+    "html": "<p><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">&lt;b&gt;x&lt;/b&gt;</a></p>"
+  },
+  {
+    "id": "link-text-literal--pipe-escape",
+    "source": "[a~|b|Main]",
+    "html": "<p><a data-target=\"b\" data-link-type=\"internal\" title=\"Create page: b\" style=\"color: red;\" href=\"/edit/b\" class=\"wiki-link redlink\">a~</a></p>"
+  },
+  {
+    "id": "link-empty",
+    "source": "Empty link: []",
+    "html": "<p>Empty link: []</p>"
+  },
+  {
+    "id": "link-empty--text-no-target",
+    "source": "[text|]",
+    "html": "<p><a data-target=\"\" data-link-type=\"internal\" title=\"Create page: \" style=\"color: red;\" href=\"/edit/\" class=\"wiki-link redlink\">text</a></p>"
+  },
+  {
+    "id": "link-empty--space",
+    "source": "[ ]",
+    "html": "<p><a href=\"/edit/\" class=\"redlink\" style=\"color: red;\" title=\"Create page: \"></a></p>"
+  },
+  {
+    "id": "link-empty--no-text",
+    "source": "[|Main]",
+    "html": "<p><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\"></a></p>"
+  },
+  {
+    "id": "link-external",
+    "source": "This should be a [link|http://www.regex.fi/]",
+    "html": "<p>This should be a <a data-target=\"http://www.regex.fi/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.regex.fi/\" class=\"wiki-link external-link\">link</a></p>"
+  },
+  {
+    "id": "link-external--bare",
+    "source": "This should be a [http://www.regex.fi/]",
+    "html": "<p>This should be a <a data-target=\"http://www.regex.fi/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.regex.fi/\" class=\"wiki-link external-link\">http://www.regex.fi/</a></p>"
+  },
+  {
+    "id": "link-external--nofollow",
+    "source": "This should be a [link|http://www.regex.fi/]",
+    "html": "<p>This should be a <a data-target=\"http://www.regex.fi/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.regex.fi/\" class=\"wiki-link external-link\">link</a></p>"
+  },
+  {
+    "id": "link-external--quote-injection",
+    "source": "This should be a [link|http://www.haxored.com/\" onMouseOver=\"alert('Hahhaa');\"]",
+    "html": "<p>This should be a <a data-target=\"http://www.haxored.com/&quot; onMouseOver=&quot;alert('Hahhaa');&quot;\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.haxored.com/&quot; onMouseOver=&quot;alert('Hahhaa');&quot;\" class=\"wiki-link external-link\">link</a></p>"
+  },
+  {
+    "id": "link-external--xss",
+    "source": "[http://www.host.com/du=\"> <img src=\"foobar\" onerror=\"alert(document.cookie)\"/>]",
+    "html": "<p><a data-target=\"http://www.host.com/du=&quot;> <img src=&quot;foobar&quot; onerror=&quot;alert(document.cookie)&quot;/>\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.host.com/du=&quot;> <img src=&quot;foobar&quot; onerror=&quot;alert(document.cookie)&quot;/>\" class=\"wiki-link external-link\">http://www.host.com/du=\"&gt; &lt;img src=\"foobar\" onerror=\"alert(document.cookie)\"/&gt;</a></p>"
+  },
+  {
+    "id": "link-external--mailto",
+    "source": "[mail me|mailto:foo@bar.com]",
+    "html": "<p><a data-target=\"mailto:foo@bar.com\" data-link-type=\"email\" href=\"mailto:foo@bar.com\" class=\"wiki-link email-link\">mail me</a></p>"
+  },
+  {
+    "id": "link-external--ftp",
+    "source": "[ftp://ftp.example.org/f.txt]",
+    "html": "<p><a data-target=\"ftp://ftp.example.org/f.txt\" data-link-type=\"internal\" style=\"color: red;\" href=\"/view/ftp%3A%2F%2Fftp.example.org%2Ff.txt\" class=\"wiki-link redlink\">ftp://ftp.example.org/f.txt</a></p>"
+  },
+  {
+    "id": "link-external--news",
+    "source": "[news:comp.lang.java]",
+    "html": "<p><a data-target=\"news:comp.lang.java\" data-link-type=\"internal\" style=\"color: red;\" href=\"/view/news%3Acomp.lang.java\" class=\"wiki-link redlink\">news:comp.lang.java</a></p>"
+  },
+  {
+    "id": "link-external--file",
+    "source": "[file:///etc/hosts]",
+    "html": "<p><a data-target=\"file:///etc/hosts\" data-link-type=\"internal\" style=\"color: red;\" href=\"/view/file%3A%2F%2F%2Fetc%2Fhosts\" class=\"wiki-link redlink\">file:///etc/hosts</a></p>"
+  },
+  {
+    "id": "link-external--ampersand",
+    "source": "[Example|https://example.com/?a=1&b=2]",
+    "html": "<p><a data-target=\"https://example.com/?a=1&b=2\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/?a=1&b=2\" class=\"wiki-link external-link\">Example</a></p>"
+  },
+  {
+    "id": "link-external--protocol-relative",
+    "source": "[x|//example.com/]",
+    "html": "<p><a data-target=\"//example.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"//example.com/\" class=\"wiki-link external-link\">x</a></p>"
+  },
+  {
+    "id": "link-attributes",
+    "source": "[Acme|http://www.acme.com/|id='foo' rel='Next']",
+    "html": "<p><a id=\"foo\" data-target=\"http://www.acme.com/\" data-link-type=\"external\" rel=\"Next\" target=\"_blank\" href=\"http://www.acme.com/\" class=\"wiki-link external-link\">Acme</a></p>"
+  },
+  {
+    "id": "link-attributes--target-blank",
+    "source": "[Acme|http://www.acme.com/|target='_blank']",
+    "html": "<p><a data-target=\"http://www.acme.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.acme.com/\" class=\"wiki-link external-link\">Acme</a></p>"
+  },
+  {
+    "id": "link-attributes--bad-target",
+    "source": "[Acme|http://www.acme.com/|target='_new']",
+    "html": "<p><a data-target=\"http://www.acme.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.acme.com/\" class=\"wiki-link external-link\">Acme</a></p>"
+  },
+  {
+    "id": "link-attributes--class-override",
+    "source": "[Acme|http://www.acme.com/|class='big']",
+    "html": "<p><a data-target=\"http://www.acme.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.acme.com/\" class=\"wiki-link external-link big\">Acme</a></p>"
+  },
+  {
+    "id": "link-attributes--event-handler",
+    "source": "[Acme|http://www.acme.com/|onclick='alert(1)']",
+    "html": "<p><a data-target=\"http://www.acme.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.acme.com/\" class=\"wiki-link external-link\">Acme</a></p>"
+  },
+  {
+    "id": "link-attributes--double-quotes",
+    "source": "[Acme|http://www.acme.com/|title=\"x\"]",
+    "html": "<p><a title=\"x\" data-target=\"http://www.acme.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.acme.com/\" class=\"wiki-link external-link\">Acme</a></p>"
+  },
+  {
+    "id": "link-attributes--rel-then-target",
+    "source": "[Acme|http://www.acme.com/|rel='Next' target='_blank']",
+    "html": "<p><a data-target=\"http://www.acme.com/\" data-link-type=\"external\" rel=\"Next\" target=\"_blank\" href=\"http://www.acme.com/\" class=\"wiki-link external-link\">Acme</a></p>"
+  },
+  {
+    "id": "link-attributes--page-link",
+    "source": "[Home|Main|title='Home page']",
+    "html": "<p><a title=\"Home page\" data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">Home</a></p>"
+  },
+  {
+    "id": "link-interwiki",
+    "source": "This should be a [link|JSPWiki:HyperLink]",
+    "html": "<p>This should be a <a data-target=\"JSPWiki:HyperLink\" data-link-type=\"interwiki\" title=\"Apache JSPWiki Documentation: link\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://jspwiki-wiki.apache.org/Wiki.jsp?page=HyperLink\" class=\"wiki-link interwiki-link interwiki-jspwiki\">link</a></p>"
+  },
+  {
+    "id": "link-interwiki--bare",
+    "source": "This should be a [JSPWiki:HyperLink]",
+    "html": "<p>This should be a <a data-target=\"JSPWiki:HyperLink\" data-link-type=\"interwiki\" title=\"Apache JSPWiki Documentation: JSPWiki:HyperLink\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://jspwiki-wiki.apache.org/Wiki.jsp?page=HyperLink\" class=\"wiki-link interwiki-link interwiki-jspwiki\">JSPWiki:HyperLink</a></p>"
+  },
+  {
+    "id": "link-interwiki--unencoded",
+    "source": "[Wikipedia:Main Page]",
+    "html": "<p><a data-target=\"Wikipedia:Main Page\" data-link-type=\"interwiki\" title=\"Wikipedia, the free encyclopedia: Wikipedia:Main Page\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://en.wikipedia.org/wiki/Main%20Page\" class=\"wiki-link interwiki-link interwiki-wikipedia\">Wikipedia:Main Page</a></p>"
+  },
+  {
+    "id": "link-interwiki--unknown",
+    "source": "[Nope:Page]",
+    "html": "<p><a data-target=\"Nope:Page\" data-link-type=\"internal\" style=\"color: red;\" href=\"/view/Nope%3APage\" class=\"wiki-link redlink\">Nope:Page</a></p>"
+  },
+  {
+    "id": "link-interwiki--colon-in-title",
+    "source": "[Note: see this]",
+    "html": "<p><a data-target=\"Note: see this\" data-link-type=\"internal\" style=\"color: red;\" href=\"/view/Note%3A%20see%20this\" class=\"wiki-link redlink\">Note: see this</a></p>"
+  },
+  {
+    "id": "link-interwiki--relative",
+    "source": "[Edit:Main]",
+    "html": "<p><a data-target=\"Edit:Main\" data-link-type=\"internal\" style=\"color: red;\" href=\"/view/Edit%3AMain\" class=\"wiki-link redlink\">Edit:Main</a></p>"
+  },
+  {
+    "id": "link-interwiki--image",
+    "source": "[JSPWiki:logo.png]",
+    "html": "<p><a data-target=\"JSPWiki:logo.png\" data-link-type=\"interwiki\" title=\"Apache JSPWiki Documentation: JSPWiki:logo.png\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://jspwiki-wiki.apache.org/Wiki.jsp?page=logo.png\" class=\"wiki-link interwiki-link interwiki-jspwiki\">JSPWiki:logo.png</a></p>"
+  },
+  {
+    "id": "link-section",
+    "source": "This should be a [here|HyperLink#heading]",
+    "html": "<p>This should be a <a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink#heading\" class=\"wiki-link redlink\">here</a></p>"
+  },
+  {
+    "id": "link-section--no-alias",
+    "source": "This should be a [HyperLink#heading]",
+    "html": "<p>This should be a <a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink#heading\" class=\"wiki-link redlink\">HyperLink#heading</a></p>"
+  },
+  {
+    "id": "link-section--multiword",
+    "source": "!Heading Too\r\nThis should be a [HyperLink#heading too]",
+    "html": "<p>!Heading Too<br /> This should be a <a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink#heading too\" class=\"wiki-link redlink\">HyperLink#heading too</a></p>"
+  },
+  {
+    "id": "link-section--non-ascii",
+    "source": "This should be a [HyperLink#headingwithnonASCIIZoltán]",
+    "html": "<p>This should be a <a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink#headingwithnonASCIIZoltán\" class=\"wiki-link redlink\">HyperLink#headingwithnonASCIIZoltán</a></p>"
+  },
+  {
+    "id": "link-section--same-page",
+    "source": "[#heading]",
+    "html": "<p><a data-target=\"#heading\" data-link-type=\"anchor\" href=\"#heading\" class=\"wiki-link anchor-link\">#heading</a></p>"
+  },
+  {
+    "id": "link-section--missing-page",
+    "source": "[NoSuchPage#x]",
+    "html": "<p><a data-target=\"NoSuchPage\" data-link-type=\"internal\" title=\"Create page: NoSuchPage\" style=\"color: red;\" href=\"/edit/NoSuchPage#x\" class=\"wiki-link redlink\">NoSuchPage#x</a></p>"
+  },
+  {
+    "id": "footnote-ref",
+    "source": "Footnote[1]",
+    "html": "<p>Footnote<a data-target=\"1\" data-link-type=\"internal\" title=\"Create page: 1\" style=\"color: red;\" href=\"/edit/1\" class=\"wiki-link redlink\">1</a></p>"
+  },
+  {
+    "id": "footnote-ref--named",
+    "source": "this refers to the same footnote[Footnote number 1|1]",
+    "html": "<p>this refers to the same footnote<a data-target=\"1\" data-link-type=\"internal\" title=\"Create page: 1\" style=\"color: red;\" href=\"/edit/1\" class=\"wiki-link redlink\">Footnote number 1</a></p>"
+  },
+  {
+    "id": "footnote-ref--negative",
+    "source": "[-5]",
+    "html": "<p><a data-target=\"-5\" data-link-type=\"internal\" title=\"Create page: -5\" style=\"color: red;\" href=\"/edit/-5\" class=\"wiki-link redlink\">-5</a></p>"
+  },
+  {
+    "id": "footnote-ref--decimal",
+    "source": "[1.5]",
+    "html": "<p><a data-target=\"1.5\" data-link-type=\"internal\" title=\"Create page: 1.5\" style=\"color: red;\" href=\"/edit/1.5\" class=\"wiki-link redlink\">1.5</a></p>"
+  },
+  {
+    "id": "footnote-ref--padded",
+    "source": "[ 1 ]",
+    "html": "<p><a data-target=\"1\" data-link-type=\"internal\" title=\"Create page: 1\" style=\"color: red;\" href=\"/edit/1\" class=\"wiki-link redlink\">1</a></p>"
+  },
+  {
+    "id": "footnote-anchor",
+    "source": "[#2356] Footnote.",
+    "html": "<p><a data-target=\"#2356\" data-link-type=\"anchor\" href=\"#2356\" class=\"wiki-link anchor-link\">#2356</a> Footnote.</p>"
+  },
+  {
+    "id": "footnote-anchor--html-escaped",
+    "source": "This should be a [#1 <strong>bold</strong>]",
+    "html": "<p>This should be a <a data-target=\"#1 <strong>bold</strong>\" data-link-type=\"anchor\" href=\"#1 <strong>bold</strong>\" class=\"wiki-link anchor-link\">#1 &lt;strong&gt;bold&lt;/strong&gt;</a></p>"
+  },
+  {
+    "id": "footnote-anchor--html-allowed",
+    "source": "This should be a [#1 <b>bold</b>]",
+    "html": "<p>This should be a <a data-target=\"#1 <b>bold</b>\" data-link-type=\"anchor\" href=\"#1 <b>bold</b>\" class=\"wiki-link anchor-link\">#1 &lt;b&gt;bold&lt;/b&gt;</a></p>"
+  },
+  {
+    "id": "footnote-anchor--named",
+    "source": "[The other footnote|#2] The other footnote.",
+    "html": "<p><a data-target=\"#2\" data-link-type=\"anchor\" href=\"#2\" class=\"wiki-link anchor-link\">The other footnote</a> The other footnote.</p>"
+  },
+  {
+    "id": "footnote-anchor--word",
+    "source": "[#note]",
+    "html": "<p><a data-target=\"#note\" data-link-type=\"anchor\" href=\"#note\" class=\"wiki-link anchor-link\">#note</a></p>"
+  },
+  {
+    "id": "link-attachment",
+    "source": "This should be an [attachment link|Test/TestAtt.txt]",
+    "html": "<p>This should be an <a data-target=\"Test/TestAtt.txt\" data-link-type=\"internal\" title=\"Create page: Test/TestAtt.txt\" style=\"color: red;\" href=\"/edit/Test%2FTestAtt.txt\" class=\"wiki-link redlink\">attachment link</a></p>"
+  },
+  {
+    "id": "link-attachment--gappy-name",
+    "source": "[Test page/TestAtt.txt]",
+    "html": "<p><a data-target=\"Test page/TestAtt.txt\" data-link-type=\"internal\" title=\"Create page: Test page/TestAtt.txt\" style=\"color: red;\" href=\"/edit/Test%20page%2FTestAtt.txt\" class=\"wiki-link redlink\">Test page/TestAtt.txt</a></p>"
+  },
+  {
+    "id": "link-attachment--relative",
+    "source": "[TestAtt.txt]",
+    "html": "<p><a data-target=\"TestAtt.txt\" data-link-type=\"internal\" title=\"Create page: TestAtt.txt\" style=\"color: red;\" href=\"/edit/TestAtt.txt\" class=\"wiki-link redlink\">TestAtt.txt</a></p>"
+  },
+  {
+    "id": "link-attachment--image",
+    "source": "[Test/pic.png]",
+    "html": "<p><a data-target=\"Test/pic.png\" data-link-type=\"internal\" title=\"Create page: Test/pic.png\" style=\"color: red;\" href=\"/edit/Test%2Fpic.png\" class=\"wiki-link redlink\">Test/pic.png</a></p>"
+  },
+  {
+    "id": "link-attachment--missing",
+    "source": "[Test/missing.txt]",
+    "html": "<p><a data-target=\"Test/missing.txt\" data-link-type=\"internal\" title=\"Create page: Test/missing.txt\" style=\"color: red;\" href=\"/edit/Test%2Fmissing.txt\" class=\"wiki-link redlink\">Test/missing.txt</a></p>"
+  },
+  {
+    "id": "inline-image",
+    "source": "Link [test|http://www.ecyrd.com/test.png]",
+    "html": "<p>Link <a data-target=\"http://www.ecyrd.com/test.png\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.ecyrd.com/test.png\" class=\"wiki-link external-link\">test</a></p>"
+  },
+  {
+    "id": "inline-image--not-image",
+    "source": "Link [test|http://www.ecyrd.com/test.ppm]",
+    "html": "<p>Link <a data-target=\"http://www.ecyrd.com/test.ppm\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://www.ecyrd.com/test.ppm\" class=\"wiki-link external-link\">test</a></p>"
+  },
+  {
+    "id": "inline-image--site-pattern",
+    "source": "Link [test|http://images.com/testi]",
+    "html": "<p>Link <a data-target=\"http://images.com/testi\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://images.com/testi\" class=\"wiki-link external-link\">test</a></p>"
+  },
+  {
+    "id": "inline-image--jpg",
+    "source": "Link [test|http://foobar.jpg]",
+    "html": "<p>Link <a data-target=\"http://foobar.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://foobar.jpg\" class=\"wiki-link external-link\">test</a></p>"
+  },
+  {
+    "id": "inline-image--no-text",
+    "source": "Link [http://foobar.jpg]",
+    "html": "<p>Link <a data-target=\"http://foobar.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://foobar.jpg\" class=\"wiki-link external-link\">http://foobar.jpg</a></p>"
+  },
+  {
+    "id": "inline-image--uppercase-ext",
+    "source": "[http://x.org/A.PNG]",
+    "html": "<p><a data-target=\"http://x.org/A.PNG\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://x.org/A.PNG\" class=\"wiki-link external-link\">http://x.org/A.PNG</a></p>"
+  },
+  {
+    "id": "inline-image--query",
+    "source": "[http://x.org/a.png?w=2]",
+    "html": "<p><a data-target=\"http://x.org/a.png?w=2\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://x.org/a.png?w=2\" class=\"wiki-link external-link\">http://x.org/a.png?w=2</a></p>"
+  },
+  {
+    "id": "inline-image--attrs-ignored",
+    "source": "[pic|http://x.org/a.png|class='x']",
+    "html": "<p><a data-target=\"http://x.org/a.png\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://x.org/a.png\" class=\"wiki-link external-link x\">pic</a></p>"
+  },
+  {
+    "id": "inline-image--gif",
+    "source": "[http://x.org/a.gif]",
+    "html": "<p><a data-target=\"http://x.org/a.gif\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://x.org/a.gif\" class=\"wiki-link external-link\">http://x.org/a.gif</a></p>"
+  },
+  {
+    "id": "image-link",
+    "source": "Link [http://link.to/|http://foobar.jpg]",
+    "html": "<p>Link <a data-target=\"http://foobar.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://foobar.jpg\" class=\"wiki-link external-link\">http://link.to/</a></p>"
+  },
+  {
+    "id": "image-link--page",
+    "source": "Link [SandBox|http://foobar.jpg]",
+    "html": "<p>Link <a data-target=\"http://foobar.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://foobar.jpg\" class=\"wiki-link external-link\">SandBox</a></p>"
+  },
+  {
+    "id": "image-link--missing-page",
+    "source": "[NoSuchPage|http://x.org/a.png]",
+    "html": "<p><a data-target=\"http://x.org/a.png\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://x.org/a.png\" class=\"wiki-link external-link\">NoSuchPage</a></p>"
+  },
+  {
+    "id": "camelcase",
+    "source": "This should be a HyperLink.",
+    "html": "<p>This should be a HyperLink.</p>"
+  },
+  {
+    "id": "camelcase--missing",
+    "source": "This should be a HyperLink.",
+    "html": "<p>This should be a HyperLink.</p>"
+  },
+  {
+    "id": "camelcase--lower-prefix",
+    "source": "This should be a nonHyperLink.",
+    "html": "<p>This should be a nonHyperLink.</p>"
+  },
+  {
+    "id": "camelcase--two",
+    "source": "This should be a HyperLink, and ThisToo.",
+    "html": "<p>This should be a HyperLink, and ThisToo.</p>"
+  },
+  {
+    "id": "camelcase--mixed-with-bracket",
+    "source": "This should be a [HyperLink], and ThisToo.",
+    "html": "<p>This should be a <a data-target=\"HyperLink\" data-link-type=\"internal\" title=\"Create page: HyperLink\" style=\"color: red;\" href=\"/edit/HyperLink\" class=\"wiki-link redlink\">HyperLink</a>, and ThisToo.</p>"
+  },
+  {
+    "id": "camelcase--first-and-last",
+    "source": "HyperLink, and ThisToo",
+    "html": "<p>HyperLink, and ThisToo</p>"
+  },
+  {
+    "id": "camelcase--punctuation",
+    "source": "Punctuations: HyperLink,ThisToo.",
+    "html": "<p>Punctuations: HyperLink,ThisToo.</p>"
+  },
+  {
+    "id": "camelcase--sentence-end",
+    "source": "Test. Punctuation. HyperLink.",
+    "html": "<p>Test. Punctuation. HyperLink.</p>"
+  },
+  {
+    "id": "camelcase--italic",
+    "source": "''ItalicHyperLink''",
+    "html": "<p>''ItalicHyperLink''</p>"
+  },
+  {
+    "id": "camelcase--bold-in-sentence",
+    "source": "Let's see, if a bold __HyperLink__ is correct?",
+    "html": "<p>Let's see, if a bold <strong>HyperLink</strong> is correct?</p>"
+  },
+  {
+    "id": "camelcase--scandic",
+    "source": "Onko tämä hyperlinkki: ÄitiSyöÖljyä?",
+    "html": "<p>Onko tämä hyperlinkki: ÄitiSyöÖljyä?</p>"
+  },
+  {
+    "id": "camelcase--acronym",
+    "source": "HTML is not a WikiWord",
+    "html": "<p>HTML is not a WikiWord</p>"
+  },
+  {
+    "id": "camelcase--digit",
+    "source": "Web2Go",
+    "html": "<p>Web2Go</p>"
+  },
+  {
+    "id": "camelcase--mc",
+    "source": "McDonald",
+    "html": "<p>McDonald</p>"
+  },
+  {
+    "id": "camelcase-escape",
+    "source": "This should not be a ~HyperLink.",
+    "html": "<p>This should not be a ~HyperLink.</p>"
+  },
+  {
+    "id": "camelcase-escape--start",
+    "source": "~HyperLinks should not be matched.",
+    "html": "<p>~HyperLinks should not be matched.</p>"
+  },
+  {
+    "id": "camelcase-escape--mid",
+    "source": "The page ~ASamplePage is not a hyperlink.",
+    "html": "<p>The page ~ASamplePage is not a hyperlink.</p>"
+  },
+  {
+    "id": "camelcase-escape--quoted",
+    "source": "The page \"~ASamplePage\" is not a hyperlink.",
+    "html": "<p>The page \"~ASamplePage\" is not a hyperlink.</p>"
+  },
+  {
+    "id": "camelcase-escape--double-bracket",
+    "source": "This should not be a [[HyperLink]",
+    "html": "<p>This should not be a <span class=\"wiki-escaped\">[HyperLink]</span></p>"
+  },
+  {
+    "id": "bare-url",
+    "source": "This should be a link: http://www.foo.bar/ANewHope/.  Is it?",
+    "html": "<p>This should be a link: http://www.foo.bar/ANewHope/. Is it?</p>"
+  },
+  {
+    "id": "bare-url--alone",
+    "source": "http://www.foo.bar/ANewHope/",
+    "html": "<p>http://www.foo.bar/ANewHope/</p>"
+  },
+  {
+    "id": "bare-url--mailto",
+    "source": "mailto:foo@bar.com",
+    "html": "<p>mailto:foo@bar.com</p>"
+  },
+  {
+    "id": "bare-url--parens",
+    "source": "This should be a link: (http://www.foo.bar/ANewHope/)  Is it?",
+    "html": "<p>This should be a link: (http://www.foo.bar/ANewHope/) Is it?</p>"
+  },
+  {
+    "id": "bare-url--end-of-line",
+    "source": "This should be a link: http://www.foo.bar/ANewHope/\nIs it?",
+    "html": "<p>This should be a link: http://www.foo.bar/ANewHope/<br /> Is it?</p>"
+  },
+  {
+    "id": "bare-url--markup-inside",
+    "source": "This should not be a link: http://''some.server''/wiki//test/Wiki.jsp\nIs it?",
+    "html": "<p>This should not be a link: http://''some.server''/wiki//test/Wiki.jsp<br /> Is it?</p>"
+  },
+  {
+    "id": "bare-url--query",
+    "source": "http://www.foo.bar/ANewHope?q=foobar&gobble=bobble+gnoo",
+    "html": "<p>http://www.foo.bar/ANewHope?q=foobar&amp;gobble=bobble+gnoo</p>"
+  },
+  {
+    "id": "bare-url--tilde-path",
+    "source": "http://www.foo.bar/~ANewHope/",
+    "html": "<p>http://www.foo.bar/~ANewHope/</p>"
+  },
+  {
+    "id": "bare-url--percent",
+    "source": "http://www.foo.bar/%7EANewHope/",
+    "html": "<p>http://www.foo.bar/%7EANewHope/</p>"
+  },
+  {
+    "id": "bare-url--port",
+    "source": "http://host:8080/x",
+    "html": "<p>http://host:8080/x</p>"
+  },
+  {
+    "id": "bare-url--comma",
+    "source": "See http://x.org/a,b",
+    "html": "<p>See http://x.org/a,b</p>"
+  },
+  {
+    "id": "bare-url--image",
+    "source": "https://example.com/a.png",
+    "html": "<p>https://example.com/a.png</p>"
+  },
+  {
+    "id": "bare-url--escaped",
+    "source": "~http://example.com/",
+    "html": "<p>~http://example.com/</p>"
+  },
+  {
+    "id": "bare-url--ftp",
+    "source": "ftp://example.com/",
+    "html": "<p>ftp://example.com/</p>"
+  },
+  {
+    "id": "double-bracket-escape",
+    "source": "[[HyperLink], and this [[Neither].",
+    "html": "<p><span class=\"wiki-escaped\">[HyperLink]</span>, and this <span class=\"wiki-escaped\">[Neither]</span>.</p>"
+  },
+  {
+    "id": "double-bracket-escape--four",
+    "source": "This should not be a [[[[HyperLink]",
+    "html": "<p>This should not be a <span class=\"wiki-escaped\">[[[HyperLink]</span></p>"
+  },
+  {
+    "id": "double-bracket-escape--plugin",
+    "source": "There is [[{NoPlugin}] here.",
+    "html": "<p>There is <span class=\"wiki-escaped\">[{NoPlugin}]</span> here.</p>"
+  },
+  {
+    "id": "double-bracket-escape--at-end",
+    "source": "What if this is the last char [[",
+    "html": "<p>What if this is the last char [[</p>"
+  },
+  {
+    "id": "double-bracket-escape--tilde",
+    "source": "~[NotALink]",
+    "html": "<p>~<a data-target=\"NotALink\" data-link-type=\"internal\" title=\"Create page: NotALink\" style=\"color: red;\" href=\"/edit/NotALink\" class=\"wiki-link redlink\">NotALink</a></p>"
+  },
+  {
+    "id": "unterminated-bracket",
+    "source": "What if this is the last char [",
+    "html": "<p>What if this is the last char [</p>"
+  },
+  {
+    "id": "unterminated-bracket--rest-of-page",
+    "source": "a [b\n\n__c__",
+    "html": "<p>a [b</p> <p><strong>c</strong></p>"
+  },
+  {
+    "id": "unterminated-bracket--plugin",
+    "source": "Test [{INSERT SamplePlugin\n\na+b{}\nGlob.\n}",
+    "html": "<!-- VALIDATION ERROR [unclosedPlugin]: Unclosed plugin syntax — `[{...}]` is missing its closing `}]`. (line 1, col 6) --> <p>Test [{INSERT SamplePlugin</p> <p>a+b{}<br /> Glob.<br /> }</p>"
+  },
+  {
+    "id": "tilde-escape",
+    "source": "~__not bold~__",
+    "html": "<p><sub><strong>not bold</sub></strong></p>"
+  },
+  {
+    "id": "tilde-escape--italic",
+    "source": "~''x~''",
+    "html": "<p><sub>''x</sub>''</p>"
+  },
+  {
+    "id": "tilde-escape--tt",
+    "source": "~{{x~}}",
+    "html": "<p><sub>{{x</sub>}}</p>"
+  },
+  {
+    "id": "tilde-escape--list",
+    "source": "~* not a list",
+    "html": "<p>~* not a list</p>"
+  },
+  {
+    "id": "tilde-escape--heading",
+    "source": "~!!not a heading",
+    "html": "<p>~!!not a heading</p>"
+  },
+  {
+    "id": "tilde-escape--percent",
+    "source": "~%%foo test~%%\n",
+    "html": "<p>~<span class=\"foo\">test~</span></p>"
+  },
+  {
+    "id": "tilde-escape--tilde",
+    "source": "a~~b",
+    "html": "<p>a~~b</p>"
+  },
+  {
+    "id": "tilde-escape--tilde-run",
+    "source": "~~~~",
+    "html": "<p>~~~~</p>"
+  },
+  {
+    "id": "tilde-escape--other-char",
+    "source": "~x",
+    "html": "<p>~x</p>"
+  },
+  {
+    "id": "tilde-escape--close-bracket",
+    "source": "~] and ~}",
+    "html": "<p><sub>] and </sub>}</p>"
+  },
+  {
+    "id": "tilde-escape--backslashes",
+    "source": "~\\\\\\",
+    "html": "<p>~<br class=\"wiki-clearfix\"></p>"
+  },
+  {
+    "id": "tilde-space",
+    "source": "H2%%sub 2%%~ O",
+    "html": "<p>H2<sub>2</sub>~ O</p>"
+  },
+  {
+    "id": "tilde-space--join",
+    "source": "a~ b",
+    "html": "<p>a~ b</p>"
+  },
+  {
+    "id": "tilde-space--escape-dl",
+    "source": "~ ;a:b",
+    "html": "<p>~ ;a:b</p>"
+  },
+  {
+    "id": "tilde-space--escape-heading",
+    "source": "~ !x",
+    "html": "<p>~ !x</p>"
+  },
+  {
+    "id": "plugin",
+    "source": "[{INSERT org.apache.wiki.plugin.SamplePlugin WHERE text=test}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--short",
+    "source": "[{SamplePlugin text=test}]",
+    "html": "<p><span data-plugin=\"SamplePlugin\" class=\"wiki-plugin\">Plugin 'SamplePlugin' not found</span></p>"
+  },
+  {
+    "id": "plugin--insert-short-name",
+    "source": "[{INSERT SamplePlugin WHERE text=test}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--two-on-line",
+    "source": "[{INSERT SamplePlugin WHERE text=test}] [{INSERT SamplePlugin WHERE text=test2}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span> <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--quoted-arg",
+    "source": "[{INSERT SamplePlugin WHERE text='test me now'}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--escaped-quotes",
+    "source": "[{INSERT SamplePlugin WHERE text='test \\'me too\\' now'}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--html-output",
+    "source": "[{INSERT org.apache.wiki.plugin.SamplePlugin WHERE text='<b>Foo</b>'}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--output-not-wiki",
+    "source": "[{INSERT SamplePlugin WHERE text=PageContent}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--arg-not-wiki",
+    "source": "[{INSERT SamplePlugin WHERE text='----'}]",
+    "html": "<p><span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--bracket-in-arg",
+    "source": "Test [{INSERT SamplePlugin text=']'}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--brackets-in-arg",
+    "source": "Test [{INSERT SamplePlugin text='a[]+b'}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin--brace-in-arg",
+    "source": "Test [{INSERT SamplePlugin text='}'}]",
+    "html": "<p>Test <a href=\"/edit/%7BINSERT%20SamplePlugin%20text%3D'%7D'%7D\" class=\"redlink\" style=\"color: red;\" title=\"Create page: {INSERT SamplePlugin text=&#39;}&#39;}\">{INSERT SamplePlugin text=&#39;}&#39;}</a></p>"
+  },
+  {
+    "id": "plugin--inline-in-text",
+    "source": "Today: [{INSERT JavaScriptPlugin}] ''day''.",
+    "html": "<p>Today: <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span> ''day''.</p>"
+  },
+  {
+    "id": "plugin--then-paragraph",
+    "source": "[{Counter}]\n\n__File type sniffing__ is a way of identifying the content type of a document.\n\nIn UNIX, the file(1) command can be used.",
+    "html": "<p><span data-plugin=\"Counter\" class=\"wiki-plugin\">1</span></p> <p><strong>File type sniffing</strong> is a way of identifying the content type of a document.</p> <p>In UNIX, the file(1) command can be used.</p>"
+  },
+  {
+    "id": "plugin--toc",
+    "source": "[{TableOfContents}]",
+    "html": "<p><span data-plugin=\"TableOfContents\" class=\"wiki-plugin\">Plugin 'TableOfContents' not found</span></p>"
+  },
+  {
+    "id": "plugin-body",
+    "source": "Test [{INSERT SamplePlugin\ntext=PageContent\n\n123\n456\n}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin-body--multiline-args",
+    "source": "Test [{INSERT SamplePlugin WHERE\n text=PageContent}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin-body--extra-blank",
+    "source": "Test [{INSERT SamplePlugin\ntext=PageContent\n\n\n123\n456\n}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin-body--no-args",
+    "source": "Test [{INSERT SamplePlugin\n\n123\n456\n}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin-body--trailing-space",
+    "source": "Test [{INSERT SamplePlugin \n\n123\n456\n}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin-body--brackets",
+    "source": "Test [{INSERT SamplePlugin\n\na[]+b\n}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span></p>"
+  },
+  {
+    "id": "plugin-body--braces",
+    "source": "Test [{INSERT SamplePlugin\n\na[]+b{}\nGlob.\n}]",
+    "html": "<p>Test &lt;a href=\"/edit/%7BINSERT%20SamplePlugin%0A%0Aa%5B\" class=\"redlink\" style=\"color: red;\" title=\"Create page: {INSERT SamplePlugin</p> <p>a[\"&gt;{INSERT SamplePlugin</p> <p>a[</a>+b{}<br /> Glob.<br /> }]</p>"
+  },
+  {
+    "id": "plugin-body--double-brace-end",
+    "source": "Test [{INSERT SamplePlugin\n\na[]+b{}\nGlob.\n}}]",
+    "html": "<p>Test &lt;a href=\"/edit/%7BINSERT%20SamplePlugin%0A%0Aa%5B\" class=\"redlink\" style=\"color: red;\" title=\"Create page: {INSERT SamplePlugin</p> <p>a[\"&gt;{INSERT SamplePlugin</p> <p>a[</a>+b{}<br /> Glob.<br /> }}]</p>"
+  },
+  {
+    "id": "plugin-body--nested",
+    "source": "Test [{INSERT SamplePlugin\n\n[{SamplePlugin}]\nGlob.\n}}]",
+    "html": "<p>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span><br /> Glob.<br /> }}]</p>"
+  },
+  {
+    "id": "plugin-body--nested-variable",
+    "source": "[{SET foo='bar'}]Test [{INSERT SamplePlugin\n\n[{SamplePlugin text='[{$foo}]'}]\nGlob.\n}}]",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span>Test <span data-plugin=\"INSERT\" class=\"wiki-plugin\"></span><br /> Glob.<br /> }}]</p>"
+  },
+  {
+    "id": "plugin-error",
+    "source": "Test [{SamplePlugino foo='bar'}]",
+    "html": "<p>Test <span data-plugin=\"SamplePlugino\" class=\"wiki-plugin\">Plugin 'SamplePlugino' not found</span></p>"
+  },
+  {
+    "id": "variable",
+    "source": "[{$pagename}]",
+    "html": "<p><span data-variable=\"pagename\" class=\"wiki-variable\">Probe</span></p>"
+  },
+  {
+    "id": "variable--encoding",
+    "source": "[{$encoding}]\n\n__File type sniffing__ is a way of identifying the content type of a document.\n\nIn UNIX, the file(1) command can be used.",
+    "html": "<p><span data-variable=\"encoding\" class=\"wiki-variable\">UTF-8</span></p> <p><strong>File type sniffing</strong> is a way of identifying the content type of a document.</p> <p>In UNIX, the file(1) command can be used.</p>"
+  },
+  {
+    "id": "variable--applicationname",
+    "source": "[{$applicationname}]",
+    "html": "<p><span data-variable=\"applicationname\" class=\"wiki-variable\">jimstest</span></p>"
+  },
+  {
+    "id": "variable--unknown",
+    "source": "[{$nosuchvar}]",
+    "html": "<p><span data-variable=\"nosuchvar\" class=\"wiki-variable\">{$nosuchvar}</span></p>"
+  },
+  {
+    "id": "variable--with-ref",
+    "source": "[{$pagename}|Other]",
+    "html": "<p><a href=\"/edit/Other\" class=\"redlink\" style=\"color: red;\" title=\"Create page: Other\">{$pagename}</a></p>"
+  },
+  {
+    "id": "variable--escaped-value",
+    "source": "Foobar.[{SET name='<b>danger</b>'}] [{$name}]",
+    "html": "<p>Foobar.<span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span> <span data-variable=\"name\" class=\"wiki-variable\">{$name}</span></p>"
+  },
+  {
+    "id": "metadata-set",
+    "source": "Foobar.[{SET name=foo}]",
+    "html": "<p>Foobar.<span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p>"
+  },
+  {
+    "id": "metadata-set--spaces",
+    "source": "Foobar.[{SET name = foo}]",
+    "html": "<p>Foobar.<span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p>"
+  },
+  {
+    "id": "metadata-set--unquoted-spaces",
+    "source": "Foobar.[{SET name= Janne Jalkanen}]",
+    "html": "<p>Foobar.<span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p>"
+  },
+  {
+    "id": "metadata-set--variable-ref",
+    "source": "Foobar.[{SET name='Janne Jalkanen'}][{SET too='{$name}'}]",
+    "html": "<p>Foobar.<span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span><a href=\"/edit/%7BSET%20too%3D'%7B%24name%7D'%7D\" class=\"redlink\" style=\"color: red;\" title=\"Create page: {SET too=&#39;{$name}&#39;}\">{SET too=&#39;{$name}&#39;}</a></p>"
+  },
+  {
+    "id": "metadata-set--then-paragraph",
+    "source": "[{SET foo=bar}]\n\n__File type sniffing__ is a way of identifying the content type of a document.\n\nIn UNIX, the file(1) command can be used.",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p> <p><strong>File type sniffing</strong> is a way of identifying the content type of a document.</p> <p>In UNIX, the file(1) command can be used.</p>"
+  },
+  {
+    "id": "metadata-set--invalid",
+    "source": "[{SET foo}]",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p>"
+  },
+  {
+    "id": "metadata-set--prefix-quirk",
+    "source": "[{SETTINGS x=y}]",
+    "html": "<p><span data-plugin=\"SETTINGS\" class=\"wiki-plugin\">Plugin 'SETTINGS' not found</span></p>"
+  },
+  {
+    "id": "metadata-set--alias",
+    "source": "[{SET alias='Main'}]",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p>"
+  },
+  {
+    "id": "acl",
+    "source": "[{ALLOW view Admin}]",
+    "html": "<p><span data-plugin=\"ALLOW\" class=\"wiki-plugin\">Plugin 'ALLOW' not found</span></p>"
+  },
+  {
+    "id": "acl--multiple",
+    "source": "[{ALLOW edit Janne,Admin}]",
+    "html": "<p><span data-plugin=\"ALLOW\" class=\"wiki-plugin\">Plugin 'ALLOW' not found</span></p>"
+  },
+  {
+    "id": "acl--deny",
+    "source": "[{DENY view Guest}]",
+    "html": "<p><span data-plugin=\"DENY\" class=\"wiki-plugin\">Plugin 'DENY' not found</span></p>"
+  },
+  {
+    "id": "acl--invalid",
+    "source": "[{ALLOW}]",
+    "html": "<p><span data-plugin=\"ALLOW\" class=\"wiki-plugin\">Plugin 'ALLOW' not found</span></p>"
+  },
+  {
+    "id": "style-span",
+    "source": "%%foo test%%\n",
+    "html": "<p><span class=\"foo\">test</span></p>"
+  },
+  {
+    "id": "style-span--css",
+    "source": "%%(foo:bar;)test%%\n",
+    "html": "<p>%%(foo:bar;)test%%</p>"
+  },
+  {
+    "id": "style-span--after-text",
+    "source": "Johan %%(foo:bar;)test%%\n",
+    "html": "<p>Johan %%(foo:bar;)test%%</p>"
+  },
+  {
+    "id": "style-span--slash-close",
+    "source": "Johan %%(foo:bar;)test/%\n",
+    "html": "<p>Johan %%(foo:bar;)test/%</p>"
+  },
+  {
+    "id": "style-span--nested-parens",
+    "source": "Johan %%(color: rgb(1,2,3);)test%%\n",
+    "html": "<p>Johan %%(color: rgb(1,2,3);)test%%</p>"
+  },
+  {
+    "id": "style-span--two-spaces",
+    "source": "%%foo  two%%",
+    "html": "<p><span class=\"foo\">two</span></p>"
+  },
+  {
+    "id": "style-span--class-and-css",
+    "source": "%%zoo(color:red) x%%",
+    "html": "<p>%%zoo(color:red) x%%</p>"
+  },
+  {
+    "id": "style-span--multi-class",
+    "source": "%%a.b c%%",
+    "html": "<p><span class=\"a b\">c</span></p>"
+  },
+  {
+    "id": "style-span--nested",
+    "source": "%%a x %%b y%% z%%",
+    "html": "<p><span class=\"a\">x <span class=\"b\">y</span> z</span></p>"
+  },
+  {
+    "id": "style-span--multiline",
+    "source": "%%foo a\nb%%",
+    "html": "<p>%%foo a<br /> b%%</p>"
+  },
+  {
+    "id": "style-span--non-ascii-class",
+    "source": "%%café x%%",
+    "html": "<p>%%café x%%</p>"
+  },
+  {
+    "id": "style-span--punct-class",
+    "source": "%%a:b#c x%%",
+    "html": "<p>%%a:b#c x%%</p>"
+  },
+  {
+    "id": "style-span--close-then-letter",
+    "source": "H2%%sub 2%%O",
+    "html": "<p>H2<sub>2</sub>O</p>"
+  },
+  {
+    "id": "style-span--slash-close-then-letter",
+    "source": "%%(color:red)a/%b",
+    "html": "<p>%%(color:red)a/%b</p>"
+  },
+  {
+    "id": "style-span--class-swallows-closer",
+    "source": "%%foo%% text",
+    "html": "<p>%%foo%% text</p>"
+  },
+  {
+    "id": "style-div",
+    "source": "%%foo\ntest\n%%\n",
+    "html": "<p><span class=\"foo\">test</span></p>"
+  },
+  {
+    "id": "style-div--two-classes",
+    "source": "%%foo.bar\ntest\n%%\n",
+    "html": "<p>%%foo.bar<br /> test</p>"
+  },
+  {
+    "id": "style-div--css",
+    "source": "%%(foo:bar;)\ntest\n%%\n",
+    "html": "<p><span>test</span></p>"
+  },
+  {
+    "id": "style-div--class-css",
+    "source": "%%zoo(foo:bar;)\ntest\n%%\n",
+    "html": "<p>%%zoo(foo:bar;)<br /> test</p>"
+  },
+  {
+    "id": "style-div--classes-css",
+    "source": "%%zoo1.zoo2(foo:bar;)\ntest\n%%\n",
+    "html": "<p>%%zoo1.zoo2(foo:bar;)<br /> test</p>"
+  },
+  {
+    "id": "style-div--paragraphs-inside",
+    "source": "%%information\nline 1\n\nline 2\n%%",
+    "html": "<p><div class=\"information\"><p>line 1</p> <p>line 2</p></div></p>"
+  },
+  {
+    "id": "style-div--nested",
+    "source": "%%outer\n%%inner\nx\n%%\n%%",
+    "html": "<p><div class=\"outer\"><p><span class=\"outer inner\">x</span></p></div></p>"
+  },
+  {
+    "id": "style-div--slash-close",
+    "source": "%%foo\ntest\n/%\n",
+    "html": "<p><span class=\"foo\">test</span></p>"
+  },
+  {
+    "id": "style-div--unclosed",
+    "source": "%%foo\ntext",
+    "html": "<p>%%foo<br /> text</p>"
+  },
+  {
+    "id": "style-div--trailing-space",
+    "source": "%%foo   \ntext\n%%",
+    "html": "<p><span class=\"foo\">text</span></p>"
+  },
+  {
+    "id": "style-close-stray",
+    "source": "100%% sure",
+    "html": "<p>100%% sure</p>"
+  },
+  {
+    "id": "style-close-stray--single-percent",
+    "source": "50% off",
+    "html": "<p>50% off</p>"
+  },
+  {
+    "id": "style-close-stray--slash-percent",
+    "source": "a/%b",
+    "html": "<p>a/%b</p>"
+  },
+  {
+    "id": "style-close-stray--digit-after",
+    "source": "%%1abc x%%",
+    "html": "<p>%%1abc x%%</p>"
+  },
+  {
+    "id": "style-javascript",
+    "source": "%%(visibility: hidden; background-image:url(javascript:alert('X')))%%\nTEST",
+    "html": "<p>%%(visibility: hidden; background-image:url(javascript:alert('X')))%%<br /> TEST</p>"
+  },
+  {
+    "id": "style-javascript--entity-obfuscated",
+    "source": "%%(background:url(&#106;avascript:alert(1)))x%%",
+    "html": "<p>%%(background:url(&#106;avascript:alert(1)))x%%</p>"
+  },
+  {
+    "id": "html-escaping",
+    "source": "<b>Test</b>",
+    "html": "<p><b>Test</b></p>"
+  },
+  {
+    "id": "html-escaping--p",
+    "source": "<p>",
+    "html": "<p><p></p>"
+  },
+  {
+    "id": "html-escaping--comment",
+    "source": "<!-- hidden -->",
+    "html": "<!-- hidden -->"
+  },
+  {
+    "id": "html-escaping--quotes",
+    "source": "a \"q\" 'q'",
+    "html": "<p>a \"q\" 'q'</p>"
+  },
+  {
+    "id": "html-escaping--script",
+    "source": "<script>alert(1)</script>",
+    "html": "<script>alert(1)</script>"
+  },
+  {
+    "id": "html-escaping--comparison",
+    "source": "a > b < c",
+    "html": "<p>a &gt; b &lt; c</p>"
+  },
+  {
+    "id": "entities",
+    "source": "& &darr; foo&nbsp;bar &nbsp;&quot; &#2020;&",
+    "html": "<p>&amp; &darr; foo&nbsp;bar &nbsp;&quot; &#2020;&amp;</p>"
+  },
+  {
+    "id": "entities--apos",
+    "source": "Janne&apos;s test",
+    "html": "<p>Janne&apos;s test</p>"
+  },
+  {
+    "id": "entities--named",
+    "source": "&Auml;",
+    "html": "<p>&Auml;</p>"
+  },
+  {
+    "id": "entities--hex",
+    "source": "&#x20AC;",
+    "html": "<p>&#x20AC;</p>"
+  },
+  {
+    "id": "entities--bare-ampersand",
+    "source": "AT&T",
+    "html": "<p>AT&amp;T</p>"
+  },
+  {
+    "id": "entities--bogus",
+    "source": "&bogus;",
+    "html": "<p>&bogus;</p>"
+  },
+  {
+    "id": "entities--double-ampersand",
+    "source": "a && b",
+    "html": "<p>a &amp;&amp; b</p>"
+  },
+  {
+    "id": "typography-none",
+    "source": "It's -- \"quoted\" (c) ... 1/2",
+    "html": "<p>It's -- \"quoted\" (c) … 1/2</p>"
+  },
+  {
+    "id": "control-characters",
+    "source": "Test \u001d foo",
+    "html": "<p>Test \u001d foo</p>"
+  },
+  {
+    "id": "punctuation-literals",
+    "source": "a: b / c % d ] e } f",
+    "html": "<p>a: b / c % d ] e } f</p>"
+  }
+]

@@ -1,0 +1,303 @@
+
+[{SET page-styles='prettify-nonum'}]
+%%commentbox-info
+The predefined CSS styles are stored in the file {{haddock.css}} and may vary from site to site. 
+
+See [JSPWikiStyles] for the default styles of JSPWiki; or  [Haddock Styles] for the [Haddock Template] with many  styles inherited from [BOOTSTRAP|http://getbootstrap.com/|class='slimbox-link'].
+/%
+
+Next to the basic styles of the wiki markup, you can use %%tip-predefinedStyles Use the {{{%%style../%}}} markup. \\These are actually css classes defined in jspwiki.css /% :
+
+;:{{%~%strike Some text here /%}} becomes %%strike Some text here/%.
+
+You can use the {{.}} operator to combine multiple styles:
+;:{{%~%btn.btn-info.btn-xs Button /%}} becomes %%btn.btn-info.btn-xs Button/% 
+
+You can also insert almost any CSS style in a wiki page, like so:
+;:{{%~%(letter-spacing:3px;) Hi there! /%}} becomes %%(letter-spacing:3px;) Hi there! /%
+
+And even add or %%tip-modify I.e. overwriting predefined styles such as .header , .footer, etc. /% styles with the  {{%~%add-css}} style.
+;: {{%~%add-css .mark {background:yellow;}/% %~%mark Yellow!/%}} becomes %%add-css .mark {background:yellow;}/% %%mark Yellow!/% 
+  
+To apply certain style to the whole page,  you can use %%tip-PageStyles This is actually a wiki page variable {{{page-styles}}} /%.
+;: {{ [[{SET page-styles="prettify table-condensed-fit"}] }}
+
+See these styles in action on the [Haddock Styles Test page|Haddock Styles Test page|class='slimbox'].
+  
+ 
+----
+!!! Static styles
+  
+The [Haddock Template] ships with many static styles,  many of which are inherited from [BOOTSTRAP|http://getbootstrap.com/|class='slimbox-link'].
+
+* {{%~%lead}} -- %%lead Larger lead text/% 
+* {{%~%small}} -- Smaller than the normal font, like %%small this small text /% and now normal again.
+* {{%~%sub}} -- Subscript, like a%%sub ij %%= a%%sub ji/%  %%small (look ma', no impact on the line-height)/%
+* {{%~%sup}} -- Superscript, like 2%%sup 3 /%= 8
+* {{%~%strike}} -- Strikethrough text %%strike is hardly readable /%
+* {{%~%ltr}} -- left-to-right text formatting
+* {{%~%rtl}} -- right-to-left text formatting
+* {{%~%quote}} -- Quoted text
+
+* {{%~%text-left}} -- left aligned text
+* {{%~%text-right}} -- right aligned text
+* {{%~%text-center}}, {{%~%center}} -- centered text
+* {{%~%text-justify}}, {{%~%justify}} -- justified text
+* {{%~%text-<context>}} -- show %%text-primary text/% %%text-info in/% %%text-success various/% %%text-warning super/% %%text-danger colors/%
+* {{%~%text-lowercase}} -- %%text-lowercase Lowercase text/% 
+* {{%~%text-uppercase}} -- %%text-uppercase Uppercase text/% 
+* {{%~%text-capitalize}} -- %%text-capitalize Capitalized text/% 
+* {{%~%text-smallcaps}} -- %%text-smallcaps Small-caps text/% 
+
+* {{%~%badge}} -- highlight numbers like this %%badge 24/%
+* {{%~%icon-<icon-type>}} -- insert icons in your page like  
+  %%icon-user /% %%icon-home /% %%icon-bookmark /% %%icon-tint /%
+  %%icon-wrench /% %%icon-filter /% %%icon-paperclip /% %%icon-slimbox /% 
+  and [more|Icon Style].
+
+* {{%~%under-construction}} -- under-construction banner
+* {{%~%hidden}} -- hide some page content
+! Various effects
+* {{%~%border}} -- add a border (use in combination with other styles, like {{{%%columns.border}}} )
+* {{%~%hover}} -- add a hover effect (use in combination with other styles, like {{{%%columns.hover}}} )
+* {{%~%raised}} -- add a raised effect (shadow)
+* {{%~%size-20}}, ... {{%~%size-90}} -- set width of a block of text on 20%, 30%, .. up to 90%.
+* {{%~%indent-1}}, {{%~%indent-2}}, {{%~%indent-3}} -- left-indent with same space as a list-item  
+* {{%~%h1}}, {{%~%h2}}, {{%~%h3}} -- use the style of the titles, without showing them in the table of contents
+* {{%~%pull-right}} -- align a block of text to the right margin; combine with a {{{%%size-nn}}} style to set specific width. (eg. {{{%%size-30.pull-right.bg-red}}} )
+* {{%~%scrollable}} -- puts a maximum height to the pre-formatted blocks; excessive content is scrollable. 
+* {{%~%scrollable-image}} -- shows images in their original size. ( by default, images are resized to fit the screen size ) You can scroll the image if needed.
+
+* you can style a wiki-link to look like a button: {{[[Press here|Haddock Styles|class='btn btn-primary']}} becomes [Press here|Haddock Styles|class='btn btn-xs btn-primary']
+
+
+!Contextual styles
+* {{%~%text-<context>}} -- show %%text-primary text/% %%text-info in/% %%text-success various/% %%text-warning super/% %%text-danger colors/%
+* {{%~%label-<context>}} -- %%label default/%  %%label-primary primary/%  %%label-info info/%  %%label-success success/%  %%label-warning warning/%  %%label-danger danger/%
+* Inline contextual boxes like this: This %%default is/% just %%success some/% sample. Don’t %%info even/% bother %%warning reading/% it; you will just %%error waste/% your time. 
+* Contextual sections:  
+%%columns.indent-1
+%%default
+  {{{%%default}}}
+/%
+----
+%%information
+  {{{%%information}}}
+/%
+----
+%%success
+  {{{%%success}}}  
+/%
+----
+%%warning
+  {{{%%warning}}}
+/%
+----
+%%error
+  {{{%%error}}}
+/%
+/%
+
+! Background colors
+
+Many solid background colors are available in the Haddock Template. They all start with the prefix {{bg-}} :
+
+%%columns.center
+%%bg-primary
+  {{{%%bg-primary}}}
+/%
+----
+%%bg-info
+  {{{%%bg-info}}}
+/%
+----
+%%bg-success
+  {{{%%bg-success}}}
+/%
+----
+%%bg-warning
+  {{{%%bg-warning}}}
+/%
+----
+%%bg-danger
+  {{{%%bg-danger}}}
+/%
+/%
+%%columns.center
+%%bg-white 
+  {{{%%bg-white}}} 
+/%
+----
+%%bg-silver 
+  {{{%%bg-silver}}}  
+/%
+----
+%%bg-gray 
+  {{{%%bg-gray}}} 
+/%
+----
+%%bg-black 
+  {{{%%bg-black}}}  
+/% 
+/%
+%%columns.center
+%%bg-aqua 
+  {{{%%bg-aqua}}}
+/%
+----
+%%bg-blue
+  {{{%%bg-blue}}}  
+/%
+----
+%%bg-navy 
+  {{{%%bg-navy}}}  
+/%
+----
+%%bg-teal 
+  {{{%%bg-teal}}}  
+/%
+----
+%%bg-green 
+  {{{%%bg-green}}}  
+/%
+----
+%%bg-olive 
+  {{{%%bg-olive}}}  
+/%
+----
+%%bg-lime 
+  {{{%%bg-lime}}}   
+/%
+/%
+%%columns.center
+%%bg-yellow}}} 
+  {{{%%bg-yellow}}} 
+/%
+----
+%%bg-orange}}} 
+  {{{%%bg-orange}}} 
+/%
+----
+%%bg-red}}} 
+  {{{%%bg-red}}} 
+/%
+----
+%%bg-fuchsia 
+  {{{%%bg-fuchsia}}} 
+/%
+----
+%%bg-purple 
+  {{{%%bg-purple}}}  
+/%
+----
+%%bg-maroon}}} 
+  {{{%%bg-maroon}}}  
+/%
+/%
+
+See what else you can do with [Background Styles]. (eg background images, background gradients, etc.)
+
+
+! Images
+
+[Image Styles] allow you to add special effects, transformations, animation, frames, captions etc. to photographs and images. 
+
+%%columns.border.list-unstyled
+* {{%~%light}}
+* {{%~%dark}}
+* {{%~%invert}}
+* {{%~%grayscale}}
+* {{%~%blur}}
+
+* {{%~%caption}}
+* {{%~%caption-arrow}}
+* {{%~%caption-overlay}}
+----
+* {{%~%rounded}}
+* {{%~%circle}}
+* {{%~%raised}} (3d effect) 
+
+* {{%~%fliph}}
+* {{%~%flipv}}
+* {{%~%fliphv}}
+
+* {{%~%magnify}} 
+* {{%~%kenburns}} (animated)
+----
+* {{%~%blend}}, {{%~%blend2}}
+* {{%~%sepia}}
+* {{%~%brightness}}
+* {{%~%saturate-2}}, {{%~%saturate-8}}
+* {{%~%contrast-2}}, {{%~%contrast-10}}
+* {{%~%hue-rotate-1}}, {{%~%hue-rotate-2}}, {{%~%hue-rotate-3}}
+/%
+
+! Lists
+* {{%~%list-unstyled}} -- remove the default list-style and left margin on list items (immediate children only).
+* {{%~%list-nostyle}} -- remove the default list-style but keep the left margin on list items (immediate children only).
+* {{%~%list-hover}} -- list with hover effect on the list-items
+* {{%~%list-group}} -- a list items a shown with borders
+
+!!! Dynamic styles
+
+Dynamic styles are styles powered by a combination of JavaScript and CSS. 
+They add dynamic behaviour or animation to parts of your wiki pages. 
+
+Dynamic styles are built on the idea of [progressive enhancement|Wikipedia:progressive enhancement|class='slimbox-link']: if javascript is turned off, the wiki page is still accessible and readable. 
+
+*  {{%~%add-css}} -- Inject css styles into a page. See [Add CSS Style]
+* {{%~%category}}  -- Display a list of pages referencing the category page.  See %%category [Category Style] /%
+* {{%~%collapse}} -- Turn ordinary lists into [Collapsible List]. 
+* {{%~%collapsebox}} -- Create a [Collapsible Box] which slides in/out vertically. 
+* {{%~%columns}} -- Format text in [Multi Columns Style] news-paper format.
+* {{%~%commentbox}} -- Add a floating [Comment Box] at the right margin
+* {{%~%dropcaps}} -- Using a large letter to mark the start of a paragraph
+*  {{%~%flip}} and {{%~%flop}} -- Add front/back flip animation. See [Flip Style]
+* {{%~%graphbar}} -- Add horizontal or vertical [GraphBars] to your wikipages. Now with additional colors and styles, including animated bar stripes.
+* {{%~%prettify}} -- Add code-coloring to a preformatted block of text. See [Prettify Sourcecode|Prettify]
+* {{%~%reflection}} -- Generates a reflection at the bottom of the image. See [Reflection Style]
+*  {{%~%reveal}}, {{%~%invisibles}} -- [reveal|invisibles] hidden characters such as tabs and line breaks in preformatted blocks
+* {{%~%tip}} -- Generates a semi-transparent %%tip-LoremIpsum  Lorem ipsum dolor sit amet, consectetuer adipiscing elit. Donec dictum velit eget risus. Fusce ligula.\\[{Image src='JSPWikiStyle/poppy.jpg' width='108' height='108' }] /% popup. See [Tip Style]
+!Table styles:
+* {{%~%table-sort}}, {{%~%sortable}} -- Turn ordinary wiki tables into [Sortable Tables]. 
+* {{%~%table-filter}}  -- Turn ordinary wiki tables into [Filtered Tables]
+* {{%~%table-condensed}} -- to make tables more compact by cutting cell padding in half
+* {{%~%table-fit}} -- fit horizontal space to the content of the table cells
+* {{%~%table-bordered}} -- add borders on all sides of the table and cells
+* {{%~%table-striped}}, {{%~%zebra-table}} -- add zebra-striping to any table row within the body.  See also [Zebra Table Style]
+* {{%~%table-hover}} -- to enable a hover state on table rows within the body
+
+You can combine these styles e.g. {{%~%table-condensed-bordered}} or {{%~%table-condensed.table-bordered}}
+!Tabbed Sections:
+* {{%~%tab}}, {{%~%tabbedSection}} -- Create pages with [tabular sections|Tabbed Sections].
+* {{%~%pills}} -- Similar to {{{%%tabs}}} but with different look & feel. See [Tabbed Sections]
+* {{%~%accordion}} -- Generates a vertical [Accordion], with smooth transition effects. The section titles are shown at the top.  
+* {{%~%tabbedAccordion}}, {{%~%pillsAccordion}} -- Generates a tabbed section, with smooth [Accordion] transition effects. The section titles are shown at the top. 
+* {{%~%leftAccordion}}, {{%~%rightAccordion}} -- Generates a [Accordion], with pills at the left or right hand side. 
+
+!Media Viewers:
+* {{%~%viewer}}-- Embed a [Viewer] into your page for displaying images, video, other wiki-pages or external sites.
+* {{%~%maps <address> /%}} --  Show the address on Google Maps 
+* {{%~%slimbox}}, {{%~%lightbox}} -- Add popup [Slimbox] viewer for displaying  images, video, other wiki-pages and external sites. 
+* {{%~%carousel}}-- Add a [Carousel] viewer, automatically cycling through of a set of images, video's, wiki-pages or external sites.
+
+%%tabs
+! viewer
+%%viewer
+[Man Eater|http://vimeo.com/44866791]
+%%
+
+! slimbox
+%%slimbox
+#[JSPWikiStyles/poppy.jpg]
+#[Man Eater|http://vimeo.com/44866791]
+%%
+
+! carousel
+%%carousel
+#[JSPWikiStyles/poppy.jpg]
+#[Man Eater|http://vimeo.com/44866791]
+%%
+
+/%
+
