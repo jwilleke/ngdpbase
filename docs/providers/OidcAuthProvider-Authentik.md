@@ -1,7 +1,7 @@
 ---
 name: OidcAuthProvider-Authentik
 description: Sign in through a self-hosted authentik — an OidcAuthProvider entry with its own issuer (no preset), and how to set it up in authentik
-dateModified: '2026-10-12'
+dateModified: '2026-12-21'
 category: providers
 code: src/providers/OidcAuthProvider.ts
 ---
@@ -43,6 +43,20 @@ The issuer is `https://<authentik-host>/application/o/<application-slug>/`, __wi
 - `display-name` is the button's whole text, under the sign-in page's External provider heading: plain words users recognise, not a host name.
 - `icon` is the picture left of it: here the authentik's own icon, by its `https://` address. A site path (`/…`) or a Font Awesome name (`fa-users`) also works; see [OidcAuthProvider](OidcAuthProvider.md#configuration).
 - `client-secret` must be an environment reference (`$NAME`); an entry with the secret written in literally is not registered.
+
+## Launching from an authentik app tile
+
+An authentik library tile opens its launch URL with a plain `GET`, which the sign-in page's button (a `POST` with a CSRF token) cannot answer ([#2941](https://github.com/jwilleke/ngdpbase/issues/2941)). Set the application's __Launch URL__ (`meta_launch_url`) to:
+
+```text
+<base-url>/auth/oauth/<name>/start
+```
+
+with `<name>` the entry's name from the configuration below, for example `https://wiki.example.org/auth/oauth/authentik/start`. To land on a page after sign-in, add a site path: `…/start?returnTo=/view/Welcome`; a `returnTo` that is not a path on this site is ignored and the person lands on `/`.
+
+- A browser with no session goes to authentik with the same browser binding, PKCE and state checks as the sign-in button. With implicit consent in authentik's authorization flow, the tile signs the person in with no further click.
+- A browser that is already signed in goes straight to `/` (or the `returnTo`) without calling authentik.
+- A name that is not an enabled entry returns 404 and starts nothing.
 
 ## authentik's particulars
 
