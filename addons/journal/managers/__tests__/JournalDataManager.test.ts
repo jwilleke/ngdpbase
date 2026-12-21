@@ -2,7 +2,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 
-import JournalDataManager from '../JournalDataManager';
+import JournalDataManager, { journalDateOf } from '../JournalDataManager';
 import type { JournalIndexEntry } from '../JournalDataManager';
 
 // ── Mock engine wiring ────────────────────────────────────────────────────────
@@ -50,7 +50,10 @@ interface MockPrivatePage {
   page: MockPage;
 }
 
-function makeMockEngine(pages: MockPage[], privatePages: MockPrivatePage[] = [], refused: string[] = []): {
+/** A page's version history as the page door returns it, newest first, or an error for a provider that keeps none. */
+type MockHistories = Record<string, Array<{ version: number; timestamp: string }> | Error>;
+
+function makeMockEngine(pages: MockPage[], privatePages: MockPrivatePage[] = [], refused: string[] = [], histories: MockHistories = {}): {
   engine: never;
   searchByCategory: ReturnType<typeof vi.fn>;
   getPage: ReturnType<typeof vi.fn>;
@@ -82,10 +85,17 @@ function makeMockEngine(pages: MockPage[], privatePages: MockPrivatePage[] = [],
   // may open; `refused` names the ones it turns down.
   const filterPagesFor = vi.fn(async (_ctx: unknown, names: string[]) => names.filter(n => !refused.includes(n)));
 
+  // #2908: the first version's time dates a page that has no date of its own.
+  const readVersionHistory = vi.fn(async (name: string) => {
+    const h = histories[name];
+    if (h instanceof Error) throw h;
+    return { ok: true, name, metadata: {}, value: h ?? [] };
+  });
+
   const engine = {
     getManager: vi.fn((name: string) => {
       if (name === 'SearchManager') return { searchByCategory };
-      if (name === 'PageManager') return { getPage, getPagesByCreator, filterPagesFor };
+      if (name === 'PageManager') return { getPage, getPagesByCreator, filterPagesFor, readVersionHistory };
       return undefined;
     })
   };
@@ -530,11 +540,6 @@ describe('JournalDataManager — date from the title (#2908)', () => {
     expect(entries.map(e => e.journalDate)).toEqual(['2020-05-06']);
   });
 
-  it('leaves out a page with no journal-date and no date in its title', async () => {
-    const { engine } = makeMockEngine([undated('Some notes', 'j1')]);
-    expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
-  });
-
   it('takes the date from the middle or end of a title', async () => {
     const { engine } = makeMockEngine([
       undated('Journal — 2026-05-24', 'j1'),
@@ -550,13 +555,15 @@ describe('JournalDataManager — date from the title (#2908)', () => {
     expect(entries.map(e => e.journalDate)).toEqual(['2019-04-01']);
   });
 
-  it('leaves out a date that is not on the calendar', async () => {
-    const { engine } = makeMockEngine([
-      undated('2018-13-45-1-journal-jim', 'j1'),
-      undated('2019-02-29-1-journal-jim', 'j2'),
-      undated('Journal 2018-13-45', 'j3')
-    ]);
-    expect(await new JournalDataManager(engine).listAll(alice)).toEqual([]);
+  it('skips a title date that is not on the calendar and falls back to the created date', async () => {
+    const pages = ['2018-13-45-1-journal-jim', '2019-02-29-1-journal-jim', 'Journal 2018-13-45'].map((t, i) => {
+      const page = undated(t, `j${i}`);
+      page.metadata['created'] = '2020-07-08T10:00:00.000Z';
+      return page;
+    });
+    const { engine } = makeMockEngine(pages);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2020-07-08', '2020-07-08', '2020-07-08']);
   });
 
   it('dates a private vault entry from its title, not its path', async () => {
@@ -572,5 +579,79 @@ describe('JournalDataManager — date from the title (#2908)', () => {
     expect((await m.getBySlug('2018-03-09-1-journal-jim', alice))?.journalDate).toBe('2018-03-09');
     expect(await m.countByAuthor('alice', alice)).toBe(1);
     expect((await m.listByAuthor('alice', alice)).map(e => e.journalDate)).toEqual(['2018-03-09']);
+  });
+});
+
+// #2908: with no journal-date and no date in the title, a journal page is listed
+// under the date it was created, never dropped.
+describe('JournalDataManager — created date as the last fallback (#2908)', () => {
+  function undated(slug: string, extra: Record<string, unknown> = {}): MockPage {
+    const page = makeMockPage({ slug, title: 'Some notes', lastModified: '2025-12-31T12:00:00.000Z' });
+    delete page.metadata['journal-date'];
+    Object.assign(page.metadata, extra);
+    return page;
+  }
+
+  it('lists the page under its front-matter created date', async () => {
+    const { engine } = makeMockEngine([undated('j1', { created: '2024-02-03T08:00:00.000Z' })]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2024-02-03']);
+  });
+
+  it('reads a created that YAML parsed to a Date', async () => {
+    const { engine } = makeMockEngine([undated('j1', { created: new Date('2024-02-03T08:00:00.000Z') })]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2024-02-03']);
+  });
+
+  it('cuts the date in UTC, not in the offset it was written in', async () => {
+    const { engine } = makeMockEngine([undated('j1', { created: '2024-03-05T23:30:00-05:00' })]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2024-03-06']);
+  });
+
+  it('takes the oldest version when the page has no created', async () => {
+    const histories: MockHistories = {
+      j1: [
+        { version: 3, timestamp: '2025-06-01T00:00:00.000Z' },
+        { version: 2, timestamp: '2024-09-09T00:00:00.000Z' },
+        { version: 1, timestamp: '2023-04-05T22:00:00.000Z' }
+      ]
+    };
+    const { engine } = makeMockEngine([undated('j1')], [], [], histories);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2023-04-05']);
+  });
+
+  it('takes lastModified when there is no created and no history', async () => {
+    const { engine } = makeMockEngine([undated('j1')], [], [], { j1: new Error('no history') });
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2025-12-31']);
+  });
+
+  it('does not read a history when the page has a date of its own', async () => {
+    const page = makeMockPage({ slug: 'j1', title: 'x', journalDate: '2020-05-06' });
+    const { engine } = makeMockEngine([page]);
+    await new JournalDataManager(engine).listAll(alice);
+    const pm = (engine as { getManager(n: string): { readVersionHistory: ReturnType<typeof vi.fn> } }).getManager('PageManager');
+    expect(pm.readVersionHistory).not.toHaveBeenCalled();
+  });
+
+  it('keeps a journal-date or a title date ahead of created', async () => {
+    const titled = makeMockPage({ slug: 'j2', title: '2018-03-09-1-journal-jim' });
+    delete titled.metadata['journal-date'];
+    titled.metadata['created'] = '2024-02-03T08:00:00.000Z';
+    const dated = makeMockPage({ slug: 'j3', title: 'x', journalDate: '2020-05-06' });
+    dated.metadata['created'] = '2024-02-03T08:00:00.000Z';
+    const { engine } = makeMockEngine([titled, dated]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate).sort()).toEqual(['2018-03-09', '2020-05-06']);
+  });
+
+  it('journalDateOf falls back to created, then the first version, then lastModified', () => {
+    expect(journalDateOf({ created: '2024-02-03T08:00:00.000Z', lastModified: '2025-01-01T00:00:00.000Z' }, 'x', '2023-01-01T00:00:00.000Z')).toBe('2024-02-03');
+    expect(journalDateOf({ lastModified: '2025-01-01T00:00:00.000Z' }, 'x', '2023-01-01T00:00:00.000Z')).toBe('2023-01-01');
+    expect(journalDateOf({ lastModified: '2025-01-01T00:00:00.000Z' }, 'x')).toBe('2025-01-01');
+    expect(journalDateOf({}, 'x')).toBe('');
   });
 });
