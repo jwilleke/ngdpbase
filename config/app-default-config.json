@@ -3586,12 +3586,16 @@
     {
       "id": "anonymous-read-only",
       "name": "Anonymous Read Access",
-      "description": "Anonymous users can read pages and attachments, and search pages",
+      "description": "Anonymous users, and every account through vault-owner, the role ngdpbase.user.account-roles gives each one, can read pages and attachments, and search pages. Without it a password sign-in that steps admin down can read less than a visitor (#2929)",
       "effect": "allow",
       "subjects": [
         {
           "type": "role",
           "value": "anonymous"
+        },
+        {
+          "type": "role",
+          "value": "vault-owner"
         }
       ],
       "resources": [
