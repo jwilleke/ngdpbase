@@ -1,0 +1,1807 @@
+[
+  {
+    "id": "progress",
+    "source": "%%progress 50 /%",
+    "html": "<p><span class=\"progress\">50</span></p>"
+  },
+  {
+    "id": "progress-value-max",
+    "source": "%%progress 50/75 /%",
+    "html": "<p><span class=\"progress\">50/75</span></p>"
+  },
+  {
+    "id": "progress-inside",
+    "source": "%%progress-inside 50 /%",
+    "html": "<p><span class=\"progress-inside\">50</span></p>"
+  },
+  {
+    "id": "progress-red-striped",
+    "source": "%%progress-red-striped 50 /%",
+    "html": "<p><span class=\"progress-red-striped\">50</span></p>"
+  },
+  {
+    "id": "progress-danger-inside-active",
+    "source": "%%progress-danger-inside-active 70 /%",
+    "html": "<p><span class=\"progress-danger-inside-active\">70</span></p>"
+  },
+  {
+    "id": "progress-success-inside",
+    "source": "%%progress-success-inside 40 /%",
+    "html": "<p><span class=\"progress-success-inside\">40</span></p>"
+  },
+  {
+    "id": "progress-Gold-inside",
+    "source": "%%progress-Gold-inside 30 /%",
+    "html": "<p><span class=\"progress-Gold-inside\">30</span></p>"
+  },
+  {
+    "id": "progress-hexcolor-inside",
+    "source": "%%progress-ff1eb2-inside 60 /%",
+    "html": "<p><span class=\"progress-ff1eb2-inside\">60</span></p>"
+  },
+  {
+    "id": "pie",
+    "source": "%%pie 20% /%",
+    "html": "<p><span class=\"pie\">20%</span></p>"
+  },
+  {
+    "id": "pie-red-blue",
+    "source": "%%pie-red-blue 20% /%",
+    "html": "<p><span class=\"pie-red-blue\">20%</span></p>"
+  },
+  {
+    "id": "pie-red-blue-r50",
+    "source": "%%pie-red-blue-r50 20% /%",
+    "html": "<p><span class=\"pie-red-blue-r50\">20%</span></p>"
+  },
+  {
+    "id": "pie2",
+    "source": "%%pie2 35 /%",
+    "html": "<p><span class=\"pie2\">35</span></p>"
+  },
+  {
+    "id": "graphBars-basic",
+    "source": "%%graphBars\n%%gBar 25 /%\n%%gBar 50 /%\n%%gBar 100 /%\n/%",
+    "html": "<p><div class=\"graphBars\"><p><span class=\"gBar\">25</span><br> <span class=\"gBar\">50</span><br> <span class=\"gBar\">100</span></p></div></p>"
+  },
+  {
+    "id": "graphBars-inline-max150",
+    "source": "%%graphBars-max150 %%gBar 100/% /%",
+    "html": "<p><span class=\"graphBars-max150\"><span class=\"gBar\">100</span></span></p>"
+  },
+  {
+    "id": "graphBars-success",
+    "source": "%%graphBars-max150-success %%gBar 100/% /%",
+    "html": "<p><span class=\"graphBars-max150-success\"><span class=\"gBar\">100</span></span></p>"
+  },
+  {
+    "id": "graphBars-info",
+    "source": "%%graphBars-max150-info %%gBar 100/% /%",
+    "html": "<p><span class=\"graphBars-max150-info\"><span class=\"gBar\">100</span></span></p>"
+  },
+  {
+    "id": "graphBars-warning",
+    "source": "%%graphBars-max150-warning %%gBar 100/% /%",
+    "html": "<p><span class=\"graphBars-max150-warning\"><span class=\"gBar\">100</span></span></p>"
+  },
+  {
+    "id": "graphBars-danger",
+    "source": "%%graphBars-max150-danger %%gBar 100/% /%",
+    "html": "<p><span class=\"graphBars-max150-danger\"><span class=\"gBar\">100</span></span></p>"
+  },
+  {
+    "id": "graphBars-striped",
+    "source": "%%graphBars-max150-striped %%gBar 100/% /%",
+    "html": "<p><span class=\"graphBars-max150-striped\"><span class=\"gBar\">100</span></span></p>"
+  },
+  {
+    "id": "graphBars-active",
+    "source": "%%graphBars-max150-active-success %%gBar 100/% /%",
+    "html": "<p><span class=\"graphBars-max150-active-success\"><span class=\"gBar\">100</span></span></p>"
+  },
+  {
+    "id": "graphBars-two-colors-blend",
+    "source": "%%graphBars-DarkSeaGreen-GoldenRod-max150\n| apple | %%gBar 20 /%\n| pear | %%gBar 40 /%\n| banana | %%gBar 60 /%\n/%",
+    "html": "<p><table class=\"table graphBars-DarkSeaGreen-GoldenRod-max150\"><tbody><tr><td>apple</td><td><span class=\"gBar\">20</span></td></tr><tr><td>pear</td><td><span class=\"gBar\">40</span></td></tr><tr><td>banana</td><td><span class=\"gBar\">60</span></td></tr></tbody></table></p>"
+  },
+  {
+    "id": "graphBars-gauge",
+    "source": "%%graphBars-max150-ffff00-669900-gauge\n| apple | %%gBar 20 /%\n| banana | %%gBar 60 /%\n| strawberry | %%gBar 120 /%\n| cherry | %%gBar 49 /%\n/%",
+    "html": "<p><table class=\"table graphBars-max150-ffff00-669900-gauge\"><tbody><tr><td>apple</td><td><span class=\"gBar\">20</span></td></tr><tr><td>banana</td><td><span class=\"gBar\">60</span></td></tr><tr><td>strawberry</td><td><span class=\"gBar\">120</span></td></tr><tr><td>cherry</td><td><span class=\"gBar\">49</span></td></tr></tbody></table></p>"
+  },
+  {
+    "id": "graphBars-progress",
+    "source": "%%graphBars-info-progress-max150\n| apple | %%gBar 20 /%\n| pear | %%gBar 40 /%\n| banana | %%gBar 60 /%\n| strawberry | %%gBar 120 /%\n/%",
+    "html": "<p><table class=\"table graphBars-info-progress-max150\"><tbody><tr><td>apple</td><td><span class=\"gBar\">20</span></td></tr><tr><td>pear</td><td><span class=\"gBar\">40</span></td></tr><tr><td>banana</td><td><span class=\"gBar\">60</span></td></tr><tr><td>strawberry</td><td><span class=\"gBar\">120</span></td></tr></tbody></table></p>"
+  },
+  {
+    "id": "graphBars-vertical-inside",
+    "source": "%%graphBars-ff0-690-vertical-max50-min20-inside\n| Quarterly sales: %%gBar 20/% %%gBar 120/% %%gBar 60/% %%gBar 75/%\n/%",
+    "html": "<p><table class=\"table graphBars-ff0-690-vertical-max50-min20-inside\"><tbody><tr><td>Quarterly sales: <span class=\"gBar\">20</span> <span class=\"gBar\">120</span> <span class=\"gBar\">60</span> <span class=\"gBar\">75</span></td></tr></tbody></table></p>"
+  },
+  {
+    "id": "graphBars-minv-maxv",
+    "source": "%%graphBars-min50-max150-minv0-maxv120-warning\n%%gBar 30 /%\n%%gBar 90 /%\n/%",
+    "html": "<p><div class=\"graphBars-min50-max150-minv0-maxv120-warning\"><p><span class=\"gBar\">30</span><br> <span class=\"gBar\">90</span></p></div></p>"
+  },
+  {
+    "id": "graphBars-named-table-column",
+    "source": "%%graphBarsWeight-max150-DarkSeaGreen-GoldenRod-inside\n||Category || Weight || Length\n| apple | 20 | 20\n| pear | 40 | 10\n| banana | 60 | 5\n| strawberry | 49 | 7\n| cherry | 37 | 12\n/%",
+    "html": "<p><table class=\"table graphBarsWeight-max150-DarkSeaGreen-GoldenRod-inside\"><thead><tr><th>Category</th><th>Weight</th><th>Length</th></tr></thead><tbody><tr><td>apple</td><td>20</td><td>20</td></tr><tr><td>pear</td><td>40</td><td>10</td></tr><tr><td>banana</td><td>60</td><td>5</td></tr><tr><td>strawberry</td><td>49</td><td>7</td></tr><tr><td>cherry</td><td>37</td><td>12</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "graphBars-named-gbar",
+    "source": "%%graphBarsCost-max150\n%%gBarCost 10 /% %%gBar 999 /% %%gBarCost 30 /%\n/%",
+    "html": "<p><div class=\"graphBarsCost-max150\"><p><span class=\"gBarCost\">10</span> <span class=\"gBar\">999</span> <span class=\"gBarCost\">30</span></p></div></p>"
+  },
+  {
+    "id": "tabbedSection-panes",
+    "source": "%%tabbedSection\n%%tab-FirstTab\nFirst tab content.\n/%\n%%tab-SecondTab\nSecond tab content.\n/%\n/%",
+    "html": "<p><div class=\"tabbedSection\"><p><span class=\"tabbedSection tab-FirstTab\">First tab content.</span><br> <span class=\"tabbedSection tab-SecondTab\">Second tab content.</span></p></div></p>"
+  },
+  {
+    "id": "tabbedSection-headings",
+    "source": "%%tabbedSection\n!First Tab\nFirst tab content.\n!Second Tab\nSecond tab content.\n/%",
+    "html": "<p><div class=\"tabbedSection\"><p>!First Tab<br> First tab content.<br> !Second Tab<br> Second tab content.</p></div></p>"
+  },
+  {
+    "id": "tabs-headings",
+    "source": "%%tabs\n!First Tab\nFirst tab content.\n!Second Tab\nSecond tab content.\n/%",
+    "html": "<p><div class=\"tabs\"><p>!First Tab<br> First tab content.<br> !Second Tab<br> Second tab content.</p></div></p>"
+  },
+  {
+    "id": "tabs-panes",
+    "source": "%%tabs\n%%tab-FirstTab\nFirst tab content.\n/%\n%%tab-SecondTab\nSecond tab content.\n/%\n/%",
+    "html": "<p><div class=\"tabs\"><p><span class=\"tabs tab-FirstTab\">First tab content.</span><br> <span class=\"tabs tab-SecondTab\">Second tab content.</span></p></div></p>"
+  },
+  {
+    "id": "tabs-h3-headings",
+    "source": "%%tabs\n!!Tab One\nOne.\n!!Tab Two\nTwo.\n!!Tab Three\nThree.\n/%",
+    "html": "<p><div class=\"tabs\"><p>!!Tab One<br> One.<br> !!Tab Two<br> Two.<br> !!Tab Three<br> Three.</p></div></p>"
+  },
+  {
+    "id": "tabs-preselect-active-pane",
+    "source": "%%tabs\n%%tab-First\nFirst.\n/%\n%%tab-Second.active\nSecond (initially active).\n/%\n/%",
+    "html": "<p><div class=\"tabs\"><p><span class=\"tabs tab-First\">First.</span><br> %%tab-Second.active<br> Second (initially active).</p></div></p>"
+  },
+  {
+    "id": "pills-headings",
+    "source": "%%pills\n!First Tab\nFirst tab content.\n!Second Tab\nSecond tab content.\n/%",
+    "html": "<p><div class=\"pills\"><p>!First Tab<br> First tab content.<br> !Second Tab<br> Second tab content.</p></div></p>"
+  },
+  {
+    "id": "pills-panes",
+    "source": "%%pills\n%%tab-FirstTab\nFirst tab content.\n/%\n%%tab-SecondTab\nSecond tab content.\n/%\n/%",
+    "html": "<p><div class=\"pills\"><p><span class=\"pills tab-FirstTab\">First tab content.</span><br> <span class=\"pills tab-SecondTab\">Second tab content.</span></p></div></p>"
+  },
+  {
+    "id": "accordion",
+    "source": "%%accordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"accordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "accordion-panes",
+    "source": "%%accordion\n%%tab-FirstTopic\nBody one.\n/%\n%%tab-SecondTopic\nBody two.\n/%\n/%",
+    "html": "<p><div class=\"accordion\"><p><span class=\"accordion tab-FirstTopic\">Body one.</span><br> <span class=\"accordion tab-SecondTopic\">Body two.</span></p></div></p>"
+  },
+  {
+    "id": "accordion-closed",
+    "source": "%%accordion-closed\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"accordion-closed\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "accordion-danger",
+    "source": "%%accordion-danger\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"accordion-danger\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "accordion-success-close",
+    "source": "%%accordion-success-close\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"accordion-success-close\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "leftAccordion",
+    "source": "%%leftAccordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"leftAccordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "left-accordion",
+    "source": "%%left-accordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"left-accordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "leftAccordion-info",
+    "source": "%%leftAccordion-info\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"leftAccordion-info\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "rightAccordion",
+    "source": "%%rightAccordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"rightAccordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "right-accordion",
+    "source": "%%right-accordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"right-accordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "tabbedAccordion",
+    "source": "%%tabbedAccordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"tabbedAccordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "tabbed-accordion",
+    "source": "%%tabbed-accordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"tabbed-accordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "pillsAccordion",
+    "source": "%%pillsAccordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"pillsAccordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "pills-accordion",
+    "source": "%%pills-accordion\n!Tab1\nBody one.\n!Tab2\nBody two.\n/%",
+    "html": "<p><div class=\"pills-accordion\"><p>!Tab1<br> Body one.<br> !Tab2<br> Body two.</p></div></p>"
+  },
+  {
+    "id": "category",
+    "source": "%%category [Main] /%",
+    "html": "<p><span class=\"category\"><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">Main</a></span></p>"
+  },
+  {
+    "id": "category-multi",
+    "source": "See also %%category [Main] and [About] /%",
+    "html": "<p>See also <span class=\"category\"><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">Main</a> and <a data-target=\"About\" data-link-type=\"internal\" href=\"/view/About\" class=\"wiki-link wikipage\">About</a></span></p>"
+  },
+  {
+    "id": "alert",
+    "source": "%%alert\nALERT\\\\\nThis is just some sample content.\n/%",
+    "html": "<p><div class=\"alert\"><p>ALERT<br><br> This is just some sample content.</p></div></p>"
+  },
+  {
+    "id": "alert-danger",
+    "source": "%%alert.alert-danger\nOh snap! Change a few things up.\n/%",
+    "html": "<p>%%alert.alert-danger<br /> Oh snap! Change a few things up.</p>"
+  },
+  {
+    "id": "alert-success",
+    "source": "%%alert.alert-success\nWell done!\n/%",
+    "html": "<p>%%alert.alert-success<br /> Well done!</p>"
+  },
+  {
+    "id": "alert-info",
+    "source": "%%alert.alert-info\nHeads up!\n/%",
+    "html": "<p>%%alert.alert-info<br /> Heads up!</p>"
+  },
+  {
+    "id": "alert-warning",
+    "source": "%%alert.alert-warning\nBest check yourself.\n/%",
+    "html": "<p>%%alert.alert-warning<br /> Best check yourself.</p>"
+  },
+  {
+    "id": "alert-warning-css-only",
+    "source": "%%alert-warning\nCSS colours only, no close button.\n/%",
+    "html": "<p><span class=\"alert-warning\">CSS colours only, no close button.</span></p>"
+  },
+  {
+    "id": "quote",
+    "source": "%%quote\nThis is just some sample quote content.\n%%small Someone famous in Source Title /%\n/%",
+    "html": "<p><div class=\"quote\"><p>This is just some sample quote content.<br> <span class=\"small\">Someone famous in Source Title</span></p></div></p>"
+  },
+  {
+    "id": "quote-inline",
+    "source": "He said %%quote hello there /% and left.",
+    "html": "<p>He said <span class=\"quote\">hello there</span> and left.</p>"
+  },
+  {
+    "id": "caps",
+    "source": "%%caps SOME Mixed CASE Text /%",
+    "html": "<p><span class=\"caps\">SOME Mixed CASE Text</span></p>"
+  },
+  {
+    "id": "viewer-vimeo",
+    "source": "%%viewer\n[Man Eater on VIMEO|https://vimeo.com/44866791]\n/%",
+    "html": "<p><span class=\"viewer\"><a data-target=\"https://vimeo.com/44866791\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://vimeo.com/44866791\" class=\"wiki-link external-link\">Man Eater on VIMEO</a></span></p>"
+  },
+  {
+    "id": "viewer-youtube",
+    "source": "%%viewer\n[Flat Life|https://www.youtube.com/watch?v=YMkHBGWFysY]\n/%",
+    "html": "<p><span class=\"viewer\"><a data-target=\"https://www.youtube.com/watch?v=YMkHBGWFysY\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://www.youtube.com/watch?v=YMkHBGWFysY\" class=\"wiki-link external-link\">Flat Life</a></span></p>"
+  },
+  {
+    "id": "viewer-image",
+    "source": "%%viewer\n[https://example.com/img/poppy.jpg]\n/%",
+    "html": "<p><span class=\"viewer\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "viewer-external-site",
+    "source": "%%viewer\n[Apache JSPWiki|https://jspwiki-wiki.apache.org]\n/%",
+    "html": "<p><span class=\"viewer\"><a data-target=\"https://jspwiki-wiki.apache.org\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://jspwiki-wiki.apache.org\" class=\"wiki-link external-link\">Apache JSPWiki</a></span></p>"
+  },
+  {
+    "id": "viewer-inline-span",
+    "source": "%%viewer [Man Eater|https://vimeo.com/44866791] /%",
+    "html": "<p><span class=\"viewer\"><a data-target=\"https://vimeo.com/44866791\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://vimeo.com/44866791\" class=\"wiki-link external-link\">Man Eater</a></span></p>"
+  },
+  {
+    "id": "viewer-link-class",
+    "source": "[Man Eater on VIMEO|https://vimeo.com/44866791|class='viewer']",
+    "html": "<p><a data-target=\"https://vimeo.com/44866791\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://vimeo.com/44866791\" class=\"wiki-link external-link viewer\">Man Eater on VIMEO</a></p>"
+  },
+  {
+    "id": "maps",
+    "source": "%%maps Atomium, Brussels, Belgium /%",
+    "html": "<p><span class=\"maps\">Atomium, Brussels, Belgium</span></p>"
+  },
+  {
+    "id": "map",
+    "source": "%%map 1600 Amphitheatre Parkway, Mountain View /%",
+    "html": "<p><span class=\"map\">1600 Amphitheatre Parkway, Mountain View</span></p>"
+  },
+  {
+    "id": "slimbox-link",
+    "source": "[Bootstrap|http://getbootstrap.com/|class='slimbox-link']",
+    "html": "<p><a data-target=\"http://getbootstrap.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://getbootstrap.com/\" class=\"wiki-link external-link slimbox-link\">Bootstrap</a></p>"
+  },
+  {
+    "id": "slimbox",
+    "source": "%%slimbox\n* [Poppy|https://example.com/img/poppy.jpg]\n* [Man Eater|https://vimeo.com/44866791]\n* [Main]\n/%",
+    "html": "<p><div class=\"slimbox\"><ul> <li><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">Poppy</a></li> <li><a data-target=\"https://vimeo.com/44866791\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://vimeo.com/44866791\" class=\"wiki-link external-link\">Man Eater</a></li> <li><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage\">Main</a></li> </ul></div></p>"
+  },
+  {
+    "id": "slimbox-table",
+    "source": "%%slimbox\n|[https://example.com/img/poppy.jpg] |[Tomatoes are red|https://example.com/img/tomato.png]\n/%",
+    "html": "<p><table class=\"table slimbox\"><tbody><tr><td><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></td><td><a data-target=\"https://example.com/img/tomato.png\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/tomato.png\" class=\"wiki-link external-link\">Tomatoes are red</a></td></tr></tbody></table></p>"
+  },
+  {
+    "id": "lightbox",
+    "source": "%%lightbox\n[Poppy|https://example.com/img/poppy.jpg] [Tomato|https://example.com/img/tomato.png]\n/%",
+    "html": "<p><span class=\"lightbox\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">Poppy</a> <a data-target=\"https://example.com/img/tomato.png\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/tomato.png\" class=\"wiki-link external-link\">Tomato</a></span></p>"
+  },
+  {
+    "id": "slimbox-attachments",
+    "source": "%%slimbox-attachments\n[Main/poppy.jpg] [Main/report.pdf] [External|https://example.com]\n/%",
+    "html": "<p><span class=\"slimbox-attachments\"><a data-target=\"Main/poppy.jpg\" data-link-type=\"internal\" title=\"Create page: Main/poppy.jpg\" style=\"color: red;\" href=\"/edit/Main%2Fpoppy.jpg\" class=\"wiki-link redlink\">Main/poppy.jpg</a> <a data-target=\"Main/report.pdf\" data-link-type=\"internal\" title=\"Create page: Main/report.pdf\" style=\"color: red;\" href=\"/edit/Main%2Freport.pdf\" class=\"wiki-link redlink\">Main/report.pdf</a> <a data-target=\"https://example.com\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com\" class=\"wiki-link external-link\">External</a></span></p>"
+  },
+  {
+    "id": "slimbox-link-class",
+    "source": "[Bootstrap|http://getbootstrap.com/|class='slimbox']",
+    "html": "<p><a data-target=\"http://getbootstrap.com/\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"http://getbootstrap.com/\" class=\"wiki-link external-link slimbox\">Bootstrap</a></p>"
+  },
+  {
+    "id": "carousel",
+    "source": "%%carousel\n[https://example.com/img/poppy.jpg]\n[https://example.com/img/tomato.png]\n[Man Eater|https://vimeo.com/44866791]\n/%",
+    "html": "<p><div class=\"carousel\"><p><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a><br> <a data-target=\"https://example.com/img/tomato.png\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/tomato.png\" class=\"wiki-link external-link\">https://example.com/img/tomato.png</a><br> <a data-target=\"https://vimeo.com/44866791\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://vimeo.com/44866791\" class=\"wiki-link external-link\">Man Eater</a></p></div></p>"
+  },
+  {
+    "id": "carousel-auto-doc-only",
+    "source": "%%carousel-auto\n[https://example.com/img/poppy.jpg]\n[https://example.com/img/tomato.png]\n/%",
+    "html": "<p><div class=\"carousel-auto\"><p><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a><br> <a data-target=\"https://example.com/img/tomato.png\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/tomato.png\" class=\"wiki-link external-link\">https://example.com/img/tomato.png</a></p></div></p>"
+  },
+  {
+    "id": "collapse-ul",
+    "source": "%%collapse\n* List item 1\n* List item 2\n** List item 21\n** List item 22\n* List item 3\n/%",
+    "html": "<p><div class=\"collapse\"><ul> <li>List item 1</li> <li>List item 2<br> ** List item 21<br> ** List item 22</li> <li>List item 3</li> </ul></div></p>"
+  },
+  {
+    "id": "collapse-ol-initially-closed",
+    "source": "%%collapse\n# list item 1\n## list item 1.1\n### list item 1.1.1\n# list item 2\n/%",
+    "html": "<p><div class=\"collapse\"><h1 id=\"list-item-1\">list item 1</h1> <h2 id=\"list-item-11\">list item 1.1</h2> <h3 id=\"list-item-111\">list item 1.1.1</h3> <h1 id=\"list-item-2\">list item 2</h1></div></p>"
+  },
+  {
+    "id": "collapse-mixed",
+    "source": "%%collapse\n* Europe\n** France\n*** Paris\n** Belgium\n### Brussel\n### Peulis\n* Australia\n** Sydney\n/%",
+    "html": "<p><div class=\"collapse\"><ul> <li>Europe<br> ** France<br> *** Paris<br> ** Belgium</li> </ul> <h3 id=\"brussel\">Brussel</h3> <h3 id=\"peulis\">Peulis</h3> <ul> <li>Australia<br> ** Sydney</li> </ul></div></p>"
+  },
+  {
+    "id": "collapse-list-group",
+    "source": "%%collapse.list-group\n* item 1\n** item 11\n* item 2\n/%",
+    "html": "<p>%%collapse.list-group</p> <ul> <li>item 1<br /> ** item 11</li> <li>item 2</li> </ul>"
+  },
+  {
+    "id": "collapse-list-nostyle",
+    "source": "%%collapse.list-nostyle\n* item 1\n** item 11\n* item 2\n/%",
+    "html": "<p>%%collapse.list-nostyle</p> <ul> <li>item 1<br /> ** item 11</li> <li>item 2</li> </ul>"
+  },
+  {
+    "id": "collapse-tree",
+    "source": "%%collapse.tree\n* item 1\n** item 11\n* item 2\n/%",
+    "html": "<p>%%collapse.tree</p> <ul> <li>item 1<br /> ** item 11</li> <li>item 2</li> </ul>"
+  },
+  {
+    "id": "collapsebox",
+    "source": "%%collapsebox\n! Title of the box\nHere is the body of the box.\n/%",
+    "html": "<p><div class=\"collapsebox\"><p>! Title of the box<br> Here is the body of the box.</p></div></p>"
+  },
+  {
+    "id": "collapsebox-closed",
+    "source": "%%collapsebox-closed\n! Title of the closed box\nHere is the body.\n/%",
+    "html": "<p><div class=\"collapsebox-closed\"><p>! Title of the closed box<br> Here is the body.</p></div></p>"
+  },
+  {
+    "id": "collapsebox-dot-closed",
+    "source": "%%collapsebox.closed\n! Closed via .closed\nBody.\n/%",
+    "html": "<p>%%collapsebox.closed<br /> ! Closed via .closed<br /> Body.</p>"
+  },
+  {
+    "id": "collapsebox-info",
+    "source": "%%collapsebox.info\n!Info\nBody.\n/%",
+    "html": "<p>%%collapsebox.info<br /> !Info<br /> Body.</p>"
+  },
+  {
+    "id": "collapsebox-default",
+    "source": "%%collapsebox.default\n!Default\nBody.\n/%",
+    "html": "<p>%%collapsebox.default<br /> !Default<br /> Body.</p>"
+  },
+  {
+    "id": "collapsebox-success",
+    "source": "%%collapsebox.success\n!Success\nBody.\n/%",
+    "html": "<p>%%collapsebox.success<br /> !Success<br /> Body.</p>"
+  },
+  {
+    "id": "collapsebox-warning",
+    "source": "%%collapsebox.warning\n!Warning\nBody.\n/%",
+    "html": "<p>%%collapsebox.warning<br /> !Warning<br /> Body.</p>"
+  },
+  {
+    "id": "collapsebox-danger",
+    "source": "%%collapsebox.danger\n!Danger\nBody.\n/%",
+    "html": "<p>%%collapsebox.danger<br /> !Danger<br /> Body.</p>"
+  },
+  {
+    "id": "collapsebox-nested",
+    "source": "%%collapsebox.default\n! Outer\nOuter body.\n%%collapsebox.default\n! Inner\nInner body.\n/%\n/%",
+    "html": "<p>%%collapsebox.default<br /> ! Outer<br /> Outer body.<br /> %%collapsebox.default<br /> ! Inner<br /> Inner body.</p>"
+  },
+  {
+    "id": "commentbox",
+    "source": "%%commentbox\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"commentbox\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "commentbox-Caption",
+    "source": "%%commentbox-SampleCommentBox\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"commentbox-SampleCommentBox\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "commentbox-heading-caption",
+    "source": "%%commentbox\n!A Comment Box\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><div class=\"commentbox\"><p>!A Comment Box<br> This is just some sample content. Don't even bother reading it.</p></div></p>"
+  },
+  {
+    "id": "commentbox-dot-info",
+    "source": "%%commentbox.info\n! Info color\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p>%%commentbox.info<br /> ! Info color<br /> This is just some sample content. Don't even bother reading it.</p>"
+  },
+  {
+    "id": "commentbox-dash-danger",
+    "source": "%%commentbox-danger\n! Danger color\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><div class=\"commentbox-danger\"><p>! Danger color<br> This is just some sample content. Don't even bother reading it.</p></div></p>"
+  },
+  {
+    "id": "commentbox-primary",
+    "source": "%%commentbox.primary\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p>%%commentbox.primary<br /> This is just some sample content. Don't even bother reading it.</p>"
+  },
+  {
+    "id": "commentbox-success",
+    "source": "%%commentbox.success\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p>%%commentbox.success<br /> This is just some sample content. Don't even bother reading it.</p>"
+  },
+  {
+    "id": "commentbox-warning",
+    "source": "%%commentbox.warning\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p>%%commentbox.warning<br /> This is just some sample content. Don't even bother reading it.</p>"
+  },
+  {
+    "id": "columns",
+    "source": "%%columns\nContent for the first column.\n----\nContent for the 2nd column.\n----\nContent for the 3rd column.\n/%",
+    "html": "<p><div class=\"columns\"><h2 id=\"content-for-the-first-column\">Content for the first column.</h2> <h2 id=\"content-for-the-2nd-column\">Content for the 2nd column.</h2> <p>Content for the 3rd column.</p></div></p>"
+  },
+  {
+    "id": "columns-border",
+    "source": "%%columns.border\nContent for the first column.\n----\nContent for the 2nd column.\n----\nContent for the 3rd column.\n/%",
+    "html": "<p>%%columns.border</p> <h2 id=\"content-for-the-first-column\">Content for the first column.</h2> <h2 id=\"content-for-the-2nd-column\">Content for the 2nd column.</h2> <p>Content for the 3rd column.</p>"
+  },
+  {
+    "id": "columns-hover",
+    "source": "%%columns.border.hover\nContent for the first column.\n----\nContent for the 2nd column.\n----\nContent for the 3rd column.\n/%",
+    "html": "<p>%%columns.border.hover</p> <h2 id=\"content-for-the-first-column\">Content for the first column.</h2> <h2 id=\"content-for-the-2nd-column\">Content for the 2nd column.</h2> <p>Content for the 3rd column.</p>"
+  },
+  {
+    "id": "columns-raised",
+    "source": "%%columns.raised\nContent for the first column.\n----\nContent for the 2nd column.\n----\nContent for the 3rd column.\n/%",
+    "html": "<p>%%columns.raised</p> <h2 id=\"content-for-the-first-column\">Content for the first column.</h2> <h2 id=\"content-for-the-2nd-column\">Content for the 2nd column.</h2> <p>Content for the 3rd column.</p>"
+  },
+  {
+    "id": "columns-vertical-align",
+    "source": "%%columns.vertical-align.border\nShort.\n----\nA much longer column with several lines of text to show vertical centering.\n----\nShort.\n/%",
+    "html": "<p>%%columns.vertical-align.border</p> <h2 id=\"short\">Short.</h2> <h2 id=\"a-much-longer-column-with-several-lines-of-text-to-show-vertical-centering\">A much longer column with several lines of text to show vertical centering.</h2> <p>Short.</p>"
+  },
+  {
+    "id": "columns-sm",
+    "source": "%%columns.sm.border\nSidebar-ish column.\n----\nMain column with more content.\n/%",
+    "html": "<p>%%columns.sm.border</p> <h2 id=\"sidebar-ish-column\">Sidebar-ish column.</h2> <p>Main column with more content.</p>"
+  },
+  {
+    "id": "columns-ms",
+    "source": "%%columns.ms.border\nMain column with more content.\n----\nSidebar-ish column.\n/%",
+    "html": "<p>%%columns.ms.border</p> <h2 id=\"main-column-with-more-content\">Main column with more content.</h2> <p>Sidebar-ish column.</p>"
+  },
+  {
+    "id": "columns-sms",
+    "source": "%%columns.sms.border\nContent for the first column.\n----\nContent for the 2nd column.\n----\nContent for the 3rd column.\n/%",
+    "html": "<p>%%columns.sms.border</p> <h2 id=\"content-for-the-first-column\">Content for the first column.</h2> <h2 id=\"content-for-the-2nd-column\">Content for the 2nd column.</h2> <p>Content for the 3rd column.</p>"
+  },
+  {
+    "id": "columns-bg",
+    "source": "%%columns.border.bg-success\nContent for the first column.\n----\nContent for the 2nd column.\n----\nContent for the 3rd column.\n/%",
+    "html": "<p>%%columns.border.bg-success</p> <h2 id=\"content-for-the-first-column\">Content for the first column.</h2> <h2 id=\"content-for-the-2nd-column\">Content for the 2nd column.</h2> <p>Content for the 3rd column.</p>"
+  },
+  {
+    "id": "columns-nested-bg",
+    "source": "%%columns\n%%bg-danger\n1st column\n/%\n----\n%%bg-maroon\n2nd column\n/%\n----\n%%bg-purple\n3rd column\n/%\n/%",
+    "html": "<p><div class=\"columns\"><h2><span class=\"columns bg-danger\">1st column</span></h2> <h2><span class=\"columns bg-maroon\">2nd column</span></h2> <p><span class=\"columns bg-purple\">3rd column</span></p></div></p>"
+  },
+  {
+    "id": "columns-legacy-width",
+    "source": "%%columns-300\nSidebar-ish column.\n----\nMain column with more content.\n/%",
+    "html": "<p><div class=\"columns-300\"><h2 id=\"sidebar-ish-column\">Sidebar-ish column.</h2> <p>Main column with more content.</p></div></p>"
+  },
+  {
+    "id": "prettify",
+    "source": "%%prettify\n{{{\npublic class Fibonacci {\n  private int a = 1, b = 1;\n  public int next() { int t = a; a += b; b = t; return a; }\n}\n}}}\n/%",
+    "html": "<p><div class=\"prettify\">{{{ public class Fibonacci { private int a = 1, b = 1; public int next() { int t = a; a += b; b = t; return a; } } }}}</div></p>"
+  },
+  {
+    "id": "prettify-page-style",
+    "source": "[{SET page-styles='prettify'}]\n{{{\npublic class Fibonacci {\n  private int a = 1, b = 1;\n  public int next() { int t = a; a += b; b = t; return a; }\n}\n}}}",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span><br /> {{{<br /> public class Fibonacci {<br /> private int a = 1, b = 1;<br /> public int next() { int t = a; a += b; b = t; return a; }<br /> }<br /> }}}</p>"
+  },
+  {
+    "id": "prettify-nonum",
+    "source": "%%prettify-nonum\n{{{\npublic class Fibonacci {\n  private int a = 1, b = 1;\n  public int next() { int t = a; a += b; b = t; return a; }\n}\n}}}\n/%",
+    "html": "<p><div class=\"prettify-nonum\"><p>{{{<br> public class Fibonacci {<br> private int a = 1, b = 1;<br> public int next() { int t = a; a += b; b = t; return a; }<br> }<br> }}}</p></div></p>"
+  },
+  {
+    "id": "prettify-nonum-page-style",
+    "source": "[{SET page-styles='prettify-nonum'}]\n{{{\npublic class Fibonacci {\n  private int a = 1, b = 1;\n  public int next() { int t = a; a += b; b = t; return a; }\n}\n}}}",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span><br /> {{{<br /> public class Fibonacci {<br /> private int a = 1, b = 1;<br /> public int next() { int t = a; a += b; b = t; return a; }<br /> }<br /> }}}</p>"
+  },
+  {
+    "id": "reflection",
+    "source": "%%reflection\n[https://example.com/img/poppy.jpg]\n/%",
+    "html": "<p><span class=\"reflection\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "reflection-30-50",
+    "source": "%%reflection-30-50\n[https://example.com/img/poppy.jpg]\n/%",
+    "html": "<p><span class=\"reflection-30-50\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "reflection-imageplugin",
+    "source": "%%reflection-50-70\n[{Image src='poppy.jpg' width='160'}]\n/%",
+    "html": "<p><span class=\"reflection-50-70\"><img data-plugin=\"Image\" src=\"poppy.jpg\" alt=\"Uploaded image\" class=\"wiki-image\" style=\"display: block; margin: 0 auto 10px auto;\" width=\"160\"></span></p>"
+  },
+  {
+    "id": "zebra",
+    "source": "%%zebra\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table zebra\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "zebra-table",
+    "source": "%%zebra-table\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table zebra-table\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "zebra-eee",
+    "source": "%%zebra-eee\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table zebra-eee\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "zebra-pink",
+    "source": "%%zebra-pink\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table zebra-pink\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "zebra-eee-fff",
+    "source": "%%zebra-eee-fff\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table zebra-eee-fff\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "zebra-ffe0e0-ffff80",
+    "source": "%%zebra-ffe0e0-ffff80\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table zebra-ffe0e0-ffff80\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "zebra-fuchsia-6699cc",
+    "source": "%%zebra-fuchsia-6699cc\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table zebra-fuchsia-6699cc\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "sortable",
+    "source": "%%sortable\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table sortable\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-sort",
+    "source": "%%table-sort\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-sort\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "sortable-zebra-nested",
+    "source": "%%sortable\n%%zebra-table\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%\n/%",
+    "html": "<p><div class=\"sortable\"><p><table class=\"table sortable zebra-table\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p></div></p>"
+  },
+  {
+    "id": "table-filter",
+    "source": "%%table-filter\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-filter\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-sort-filter",
+    "source": "%%table-sort-filter-fit-condensed-bordered-hover-striped\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-sort-filter-fit-condensed-bordered-hover-striped\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-filter-sortable-nested",
+    "source": "%%sortable\n%%table-filter\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%\n/%",
+    "html": "<p><div class=\"sortable\"><p><table class=\"table sortable table-filter\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p></div></p>"
+  },
+  {
+    "id": "table-striped",
+    "source": "%%table-striped\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-striped\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-bordered",
+    "source": "%%table-bordered\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-bordered\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-hover",
+    "source": "%%table-hover\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-hover\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-condensed",
+    "source": "%%table-condensed\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-condensed\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-fit",
+    "source": "%%table-fit\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-fit\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-noborder",
+    "source": "%%table-noborder\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-noborder\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-borderless-css-only",
+    "source": "%%table-borderless\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-borderless\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-condensed-fit",
+    "source": "%%table-condensed-fit\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-condensed-fit\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-striped-bordered-hover-condensed-fit",
+    "source": "%%table-striped-bordered-hover-condensed-fit\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p><table class=\"table table-striped-bordered-hover-condensed-fit\"><thead><tr><th>Planet</th><th>Distance (Mmiles)</th><th>Diameter (miles)</th></tr></thead><tbody><tr><td>Mercury</td><td>36</td><td>3,030</td></tr><tr><td>Venus</td><td>67</td><td>7,520</td></tr><tr><td>Earth</td><td>93</td><td>7,925</td></tr><tr><td>Mars</td><td>142</td><td>4,210</td></tr><tr><td>Jupiter</td><td>484</td><td>88,730</td></tr></tbody></table></p>"
+  },
+  {
+    "id": "table-multiclass-condensed-dot-bordered",
+    "source": "%%table-condensed.table-bordered\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n/%",
+    "html": "<p>%%table-condensed.table-bordered</p> <table class=\"table\"> <thead> <tr> <th>Planet</th> <th>Distance (Mmiles)</th> </tr> </thead> <tbody> <tr> <td>Mercury</td> <td>36</td> </tr> <tr> <td>Venus</td> <td>67</td> </tr> <tr> <td>Earth</td> <td>93</td> </tr> <tr> <td>Mars</td> <td>142</td> </tr> <tr> <td>Jupiter</td> <td>484</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "table-page-style",
+    "source": "[{SET page-styles='table-condensed-fit'}]\n|| Planet || Distance (Mmiles) || Diameter (miles)\n| Mercury | 36 | 3,030\n| Venus | 67 | 7,520\n| Earth | 93 | 7,925\n| Mars | 142 | 4,210\n| Jupiter | 484 | 88,730\n",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span></p> <table class=\"table\"> <thead> <tr> <th>Planet</th> <th>Distance (Mmiles)</th> </tr> </thead> <tbody> <tr> <td>Mercury</td> <td>36</td> </tr> <tr> <td>Venus</td> <td>67</td> </tr> <tr> <td>Earth</td> <td>93</td> </tr> <tr> <td>Mars</td> <td>142</td> </tr> <tr> <td>Jupiter</td> <td>484</td> </tr> </tbody> </table>"
+  },
+  {
+    "id": "scrollable",
+    "source": "%%scrollable\n{{{\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n}}}\n/%",
+    "html": "<p><div class=\"scrollable\"><p>{{{<br> line 1<br> line 2<br> line 3<br> line 4<br> line 5<br> line 6<br> line 7<br> line 8<br> line 9<br> line 10<br> line 11<br> line 12<br> line 13<br> line 14<br> line 15<br> line 16<br> line 17<br> line 18<br> line 19<br> line 20<br> line 21<br> line 22<br> line 23<br> line 24<br> line 25<br> line 26<br> line 27<br> line 28<br> line 29<br> line 30<br> }}}</p></div></p>"
+  },
+  {
+    "id": "scrollable-150",
+    "source": "%%scrollable-150\n{{{\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\n}}}\n/%",
+    "html": "<p><div class=\"scrollable-150\"><p>{{{<br> line 1<br> line 2<br> line 3<br> line 4<br> line 5<br> line 6<br> line 7<br> line 8<br> line 9<br> line 10<br> line 11<br> line 12<br> line 13<br> line 14<br> line 15<br> line 16<br> line 17<br> line 18<br> line 19<br> line 20<br> line 21<br> line 22<br> line 23<br> line 24<br> line 25<br> line 26<br> line 27<br> line 28<br> line 29<br> line 30<br> }}}</p></div></p>"
+  },
+  {
+    "id": "list-unstyled",
+    "source": "%%list-unstyled\n* List item 1\n* List item 2\n** List item 21\n* List item 3\n/%",
+    "html": "<p><div class=\"list-unstyled\"><ul> <li>List item 1</li> <li>List item 2<br> ** List item 21</li> <li>List item 3</li> </ul></div></p>"
+  },
+  {
+    "id": "list-nostyle",
+    "source": "%%list-nostyle\n* List item 1\n* List item 2\n** List item 21\n* List item 3\n/%",
+    "html": "<p><div class=\"list-nostyle\"><ul> <li>List item 1</li> <li>List item 2<br> ** List item 21</li> <li>List item 3</li> </ul></div></p>"
+  },
+  {
+    "id": "list-hover",
+    "source": "%%list-hover\n* List item 1\n* List item 2\n** List item 21\n* List item 3\n/%",
+    "html": "<p><div class=\"list-hover\"><ul> <li>List item 1</li> <li>List item 2<br> ** List item 21</li> <li>List item 3</li> </ul></div></p>"
+  },
+  {
+    "id": "list-group",
+    "source": "%%list-group\n* List item 1\n* List item 2\n** List item 21\n* List item 3\n/%",
+    "html": "<p><div class=\"list-group\"><ul> <li>List item 1</li> <li>List item 2<br> ** List item 21</li> <li>List item 3</li> </ul></div></p>"
+  },
+  {
+    "id": "list-group-hover",
+    "source": "%%list-group-hover\n* List item 1\n* List item 2\n** List item 21\n* List item 3\n/%",
+    "html": "<p><div class=\"list-group-hover\"><ul> <li>List item 1</li> <li>List item 2<br> ** List item 21</li> <li>List item 3</li> </ul></div></p>"
+  },
+  {
+    "id": "label",
+    "source": "%%label Default/%",
+    "html": "<p><span class=\"label\">Default</span></p>"
+  },
+  {
+    "id": "label-default",
+    "source": "%%label-default Default/%",
+    "html": "<p><span class=\"label-default\">Default</span></p>"
+  },
+  {
+    "id": "label-primary",
+    "source": "%%label-primary Primary/%",
+    "html": "<p><span class=\"label-primary\">Primary</span></p>"
+  },
+  {
+    "id": "label-success",
+    "source": "%%label-success Success/%",
+    "html": "<p><span class=\"label-success\">Success</span></p>"
+  },
+  {
+    "id": "label-info",
+    "source": "%%label-info Info/%",
+    "html": "<p><span class=\"label-info\">Info</span></p>"
+  },
+  {
+    "id": "label-warning",
+    "source": "%%label-warning Warning/%",
+    "html": "<p><span class=\"label-warning\">Warning</span></p>"
+  },
+  {
+    "id": "label-danger",
+    "source": "%%label-danger Danger/%",
+    "html": "<p><span class=\"label-danger\">Danger</span></p>"
+  },
+  {
+    "id": "label-rounded",
+    "source": "%%label-info.rounded 42/%",
+    "html": "<p><span class=\"label-info rounded\">42</span></p>"
+  },
+  {
+    "id": "tip",
+    "source": "%%tip\nLorem ipsum dolor sit amet, consectetuer adipiscing elit.\n/%",
+    "html": "<p><span class=\"tip\">Lorem ipsum dolor sit amet, consectetuer adipiscing elit.</span></p>"
+  },
+  {
+    "id": "tip-MoreInfo",
+    "source": "%%tip-MoreInfo\nHere is some more info about tomatoes.\n/%",
+    "html": "<p><span class=\"tip-MoreInfo\">Here is some more info about tomatoes.</span></p>"
+  },
+  {
+    "id": "tip-inline",
+    "source": "The look can be configured via Skins or %%tip-CSS Cascading Style Sheet/%.",
+    "html": "<p>The look can be configured via Skins or <span class=\"tip-CSS\">Cascading Style Sheet</span>.</p>"
+  },
+  {
+    "id": "magnify",
+    "source": "%%magnify\n[https://example.com/img/poppy.jpg]\n/%",
+    "html": "<p><span class=\"magnify\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "magnify-imageplugin",
+    "source": "[{Image src='poppy.jpg' class='magnify'}]",
+    "html": "<p><img data-plugin=\"Image\" src=\"poppy.jpg\" alt=\"Uploaded image\" class=\"magnify\" style=\"display: block; margin: 0 auto 10px auto;\"></p>"
+  },
+  {
+    "id": "dropcaps",
+    "source": "%%dropcaps\nThe practice of using a large letter to mark the start of a text has been around for almost two thousand years.\n/%",
+    "html": "<p><span class=\"dropcaps\">The practice of using a large letter to mark the start of a text has been around for almost two thousand years.</span></p>"
+  },
+  {
+    "id": "add-css",
+    "source": "%%add-css\n.marker { display:block; background: gold; padding:1em; }\n/%\n%%marker\nThis text should be a yellow box.\n/%",
+    "html": "<p><span class=\"add-css\">.marker { display:block; background: gold; padding:1em; }</span><br /> <span class=\"marker\">This text should be a yellow box.</span></p>"
+  },
+  {
+    "id": "add-css-inline",
+    "source": "%%add-css .mark {background:yellow;}/% %%mark Yellow!/%",
+    "html": "<p><span class=\"add-css\">.mark {background:yellow;}</span> <span class=\"mark\">Yellow!</span></p>"
+  },
+  {
+    "id": "add-css-remote-page",
+    "source": "%%add-css [Animated Text Color] /%\n%%animatedText Colourful Animated Text /%",
+    "html": "<p><span class=\"add-css\"><a data-target=\"Animated Text Color\" data-link-type=\"internal\" title=\"Create page: Animated Text Color\" style=\"color: red;\" href=\"/edit/Animated%20Text%20Color\" class=\"wiki-link redlink\">Animated Text Color</a></span><br /> <span class=\"animatedText\">Colourful Animated Text</span></p>"
+  },
+  {
+    "id": "add-css-url-attachment",
+    "source": "%%add-css\n.hdr { background-image:url([Main/texture.jpg]); }\n/%",
+    "html": "<p><span class=\"add-css\">.hdr { background-image:url(<a data-target=\"Main/texture.jpg\" data-link-type=\"internal\" title=\"Create page: Main/texture.jpg\" style=\"color: red;\" href=\"/edit/Main%2Ftexture.jpg\" class=\"wiki-link redlink\">Main/texture.jpg</a>); }</span></p>"
+  },
+  {
+    "id": "reveal",
+    "source": "%%reveal\n{{{\nif(flag){\n\tint tmp = a;\n\treturn a;\n}\n}}}\n/%",
+    "html": "<p><div class=\"reveal\"><p>{{{<br> if(flag){<br> int tmp = a;<br> return a;<br> }<br> }}}</p></div></p>"
+  },
+  {
+    "id": "invisibles",
+    "source": "%%invisibles\n{{{\na\tb\nc\n}}}\n/%",
+    "html": "<p><div class=\"invisibles\"><p>{{{<br> a b<br> c<br> }}}</p></div></p>"
+  },
+  {
+    "id": "wiki-slides",
+    "source": "[{SET page-styles='wiki-slides'}]\n!Slide one\nFirst.\n----\n!Slide two\nSecond.",
+    "html": "<p><span data-plugin=\"SET\" class=\"wiki-plugin\">Plugin 'SET' not found</span><br /> !Slide one</p> <h2 id=\"first\">First.</h2> <p>!Slide two<br /> Second.</p>"
+  },
+  {
+    "id": "bg",
+    "source": "%%default\n%%bg [https://example.com/img/poppy.jpg] /%\n%%lead.text-white.center\n__Poppy__\n/%\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> %%lead.text-white.center<br> <strong>Poppy</strong></p></div></p>"
+  },
+  {
+    "id": "bg-imageplugin",
+    "source": "%%default\n%%bg [{Image src='poppy.jpg'}] /%\nText over the image.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg\"><img data-plugin=\"Image\" src=\"poppy.jpg\" alt=\"Uploaded image\" class=\"wiki-image\" style=\"display: block; margin: 0 auto 10px auto;\"></span><br> Text over the image.</p></div></p>"
+  },
+  {
+    "id": "bg-imageplugin-class",
+    "source": "%%default\n[{Image src='poppy.jpg' class='bg'}]\nText over the image.\n/%",
+    "html": "<p><div class=\"default\"><p><img data-plugin=\"Image\" src=\"poppy.jpg\" alt=\"Uploaded image\" class=\"bg\" style=\"display: block; margin: 0 auto 10px auto;\"><br> Text over the image.</p></div></p>"
+  },
+  {
+    "id": "bg-cover",
+    "source": "%%default\n%%bg.cover [https://example.com/img/poppy.jpg] /%\nCover.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg cover\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> Cover.</p></div></p>"
+  },
+  {
+    "id": "bg-contain",
+    "source": "%%default\n%%bg.contain [https://example.com/img/poppy.jpg] /%\nContain.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg contain\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> Contain.</p></div></p>"
+  },
+  {
+    "id": "bg-fixed",
+    "source": "%%default\n%%bg.fixed [https://example.com/img/poppy.jpg] /%\nFixed.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg fixed\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> Fixed.</p></div></p>"
+  },
+  {
+    "id": "bg-dark",
+    "source": "%%default\n%%bg.dark.cover [https://example.com/img/poppy.jpg] /%\nWhite text on dark.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg dark cover\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> White text on dark.</p></div></p>"
+  },
+  {
+    "id": "bg-light",
+    "source": "%%default\n%%bg.light.cover [https://example.com/img/poppy.jpg] /%\nBlack text on light.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg light cover\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> Black text on light.</p></div></p>"
+  },
+  {
+    "id": "bg-kenburns",
+    "source": "%%default\n%%bg.kenburns [https://example.com/img/poppy.jpg] /%\nAnimated.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg kenburns\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> Animated.</p></div></p>"
+  },
+  {
+    "id": "bg-top-left",
+    "source": "%%default\n%%bg.cover.top.left [https://example.com/img/poppy.jpg] /%\nTop left.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg cover top left\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> Top left.</p></div></p>"
+  },
+  {
+    "id": "bg-bottom-right",
+    "source": "%%default\n%%bg.bottom.right [https://example.com/img/poppy.jpg] /%\nBottom right.\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg bottom right\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> Bottom right.</p></div></p>"
+  },
+  {
+    "id": "bg-clip-text",
+    "source": "%%default\n%%bg.cover.clip-text [https://example.com/img/poppy.jpg] /%\n%%h1 CLIPPED /%\n/%",
+    "html": "<p><div class=\"default\"><p><span class=\"bg cover clip-text\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br> <span class=\"h1\">CLIPPED</span></p></div></p>"
+  },
+  {
+    "id": "bg-in-column",
+    "source": "%%columns.border\nFirst.\n----\n%%bg.cover.light [https://example.com/img/poppy.jpg] /%\nSecond.\n/%",
+    "html": "<p>%%columns.border</p> <h2 id=\"first\">First.</h2> <p><span class=\"bg cover light\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span><br /> Second.</p>"
+  },
+  {
+    "id": "caption",
+    "source": "%%caption\n[https://example.com/img/poppy.jpg]\nMore __caption__ content\n/%",
+    "html": "<p><div class=\"caption\"><p><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a><br> More <strong>caption</strong> content</p></div></p>"
+  },
+  {
+    "id": "caption-imageplugin",
+    "source": "%%caption\n[{Image src='poppy.jpg'}]\nMore __caption__ content\n/%",
+    "html": "<p><div class=\"caption\"><p><img data-plugin=\"Image\" src=\"poppy.jpg\" alt=\"Uploaded image\" class=\"wiki-image\" style=\"display: block; margin: 0 auto 10px auto;\"><br> More <strong>caption</strong> content</p></div></p>"
+  },
+  {
+    "id": "caption-arrow",
+    "source": "%%caption-arrow [{Image src='bear.jpg' caption='bear'}] /%",
+    "html": "<p><span class=\"caption-arrow\"><div data-plugin=\"Image\" class=\"image-plugin-container\" style=\"display: block; margin: 0 auto 10px auto;\"> <img src=\"bear.jpg\" alt=\"bear\" class=\"wiki-image\" style=\"display: block; margin: 0 auto 10px auto;\"> <div class=\"image-caption\" style=\"font-size: 0.9em; color: #666; margin-top: 5px;\">bear</div> </div></span></p>"
+  },
+  {
+    "id": "caption-arrow-inline",
+    "source": "%%caption-arrow\n[https://example.com/img/poppy.jpg]\nA bear\n/%",
+    "html": "<p><div class=\"caption-arrow\"><p><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a><br> A bear</p></div></p>"
+  },
+  {
+    "id": "caption-overlay",
+    "source": "%%caption-overlay [{Image src='bear.jpg' caption='bear'}] /%",
+    "html": "<p><span class=\"caption-overlay\"><div data-plugin=\"Image\" class=\"image-plugin-container\" style=\"display: block; margin: 0 auto 10px auto;\"> <img src=\"bear.jpg\" alt=\"bear\" class=\"wiki-image\" style=\"display: block; margin: 0 auto 10px auto;\"> <div class=\"image-caption\" style=\"font-size: 0.9em; color: #666; margin-top: 5px;\">bear</div> </div></span></p>"
+  },
+  {
+    "id": "caption-overlay-inline",
+    "source": "%%caption-overlay\n[https://example.com/img/poppy.jpg]\nOVERLAY\n/%",
+    "html": "<p><div class=\"caption-overlay\"><p><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a><br> OVERLAY</p></div></p>"
+  },
+  {
+    "id": "flip",
+    "source": "%%flip\n!Front\nFront face.\n----\n!Back\nBack face.\n/%",
+    "html": "<p><div class=\"flip\"><p>!Front</p> <h2 id=\"front-face\">Front face.</h2> <p>!Back<br> Back face.</p></div></p>"
+  },
+  {
+    "id": "flip-h48-w240-info-danger",
+    "source": "%%flip-h48-w240-info-danger\n!Front panel\n----\n!Back panel\n/%",
+    "html": "<p><div class=\"flip-h48-w240-info-danger\"><h2 id=\"front-panel\">!Front panel</h2> <p>!Back panel</p></div></p>"
+  },
+  {
+    "id": "flip-none-none",
+    "source": "%%flip-h48-w240-none-none\n%%(background:red;padding:.5em;)\nFront panel\n/%\n----\n%%(background:yellow;padding:.5em;)\nBack panel\n/%\n/%",
+    "html": "<p><div class=\"flip-h48-w240-none-none\"><h2><span style=\"background: red; padding: .5em\" class=\"flip-h48-w240-none-none\">Front panel</span></h2> <p><span style=\"background: yellow; padding: .5em\" class=\"flip-h48-w240-none-none\">Back panel</span></p></div></p>"
+  },
+  {
+    "id": "flip-success",
+    "source": "%%flip-h100-success\nFront (success)\n----\nBack (default)\n/%",
+    "html": "<p><div class=\"flip-h100-success\"><h2 id=\"front-success\">Front (success)</h2> <p>Back (default)</p></div></p>"
+  },
+  {
+    "id": "flip-primary-ignored",
+    "source": "%%flip-primary-error\nFront\n----\nBack\n/%",
+    "html": "<p><div class=\"flip-primary-error\"><h2 id=\"front\">Front</h2> <p>Back</p></div></p>"
+  },
+  {
+    "id": "flop",
+    "source": "%%flop\n!Front\nFront face.\n----\n!Back\nBack face.\n/%",
+    "html": "<p><div class=\"flop\"><p>!Front</p> <h2 id=\"front-face\">Front face.</h2> <p>!Back<br> Back face.</p></div></p>"
+  },
+  {
+    "id": "flop-h48-w240-info-danger",
+    "source": "%%flop-h48-w240-info-danger\n!Front panel\n----\n!Back panel\n/%",
+    "html": "<p><div class=\"flop-h48-w240-info-danger\"><h2 id=\"front-panel\">!Front panel</h2> <p>!Back panel</p></div></p>"
+  },
+  {
+    "id": "box-default",
+    "source": "%%default\nDefault block.\n/%",
+    "html": "<p><span class=\"default\">Default block.</span></p>"
+  },
+  {
+    "id": "box-success",
+    "source": "%%success\nSuccess block.\n/%",
+    "html": "<p><span class=\"success\">Success block.</span></p>"
+  },
+  {
+    "id": "box-information",
+    "source": "%%information\nInformation block.\n/%",
+    "html": "<p><span class=\"information\">Information block.</span></p>"
+  },
+  {
+    "id": "box-info",
+    "source": "%%info\nInfo block.\n/%",
+    "html": "<p><span class=\"info\">Info block.</span></p>"
+  },
+  {
+    "id": "box-warning",
+    "source": "%%warning\nWarning block.\n/%",
+    "html": "<p><span class=\"warning\">Warning block.</span></p>"
+  },
+  {
+    "id": "box-error",
+    "source": "%%error\nError block.\n/%",
+    "html": "<p><span class=\"error\">Error block.</span></p>"
+  },
+  {
+    "id": "box-danger",
+    "source": "%%danger\nDanger block.\n/%",
+    "html": "<p><span class=\"danger\">Danger block.</span></p>"
+  },
+  {
+    "id": "box-default-inline",
+    "source": "This is %%default inline default/% text.",
+    "html": "<p>This is <span class=\"default\">inline default</span> text.</p>"
+  },
+  {
+    "id": "box-success-inline",
+    "source": "This is %%success inline success/% text.",
+    "html": "<p>This is <span class=\"success\">inline success</span> text.</p>"
+  },
+  {
+    "id": "box-info-inline",
+    "source": "This is %%info inline info/% text.",
+    "html": "<p>This is <span class=\"info\">inline info</span> text.</p>"
+  },
+  {
+    "id": "box-warning-inline",
+    "source": "This is %%warning inline warning/% text.",
+    "html": "<p>This is <span class=\"warning\">inline warning</span> text.</p>"
+  },
+  {
+    "id": "box-error-inline",
+    "source": "This is %%error inline error/% text.",
+    "html": "<p>This is <span class=\"error\">inline error</span> text.</p>"
+  },
+  {
+    "id": "text-primary",
+    "source": "%%text-primary primary text/%",
+    "html": "<p><span class=\"text-primary\">primary text</span></p>"
+  },
+  {
+    "id": "text-success",
+    "source": "%%text-success success text/%",
+    "html": "<p><span class=\"text-success\">success text</span></p>"
+  },
+  {
+    "id": "text-info",
+    "source": "%%text-info info text/%",
+    "html": "<p><span class=\"text-info\">info text</span></p>"
+  },
+  {
+    "id": "text-warning",
+    "source": "%%text-warning warning text/%",
+    "html": "<p><span class=\"text-warning\">warning text</span></p>"
+  },
+  {
+    "id": "text-danger",
+    "source": "%%text-danger danger text/%",
+    "html": "<p><span class=\"text-danger\">danger text</span></p>"
+  },
+  {
+    "id": "text-muted",
+    "source": "%%text-muted muted text/%",
+    "html": "<p><span class=\"text-muted\">muted text</span></p>"
+  },
+  {
+    "id": "text-aqua",
+    "source": "%%text-aqua aqua text/%",
+    "html": "<p><span class=\"text-aqua\">aqua text</span></p>"
+  },
+  {
+    "id": "text-blue",
+    "source": "%%text-blue blue text/%",
+    "html": "<p><span class=\"text-blue\">blue text</span></p>"
+  },
+  {
+    "id": "text-navy",
+    "source": "%%text-navy navy text/%",
+    "html": "<p><span class=\"text-navy\">navy text</span></p>"
+  },
+  {
+    "id": "text-teal",
+    "source": "%%text-teal teal text/%",
+    "html": "<p><span class=\"text-teal\">teal text</span></p>"
+  },
+  {
+    "id": "text-green",
+    "source": "%%text-green green text/%",
+    "html": "<p><span class=\"text-green\">green text</span></p>"
+  },
+  {
+    "id": "text-olive",
+    "source": "%%text-olive olive text/%",
+    "html": "<p><span class=\"text-olive\">olive text</span></p>"
+  },
+  {
+    "id": "text-lime",
+    "source": "%%text-lime lime text/%",
+    "html": "<p><span class=\"text-lime\">lime text</span></p>"
+  },
+  {
+    "id": "text-yellow",
+    "source": "%%text-yellow yellow text/%",
+    "html": "<p><span class=\"text-yellow\">yellow text</span></p>"
+  },
+  {
+    "id": "text-orange",
+    "source": "%%text-orange orange text/%",
+    "html": "<p><span class=\"text-orange\">orange text</span></p>"
+  },
+  {
+    "id": "text-red",
+    "source": "%%text-red red text/%",
+    "html": "<p><span class=\"text-red\">red text</span></p>"
+  },
+  {
+    "id": "text-fuchsia",
+    "source": "%%text-fuchsia fuchsia text/%",
+    "html": "<p><span class=\"text-fuchsia\">fuchsia text</span></p>"
+  },
+  {
+    "id": "text-purple",
+    "source": "%%text-purple purple text/%",
+    "html": "<p><span class=\"text-purple\">purple text</span></p>"
+  },
+  {
+    "id": "text-maroon",
+    "source": "%%text-maroon maroon text/%",
+    "html": "<p><span class=\"text-maroon\">maroon text</span></p>"
+  },
+  {
+    "id": "text-white",
+    "source": "%%text-white white text/%",
+    "html": "<p><span class=\"text-white\">white text</span></p>"
+  },
+  {
+    "id": "text-silver",
+    "source": "%%text-silver silver text/%",
+    "html": "<p><span class=\"text-silver\">silver text</span></p>"
+  },
+  {
+    "id": "text-gray",
+    "source": "%%text-gray gray text/%",
+    "html": "<p><span class=\"text-gray\">gray text</span></p>"
+  },
+  {
+    "id": "text-grey",
+    "source": "%%text-grey grey text/%",
+    "html": "<p><span class=\"text-grey\">grey text</span></p>"
+  },
+  {
+    "id": "text-black",
+    "source": "%%text-black black text/%",
+    "html": "<p><span class=\"text-black\">black text</span></p>"
+  },
+  {
+    "id": "text-white-shadow",
+    "source": "%%bg-black\n%%text-white.shadow Shadowed white text/%\n/%",
+    "html": "<p><div class=\"bg-black\"><p><span class=\"text-white shadow\">Shadowed white text</span></p></div></p>"
+  },
+  {
+    "id": "text-black-shadow",
+    "source": "%%text-black.shadow Shadowed black text/%",
+    "html": "<p><span class=\"text-black shadow\">Shadowed black text</span></p>"
+  },
+  {
+    "id": "bg-primary",
+    "source": "%%bg-primary\nbg-primary block\n/%",
+    "html": "<p><span class=\"bg-primary\">bg-primary block</span></p>"
+  },
+  {
+    "id": "bg-success",
+    "source": "%%bg-success\nbg-success block\n/%",
+    "html": "<p><span class=\"bg-success\">bg-success block</span></p>"
+  },
+  {
+    "id": "bg-info",
+    "source": "%%bg-info\nbg-info block\n/%",
+    "html": "<p><span class=\"bg-info\">bg-info block</span></p>"
+  },
+  {
+    "id": "bg-warning",
+    "source": "%%bg-warning\nbg-warning block\n/%",
+    "html": "<p><span class=\"bg-warning\">bg-warning block</span></p>"
+  },
+  {
+    "id": "bg-danger",
+    "source": "%%bg-danger\nbg-danger block\n/%",
+    "html": "<p><span class=\"bg-danger\">bg-danger block</span></p>"
+  },
+  {
+    "id": "bg-aqua",
+    "source": "%%bg-aqua\nbg-aqua block\n/%",
+    "html": "<p><span class=\"bg-aqua\">bg-aqua block</span></p>"
+  },
+  {
+    "id": "bg-blue",
+    "source": "%%bg-blue\nbg-blue block\n/%",
+    "html": "<p><span class=\"bg-blue\">bg-blue block</span></p>"
+  },
+  {
+    "id": "bg-navy",
+    "source": "%%bg-navy\nbg-navy block\n/%",
+    "html": "<p><span class=\"bg-navy\">bg-navy block</span></p>"
+  },
+  {
+    "id": "bg-teal",
+    "source": "%%bg-teal\nbg-teal block\n/%",
+    "html": "<p><span class=\"bg-teal\">bg-teal block</span></p>"
+  },
+  {
+    "id": "bg-green",
+    "source": "%%bg-green\nbg-green block\n/%",
+    "html": "<p><span class=\"bg-green\">bg-green block</span></p>"
+  },
+  {
+    "id": "bg-olive",
+    "source": "%%bg-olive\nbg-olive block\n/%",
+    "html": "<p><span class=\"bg-olive\">bg-olive block</span></p>"
+  },
+  {
+    "id": "bg-lime",
+    "source": "%%bg-lime\nbg-lime block\n/%",
+    "html": "<p><span class=\"bg-lime\">bg-lime block</span></p>"
+  },
+  {
+    "id": "bg-yellow",
+    "source": "%%bg-yellow\nbg-yellow block\n/%",
+    "html": "<p><span class=\"bg-yellow\">bg-yellow block</span></p>"
+  },
+  {
+    "id": "bg-orange",
+    "source": "%%bg-orange\nbg-orange block\n/%",
+    "html": "<p><span class=\"bg-orange\">bg-orange block</span></p>"
+  },
+  {
+    "id": "bg-red",
+    "source": "%%bg-red\nbg-red block\n/%",
+    "html": "<p><span class=\"bg-red\">bg-red block</span></p>"
+  },
+  {
+    "id": "bg-fuchsia",
+    "source": "%%bg-fuchsia\nbg-fuchsia block\n/%",
+    "html": "<p><span class=\"bg-fuchsia\">bg-fuchsia block</span></p>"
+  },
+  {
+    "id": "bg-purple",
+    "source": "%%bg-purple\nbg-purple block\n/%",
+    "html": "<p><span class=\"bg-purple\">bg-purple block</span></p>"
+  },
+  {
+    "id": "bg-maroon",
+    "source": "%%bg-maroon\nbg-maroon block\n/%",
+    "html": "<p><span class=\"bg-maroon\">bg-maroon block</span></p>"
+  },
+  {
+    "id": "bg-white",
+    "source": "%%bg-white\nbg-white block\n/%",
+    "html": "<p><span class=\"bg-white\">bg-white block</span></p>"
+  },
+  {
+    "id": "bg-silver",
+    "source": "%%bg-silver\nbg-silver block\n/%",
+    "html": "<p><span class=\"bg-silver\">bg-silver block</span></p>"
+  },
+  {
+    "id": "bg-gray",
+    "source": "%%bg-gray\nbg-gray block\n/%",
+    "html": "<p><span class=\"bg-gray\">bg-gray block</span></p>"
+  },
+  {
+    "id": "bg-grey",
+    "source": "%%bg-grey\nbg-grey block\n/%",
+    "html": "<p><span class=\"bg-grey\">bg-grey block</span></p>"
+  },
+  {
+    "id": "bg-black",
+    "source": "%%bg-black\nbg-black block\n/%",
+    "html": "<p><span class=\"bg-black\">bg-black block</span></p>"
+  },
+  {
+    "id": "bg-inline",
+    "source": "Some %%bg-yellow highlighted/% text.",
+    "html": "<p>Some <span class=\"bg-yellow\">highlighted</span> text.</p>"
+  },
+  {
+    "id": "text-left",
+    "source": "%%text-left\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"text-left\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "text-right",
+    "source": "%%text-right\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"text-right\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "text-center",
+    "source": "%%text-center\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"text-center\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "center",
+    "source": "%%center\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"center\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "text-justify",
+    "source": "%%text-justify\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"text-justify\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "justify",
+    "source": "%%justify\nThis is just some sample content. Don't even bother reading it.\n/%",
+    "html": "<p><span class=\"justify\">This is just some sample content. Don't even bother reading it.</span></p>"
+  },
+  {
+    "id": "text-nowrap",
+    "source": "%%text-nowrap no wrapping here /%",
+    "html": "<p><span class=\"text-nowrap\">no wrapping here</span></p>"
+  },
+  {
+    "id": "nowrap",
+    "source": "%%nowrap no wrapping here /%",
+    "html": "<p><span class=\"nowrap\">no wrapping here</span></p>"
+  },
+  {
+    "id": "text-lowercase",
+    "source": "%%text-lowercase Lowercase TEXT/%",
+    "html": "<p><span class=\"text-lowercase\">Lowercase TEXT</span></p>"
+  },
+  {
+    "id": "text-uppercase",
+    "source": "%%text-uppercase Uppercase text/%",
+    "html": "<p><span class=\"text-uppercase\">Uppercase text</span></p>"
+  },
+  {
+    "id": "text-capitalize",
+    "source": "%%text-capitalize capitalized text/%",
+    "html": "<p><span class=\"text-capitalize\">capitalized text</span></p>"
+  },
+  {
+    "id": "text-smallcaps",
+    "source": "%%text-smallcaps Small-caps text/%",
+    "html": "<p><span class=\"text-smallcaps\">Small-caps text</span></p>"
+  },
+  {
+    "id": "lead",
+    "source": "%%lead\nLarger lead text.\n/%",
+    "html": "<p><span class=\"lead\">Larger lead text.</span></p>"
+  },
+  {
+    "id": "small",
+    "source": "%%small This line is fine print./%",
+    "html": "<p><span class=\"small\">This line is fine print.</span></p>"
+  },
+  {
+    "id": "sub",
+    "source": "a%%sub ij/% = a%%sub ji/%",
+    "html": "<p>a<sub>ij</sub> = a<sub>ji</sub></p>"
+  },
+  {
+    "id": "sup",
+    "source": "2%%sup 3/% = 8",
+    "html": "<p>2<sup>3</sup> = 8</p>"
+  },
+  {
+    "id": "strike",
+    "source": "%%strike strikethrough/%",
+    "html": "<p><del>strikethrough</del></p>"
+  },
+  {
+    "id": "mark",
+    "source": "%%mark marked text/%",
+    "html": "<p><span class=\"mark\">marked text</span></p>"
+  },
+  {
+    "id": "ltr",
+    "source": "%%ltr\nleft-to-right text\n/%",
+    "html": "<p><span class=\"ltr\">left-to-right text</span></p>"
+  },
+  {
+    "id": "rtl",
+    "source": "%%rtl\nright-to-left text\n/%",
+    "html": "<p><span class=\"rtl\">right-to-left text</span></p>"
+  },
+  {
+    "id": "h1",
+    "source": "%%h1 Looks like h1 /%",
+    "html": "<p><span class=\"h1\">Looks like h1</span></p>"
+  },
+  {
+    "id": "h2",
+    "source": "%%h2 Looks like h2 /%",
+    "html": "<p><span class=\"h2\">Looks like h2</span></p>"
+  },
+  {
+    "id": "h3",
+    "source": "%%h3 Looks like h3 /%",
+    "html": "<p><span class=\"h3\">Looks like h3</span></p>"
+  },
+  {
+    "id": "h4",
+    "source": "%%h4 Looks like h4 /%",
+    "html": "<p><span class=\"h4\">Looks like h4</span></p>"
+  },
+  {
+    "id": "h5",
+    "source": "%%h5 Looks like h5 /%",
+    "html": "<p><span class=\"h5\">Looks like h5</span></p>"
+  },
+  {
+    "id": "h6",
+    "source": "%%h6 Looks like h6 /%",
+    "html": "<p><span class=\"h6\">Looks like h6</span></p>"
+  },
+  {
+    "id": "badge",
+    "source": "Inbox %%badge 24/%",
+    "html": "<p>Inbox <span class=\"badge\">24</span></p>"
+  },
+  {
+    "id": "icon-user",
+    "source": "%%icon-user /%",
+    "html": "<p><span class=\"icon-user\"></span></p>"
+  },
+  {
+    "id": "icon-home",
+    "source": "%%icon-home /%",
+    "html": "<p><span class=\"icon-home\"></span></p>"
+  },
+  {
+    "id": "icon-search",
+    "source": "%%icon-search /%",
+    "html": "<p><span class=\"icon-search\"></span></p>"
+  },
+  {
+    "id": "icon-slimbox",
+    "source": "%%icon-slimbox /%",
+    "html": "<p><span class=\"icon-slimbox\"></span></p>"
+  },
+  {
+    "id": "icon-star",
+    "source": "%%icon-star /%",
+    "html": "<p><span class=\"icon-star\"></span></p>"
+  },
+  {
+    "id": "icon-heart",
+    "source": "%%icon-heart /%",
+    "html": "<p><span class=\"icon-heart\"></span></p>"
+  },
+  {
+    "id": "icon-paper-clip",
+    "source": "%%icon-paper-clip /%",
+    "html": "<p><span class=\"icon-paper-clip\"></span></p>"
+  },
+  {
+    "id": "icon-file-pdf-o",
+    "source": "%%icon-file-pdf-o /%",
+    "html": "<p><span class=\"icon-file-pdf-o\"></span></p>"
+  },
+  {
+    "id": "icon-all",
+    "source": "%%icon-view-menu /% %%icon-help-menu /% %%icon-none /% %%icon-home /% %%icon-search /% %%icon-user /% %%icon-group /% %%icon-users /% %%icon-bookmark /% %%icon-refresh /% %%icon-repeat /% %%icon-undo /% %%icon-picture /% %%icon-tint /% %%icon-plus /% %%icon-external-link /% %%icon-signout /% %%icon-signin /% %%icon-rss /% %%icon-wrench /% %%icon-filter /% %%icon-link /% %%icon-paper-clip /% %%icon-euro /% %%icon-slimbox /% %%icon-expand /% %%icon-columns /% %%icon-leanpub /% %%icon-acl /% %%icon-unlock-alt /% %%icon-file--o /% %%icon-file-o /% %%icon-file-txt-o /% %%icon-file-htm-o /% %%icon-file-html-o /% %%icon-file-xml-o /% %%icon-file-csv-o /% %%icon-file-log-o /% %%icon-file-text-o /% %%icon-pdf /% %%icon-file-pdf-o /% %%icon-doc /% %%icon-file-doc-o /% %%icon-file-docx-o /% %%icon-file-word-o /% %%icon-xls /% %%icon-file-xls-o /% %%icon-file-xlsx-o /% %%icon-file-excel-o /% %%icon-ppt /% %%icon-file-ppt-o /% %%icon-file-pps-o /% %%icon-file-pptx-o /% %%icon-file-powerpoint-o /% %%icon-file-jar-o /% %%icon-file-tar-o /% %%icon-file-archive-o /% %%icon-file-zip-o /% %%icon-file-png-o /% %%icon-file-bmp-o /% %%icon-file-gif-o /% %%icon-file-jpg-o /% %%icon-file-jpeg-o /% %%icon-file-tiff-o /% %%icon-file-image-o /% %%icon-file-photo-o /% %%icon-file-picture-o /% %%icon-file-mp3-o /% %%icon-file-wav-o /% %%icon-file-aif-o /% %%icon-file-wma-o /% %%icon-file-audio-o /% %%icon-file-sound-o /% %%icon-file-mp4-o /% %%icon-file-mpg-o /% %%icon-file-mov-o /% %%icon-file-avi-o /% %%icon-file-swf-o /% %%icon-file-wmv-o /% %%icon-file-movie-o /% %%icon-file-video-o /% %%icon-puzzle-piece /% %%icon-pencil /% %%icon-ellipsis /% %%icon-ellipsis-v /% %%icon-heart /% %%icon-star /% %%icon-star-o /% %%icon-trash-o /% %%icon-align-left /% %%icon-align-center /% %%icon-align-right /% %%icon-align-justify /% %%icon-dedent /% %%icon-indent /% %%icon-list-ul /% %%icon-list-ol /% %%icon-tag /% %%icon-location /% %%icon-map-marker /% %%icon-warning /% %%icon-bullhorn /% %%icon-flash /% %%icon-bolt /% %%icon-info /% %%icon-lightbulb-o /% %%icon-smile /% %%icon-smile-o /% %%icon-frown /% %%icon-frown-o /% %%icon-meh /% %%icon-meh-o /% %%icon-error /% %%icon-bomb /% %%icon-pie-chart /%",
+    "html": "<p><span class=\"icon-view-menu\"></span> <span class=\"icon-help-menu\"></span> <span class=\"icon-none\"></span> <span class=\"icon-home\"></span> <span class=\"icon-search\"></span> <span class=\"icon-user\"></span> <span class=\"icon-group\"></span> <span class=\"icon-users\"></span> <span class=\"icon-bookmark\"></span> <span class=\"icon-refresh\"></span> <span class=\"icon-repeat\"></span> <span class=\"icon-undo\"></span> <span class=\"icon-picture\"></span> <span class=\"icon-tint\"></span> <span class=\"icon-plus\"></span> <span class=\"icon-external-link\"></span> <span class=\"icon-signout\"></span> <span class=\"icon-signin\"></span> <span class=\"icon-rss\"></span> <span class=\"icon-wrench\"></span> <span class=\"icon-filter\"></span> <span class=\"icon-link\"></span> <span class=\"icon-paper-clip\"></span> <span class=\"icon-euro\"></span> <span class=\"icon-slimbox\"></span> <span class=\"icon-expand\"></span> <span class=\"icon-columns\"></span> <span class=\"icon-leanpub\"></span> <span class=\"icon-acl\"></span> <span class=\"icon-unlock-alt\"></span> <span class=\"icon-file--o\"></span> <span class=\"icon-file-o\"></span> <span class=\"icon-file-txt-o\"></span> <span class=\"icon-file-htm-o\"></span> <span class=\"icon-file-html-o\"></span> <span class=\"icon-file-xml-o\"></span> <span class=\"icon-file-csv-o\"></span> <span class=\"icon-file-log-o\"></span> <span class=\"icon-file-text-o\"></span> <span class=\"icon-pdf\"></span> <span class=\"icon-file-pdf-o\"></span> <span class=\"icon-doc\"></span> <span class=\"icon-file-doc-o\"></span> <span class=\"icon-file-docx-o\"></span> <span class=\"icon-file-word-o\"></span> <span class=\"icon-xls\"></span> <span class=\"icon-file-xls-o\"></span> <span class=\"icon-file-xlsx-o\"></span> <span class=\"icon-file-excel-o\"></span> <span class=\"icon-ppt\"></span> <span class=\"icon-file-ppt-o\"></span> <span class=\"icon-file-pps-o\"></span> <span class=\"icon-file-pptx-o\"></span> <span class=\"icon-file-powerpoint-o\"></span> <span class=\"icon-file-jar-o\"></span> <span class=\"icon-file-tar-o\"></span> <span class=\"icon-file-archive-o\"></span> <span class=\"icon-file-zip-o\"></span> <span class=\"icon-file-png-o\"></span> <span class=\"icon-file-bmp-o\"></span> <span class=\"icon-file-gif-o\"></span> <span class=\"icon-file-jpg-o\"></span> <span class=\"icon-file-jpeg-o\"></span> <span class=\"icon-file-tiff-o\"></span> <span class=\"icon-file-image-o\"></span> <span class=\"icon-file-photo-o\"></span> <span class=\"icon-file-picture-o\"></span> <span class=\"icon-file-mp3-o\"></span> <span class=\"icon-file-wav-o\"></span> <span class=\"icon-file-aif-o\"></span> <span class=\"icon-file-wma-o\"></span> <span class=\"icon-file-audio-o\"></span> <span class=\"icon-file-sound-o\"></span> <span class=\"icon-file-mp4-o\"></span> <span class=\"icon-file-mpg-o\"></span> <span class=\"icon-file-mov-o\"></span> <span class=\"icon-file-avi-o\"></span> <span class=\"icon-file-swf-o\"></span> <span class=\"icon-file-wmv-o\"></span> <span class=\"icon-file-movie-o\"></span> <span class=\"icon-file-video-o\"></span> <span class=\"icon-puzzle-piece\"></span> <span class=\"icon-pencil\"></span> <span class=\"icon-ellipsis\"></span> <span class=\"icon-ellipsis-v\"></span> <span class=\"icon-heart\"></span> <span class=\"icon-star\"></span> <span class=\"icon-star-o\"></span> <span class=\"icon-trash-o\"></span> <span class=\"icon-align-left\"></span> <span class=\"icon-align-center\"></span> <span class=\"icon-align-right\"></span> <span class=\"icon-align-justify\"></span> <span class=\"icon-dedent\"></span> <span class=\"icon-indent\"></span> <span class=\"icon-list-ul\"></span> <span class=\"icon-list-ol\"></span> <span class=\"icon-tag\"></span> <span class=\"icon-location\"></span> <span class=\"icon-map-marker\"></span> <span class=\"icon-warning\"></span> <span class=\"icon-bullhorn\"></span> <span class=\"icon-flash\"></span> <span class=\"icon-bolt\"></span> <span class=\"icon-info\"></span> <span class=\"icon-lightbulb-o\"></span> <span class=\"icon-smile\"></span> <span class=\"icon-smile-o\"></span> <span class=\"icon-frown\"></span> <span class=\"icon-frown-o\"></span> <span class=\"icon-meh\"></span> <span class=\"icon-meh-o\"></span> <span class=\"icon-error\"></span> <span class=\"icon-bomb\"></span> <span class=\"icon-pie-chart\"></span></p>"
+  },
+  {
+    "id": "under-construction",
+    "source": "%%under-construction /%",
+    "html": "<p><span class=\"under-construction\"></span></p>"
+  },
+  {
+    "id": "hidden",
+    "source": "%%hidden\nhidden content\n/%",
+    "html": "<p><span class=\"hidden\">hidden content</span></p>"
+  },
+  {
+    "id": "hide",
+    "source": "%%hide\nhidden content\n/%",
+    "html": "<p><span class=\"hide\">hidden content</span></p>"
+  },
+  {
+    "id": "invisible",
+    "source": "%%invisible\ninvisible content\n/%",
+    "html": "<p><span class=\"invisible\">invisible content</span></p>"
+  },
+  {
+    "id": "show",
+    "source": "%%show shown as block/%",
+    "html": "<p><span class=\"show\">shown as block</span></p>"
+  },
+  {
+    "id": "hidden-xs",
+    "source": "%%hidden-xs\nhidden on phones\n/%",
+    "html": "<p><span class=\"hidden-xs\">hidden on phones</span></p>"
+  },
+  {
+    "id": "hidden-print",
+    "source": "%%hidden-print\nnot printed\n/%",
+    "html": "<p><span class=\"hidden-print\">not printed</span></p>"
+  },
+  {
+    "id": "pull-right",
+    "source": "%%size-30.pull-right.bg-red\nFloated right, 30% wide.\n/%",
+    "html": "<p>%%size-30.pull-right.bg-red<br /> Floated right, 30% wide.</p>"
+  },
+  {
+    "id": "pull-left",
+    "source": "%%size-30.pull-left.bg-info\nFloated left.\n/%",
+    "html": "<p>%%size-30.pull-left.bg-info<br /> Floated left.</p>"
+  },
+  {
+    "id": "center-block",
+    "source": "%%size-50.center-block.bg-silver\nCentered block.\n/%",
+    "html": "<p>%%size-50.center-block.bg-silver<br /> Centered block.</p>"
+  },
+  {
+    "id": "clearfix",
+    "source": "%%clearfix\nclears floats\n/%",
+    "html": "<p><span class=\"clearfix\">clears floats</span></p>"
+  },
+  {
+    "id": "border",
+    "source": "%%border\nBordered block\n/%",
+    "html": "<p><span class=\"border\">Bordered block</span></p>"
+  },
+  {
+    "id": "hover",
+    "source": "%%hover\nHover background\n/%",
+    "html": "<p><span class=\"hover\">Hover background</span></p>"
+  },
+  {
+    "id": "raised",
+    "source": "%%raised\nRaised block\n/%",
+    "html": "<p><span class=\"raised\">Raised block</span></p>"
+  },
+  {
+    "id": "rounded",
+    "source": "%%rounded [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"rounded\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "circle",
+    "source": "%%circle [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"circle\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "size-20",
+    "source": "%%size-20.bg-silver\n20% wide\n/%",
+    "html": "<p>%%size-20.bg-silver<br /> 20% wide</p>"
+  },
+  {
+    "id": "size-30",
+    "source": "%%size-30.bg-silver\n30% wide\n/%",
+    "html": "<p>%%size-30.bg-silver<br /> 30% wide</p>"
+  },
+  {
+    "id": "size-40",
+    "source": "%%size-40.bg-silver\n40% wide\n/%",
+    "html": "<p>%%size-40.bg-silver<br /> 40% wide</p>"
+  },
+  {
+    "id": "size-50",
+    "source": "%%size-50.bg-silver\n50% wide\n/%",
+    "html": "<p>%%size-50.bg-silver<br /> 50% wide</p>"
+  },
+  {
+    "id": "size-60",
+    "source": "%%size-60.bg-silver\n60% wide\n/%",
+    "html": "<p>%%size-60.bg-silver<br /> 60% wide</p>"
+  },
+  {
+    "id": "size-70",
+    "source": "%%size-70.bg-silver\n70% wide\n/%",
+    "html": "<p>%%size-70.bg-silver<br /> 70% wide</p>"
+  },
+  {
+    "id": "size-80",
+    "source": "%%size-80.bg-silver\n80% wide\n/%",
+    "html": "<p>%%size-80.bg-silver<br /> 80% wide</p>"
+  },
+  {
+    "id": "size-90",
+    "source": "%%size-90.bg-silver\n90% wide\n/%",
+    "html": "<p>%%size-90.bg-silver<br /> 90% wide</p>"
+  },
+  {
+    "id": "indent-1",
+    "source": "%%indent-1\nindented 1\n/%",
+    "html": "<p><span class=\"indent-1\">indented 1</span></p>"
+  },
+  {
+    "id": "indent-2",
+    "source": "%%indent-2\nindented 2\n/%",
+    "html": "<p><span class=\"indent-2\">indented 2</span></p>"
+  },
+  {
+    "id": "indent-3",
+    "source": "%%indent-3\nindented 3\n/%",
+    "html": "<p><span class=\"indent-3\">indented 3</span></p>"
+  },
+  {
+    "id": "hr",
+    "source": "%%columns\nAbove\n%%hr /%\nBelow\n----\nSecond column\n/%",
+    "html": "<p><div class=\"columns\"><p>Above<br> <span class=\"hr\"></span></p> <h2 id=\"below\">Below</h2> <p>Second column</p></div></p>"
+  },
+  {
+    "id": "page-break",
+    "source": "%%page-break /%",
+    "html": "<p><span class=\"page-break\"></span></p>"
+  },
+  {
+    "id": "tree",
+    "source": "%%tree\n* List item 1\n* List item 2\n** List item 21\n** List item 22\n* List item 3\n/%",
+    "html": "<p><div class=\"tree\"><ul> <li>List item 1</li> <li>List item 2<br> ** List item 21<br> ** List item 22</li> <li>List item 3</li> </ul></div></p>"
+  },
+  {
+    "id": "img-light",
+    "source": "%%light [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"light\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-dark",
+    "source": "%%dark [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"dark\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-blur",
+    "source": "%%blur [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"blur\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-invert",
+    "source": "%%invert [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"invert\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-sepia",
+    "source": "%%sepia [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"sepia\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-blend",
+    "source": "%%blend [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"blend\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-blend2",
+    "source": "%%blend2 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"blend2\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-grayscale",
+    "source": "%%grayscale [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"grayscale\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-saturate-2",
+    "source": "%%saturate-2 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"saturate-2\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-saturate-8",
+    "source": "%%saturate-8 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"saturate-8\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-hue-rotate-1",
+    "source": "%%hue-rotate-1 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"hue-rotate-1\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-hue-rotate-2",
+    "source": "%%hue-rotate-2 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"hue-rotate-2\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-hue-rotate-3",
+    "source": "%%hue-rotate-3 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"hue-rotate-3\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-brightness",
+    "source": "%%brightness [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"brightness\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-contrast-2",
+    "source": "%%contrast-2 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"contrast-2\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-contrast-10",
+    "source": "%%contrast-10 [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"contrast-10\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-fliph",
+    "source": "%%fliph [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"fliph\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-flipv",
+    "source": "%%flipv [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"flipv\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-fliphv",
+    "source": "%%fliphv [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"fliphv\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "img-kenburns",
+    "source": "%%kenburns [https://example.com/img/poppy.jpg] /%",
+    "html": "<p><span class=\"kenburns\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "scrollable-image",
+    "source": "%%scrollable-image\n[https://example.com/img/poppy.jpg]\n/%",
+    "html": "<p><span class=\"scrollable-image\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "scrollable-img",
+    "source": "%%scrollable-img\n[https://example.com/img/poppy.jpg]\n/%",
+    "html": "<p><span class=\"scrollable-img\"><a data-target=\"https://example.com/img/poppy.jpg\" data-link-type=\"external\" rel=\"noopener noreferrer\" target=\"_blank\" href=\"https://example.com/img/poppy.jpg\" class=\"wiki-link external-link\">https://example.com/img/poppy.jpg</a></span></p>"
+  },
+  {
+    "id": "interwiki-raw",
+    "source": "The %%interwiki-raw Raw/% view",
+    "html": "<p>The <span class=\"interwiki-raw\">Raw</span> view</p>"
+  },
+  {
+    "id": "interwiki-reader",
+    "source": "The %%interwiki-reader Reader/% view",
+    "html": "<p>The <span class=\"interwiki-reader\">Reader</span> view</p>"
+  },
+  {
+    "id": "interwiki-edit",
+    "source": "%%interwiki-edit Edit/%",
+    "html": "<p><span class=\"interwiki-edit\">Edit</span></p>"
+  },
+  {
+    "id": "interwiki-group",
+    "source": "%%interwiki-group Group/%",
+    "html": "<p><span class=\"interwiki-group\">Group</span></p>"
+  },
+  {
+    "id": "btn-info-xs",
+    "source": "%%btn.btn-info.btn-xs Button /%",
+    "html": "<p><span class=\"btn btn-info btn-xs\">Button</span></p>"
+  },
+  {
+    "id": "btn-primary",
+    "source": "%%btn.btn-primary Primary /%",
+    "html": "<p><span class=\"btn btn-primary\">Primary</span></p>"
+  },
+  {
+    "id": "btn-link-class",
+    "source": "[Press here|Main|class='btn btn-xs btn-primary']",
+    "html": "<p><a data-target=\"Main\" data-link-type=\"internal\" href=\"/view/Main\" class=\"wiki-link wikipage btn btn-xs btn-primary\">Press here</a></p>"
+  },
+  {
+    "id": "signature",
+    "source": "%%signature\nJohn Doe, 2026-09-12\n/%",
+    "html": "<p><span class=\"signature\">John Doe, 2026-09-12</span></p>"
+  },
+  {
+    "id": "list-inline",
+    "source": "%%list-inline\n* one\n* two\n* three\n/%",
+    "html": "<p><div class=\"list-inline\"><ul> <li>one</li> <li>two</li> <li>three</li> </ul></div></p>"
+  },
+  {
+    "id": "dl-horizontal",
+    "source": "%%dl-horizontal\n;Term: Definition one\n;Other: Definition two\n/%",
+    "html": "<p><div class=\"dl-horizontal\"><p>;Term: Definition one<br> ;Other: Definition two</p></div></p>"
+  },
+  {
+    "id": "initialism",
+    "source": "%%initialism html/%",
+    "html": "<p><span class=\"initialism\">html</span></p>"
+  },
+  {
+    "id": "tangle",
+    "source": "%%tangle-x 42/%",
+    "html": "<p><span class=\"tangle-x\">42</span></p>"
+  },
+  {
+    "id": "panel",
+    "source": "%%panel.panel-info\nPanel body\n/%",
+    "html": "<p>%%panel.panel-info<br /> Panel body</p>"
+  },
+  {
+    "id": "xflow",
+    "source": "%%xflow\n{{{\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n}}}\n/%",
+    "html": "<p><div class=\"xflow\"><p>{{{<br> xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx<br> }}}</p></div></p>"
+  },
+  {
+    "id": "inline-css",
+    "source": "%%(letter-spacing:3px;) Hi there! /%",
+    "html": "<p><span>Hi there!</span></p>"
+  },
+  {
+    "id": "class-plus-css",
+    "source": "%%text-danger(font-weight:bold;) bold danger /%",
+    "html": "<p>%%text-danger(font-weight:bold;) bold danger /%</p>"
+  }
+]

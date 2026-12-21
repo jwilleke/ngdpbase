@@ -1,0 +1,23 @@
+// One-off harness: render each input of a JSON corpus {id: source} through /api/preview
+// (same RenderingManager.textToHTML path as /view) on jimstest; write id, source, HTML as JSON.
+// Usage: BASE_URL=https://<your-instance> npx tsx probe-render.ts corpus.json out.json
+import { chromium } from '@playwright/test';
+import fs from 'fs';
+
+const corpus = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) as Record<string, string>;
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ storageState: './tests/e2e/.auth/user.json', ignoreHTTPSErrors: true, baseURL: process.env.BASE_URL ?? 'https://localhost:3000' });
+const page = await ctx.newPage();
+await page.goto('/view/Main');
+const out: Array<{ id: string; source: string; html: string }> = [];
+for (const [id, source] of Object.entries(corpus)) {
+  const html = await page.evaluate(async (c) => {
+    const w = window as unknown as { csrfFetch: typeof fetch };
+    const r = await w.csrfFetch('/api/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: c, pageName: 'Probe' }) });
+    const j = await r.json() as { html?: string };
+    return j.html ?? JSON.stringify(j);
+  }, source);
+  out.push({ id, source, html: String(html).replace(/\s+/g, ' ').trim() });
+}
+fs.writeFileSync(process.argv[3], JSON.stringify(out, null, 2));
+await browser.close();
