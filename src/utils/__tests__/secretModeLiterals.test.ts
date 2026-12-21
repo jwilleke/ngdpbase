@@ -10,6 +10,10 @@ const HELPER = path.join('src', 'utils', 'secretFileMode.ts');
 
 /** Octal literals that are not a mode given to a file or folder. */
 const ALLOWED: Record<string, string[]> = {
+  // A umask for the offline run: a mask that keeps the group bits for the shared group, not a file mode.
+  [path.join('src', 'bootstrap-env.ts')]: ['0o007'],
+  // A mask that copies the old page's own mode onto the temp file.
+  [path.join('scripts', 'migrate-journal-pages.ts')]: ['0o7777'],
   // A zip entry's external attributes, written into the archive.
   [path.join('src', 'utils', 'zipArchive.ts')]: ['0o100644'],
   // A mask that copies the existing file's own mode.
