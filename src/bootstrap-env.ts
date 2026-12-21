@@ -46,6 +46,7 @@ import {
 import { ensureInstanceEnvSecret, nodeInstanceEnvFs as instanceEnvFs } from './utils/instanceEnvSecret.js';
 import { ENV_FILE_MODE, secureExistingSecretFile } from './utils/secretFileMode.js';
 import { becomeRunAsUser, runAsIdsFile } from './utils/runAsUser.js';
+import { offlineGroupMemberRunAllowed } from './utils/offlineRun.js';
 import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
@@ -99,12 +100,16 @@ dotenv.config({ path: rootEnvPath, quiet: true });
  * #1693: become the configured run-as user (PUID/PGID) before anything below
  * writes a file — or refuse. Started as root, it re-owns the instance data
  * folder and switches; started as anyone else, it must already be that user,
- * unless the ids came only from the instance `.env` (#2693): then it warns.
+ * unless the ids came only from the instance `.env` (#2693): then it warns, or
+ * it is an offline script a member of the PUID:PGID group opted in (#2917).
  * `src/utils/runAsUser.ts` has the rule.
  */
 try {
   const idsFile = runAsIdsFile(ambientEnvNames, path.join(resolveInstanceDataDir(), '.env'));
-  const runAs = becomeRunAsUser(process.env, resolveInstanceDataDir(), process.env.SLOW_STORAGE, undefined, idsFile);
+  const runAs = becomeRunAsUser(process.env, resolveInstanceDataDir(), process.env.SLOW_STORAGE, undefined, idsFile, offlineGroupMemberRunAllowed());
+  // #2917: an offline script run by a group member writes what the server can still write:
+  // 660 files and 770 folders, the umask 007 the service start applies (docs/installation/bare-metal-service-account.md).
+  if (runAs?.groupMemberRun) process.umask(0o007);
   for (const note of runAs?.notes ?? []) console.warn(note);
 } catch (err) {
   console.error('🔥🔥🔥 FATAL: ' + (err as Error).message);

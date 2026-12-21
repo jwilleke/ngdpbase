@@ -209,3 +209,57 @@ describe('#1693 SLOW_STORAGE is checked, never re-owned', () => {
     vi.restoreAllMocks();
   });
 });
+
+describe('#2917 an offline script run by a member of the site group', () => {
+  /** An operator: uid 502, primary group 20, and the site group 501 as a supplementary group. */
+  function operator(groups: number[] = [20, 501]) {
+    return { ...ids(502, 20), getgroups() { return groups; } };
+  }
+  const site = { PUID: '480', PGID: '501' };
+
+  test('without the opt-in, a non-root mismatch still refuses', () => {
+    expect(() => becomeRunAsUser(site, dir, undefined, operator())).toThrow(/Refusing to start: running as 502:20, but PUID\/PGID say 480:501/);
+  });
+
+  test('with the opt-in, a group member passes with a warning and keeps its own ids', () => {
+    const p = operator();
+    const r = becomeRunAsUser(site, dir, undefined, p, undefined, true);
+    expect(r).toMatchObject({ uid: 502, gid: 20, groupMemberRun: true });
+    expect(r?.notes.join('\n')).toMatch(/offline script.*502:20.*480:501.*group 501/is);
+    expect(p.calls).toEqual([]); // never switches user, never touches ownership
+  });
+
+  test('with the opt-in, the site group as primary group passes too', () => {
+    const p = { ...ids(502, 501), getgroups() { return [501]; } };
+    expect(becomeRunAsUser(site, dir, undefined, p, undefined, true)).toMatchObject({ uid: 502, gid: 501 });
+  });
+
+  test('with the opt-in, an account outside the site group is still refused', () => {
+    expect(() => becomeRunAsUser(site, dir, undefined, operator([20, 12]), undefined, true)).toThrow(/not a member of group 501/);
+  });
+
+  test('with the opt-in, a platform that cannot list groups is still refused', () => {
+    expect(() => becomeRunAsUser(site, dir, undefined, ids(502, 20), undefined, true)).toThrow(/not a member of group 501/);
+  });
+
+  test.each([
+    [{ PUID: '0', PGID: '501' }, /PUID=0 is root/],
+    [{ PUID: '480', PGID: '0' }, /PGID=0 is root/]
+  ])('with the opt-in, %j is still refused', (env, message) => {
+    expect(() => becomeRunAsUser(env, dir, undefined, operator(), undefined, true)).toThrow(message);
+  });
+
+  test('with the opt-in, a process that already is PUID:PGID is not marked as a group-member run', () => {
+    const r = becomeRunAsUser(site, dir, undefined, ids(480, 501), undefined, true);
+    expect(r?.groupMemberRun).toBeFalsy();
+    expect(r?.notes).toEqual([]);
+  });
+
+  test('with the opt-in, root still switches to PUID:PGID as before', () => {
+    const p = ids(0, 0);
+    vi.spyOn(fs, 'lchownSync').mockImplementation(() => undefined);
+    becomeRunAsUser(site, dir, undefined, p, undefined, true);
+    expect(p.calls).toEqual(['setgroups 501', 'setgid 501', 'setuid 480']);
+    vi.restoreAllMocks();
+  });
+});

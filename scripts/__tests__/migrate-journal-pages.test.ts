@@ -200,6 +200,19 @@ describe('pages it cannot parse', () => {
 });
 
 describe('--apply', () => {
+  it('keeps a page at mode 660 under a 022 umask (#2917)', async () => {
+    const files = await seed();
+    await fs.chmod(files.imported, 0o660);
+    const old = process.umask(0o022);
+    try {
+      const code = await run(['--data', store, '--apply', '--backup', path.join(work, 'bk'), '--audience', AUD], () => {});
+      expect(code).toBe(0);
+    } finally {
+      process.umask(old);
+    }
+    expect((await fs.stat(files.imported)).mode & 0o777).toBe(0o660);
+  });
+
   it('refuses without a backup directory, and writes nothing', async () => {
     await seed();
     const before = await snapshot(work);

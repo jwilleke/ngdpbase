@@ -40,6 +40,14 @@
  * `--apply` boots the engine from the same `.env` the server uses, so `--data`
  * must be that instance's page directory; the script checks they match.
  *
+ * The engine's start-up guard (#1693) refuses a process that is not the
+ * `.env`'s PUID:PGID. A member of that group runs the script without sudo
+ * with `--apply --as-group-member` (#2917): the mismatch is a warning, an
+ * account outside the group is still refused, and new files get mode 660 in
+ * the page store's group. Pages the script rewrites are then owned by the
+ * person who ran it, not the service user; the group keeps read and write.
+ *   npx tsx scripts/fix-page-markdown.ts --data /path/to/pages --apply --as-group-member
+ *
  * Current pages only: `versions/` and `deleted/` are skipped.
  */
 

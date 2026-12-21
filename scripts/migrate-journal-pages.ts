@@ -17,6 +17,10 @@
  * with its title, the date taken and each field change, then the pages it
  * cannot date with the reason, then totals.
  *
+ * It never boots the engine, so the PUID/PGID start-up guard (#1693) does not apply:
+ * a member of the site's group runs it without sudo (#2917). A rewritten page keeps its
+ * mode (660); the person who ran it owns it, and the group keeps read and write.
+ *
  * `--recheck` reads the pages again and reports how many are journal pages
  * with a `journal-date`, and lists every page that still differs. Exit 1 when
  * any does.
@@ -226,6 +230,8 @@ async function writeAtomically(file: string, content: string): Promise<void> {
   try {
     const { mode } = await fs.stat(file);
     await fs.writeFile(tmp, content, { encoding: 'utf8', mode });
+    // open() filters the mode by the umask; a page that was 660 must stay 660 (#2917).
+    await fs.chmod(tmp, mode & 0o7777);
     await fs.rename(tmp, file);
   } finally {
     await fs.remove(tmp);

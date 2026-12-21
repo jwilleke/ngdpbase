@@ -39,7 +39,7 @@ Every value below is a placeholder. Choose your own and use the same ones throug
 3. Files a site creates stay group-writable without anyone running `chown`.
 4. PM2 is started as `SVC_USER`, by hand or by a boot job that runs as root and switches to `SVC_USER`. No `pm2 startup` entry, which would start a second daemon as an operator.
 5. Every step can be undone, and no operator is locked out part way through.
-6. Repair scripts that write to the data (for example `fix-page-markdown --apply`) run as `SVC_USER`, with the site stopped.
+6. Repair scripts that write to the data (for example `fix-page-markdown --apply`) run with the site stopped, by an operator with `--as-group-member`, or as `SVC_USER`.
 
 ## The run-as rule this has to satisfy
 
@@ -48,7 +48,7 @@ Every value below is a placeholder. Choose your own and use the same ones throug
 Two consequences for this setup:
 
 - Set `PUID=SVC_UID` and `PGID=SHARED_GID` in every instance's `.env`, with the numbers filled in. Because the process's primary group has to equal `PGID`, `SHARED_GROUP` must be `SVC_USER`'s primary group, not a secondary one.
-- Any ngdpbase entry point that loads `bootstrap-env.ts` runs the same check, so an operator running one directly is refused: their ids are not `PUID:PGID`. Run those through `sudo -u SVC_USER`, as the repair step in the order below does.
+- Any ngdpbase entry point that loads `bootstrap-env.ts` runs the same check, so an operator running one directly is refused: their ids are not `PUID:PGID`. Run those through `sudo -u SVC_USER`, as the repair step in the order below does. The page-store repair script `scripts/fix-page-markdown.ts` is the exception ([#2917](https://github.com/jwilleke/ngdpbase/issues/2917)): an operator in `SHARED_GROUP` runs it without `sudo` as `--apply --as-group-member`. The mismatch becomes a warning, an account outside the group is still refused, and the server never takes this path. The script sets `umask 007`, so pages it rewrites are mode `660` in `SHARED_GROUP` but owned by the operator, not `SVC_USER`; the group keeps read and write. `scripts/migrate-journal-pages.ts` never loads the start-up check, so an operator runs it directly.
 
 ## The design
 
