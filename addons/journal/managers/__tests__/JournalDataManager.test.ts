@@ -573,4 +573,13 @@ describe('JournalDataManager — date from the title (#2908)', () => {
     expect(await m.countByAuthor('alice', alice)).toBe(1);
     expect((await m.listByAuthor('alice', alice)).map(e => e.journalDate)).toEqual(['2018-03-09']);
   });
+
+  // #2889: YAML reads an unquoted `journal-date: 2026-08-02` as a Date, not text.
+  it('lists a page whose unquoted journal-date was read as a Date, under that day', async () => {
+    const page = undated('Some notes', 'j1');
+    page.metadata['journal-date'] = new Date(Date.UTC(2026, 7, 2));
+    const { engine } = makeMockEngine([page]);
+    const entries = await new JournalDataManager(engine).listAll(alice);
+    expect(entries.map(e => e.journalDate)).toEqual(['2026-08-02']);
+  });
 });
