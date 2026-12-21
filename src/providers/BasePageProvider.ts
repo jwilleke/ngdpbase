@@ -227,6 +227,34 @@ abstract class BasePageProvider extends BaseProvider {
     });
   }
 
+  /**
+   * Set `systemCategory` on the listed pages that have none (#2933), re-reading
+   * the index inside its lock so a save that landed meanwhile keeps what it
+   * wrote. A page that already has one is left as it is.
+   *
+   * @param categories - The category found for each page, by uuid
+   * @returns How many entries were filled
+   */
+  protected async setMissingStoreCategories(
+    pagesDirectory: string,
+    location: StoreFileLocation,
+    categories: Record<string, string>
+  ): Promise<number> {
+    if (!Object.keys(categories).length) return 0;
+    return this.withStoreIndex(pagesDirectory, location, async () => {
+      const pages = await this.readStorePages(pagesDirectory, location);
+      let filled = 0;
+      for (const [uuid, category] of Object.entries(categories)) {
+        const entry = pages[uuid];
+        if (!entry || entry.systemCategory !== undefined) continue;
+        entry.systemCategory = category;
+        filled++;
+      }
+      if (filled) await this.writeStorePages(pagesDirectory, location, pages);
+      return filled;
+    });
+  }
+
   /** Remove one page from its store's index; false when it was not listed. */
   protected async dropStorePage(pagesDirectory: string, location: StoreFileLocation, uuid: string): Promise<boolean> {
     return this.withStoreIndex(pagesDirectory, location, async () => {

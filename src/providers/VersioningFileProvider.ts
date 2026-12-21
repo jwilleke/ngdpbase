@@ -1262,6 +1262,7 @@ class VersioningFileProvider extends FileSystemProvider {
 
     // #1456: the creator's private pages, when the requester is the creator.
     if (ctx.username === username) {
+      await this.fillStoreCategories(ctx);
       for (const entry of this.storeEntriesFor(ctx)) {
         if (wantedSystemKeywords) {
           const md = await this.getPageMetadata(entry.name ?? entry.uuid, ctx);
