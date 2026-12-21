@@ -10,6 +10,7 @@
  */
 import fs from 'fs-extra';
 import path from 'path';
+import { optInFromArgs } from '../../src/utils/offlineRun.js';
 
 /** The server's PID lock (src/app.ts). A live PID means the server is up. */
 export function serverRunning(): number | null {
@@ -78,6 +79,8 @@ export async function openSaveThroughDoor(dataDir: string, reason: string): Prom
     console.error(`✗ The server is running (PID ${pid}). Stop it first — ./server.sh stop <env> — then re-run.`);
     process.exit(1);
   }
+  // #2917: `--as-group-member` lets a member of the site's group run this, set before the guard loads.
+  optInFromArgs(process.argv.slice(2));
   await import('../../src/bootstrap-env.js');
   const expected = path.resolve(process.env.SLOW_STORAGE ?? '', 'pages');
   if (path.resolve(dataDir) !== expected) {

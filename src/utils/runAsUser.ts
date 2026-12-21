@@ -22,6 +22,12 @@
  *   restarting it often cannot correct it, and a value set only there is not a
  *   request from whoever started the server.
  *
+ * One more exception (#2917), for an offline repair script only: run by a
+ * member of the PUID:PGID group, with the script's own opt-in
+ * (`src/utils/offlineRun.ts`, `--as-group-member --apply`), a mismatch is a
+ * warning. The server never sets the opt-in, so it still refuses. Root and
+ * PUID/PGID of 0 still refuse, and an account outside the group does too.
+ *
  * `SLOW_STORAGE` is never re-owned — it can be a NAS holding tens of thousands
  * of files — only checked, after the switch, for being writable.
  *
@@ -39,6 +45,8 @@ export interface ProcessIds {
   setuid(id: number): void;
   setgid(id: number): void;
   setgroups?(groups: number[]): void;
+  /** The supplementary groups; absent where the platform cannot list them. */
+  getgroups?(): number[];
 }
 
 export interface RunAsResult {
@@ -46,6 +54,8 @@ export interface RunAsResult {
   gid: number;
   /** Lines worth logging: a switch, a re-owned folder, an ownership change that could not be made. */
   notes: string[];
+  /** True when an offline script run by a member of the PUID:PGID group was let through (#2917). */
+  groupMemberRun?: boolean;
 }
 
 const HOW_TO_SET = 'Set PUID and PGID (in .env, or the container\'s environment) to the user the server runs as — the standard default is PUID=1000 and PGID=1000 (#1693). ' + REQUIRED_SETTINGS_HELP;
@@ -138,6 +148,8 @@ const FAILED_SHOWN = 5;
  * @param ids       - the process's id calls (defaults to the real process)
  * @param idsFile   - the `.env` PUID/PGID came from alone (`runAsIdsFile`); a
  *   non-root process that is not PUID:PGID then warns and runs as itself (#2693)
+ * @param groupMemberRun - an offline script's opt-in (#2917): a non-root process
+ *   that is not PUID:PGID but belongs to group PGID warns and runs as itself
  * @throws when PUID/PGID are missing or invalid, when a non-root process is not
  *   PUID:PGID and they were not from `idsFile`, or when SLOW_STORAGE is not
  *   writable as the user it runs as
@@ -147,12 +159,14 @@ export function becomeRunAsUser(
   dataDir: string,
   slowDir: string | undefined,
   ids: ProcessIds | null = typeof process.getuid === 'function' ? (process as unknown as ProcessIds) : null,
-  idsFile?: string
+  idsFile?: string,
+  groupMemberRun = false
 ): RunAsResult | null {
   if (!ids) return null; // no user ids on this platform
   let uid = idFrom(env, 'PUID');
   let gid = idFrom(env, 'PGID');
   const notes: string[] = [];
+  let groupMemberRunResult = false;
 
   if (ids.getuid() === 0) {
     const data = path.resolve(dataDir);
@@ -175,6 +189,21 @@ export function becomeRunAsUser(
     ids.setgid(gid);
     ids.setuid(uid);
     notes.push(`👤 Running as ${uid}:${gid} (PUID/PGID), switched from root (#1693)`);
+  } else if ((ids.getuid() !== uid || ids.getgid() !== gid) && groupMemberRun) {
+    // #2917: an offline script, run by someone in the site's group. It stays
+    // itself; the group is what lets it read and write the site's files.
+    const groups = [ids.getgid(), ...(ids.getgroups?.() ?? [])];
+    if (!groups.includes(gid)) {
+      throw new Error(
+        `Refusing to start: running as ${ids.getuid()}:${ids.getgid()}, which is not a member of group ${gid} (PGID), so it cannot run as an offline script for this site (#2917). ` +
+        `Run it as a member of group ${gid}, or start it as ${uid}:${gid}. ${REQUIRED_SETTINGS_HELP}`
+      );
+    }
+    notes.push(`⚠️  Offline script: running as ${ids.getuid()}:${ids.getgid()} (member of group ${gid}), but PUID/PGID say ${uid}:${gid}; ` +
+      `continuing as ${ids.getuid()}:${ids.getgid()}. New files get mode 660 in group ${gid}, owned by ${ids.getuid()} (#2917)`);
+    uid = ids.getuid();
+    gid = ids.getgid();
+    groupMemberRunResult = true;
   } else if ((ids.getuid() !== uid || ids.getgid() !== gid) && idsFile) {
     notes.push(`⚠️  ${idsFile} says PUID=${uid} PGID=${gid} (${uid}:${gid}), but the server is running as ${ids.getuid()}:${ids.getgid()}; ` +
       `continuing as ${ids.getuid()}:${ids.getgid()}. Set PUID=${ids.getuid()} and PGID=${ids.getgid()} in that file (#2693)`);
@@ -197,5 +226,5 @@ export function becomeRunAsUser(
       }
     }
   }
-  return { uid, gid, notes };
+  return { uid, gid, notes, ...(groupMemberRunResult ? { groupMemberRun: true } : {}) };
 }

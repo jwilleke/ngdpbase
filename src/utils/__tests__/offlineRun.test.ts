@@ -2,6 +2,8 @@
  * #2917 — the offline-script opt-in is a switch inside the process, never an
  * environment variable, so a launcher cannot turn it on for the server.
  */
+import fs from 'fs';
+import path from 'path';
 import { allowOfflineGroupMemberRun, offlineGroupMemberRunAllowed, optInFromArgs, resetOfflineRun } from '../offlineRun';
 
 afterEach(() => {
@@ -36,5 +38,22 @@ describe('#2917 offline group-member run opt-in', () => {
   ])('%j does not ask for it (the flag alone is a dry run, which never boots the engine)', (argv) => {
     expect(optInFromArgs(argv)).toBe(false);
     expect(offlineGroupMemberRunAllowed()).toBe(false);
+  });
+});
+
+describe('#2917 the server path never sets the opt-in', () => {
+  /** Every .ts file under src/ except tests and offlineRun.ts itself. */
+  function sources(dir: string, out: string[] = []): string[] {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== '__tests__' && e.name !== 'node_modules') sources(full, out); }
+      else if (e.name.endsWith('.ts') && e.name !== 'offlineRun.ts') out.push(full);
+    }
+    return out;
+  }
+
+  test('nothing under src/ turns it on', () => {
+    const callers = sources(path.resolve(__dirname, '..', '..')).filter((f) => /allowOfflineGroupMemberRun\(|optInFromArgs\(/.test(fs.readFileSync(f, 'utf8')));
+    expect(callers).toEqual([]);
   });
 });

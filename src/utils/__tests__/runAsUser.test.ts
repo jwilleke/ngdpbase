@@ -225,7 +225,7 @@ describe('#2917 an offline script run by a member of the site group', () => {
     const p = operator();
     const r = becomeRunAsUser(site, dir, undefined, p, undefined, true);
     expect(r).toMatchObject({ uid: 502, gid: 20, groupMemberRun: true });
-    expect(r?.notes.join('\n')).toMatch(/offline script.*502:20.*480:501.*group 501/s);
+    expect(r?.notes.join('\n')).toMatch(/offline script.*502:20.*480:501.*group 501/is);
     expect(p.calls).toEqual([]); // never switches user, never touches ownership
   });
 
