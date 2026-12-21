@@ -39,6 +39,12 @@ export interface UserCatalogPage {
   audienceRoles?: string[];
   isPrivate: true;
   addon?: string;
+  /**
+   * The page's `system-category` as written (#2933), so a list can pick out one
+   * kind of page, such as the journal's, without opening each file. An entry an
+   * older release wrote has none until the owner's first read fills it.
+   */
+  systemCategory?: string;
 }
 
 export interface UserCatalog {
