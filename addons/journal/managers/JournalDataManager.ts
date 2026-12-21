@@ -43,6 +43,8 @@ export interface JournalQueryOptions {
 export function journalDateOf(metadata: Record<string, unknown>, title: string | undefined): string {
   const explicit = metadata['journal-date'];
   if (typeof explicit === 'string' && explicit) return explicit;
+  // #2889: an unquoted `journal-date: 2026-08-02` is read from YAML as a Date, at UTC midnight.
+  if (explicit instanceof Date && !Number.isNaN(explicit.getTime())) return explicit.toISOString().slice(0, 10);
   for (const m of (title ?? '').matchAll(/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g)) {
     const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
     const real = new Date(Date.UTC(y, mo - 1, d));
