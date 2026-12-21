@@ -58,7 +58,7 @@ describe('#2889 a vault of 23 private journal files', () => {
   test('/my/journal lists all 23, whether journal-date is quoted or not', async () => {
     const jim = actor('jim');
     const journal = new JournalDataManager(
-      { getManager: (name: string) => site.managers.get(name) } as never,
+      { getManager: (name: string) => site.managers.get(name) },
       { systemContext: (reason: string) => systemContext(null, reason) }
     );
     const entries = await journal.listByAuthor('jim', jim, { limit: 1000, offset: 0 });
