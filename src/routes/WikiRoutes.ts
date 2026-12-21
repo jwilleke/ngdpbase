@@ -8621,6 +8621,35 @@ ${panes}
     }
   }
 
+  /**
+   * GET /auth/oauth/:name/start — the launch URL for an identity provider's
+   * app tile (#2941; OpenID Connect Core 4, initiating login from a third
+   * party). A signed-in browser goes straight on, to `returnTo` when it is
+   * on this site, without calling the provider. Otherwise it starts the
+   * same browser-bound flow as `POST /auth/oauth/:name`. An unknown or
+   * disabled provider is a 404, not a redirect.
+   */
+  async startOutsideSignInByLink(req: Request, res: Response): Promise<void> {
+    try {
+      const authManager = this.engine.getManager<AuthManager>('AuthManager');
+      const providerId = this.outsideProviderId(req);
+      if (!authManager || !providerId || !authManager.outsideProviders().some(p => p.id === providerId)) {
+        res.status(404).send('That sign-in method is not available here. Check the launch URL in the identity provider, or sign in from /login.');
+        return;
+      }
+      const returnTo = safeRedirect(req.query?.returnTo);
+      if (req.userContext?.isAuthenticated) {
+        res.redirect(returnTo);
+        return;
+      }
+      const deviceState = this.bindOutsideFlow(res);
+      res.redirect(await authManager.startFlow(providerId, { redirect: returnTo, deviceState }));
+    } catch (err: unknown) {
+      logger.error('Error starting an outside sign-in from a launch link:', err);
+      res.redirect('/login?error=' + encodeURIComponent('That sign-in could not be started; try again later'));
+    }
+  }
+
   /** POST /login/connect/cancel — drop the outside identity waiting to be connected (#1743). */
   cancelPendingConnection(req: Request, res: Response): void {
     this.engine.getManager<AuthManager>('AuthManager')?.dropPendingConnection(req);
@@ -19793,6 +19822,7 @@ ${panes}
     app.post('/auth/magic-link/verify', (req: Request, res: Response) => this.completeMagicLink(req, res));
     // #1743: outside OpenID Connect providers; Google's URLs are these with :name = google.
     app.post('/auth/oauth/:name', (req: Request, res: Response) => void this.startOutsideSignIn(req, res));
+    app.get('/auth/oauth/:name/start', (req: Request, res: Response) => void this.startOutsideSignInByLink(req, res)); // #2941: IdP app-tile launch URL
     app.post('/auth/oauth/:name/connect', (req: Request, res: Response) => void this.startOutsideConnect(req, res));
     app.get('/auth/oauth/:name/callback', (req: Request, res: Response) => void this.finishOutsideFlow(req, res));
     app.post('/login/connect/cancel', (req: Request, res: Response) => this.cancelPendingConnection(req, res));

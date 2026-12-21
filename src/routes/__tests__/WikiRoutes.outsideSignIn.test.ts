@@ -107,6 +107,86 @@ describe('outside sign-in routes (#1743)', () => {
     expect(authManager.startFlow).toHaveBeenCalledWith('oidc:google', expect.objectContaining({ redirect: '/' }));
   });
 
+  describe('GET /auth/oauth/:name/start, the launch URL for an IdP app tile (#2941)', () => {
+    const signedOut = { username: 'anonymous', roles: ['anonymous'], isAuthenticated: false };
+    const launch = (extra: Record<string, unknown> = {}) => req({ method: 'GET', originalUrl: '/auth/oauth/google/start', userContext: signedOut, ...extra });
+    type Launch = { startOutsideSignInByLink(q: unknown, s: unknown): Promise<void> };
+
+    test('a signed-out browser gets the browser binding and goes to the provider', async () => {
+      const { r, authManager } = routes();
+      const out = res();
+      await (r as unknown as Launch).startOutsideSignInByLink(launch(), out);
+      expect(out.cookie).toHaveBeenCalledWith(OAUTH_STATE_COOKIE, expect.any(String), expect.objectContaining({ httpOnly: true, sameSite: 'lax' }));
+      const deviceState = out.cookie.mock.calls[0][1] as string;
+      expect(authManager.startFlow).toHaveBeenCalledWith('oidc:google', { redirect: '/', deviceState });
+      expect(out.redirect).toHaveBeenCalledWith('https://accounts.example/authorize?state=s1');
+    });
+
+    test('a returnTo on this site is kept for after the sign-in', async () => {
+      const { r, authManager } = routes();
+      await (r as unknown as Launch).startOutsideSignInByLink(launch({ query: { returnTo: '/view/Welcome' } }), res());
+      expect(authManager.startFlow).toHaveBeenCalledWith('oidc:google', expect.objectContaining({ redirect: '/view/Welcome' }));
+    });
+
+    test('a returnTo that leaves the site is ignored', async () => {
+      const { r, authManager } = routes();
+      for (const returnTo of ['https://evil.example/', '//evil.example/', '/\\evil.example']) {
+        await (r as unknown as Launch).startOutsideSignInByLink(launch({ query: { returnTo } }), res());
+      }
+      expect(authManager.startFlow).toHaveBeenCalledTimes(3);
+      for (const call of authManager.startFlow.mock.calls) expect(call[1]).toEqual(expect.objectContaining({ redirect: '/' }));
+    });
+
+    test('a signed-in browser goes straight on, and the provider is not called', async () => {
+      const { r, authManager } = routes();
+      const out = res();
+      await (r as unknown as Launch).startOutsideSignInByLink(launch({ userContext: { username: 'ann', roles: ['reader'], isAuthenticated: true } }), out);
+      expect(out.redirect).toHaveBeenCalledWith('/');
+      expect(authManager.startFlow).not.toHaveBeenCalled();
+      expect(out.cookie).not.toHaveBeenCalled();
+    });
+
+    test('a signed-in browser follows a returnTo on this site and ignores one that leaves it', async () => {
+      const { r, authManager } = routes();
+      const ann = { username: 'ann', roles: ['reader'], isAuthenticated: true };
+      const kept = res();
+      await (r as unknown as Launch).startOutsideSignInByLink(launch({ userContext: ann, query: { returnTo: '/view/Welcome' } }), kept);
+      expect(kept.redirect).toHaveBeenCalledWith('/view/Welcome');
+      const dropped = res();
+      await (r as unknown as Launch).startOutsideSignInByLink(launch({ userContext: ann, query: { returnTo: 'https://evil.example/' } }), dropped);
+      expect(dropped.redirect).toHaveBeenCalledWith('/');
+      expect(authManager.startFlow).not.toHaveBeenCalled();
+    });
+
+    test('a provider that is not enabled, or a name that cannot be one, is a 404 and starts nothing', async () => {
+      const { r, authManager } = routes();
+      for (const name of ['apple', '../admin', 'Google']) {
+        const out = res();
+        await (r as unknown as Launch).startOutsideSignInByLink(launch({ params: { name } }), out);
+        expect(out.status).toHaveBeenCalledWith(404);
+        expect(out.send).toHaveBeenCalledWith(expect.any(String));
+        expect(out.redirect).not.toHaveBeenCalled();
+        expect(out.cookie).not.toHaveBeenCalled();
+      }
+      expect(authManager.startFlow).not.toHaveBeenCalled();
+    });
+
+    test('a provider that is not enabled is a 404 even for a signed-in browser', async () => {
+      const { r } = routes();
+      const out = res();
+      await (r as unknown as Launch).startOutsideSignInByLink(launch({ params: { name: 'apple' }, userContext: { username: 'ann', roles: ['reader'], isAuthenticated: true } }), out);
+      expect(out.status).toHaveBeenCalledWith(404);
+    });
+
+    test('a provider that fails to start goes back to the sign-in page with an error', async () => {
+      const { r, authManager } = routes();
+      authManager.startFlow.mockRejectedValue(new Error('discovery failed'));
+      const out = res();
+      await (r as unknown as Launch).startOutsideSignInByLink(launch(), out);
+      expect(out.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/login\?error=/));
+    });
+  });
+
   test('callback: AuthManager decides, and the person goes where it says', async () => {
     const { r, authManager } = routes();
     const out = res();

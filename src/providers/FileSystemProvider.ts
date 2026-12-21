@@ -924,7 +924,9 @@ class FileSystemProvider extends BasePageProvider {
         editor: String(updatedMetadata.editor ?? updatedMetadata.author ?? 'unknown'),
         author: ownerRef ?? storeLocation.owner,
         hasVersions: previous?.hasVersions ?? false,
-        isPrivate: true
+        isPrivate: true,
+        // #2933: a page with no category is 'general', as everywhere else.
+        systemCategory: String(updatedMetadata['system-category'] ?? 'general')
       };
       await this.putStorePage(this.pagesDirectory, storeLocation, entry);
       // #1461: a store page is logged by its uuid — its title is its owner's.
@@ -1045,7 +1047,8 @@ class FileSystemProvider extends BasePageProvider {
         await this.putStorePage(this.pagesDirectory, where, {
           ...entry,
           ...(now.author ? { author: now.author } : {}),
-          ...(now.editor ? { editor: now.editor } : {})
+          ...(now.editor ? { editor: now.editor } : {}),
+          ...(outcome.category ? { systemCategory: outcome.category } : {})
         });
       }
     } else {
@@ -1243,8 +1246,44 @@ class FileSystemProvider extends BasePageProvider {
       currentVersion: p.currentVersion,
       hasVersions: p.hasVersions,
       isPrivate: true,
-      creator: owner
+      creator: owner,
+      ...(p.systemCategory !== undefined ? { systemCategory: p.systemCategory } : {})
     })));
+  }
+
+  /**
+   * Fill the `systemCategory` an older release left out of the requester's own
+   * store indexes (#2933): each entry without one is read from its page file's
+   * front matter, once, and written back under the index's lock. An entry that
+   * has one is not read again, and a page whose file cannot be read stays
+   * unfilled for the caller to deal with. A sealed store is filled only when
+   * `ctx` holds its key, as at every other read.
+   *
+   * @returns How many entries were filled
+   */
+  async fillStoreCategories(ctx: ActorContext): Promise<number> {
+    const owner = ctx.username;
+    const pagesDirectory = this.pagesDirectory;
+    if (!owner || !pagesDirectory) return 0;
+    let filled = 0;
+    for (const { store, pages } of this.readableStoresOf(owner, ctx)) {
+      const lacking = Object.values(pages).filter((p) => p.systemCategory === undefined);
+      if (!lacking.length) continue;
+      const io = await storeFileIO(ctx, { pagesDirectory, owner, store, layout: this.privateStoreLayout });
+      const found: Record<string, string> = {};
+      for (const entry of lacking) {
+        try {
+          const file = privatePageFilePath(pagesDirectory, owner, entry.filename ?? entry.uuid, store, this.privateStoreLayout);
+          const { data } = parsePageFrontmatter(await io.readText(file, this.encoding));
+          found[entry.uuid] = typeof data['system-category'] === 'string' && data['system-category'] ? data['system-category'] : 'general';
+        } catch {
+          // Left unfilled: the caller opens it, and says so when that fails too.
+        }
+      }
+      filled += await this.setMissingStoreCategories(pagesDirectory, { owner, store, io }, found);
+    }
+    if (filled) logger.info(`[FileSystemProvider] Filled system-category on ${filled} page(s) in ${owner}'s store indexes (#2933)`);
+    return filled;
   }
 
   /**
@@ -1988,6 +2027,7 @@ class FileSystemProvider extends BasePageProvider {
 
     // #1456: the creator's private pages, when the requester is the creator.
     if (ctx.username === username) {
+      await this.fillStoreCategories(ctx);
       for (const entry of this.storeEntriesFor(ctx)) {
         if (wantedSystemKeywords) {
           const md = await this.getPageMetadata(entry.name ?? entry.uuid, ctx);
