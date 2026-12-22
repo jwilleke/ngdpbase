@@ -70,7 +70,7 @@ export interface NasHit {
   filename: string;
   /** The folder, without the filename, as sist2 holds it. */
   path: string;
-  /** The first segment of `path`: the share the file is in. */
+  /** The name of the `nas-mounts` entry whose mount the file is in. */
   share: string;
   mime?: string;
   size?: number;
