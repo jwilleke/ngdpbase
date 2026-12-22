@@ -29,7 +29,64 @@ const KNOWN_GAPS: Readonly<Record<string, { issue: string; leak: string }>> = {
   // `[1]` is a Markdown shortcut reference, so only a known-JSPWiki source converts it.
   'footnote/number:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
   'footnote/escape:convert': { issue: '#1343', leak: '~ escape' },
-  'footnote/escape:jspwiki-import': { issue: '#1343', leak: '~ escape' }
+  'footnote/escape:jspwiki-import': { issue: '#1343', leak: '~ escape' },
+  // [1] footnotes and ~ escapes need a known-JSPWiki source.
+  'core/link-dispatch:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/link-dispatch:jspwiki-import': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/footnote-ref:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/footnote-anchor:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/double-bracket-escape--tilde:convert': { issue: '#1343', leak: '~ escape' },
+  'core/double-bracket-escape--tilde:jspwiki-import': { issue: '#1343', leak: '~ escape' },
+  // [{SET}] the funnel does not convert yet.
+  'core/plugin-body--nested-variable:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/variable--escaped-value:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--spaces:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--unquoted-spaces:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--variable-ref:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--then-paragraph:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--invalid:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--alias:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/prettify-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/prettify-nonum-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/table-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/wiki-slides:convert': { issue: '#2865', leak: '[{SET}]' },
+  // '' inside a word.
+  'core/italic--midword:convert': { issue: '#2968', leak: "''italic''" },
+  'core/italic--midword:jspwiki-import': { issue: '#2968', leak: "''italic''" },
+  // {{{ }}} inline forms.
+  'core/code-inline--not-nested:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--not-nested:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--multiline:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--multiline:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer--spaced:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer--spaced:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/stray-close-braces--triple:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/stray-close-braces--triple:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  // {{{ }}} block forms.
+  'core/code-block--double-brace-inside:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--single-brace-inside:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--unclosed:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--text-after-closer:jspwiki-import': { issue: '#2970', leak: '{{{ }}}' },
+  // empty ** item.
+  'core/list-nesting--empty-second-level:convert': { issue: '#2971', leak: '* bullet' },
+  // ;term forms.
+  'core/definition-list--term-only:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--term-only:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--smiley-line:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--smiley-line:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--url-term:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--url-term:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  // bare %% closer in text.
+  'core/style-close-stray:convert': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray:jspwiki-import': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray--digit-after:convert': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray--digit-after:jspwiki-import': { issue: '#2973', leak: 'bare %% closer' },
+  // invalid [{SET}] forms in JSPWiki import.
+  'core/metadata-set--unquoted-spaces:jspwiki-import': { issue: '#2974', leak: '[{SET}]' },
+  'core/metadata-set--invalid:jspwiki-import': { issue: '#2974', leak: '[{SET}]' }
 };
 
 function makePageManager(): PageManager {

@@ -164,8 +164,4 @@ function load(prefix: string, file: string, verdictFor: (id: string) => string |
 const core = coreVerdicts();
 const haddock = haddockVerdicts();
 
-export const CORPUS: readonly CorpusEntry[] = [
-  ...SEED,
-  ...load('core', 'core-corpus.json', (id) => core.get(id.split('--')[0])),
-  ...load('haddock', 'haddock-corpus.json', (id) => haddock.get(id))
-];
+export const CORPUS: readonly CorpusEntry[] = [...SEED, ...load('core', 'core-corpus.json', (id) => core.get(id.split('--')[0])), ...load('haddock', 'haddock-corpus.json', (id) => haddock.get(id))];
