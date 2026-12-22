@@ -13,6 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.61.0] - 2026-12-22
+
+### Added
+
+- __#2953 (#2954)__: NAS search is controlled by one list, `ngdpbase.addons.elasticsearch.nas-mounts`; an active entry names the accounts and roles that may search its folder, and an account named in no entry gets 403.
+- __#2949 (#2951)__: `[{ConfigAccessor type='interwiki'}]` lists the InterWiki sites, and SystemInfo's Intersite References uses it.
+- __#2955 (#2956)__: the admin search page shows when the search index was last built.
+- __#2958 (#1700 slice 4)__: the passkey list says which passkeys unlock the private vault.
+
+### Fixed
+
+- __#2946 (#2948)__: SystemInfo lists the `ngdpbase.interwiki.*` keys.
+
+### Changed
+
+- The agent kit synced to v2.0.0 (#2961, #2963), and the project sync maps `need-manager` to the Needs Answer column (#2957).
+
 ## [5.60.0] - 2026-12-21
 
 ### Added
