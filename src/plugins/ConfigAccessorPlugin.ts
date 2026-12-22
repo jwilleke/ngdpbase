@@ -1352,6 +1352,15 @@ function displayPermissionsList(f: PluginFormatters, configManager: Configuratio
 }
 
 /**
+ * The regular expression a `key='...*'` wildcard stands for: anchored, case-sensitive,
+ * `.` literal and `*` any run of characters. Exported so tests can check a page's
+ * wildcard against the keys it must match.
+ */
+export function wildcardKeyPattern(key: string): RegExp {
+  return new RegExp('^' + key.replace(/\./g, '\\.').replace(/\*/g, '.*') + '$');
+}
+
+/**
  * Display config value(s) with optional wildcard support
  */
 function displayConfigValue(
@@ -1382,7 +1391,7 @@ function displayConfigValue(
   if (hasWildcard) {
     // Get all properties and filter by pattern
     const allProps = configManager.getAllProperties();
-    const pattern = new RegExp('^' + key.replace(/\./g, '\\.').replace(/\*/g, '.*') + '$');
+    const pattern = wildcardKeyPattern(key);
     const matchingKeys = Object.keys(allProps).filter(k => pattern.test(k)).sort();
 
     if (matchingKeys.length === 0) {
