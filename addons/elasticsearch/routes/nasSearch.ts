@@ -4,17 +4,20 @@
  *
  *   GET /addons/elasticsearch/api/nas-search?q=&limit=&offset=
  *
- * Open only to a caller who holds `nas-search-<share>` for at least one
- * configured share, and it searches only the shares held. Allow and deny come
- * from `hasPermission`; the add-on's `path-access` map is not consulted.
- * Deny by default: no shares configured, or none held, is a 401 or 403.
+ * Open only to a signed-in caller named in at least one active entry of the
+ * `nas-mounts` list (by username in `users`, or by role in `roles`), and it
+ * searches only those entries' mounts. No permission or policy is consulted,
+ * and neither is the add-on's `path-access` map.
+ * Deny by default: no entries, none active, or none naming the caller is a
+ * 401 (signed out) or 403 (signed in).
  */
 
 import type { Router, Request, Response } from 'express';
 import type { AddonHost } from '../../../dist/src/utils/addonHost.js';
 import type { WikiEngine } from '../../../dist/src/types/WikiEngine.js';
 import type { Sist2AssetProvider } from '../src/Sist2AssetProvider.js';
-import { heldShares } from '../src/nasSearch.js';
+import { mountsFor } from '../src/nasSearch.js';
+import type { NasMount } from '../src/nasSearch.js';
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -29,7 +32,7 @@ function qs(value: unknown): string | undefined {
 export default function nasSearchRoutes(
   engine: WikiEngine,
   getProvider: () => Sist2AssetProvider | null,
-  shares: string[],
+  mounts: NasMount[],
   host: AddonHost
 ): Router {
   const { ApiContext, ApiError, sendApiError, logger } = host;
@@ -39,7 +42,8 @@ export default function nasSearchRoutes(
     void (async () => {
       try {
         const ctx = ApiContext.from(req, engine);
-        const held = await heldShares(ctx, shares);
+        // A signed-out caller is refused before the list is read, whatever it names.
+        const held = ctx.isAuthenticated && ctx.username ? mountsFor(mounts, ctx.username, ctx.roles) : [];
         if (held.length === 0) {
           // The same refusal requirePermission gives: 401 signed out, 403 signed in.
           await ctx.enforceDeny('nas-search', { permit: false, applicable: true, reason: 'policy_deny', policyIds: [] });
@@ -59,7 +63,7 @@ export default function nasSearchRoutes(
 
         try {
           const page = await provider.searchNas({ q, limit, offset }, held);
-          res.json({ ...page, shares: held });
+          res.json({ ...page, shares: held.map((m) => m.name) });
         } catch (err) {
           logger.error(`[elasticsearch addon] NAS search failed: ${err instanceof Error ? err.message : String(err)}`);
           res.status(502).json({

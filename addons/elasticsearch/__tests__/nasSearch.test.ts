@@ -37,7 +37,7 @@ const entry = (name: string, mount: string, extra: Record<string, unknown> = {})
 });
 
 /** A parsed mount, for the provider tests that do not go through the parser. */
-const mount = (name: string, m: string) => ({ name, mount: m, roles: [], users: [], active: true });
+const mount = (name: string, m: string) => ({ name, mount: normaliseMount(m), roles: [], users: [], active: true });
 
 describe('normaliseMount', () => {
   test.each([

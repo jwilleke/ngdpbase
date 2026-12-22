@@ -7,8 +7,8 @@
   "ngdpbase.addons.elasticsearch.sist2-url": "",
   "ngdpbase.addons.elasticsearch.index-ids": [],
   "ngdpbase.addons.elasticsearch.hidden-paths": [],
-  "_comment_nas_search_shares": "#1502: the NAS shares NAS search covers, by name, e.g. [\"shared\", \"family\"]. Shipped empty: a site lists its own shares. Each share is opened by its own permission, nas-search-<share>, which the site declares under ngdpbase.permissions.definitions and delegates in ngdpbase.access.policies, both in its app-custom-config.json. With no shares listed, or no permission held, nobody searches. Names use letters, digits, '.', '_' and '-'.",
-  "ngdpbase.addons.elasticsearch.nas-search-shares": [],
+  "_comment_nas_mounts": "#2953: the NAS folders NAS search covers and who may search each, one entry per folder: { \"name\": \"jims\", \"mount\": \"/mnt/tank/jims\", \"roles\": [\"admin\"], \"users\": [\"jim\"], \"active\": true }. name is unique. mount is the folder as sist2 holds it; leading and trailing slashes are ignored. A caller searches an entry only when it is active and the username is in users or one of the roles is in roles, matched exactly; admin gets in only when listed. Shipped empty: with no entry, no active entry, or none naming the caller, NAS search answers 403. A malformed or duplicate entry is ignored and logged at startup. Set it in app-custom-config.json.",
+  "ngdpbase.addons.elasticsearch.nas-mounts": [],
   "ngdpbase.config.sensitive-values": {
     "ngdpbase.addons.elasticsearch.es-url": "sensitive",
     "ngdpbase.addons.elasticsearch.sist2-url": "sensitive"
