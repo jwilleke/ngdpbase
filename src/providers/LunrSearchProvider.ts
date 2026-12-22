@@ -42,6 +42,17 @@ import type MetricsManager from '../managers/MetricsManager.js';
  */
 const INDEXED_FIELDS = ['title', 'content', 'systemCategory', 'knowledgeRole', 'userKeywords', 'tags', 'keywords', 'urlTokens'] as const;
 
+/** When `buildIndex()` last finished, and why (#2955). */
+export interface IndexBuildRecord {
+  /** ISO time the build finished. */
+  at: string;
+  /** Why it ran: `startup`, `Reindex by <user>`, `Rebuild by <user>`. */
+  trigger: string;
+  documents: number;
+  /** From the saved `documents.json`, or by reading every page. */
+  path: 'saved copy' | 'page scan';
+}
+
 /** How long after the last change `documents.json` is written (#1736). */
 const PERSIST_DEBOUNCE_MS = 2000;
 
@@ -206,6 +217,8 @@ class LunrSearchProvider extends BaseSearchProvider {
   private config: LunrConfig | null;
   private flushInterval: NodeJS.Timeout | null = null;
   private documentsPath: string | null = null;
+  private lastBuildPath: string | null = null;
+  private lastBuild: IndexBuildRecord | null = null;
 
   constructor(engine: WikiEngine) {
     super(engine);
@@ -287,6 +300,8 @@ class LunrSearchProvider extends BaseSearchProvider {
     this.documentsPath = path.resolve(indexDir, 'documents.json');
     fs.mkdirSync(indexDir, { recursive: true });
     await this.loadPersistedDocuments();
+    this.lastBuildPath = path.resolve(indexDir, 'index-build.json');
+    this.lastBuild = await fs.readJson(this.lastBuildPath).catch(() => null) as IndexBuildRecord | null;
 
     // Set up periodic flush (default 5 minutes)
     const intervalMs = configManager.getProperty<number>(
@@ -509,11 +524,27 @@ class LunrSearchProvider extends BaseSearchProvider {
     };
   }
 
+  /** The last finished build (#2955): kept in memory and in `index-build.json` beside `documents.json`. */
+  getLastBuild(): IndexBuildRecord | null {
+    return this.lastBuild;
+  }
+
+  private async recordBuild(trigger: string, how: IndexBuildRecord['path']): Promise<void> {
+    this.lastBuild = { at: new Date().toISOString(), trigger, documents: Object.keys(this.documents).length, path: how };
+    if (!this.lastBuildPath) return;
+    try {
+      await fs.writeJson(this.lastBuildPath, this.lastBuild);
+    } catch (err) {
+      logger.warn('[LunrSearchProvider] Could not save the last build record:', (err as Error).message);
+    }
+  }
+
   /**
    * Build search index from all pages
+   * @param {string} trigger - Why it runs, kept as the last build's trigger
    * @returns {Promise<void>}
    */
-  async buildIndex(): Promise<void> {
+  async buildIndex(trigger = 'startup'): Promise<void> {
     const metricsStart = Date.now();
 
     // Fast path: documents already loaded from disk — skip NAS reads entirely
@@ -544,6 +575,7 @@ class LunrSearchProvider extends BaseSearchProvider {
       this.engine.getManager<MetricsManager>('MetricsManager')
         ?.recordSearchRebuild?.(Date.now() - metricsStart);
       logger.info(`[LunrSearchProvider] Index rebuilt from ${Object.keys(this.documents).length} persisted documents (no NAS reads)`);
+      await this.recordBuild(trigger, 'saved copy');
       return;
     }
 
@@ -585,6 +617,7 @@ class LunrSearchProvider extends BaseSearchProvider {
       this.engine.getManager<MetricsManager>('MetricsManager')?.recordSearchRebuild?.(Date.now() - metricsStart);
       logger.info(`[LunrSearchProvider] Index built with ${Object.keys(documents).length} documents`);
       await this.persistDocuments();
+      await this.recordBuild(trigger, 'page scan');
     } catch (err) {
       this.engine.getManager<MetricsManager>('MetricsManager')?.recordSearchRebuild?.(Date.now() - metricsStart);
       logger.error('[LunrSearchProvider] Failed to build search index:', err);
@@ -1108,7 +1141,7 @@ class LunrSearchProvider extends BaseSearchProvider {
    * documents.json is a derived cache (regenerated here from PageManager),
    * never source data — deleting it is safe and not the data/-tree rule.
    */
-  async rebuild(): Promise<void> {
+  async rebuild(trigger = 'Rebuild'): Promise<void> {
     logger.info('[LunrSearchProvider] rebuild() — clearing index + persisted documents, rescanning all pages from disk');
     this.documents = {};
     try {
@@ -1121,7 +1154,7 @@ class LunrSearchProvider extends BaseSearchProvider {
     }
     // this.documents is now empty → buildIndex() takes the cold path:
     // re-scan every page from PageManager and re-persist. Ghosts gone.
-    await this.buildIndex();
+    await this.buildIndex(trigger);
   }
 
   /**

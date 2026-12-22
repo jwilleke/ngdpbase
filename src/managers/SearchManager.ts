@@ -5,6 +5,7 @@ import logger from '../utils/logger.js';
 import { WikiEngine } from '../types/WikiEngine.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type { StoreSearchMatch, StoreSearchQuery } from '../utils/storeSearchIndex.js';
+import type { IndexBuildRecord } from '../providers/LunrSearchProvider.js';
 import type IdentityManager from './IdentityManager.js';
 import { systemContext } from '../context/bootActions.js';
 
@@ -134,7 +135,7 @@ interface PageListDoor {
  */
 interface BaseSearchProvider {
   initialize(): Promise<void>;
-  buildIndex(): Promise<void>;
+  buildIndex(trigger?: string): Promise<void>;
   search(query: string, options: SearchOptions): Promise<SearchResult[]>;
   advancedSearch(options: AdvancedSearchOptions): Promise<SearchResult[]>;
   suggestSimilarPages(pageName: string, limit: number): Promise<SearchResult[]>;
@@ -146,7 +147,9 @@ interface BaseSearchProvider {
    * buildIndex()'s incremental "reindex". Optional — providers without a
    * disk-reconciling rebuild fall back to buildIndex via SearchManager.
    */
-  rebuild?(): Promise<void>;
+  rebuild?(trigger?: string): Promise<void>;
+  /** #2955: when the last build finished and why; null if none is recorded. */
+  getLastBuild?(): IndexBuildRecord | null;
   searchByCategory(category: string): Promise<SearchResult[]>;
   searchByUserKeywords(keyword: string): Promise<SearchResult[]>;
   getAllDocuments(): Promise<SearchResult[]>;
@@ -362,14 +365,14 @@ class SearchManager extends BaseManager {
    * @returns {Promise<void>}
    * @throws {Error} If index building fails
    */
-  async buildSearchIndex(): Promise<void> {
+  async buildSearchIndex(trigger = 'startup'): Promise<void> {
     if (!this.provider) {
       logger.warn('[SearchManager] No provider available for building index');
       return;
     }
 
     try {
-      await this.provider.buildIndex();
+      await this.provider.buildIndex(trigger);
       const docCount = await this.provider.getDocumentCount();
       logger.info(`🔍 Search index built with ${docCount} documents`);
       // #1168: health is judged here, where the provider says it is ready —
@@ -732,8 +735,13 @@ class SearchManager extends BaseManager {
    *
    * @returns {Promise<void>}
    */
-  async rebuildIndex(): Promise<void> {
-    await this.buildSearchIndex();
+  async rebuildIndex(trigger = 'Reindex'): Promise<void> {
+    await this.buildSearchIndex(trigger);
+  }
+
+  /** #2955: the search index's last build, for the /admin dashboard. */
+  getLastIndexBuild(): IndexBuildRecord | null {
+    return this.provider?.getLastBuild?.() ?? null;
   }
 
   /**
@@ -745,17 +753,17 @@ class SearchManager extends BaseManager {
    *
    * @returns {Promise<void>}
    */
-  async rebuildFromDisk(): Promise<void> {
+  async rebuildFromDisk(trigger = 'Rebuild'): Promise<void> {
     if (!this.provider) {
       return;
     }
-    const provider = this.provider as { rebuild?: () => Promise<void> };
+    const provider = this.provider as { rebuild?: (trigger?: string) => Promise<void> };
     try {
       if (typeof provider.rebuild === 'function') {
-        await provider.rebuild();
+        await provider.rebuild(trigger);
       } else {
         // No disk-reconciling rebuild on this provider — best effort.
-        await this.buildSearchIndex();
+        await this.buildSearchIndex(trigger);
       }
     } catch (err) {
       logger.error('[SearchManager] rebuildFromDisk failed:', err);

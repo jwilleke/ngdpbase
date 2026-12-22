@@ -206,7 +206,11 @@
                     </div>
                     <%# #2138: when Reindex and Rebuild last ran %>
                     <div class="mb-3" data-testid="page-last-runs">
-                        <%- include('_job-last-run', { jobId: 'pages.reindex', label: 'Last reindex', entry: lastRuns['pages.reindex'] || null }) %>
+                        <%# #2955: when the search index was last built, whoever or whatever built it %>
+                        <% if (typeof searchIndexBuild !== 'undefined' && searchIndexBuild) { %>
+                            <div class="small text-muted" data-testid="search-index-built">Search index built: <time datetime="<%= searchIndexBuild.at %>" data-local-time><%= searchIndexBuild.at.slice(0, 16).replace('T', ' ') %> UTC</time>, <%= searchIndexBuild.trigger %>, <%= searchIndexBuild.documents %> documents</div>
+                        <% } %>
+                        <%- include('_job-last-run', { jobId: 'pages.reindex', label: 'Last Reindex Pages job run', entry: lastRuns['pages.reindex'] || null }) %>
                         <%- include('_job-last-run', { jobId: 'pages.rebuild', label: 'Last rebuild', entry: lastRuns['pages.rebuild'] || null }) %>
                     </div>
                     <% if (requiredPages && requiredPages.length > 0) { %>

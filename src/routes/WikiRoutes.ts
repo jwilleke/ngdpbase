@@ -632,8 +632,9 @@ interface ISearchManager {
   advancedSearchWithContext(context: unknown, options?: unknown): Promise<unknown[]>;
   updatePageInIndex(pageName: string, pageData: unknown): Promise<void>;
   removePageFromIndex(pageName: string): Promise<void>;
-  rebuildIndex(): Promise<void>;
-  rebuildFromDisk(): Promise<void>;
+  rebuildIndex(trigger?: string): Promise<void>;
+  rebuildFromDisk(trigger?: string): Promise<void>;
+  getLastIndexBuild(): { at: string; trigger: string; documents: number; path: string } | null;
   getSuggestions(partial: string): Promise<string[]>;
   getStatistics(): Promise<{ totalDocuments?: number; [key: string]: unknown }>;
   getStats(): unknown;
@@ -13725,8 +13726,11 @@ ${panes}
       // #2138: when each Reindex and Rebuild last ran, under the Page and Media Management buttons.
       const jobLastRuns: Record<string, JobLastRun | null> = {};
       let mediaReindexLine: ReindexLine | null = null;
+      // #2955: the search index's own last build; the job line above is only the button's last run.
+      let searchIndexBuild: ReturnType<ISearchManager['getLastIndexBuild']> = null;
       let automaticReindex: { label: string; next: string | null } = { label: automaticReindexLabel(3600000), next: null };
       try {
+        searchIndexBuild = this.engine.getManager('SearchManager')?.getLastIndexBuild?.() ?? null;
         const jobManager = this.engine.getManager('BackgroundJobManager');
         for (const jobId of ['pages.reindex', 'pages.rebuild', 'media.rescan', 'media.rebuild', 'media.folder-scan']) {
           jobLastRuns[jobId] = await jobManager.lastFinishedRun(jobId);
@@ -13796,6 +13800,7 @@ ${panes}
         backupHealth,
         formatBytes,
         jobLastRuns,
+        searchIndexBuild,
         mediaReindexLine,
         automaticReindex,
         // #1842: what the startup checks found outside its vault, each with
@@ -17019,7 +17024,7 @@ ${panes}
       }
       // Rebuild search index in the background — avoid blocking the response on a 14K-page corpus
       const searchManager = this.engine.getManager('SearchManager');
-      searchManager.rebuildIndex().catch((err: unknown) => {
+      searchManager.rebuildIndex(`Required pages sync by ${currentUser.username}`).catch((err: unknown) => {
         logger.warn('Required pages sync: background search index rebuild failed:', err);
       });
 
@@ -24522,7 +24527,7 @@ ${description}
       persist: true,
       permission: 'admin-system',
       displayName: 'Reindex Pages',
-      run: async (_reportProgress: ReportProgress) => {
+      run: async (_reportProgress: ReportProgress, ctx) => {
         const pageManager = this.engine.getManager('PageManager');
         const searchManager = this.engine.getManager('SearchManager');
         const renderingManager = this.engine.getManager('RenderingManager');
@@ -24530,7 +24535,7 @@ ${description}
 
         await pageManager.refreshPageList();
         const pageCount = (await pageManager.getAllPages()).length;
-        await searchManager.rebuildIndex();
+        await searchManager.rebuildIndex(`Reindex by ${ctx.username}`);
         const searchStats = await searchManager.getStatistics();
         await renderingManager.rebuildLinkGraph();
         await cacheManager.bump(PAGE_DATA_TOPIC);
@@ -24553,7 +24558,7 @@ ${description}
       persist: true,
       permission: 'admin-system',
       displayName: 'Rebuild Pages',
-      run: async (reportProgress: ReportProgress) => {
+      run: async (reportProgress: ReportProgress, ctx) => {
         const pageManager = this.engine.getManager('PageManager');
         const searchManager = this.engine.getManager('SearchManager');
         const renderingManager = this.engine.getManager('RenderingManager');
@@ -24566,7 +24571,7 @@ ${description}
         reportProgress('Rewriting the page index from disk…');
         const indexResult = await pageManager.rebuildPageIndex();
         reportProgress('Rebuilding search index from disk (clears stale entries)…');
-        await searchManager.rebuildFromDisk();
+        await searchManager.rebuildFromDisk(`Rebuild by ${ctx.username}`);
         const pageCount = (await pageManager.getAllPages()).length;
         const searchStats = await searchManager.getStatistics();
         await renderingManager.rebuildLinkGraph();
