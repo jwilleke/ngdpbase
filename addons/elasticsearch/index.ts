@@ -4,7 +4,7 @@
  *
  * Builds a read-only Sist2AssetProvider over an Elasticsearch-indexed source
  * (NAS via sist2, S3, or any compatible crawler) and serves it through NAS
- * search (#1502), gated by its own permission per share. It is not registered
+ * search (#1502), gated by one list, nas-mounts (#2953). It is not registered
  * with the AssetManager, so it is not part of asset search or the asset picker
  * (#1449).
  *
@@ -25,11 +25,18 @@
  *                                              snapshots, etc.). Users can opt-in via
  *                                              includeHidden query param.
  *                                              (default: [])
- *   ngdpbase.addons.elasticsearch.nas-search-shares — Array of NAS share names that NAS search
- *                                              covers (#1502). Each share is opened by its own
- *                                              permission, nas-search-<share>, which the
- *                                              deployment declares and delegates in its own
- *                                              app-custom-config.json. Empty = nobody searches.
+ *   ngdpbase.addons.elasticsearch.nas-mounts — Array of NAS folders NAS search covers and who may
+ *                                              search each (#2953):
+ *                                              { "name": "jims", "mount": "/mnt/tank/jims",
+ *                                                "roles": ["admin"], "users": ["jim"], "active": true }
+ *                                              name is unique; mount is the folder as sist2 holds it
+ *                                              (leading and trailing slashes are ignored). A caller
+ *                                              searches an entry only when it is active and the
+ *                                              username is in users or a role is in roles (exact
+ *                                              match; admin gets in only when listed). Empty, no
+ *                                              active entry, or no entry naming the caller = NAS
+ *                                              search is closed. A malformed or duplicate entry is
+ *                                              ignored and logged at startup.
  *                                              (default: [])
  *
  * Provider capabilities: search, thumbnail (proxied through ngdpbase), used by NAS search.
@@ -44,7 +51,7 @@ import { Sist2AssetProvider } from './src/Sist2AssetProvider.js';
 import type { AddonHost } from '../../dist/src/utils/addonHost.js';
 import adminRoutes from './routes/admin.js';
 import nasSearchRoutes from './routes/nasSearch.js';
-import { parseShares } from './src/nasSearch.js';
+import { parseNasMounts } from './src/nasSearch.js';
 
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
@@ -93,9 +100,10 @@ const elasticsearchAddon = {
       pathAccess = validated;
     }
 
-    // #1502: the shares NAS search covers. Each is opened by `nas-search-<share>`,
-    // asked of policy per request; an empty or missing list opens nothing.
-    const nasShares = parseShares(config['nas-search-shares']);
+    // #2953: the folders NAS search covers and who may search each. An empty or
+    // missing list opens nothing; an ignored entry is reported once, here.
+    const { mounts: nasMounts, problems: nasProblems } = parseNasMounts(config['nas-mounts']);
+    for (const problem of nasProblems) logger.warn(`[elasticsearch addon] ${problem}`);
 
     const rawHiddenPaths = config['hidden-paths'];
     const hiddenPaths: string[] | null = Array.isArray(rawHiddenPaths) && rawHiddenPaths.every((p) => typeof p === 'string')
@@ -137,8 +145,8 @@ const elasticsearchAddon = {
     }
 
     // #1449: the provider is NOT registered with the AssetManager. sist2 is NAS
-    // search, a different search from asset search with its own permission
-    // (#1502, nas-search-<share>). Registered, every all-sources asset search
+    // search, a different search from asset search, opened by the nas-mounts
+    // list (#2953). Registered, every all-sources asset search
     // asked it for 9,999 documents (~2.5 s) and listed the library photos
     // MediaManager already lists. NAS search below is the only door to it.
 
@@ -149,8 +157,8 @@ const elasticsearchAddon = {
     // ── Mount admin route ─────────────────────────────────────────────────────
     engine.app?.use('/addons/elasticsearch', adminRoutes(engine, () => provider, storedConfig, host));
 
-    // ── Mount NAS search (#1502): gated by nas-search-<share>, not path-access ───
-    engine.app?.use('/addons/elasticsearch/api/nas-search', nasSearchRoutes(engine, () => provider, nasShares, host));
+    // ── Mount NAS search (#1502): gated by the nas-mounts list, not path-access ──
+    engine.app?.use('/addons/elasticsearch/api/nas-search', nasSearchRoutes(engine, () => provider, nasMounts, host));
 
     const addonsManager = engine.getManager<AddonsManager>('AddonsManager');
     if (addonsManager) {
