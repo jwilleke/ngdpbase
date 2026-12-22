@@ -15,7 +15,7 @@ test('status: closed is Done whatever the labels', () => {
 
 test('status: each state label maps to its column', () => {
   assert.equal(desiredStatus(['in-progress'], 'OPEN'), 'In Progress');
-  assert.equal(desiredStatus(['needs-answer'], 'OPEN'), 'Needs Answer');
+  assert.equal(desiredStatus(['need-manager'], 'OPEN'), 'Needs Answer');
   assert.equal(desiredStatus(['needs-verify'], 'OPEN'), 'Verify');
   assert.equal(desiredStatus(['blocked'], 'OPEN'), 'Blocked');
   assert.equal(desiredStatus(['deferred'], 'OPEN'), 'Deferred');

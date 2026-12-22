@@ -28,7 +28,7 @@ const PRIORITIES = ['P0', 'P1', 'P2'];
 const STATES = [
   ['deferred', 'Deferred'],
   ['blocked', 'Blocked'],
-  ['needs-answer', 'Needs Answer'],
+  ['need-manager', 'Needs Answer'],
   ['needs-verify', 'Verify'],
   ['in-progress', 'In Progress']
 ];
