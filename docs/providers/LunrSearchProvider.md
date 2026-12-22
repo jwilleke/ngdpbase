@@ -17,6 +17,7 @@ Default search backend. An in-memory full-text index over each page's title, con
 - Words are processed as before: lower-cased, English stop words dropped, and stemmed with Lunr's stemmer (`lunr` stays a dependency for that alone), so "backups" finds "backup". `ngdpbase.search.provider.lunr.stemming: false` now really turns stemming off; under Lunr the setting was read and ignored.
 - Lunr's query syntax still works, translated by `lunrQueryToMiniSearch.ts`: `word` (any), `+word` (required), `-word` (excluded), `field:word`, `word*` (prefix), `word~1` (fuzzy). An unknown `field:` prefix is plain text, so a typed URL is a search, not an error. `^boost` is accepted and ignored.
 - `documents.json` (the stored documents the index is built from) is written 2 s after the last change, by the periodic flush, and on close; not on every save. It is no longer pretty-printed.
+- `index-build.json`, beside `documents.json`, holds the last finished `buildIndex()` ([#2955](https://github.com/jwilleke/ngdpbase/issues/2955)): when, why (`startup`, `Reindex by <user>`, `Rebuild by <user>`), the document count, and whether it came from the saved copy or a page scan. /admin shows it as "Search index built"; the "Last Reindex Pages job run" line below it is only the button's last run.
 
 ## Configuration
 

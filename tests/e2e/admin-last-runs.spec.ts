@@ -14,7 +14,7 @@ test.describe('#2138 — last Reindex and Rebuild runs on the dashboard', () => 
   test('every line is shown, and a reindex updates its line in place', async ({ page }) => {
     await page.goto('/admin');
     const reindex = page.locator('[data-job-last-run="pages.reindex"]');
-    await expect(reindex).toContainText('Last reindex:');
+    await expect(reindex).toContainText('Last Reindex Pages job run:');
     await expect(page.locator('[data-job-last-run="pages.rebuild"]')).toContainText('Last rebuild:');
 
     // The Media card is there only when media is enabled; then it has its three lines.

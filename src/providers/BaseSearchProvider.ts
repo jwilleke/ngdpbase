@@ -242,7 +242,7 @@ abstract class BaseSearchProvider extends BaseProvider {
    * @returns Promise that resolves when index building is complete
    * @abstract
    */
-  abstract buildIndex(): Promise<void>;
+  abstract buildIndex(trigger?: string): Promise<void>;
 
   /**
    * Search for pages matching the query
