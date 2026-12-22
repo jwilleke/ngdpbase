@@ -146,6 +146,7 @@ import {
   endSessionKeys,
   holdsOwnUnlockedKey,
   passkeyPrfSaltOf,
+  passkeysThatCanUnlock,
   storePasskeyKekCopy,
   newPrivateStoreHandle,
   setUnlockedDek,
@@ -10091,6 +10092,19 @@ ${panes}
           return [];
         }) ?? []
         : [];
+      // #1700: per passkey row, whether it holds a vault copy. Null when there are
+      // no keys, or they could not be read: every passkey then signs in only.
+      let passkeyUnlocks: Record<string, boolean> | null = null;
+      const passkeyRows = (credentials as Array<{ id: string; kind?: string; subject?: string }>).filter(c => c.kind === 'passkey' && typeof c.subject === 'string');
+      if (currentUser?.username && passkeyRows.length > 0) {
+        try {
+          const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+          const unlocks = await passkeysThatCanUnlock(pagesDirectory, currentUser.username, passkeyRows.map(c => String(c.subject)));
+          if (unlocks) passkeyUnlocks = Object.fromEntries(passkeyRows.map(c => [c.id, unlocks.get(String(c.subject)) === true]));
+        } catch (err) {
+          logger.warn(`[profile] Could not read which passkeys of ${currentUser.username} unlock the vault: ${getErrorMessage(err)}`);
+        }
+      }
       // #1664: no enrolment for an account that may not sign in with a passkey.
       const passkeyHost = currentUser?.username && await authManagerForProfile?.userMayUseProvider?.(currentUser.username, 'passkey')
         ? authManagerForProfile?.passkeyRelyingParty?.()?.rpID ?? null
@@ -10188,6 +10202,7 @@ ${panes}
         addonConsentPending, // #1603
         credentials, // #1524
         credentialsUnavailable, // #1738
+        passkeyUnlocks, // #1700: booleans only, never a salt or a wrap
         connectedIdentities, // #1743
         connectableProviders, // #1743
         passkeyHost, // #448

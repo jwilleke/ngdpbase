@@ -391,6 +391,15 @@
                                                         <input type="text" name="label" class="form-control" value="<%= c.label %>" maxlength="60" required aria-label="Name">
                                                         <button type="submit" class="btn btn-outline-secondary">Rename</button>
                                                     </form>
+                                                    <% if (c.kind === 'passkey') { %>
+                                                    <%# #1700: whether this passkey unlocks the vault; null passkeyUnlocks means no keys %>
+                                                    <% const vaultNotes = typeof passkeyUnlocks !== 'undefined' ? passkeyUnlocks : null; %>
+                                                    <% if (vaultNotes && vaultNotes[c.id] === true) { %>
+                                                    <div class="small text-muted" data-passkey-vault="unlocks">Also unlocks your vault when you sign in with it.</div>
+                                                    <% } else { %>
+                                                    <div class="small text-muted" data-passkey-vault="signs-in-only">Signs you in only. It does not unlock your vault.<% if (vaultNotes) { %> To let it, unlock your vault, then remove this passkey and add it again.<% } %></div>
+                                                    <% } %>
+                                                    <% } %>
                                                 </td>
                                                 <td><%= c.kind %></td>
                                                 <td class="small text-muted"><%= (c.createdAt || '').slice(0, 16).replace('T', ' ') %> UTC</td>

@@ -20,6 +20,7 @@ import {
   assertEncryptedStoreWritable,
   newPersonKey,
   openKekCopy,
+  passkeyCanUnlock,
   passkeyPrfSaltFor,
   personPublicKey,
   recoveryWordsId,
@@ -250,6 +251,16 @@ export async function unlockPrivateStoresWithPasskey(args: {
 export async function passkeyPrfSaltOf(pagesDirectory: string, username: string, credentialId: string): Promise<string | null> {
   const envelope = await readUserKeyEnvelope(pagesDirectory, username);
   return envelope ? passkeyPrfSaltFor(envelope, credentialId) : null;
+}
+
+/**
+ * Whether each of `username`'s passkeys holds a vault copy (#1700 slice 4),
+ * by credential id: the passkeys list's "can unlock" note. Only the booleans
+ * leave here, never a salt or a wrap. Null when they have no keys.
+ */
+export async function passkeysThatCanUnlock(pagesDirectory: string, username: string, credentialIds: readonly string[]): Promise<Map<string, boolean> | null> {
+  const envelope = await readUserKeyEnvelope(pagesDirectory, username);
+  return envelope ? new Map(credentialIds.map(id => [id, passkeyCanUnlock(envelope, id)])) : null;
 }
 
 /** The user's key envelope, or null when they have none (or it is not one). */
