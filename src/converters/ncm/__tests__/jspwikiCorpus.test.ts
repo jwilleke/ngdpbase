@@ -16,57 +16,20 @@
 import PageManager from '../../../managers/PageManager';
 import { withWriteDoorAllowing } from '../../../__tests__/__fixtures__/pageWriteDoor';
 import { normalizeToNcm } from '../index';
-import { CORPUS, type CorpusEntry } from './__fixtures__/jspwikiCorpus';
-
-type EntryPoint = 'convert' | 'jspwiki-import';
-const ENTRY_POINTS: readonly EntryPoint[] = ['convert', 'jspwiki-import'];
-
-/** Constructs that are JSPWiki-only and must not survive a conversion. */
-interface Leak {
-  name: string;
-  test: RegExp;
-  /** Only an entry point that knows the source is JSPWiki converts it (#1343). */
-  entryPoints?: readonly EntryPoint[];
-}
-
-const LEAKS: readonly Leak[] = [
-  { name: '! heading', test: /^!{1,3}\s*\S/m },
-  { name: "''italic''", test: /''/ },
-  { name: '{{{ }}}', test: /\{\{\{|\}\}\}/ },
-  { name: '{{mono}}', test: /\{\{[^{}\n]+\}\}/, entryPoints: ['jspwiki-import'] },
-  { name: '* bullet', test: /^\s*\*+\s+\S/m },
-  { name: ';term:def', test: /^;/m },
-  { name: '[{INSERT}]', test: /\[\{INSERT\b/ },
-  { name: '[{org.apache...}]', test: /\[\{org\.apache\./ },
-  { name: '[{SET}]', test: /\[\{SET\b/ },
-  { name: 'bare %% closer', test: /%%(?![A-Za-z(])/ },
-  { name: '[1] / [#1] footnote', test: /(?<!\[)\[#?\d+\](?![(:])/ },
-  { name: '~ escape', test: /~\[/ }
-];
-
-/** The text outside code: fenced blocks and backtick spans are blanked first. */
-function outsideCode(text: string): string {
-  return text.replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]*`/g, '');
-}
-
-function leaksIn(output: string, entryPoint: EntryPoint): string[] {
-  const text = outsideCode(output);
-  return LEAKS.filter((l) => !l.entryPoints || l.entryPoints.includes(entryPoint))
-    .filter((l) => l.test.test(text))
-    .map((l) => l.name);
-}
+import { CORPUS, ENTRY_POINTS, leaksIn, type CorpusEntry, type EntryPoint } from './__fixtures__/jspwikiCorpus';
 
 /**
  * Corpus entries the funnel does not convert yet: `<entry id>:<entry point>`
- * to the issue that closes it. The gap is visible here, in one place.
+ * to the issue that closes it and the leak it must show. The gap is visible
+ * here, in one place.
  */
-const KNOWN_GAPS: Readonly<Record<string, string>> = {
+const KNOWN_GAPS: Readonly<Record<string, { issue: string; leak: string }>> = {
   // JSPWiki import converts [{SET}]; the funnel does not yet (honouring the [[ escape).
-  'plugin/set:convert': '#2865',
+  'plugin/set:convert': { issue: '#2865', leak: '[{SET}]' },
   // `[1]` is a Markdown shortcut reference, so only a known-JSPWiki source converts it.
-  'footnote/number:convert': '#1343',
-  'footnote/escape:convert': '#1343',
-  'footnote/escape:jspwiki-import': '#1343'
+  'footnote/number:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'footnote/escape:convert': { issue: '#1343', leak: '~ escape' },
+  'footnote/escape:jspwiki-import': { issue: '#1343', leak: '~ escape' }
 };
 
 function makePageManager(): PageManager {
@@ -97,12 +60,14 @@ describe('#1340 JSPWiki conversion corpus', () => {
     for (const entryPoint of ENTRY_POINTS) {
       const key = `${entry.id}:${entryPoint}`;
       const gap = KNOWN_GAPS[key];
-      test(`${key}${gap ? ` (known gap, ${gap})` : ''}`, () => {
-        const leaks = leaksIn(run(pm, entryPoint, entry.input), entryPoint);
+      test(`${key}${gap ? ` (known gap, ${gap.issue})` : ''}`, () => {
+        const output = run(pm, entryPoint, entry.input);
+        const leaks = leaksIn(output, entryPoint);
         if (gap) {
-          expect(leaks, `${key} is converted now: remove it from KNOWN_GAPS`).not.toEqual([]);
+          expect(leaks, `${key} is converted now, or leaks something else: fix its KNOWN_GAPS entry`).toContain(gap.leak);
         } else {
           expect(leaks, `${entry.construct} survived ${entryPoint}`).toEqual([]);
+          if (entry.disposition === 'kept') expect(output).toMatchSnapshot();
         }
       });
     }
