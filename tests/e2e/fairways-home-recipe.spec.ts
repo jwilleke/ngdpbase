@@ -31,6 +31,8 @@ import { TEST_PAGE_PREFIX, deletePage, markTestArtifact, signInWithPassword, wai
 test.use({ storageState: './tests/e2e/.auth/user.json' });
 
 const RECIPE = path.resolve('docs/demo/the-fairways-home-recipe.md');
+const PHOTO_DIR = path.resolve('docs/demo/the-fairways-home');
+const PHOTOS = ['fairways-home-1.png', 'fairways-home-2.png', 'fairways-home-3.png'];
 const RUN = randomUUID().slice(0, 8);
 const TITLES = {
   home: `${TEST_PAGE_PREFIX}-FairwaysHome-${RUN}`,
@@ -92,6 +94,20 @@ async function savePage(request: APIRequestContext, title: string, content: stri
   await markTestArtifact(request, title);
 }
 
+/** Attaches the recipe's sample photos to `title`, as an administrator does; returns their attachment ids. */
+async function attachPhotos(request: APIRequestContext, title: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (const name of PHOTOS) {
+    const up = await request.post(`/attachments/upload/${encodeURIComponent(title)}`, {
+      headers: { 'X-CSRF-Token': await csrfFrom(request) },
+      multipart: { file: { name, mimeType: 'image/png', buffer: fs.readFileSync(path.join(PHOTO_DIR, name)) } }
+    });
+    expect(up.ok(), `uploading ${name} answered ${up.status()}`).toBe(true);
+    ids.push(((await up.json()) as { attachmentId: string }).attachmentId);
+  }
+  return ids;
+}
+
 /** The Home's HTML as `who` gets it: null signed out, else a test account. */
 async function homeAs(browser: Browser, who: keyof typeof ACCOUNTS | null): Promise<string> {
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
@@ -128,6 +144,7 @@ test.describe('The Fairways Home recipe (#2570)', () => {
   test.describe.configure({ mode: 'serial' });
   test.setTimeout(90000);
   let built: ReturnType<typeof recipe>;
+  let photoIds: string[] = [];
 
   test.beforeAll(async ({ browser }) => {
     built = recipe();
@@ -135,6 +152,7 @@ test.describe('The Fairways Home recipe (#2570)', () => {
     const request = context.request;
     await waitForServerReady(await context.newPage());
     await savePage(request, TITLES.visitors, built.visitors);
+    photoIds = await attachPhotos(request, TITLES.visitors);
     await savePage(request, TITLES.residents, built.residents, ['owner', 'occupant']);
     await savePage(request, TITLES.home, built.home);
     for (const a of Object.values(ACCOUNTS)) {
@@ -153,6 +171,13 @@ test.describe('The Fairways Home recipe (#2570)', () => {
   test.afterAll(async ({ browser }) => {
     const context = await browser.newContext({ storageState: './tests/e2e/.auth/user.json' });
     const page = await context.newPage();
+    for (const id of photoIds) {
+      await context.request
+        .delete(`/attachments/${encodeURIComponent(id)}`, {
+          headers: { 'X-CSRF-Token': await csrfFrom(context.request), Accept: 'application/json' }
+        })
+        .catch(() => undefined);
+    }
     for (const title of Object.values(TITLES)) await deletePage(page, title).catch(() => undefined);
     for (const a of Object.values(ACCOUNTS)) {
       await context.request.delete(`/admin/users/${encodeURIComponent(a.username)}`, {
