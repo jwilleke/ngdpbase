@@ -7,9 +7,10 @@
  * Open only to a signed-in caller named in at least one active entry of the
  * `nas-mounts` list (by username in `users`, or by role in `roles`), and it
  * searches only those entries' mounts. No permission or policy is consulted,
- * and neither is the add-on's `path-access` map.
- * Deny by default: no entries, none active, or none naming the caller is a
- * 401 (signed out) or 403 (signed in).
+ * and neither is the add-on's `path-access` map. A delegated credential (agent
+ * token, share grant or proxy grant) is refused whatever the list names.
+ * Deny by default: no entries, none active, none naming the caller, or a
+ * delegated credential is a 401 (signed out) or 403 (signed in).
  */
 
 import type { Router, Request, Response } from 'express';
@@ -43,7 +44,10 @@ export default function nasSearchRoutes(
       try {
         const ctx = ApiContext.from(req, engine);
         // A signed-out caller is refused before the list is read, whatever it names.
-        const held = ctx.isAuthenticated && ctx.username ? mountsFor(mounts, ctx.username, ctx.roles) : [];
+        // So is a delegated credential (agent token, share grant, proxy grant): it carries
+        // the owner's username and roles but no permission check runs here to apply its ceiling.
+        const delegated = Boolean(ctx.viaToken || ctx.viaShare || ctx.viaProxy);
+        const held = ctx.isAuthenticated && ctx.username && !delegated ? mountsFor(mounts, ctx.username, ctx.roles) : [];
         if (held.length === 0) {
           // The same refusal requirePermission gives: 401 signed out, 403 signed in.
           await ctx.enforceDeny('nas-search', { permit: false, applicable: true, reason: 'policy_deny', policyIds: [] });
