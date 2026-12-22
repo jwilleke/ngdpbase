@@ -9,6 +9,8 @@
  * - `admin` opens an entry only where it is listed
  * - a caller in two entries searches exactly those two mounts
  * - the old `nas-search-<share>` permission opens nothing
+ * - a delegated credential (agent token, share grant, proxy grant) carries the
+ *   owner's username and roles but is refused: 403, the provider is not asked
  */
 import express from 'express';
 import request from 'supertest';
@@ -18,8 +20,8 @@ import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
 
 const host = () => buildAddonHost('elasticsearch', {});
 
-const who = vi.hoisted((): { signedIn: boolean; username: string; roles: string[]; permissions: Set<string>; asked: string[] } => ({
-  signedIn: false, username: 'anonymous', roles: [], permissions: new Set<string>(), asked: []
+const who = vi.hoisted((): { signedIn: boolean; username: string; roles: string[]; permissions: Set<string>; asked: string[]; via: Record<string, unknown> } => ({
+  signedIn: false, username: 'anonymous', roles: [], permissions: new Set<string>(), asked: [], via: {}
 }));
 vi.mock('../../../dist/src/context/ApiContext', async () => {
   const real = await vi.importActual<typeof import('../../../dist/src/context/ApiContext.js')>('../../../dist/src/context/ApiContext.js');
@@ -30,6 +32,7 @@ vi.mock('../../../dist/src/context/ApiContext', async () => {
         username: who.signedIn ? who.username : null,
         roles: who.signedIn ? who.roles : ['Anonymous'],
         isAuthenticated: who.signedIn,
+        ...who.via,
         hasPermission: async (p: string) => { who.asked.push(p); return who.permissions.has(p); },
         enforceDeny: async () => { throw new real.ApiError(who.signedIn ? 403 : 401, who.signedIn ? 'Forbidden' : 'Authentication required'); }
       })
@@ -58,6 +61,7 @@ beforeEach(() => {
   who.roles = [];
   who.permissions = new Set();
   who.asked = [];
+  who.via = {};
   searchNas.mockReset();
   searchNas.mockResolvedValue({ results: [], total: 0, hasMore: false });
 });
@@ -187,6 +191,29 @@ describe('who may search', () => {
     expect(res.status).toBe(403);
     expect(searchNas).not.toHaveBeenCalled();
     expect(who.asked).toEqual([]);
+  });
+});
+
+describe('delegated credentials', () => {
+  // The caller carries the owner's username and roles, as ApiContext does for an
+  // agent token (viaToken), share grant (viaShare) or proxy grant (viaProxy).
+  test.each([
+    ['viaToken', { viaToken: { scopes: ['page-read'] } }],
+    ['viaShare', { viaShare: { pageId: 'p1' } }],
+    ['viaProxy', { viaProxy: { actor: 'agent' } }]
+  ])('%s: 403 for a user and role an entry names, the provider is not asked', async (_name, via) => {
+    signIn('ann', ['family']);
+    who.via = via;
+    const res = await request(app([entry('jims', '/jims', { users: ['ann'], roles: ['family'] })])).get(URL);
+    expect(res.status).toBe(403);
+    expect(searchNas).not.toHaveBeenCalled();
+  });
+
+  test('the same caller without a delegated credential still gets in', async () => {
+    signIn('ann', ['family']);
+    const res = await request(app([entry('jims', '/jims', { users: ['ann'], roles: ['family'] })])).get(URL);
+    expect(res.status).toBe(200);
+    expect(searchNas).toHaveBeenCalledTimes(1);
   });
 });
 
