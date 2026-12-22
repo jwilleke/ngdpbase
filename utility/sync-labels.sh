@@ -58,6 +58,11 @@ apply_to() {
       else
         gh label edit "$old" --name "$new" ${repo_args[@]+"${repo_args[@]}"} >/dev/null
         echo "   ↻ $old → $new"
+        # Keep the in-memory list current, so a later rename sees this one: a repo with both
+        # 'question' and 'needs-answer' renames the first to 'need-manager', and the second must
+        # then find 'need-manager' and warn instead of failing on a name that now exists.
+        existing=$(printf '%s\n' "$existing" | grep -vxF "$old" || true)
+        existing="$(printf '%s\n%s' "$existing" "$new")"
       fi
     fi
   done
