@@ -29,6 +29,8 @@
  *   [{ConfigAccessor type='permissionsList'}]                                  - All permissions grouped by target with name/icon/description
  *   [{ConfigAccessor type='addons'}]                                           - The site's add-ons, grouped by family; version and status for admins
  *   [{ConfigAccessor type='my-addons'}]                                        - The per-person add-ons the viewer has turned on, and the rest to turn on
+ *   [{ConfigAccessor type='interwiki'}]                                        - The enabled InterWiki sites: name, description and URL pattern
+ *   [{ConfigAccessor type='interwiki' valueonly='true' before='* '}]           - Just the site names, as a bulleted list
  *
  * Note: Plugin names are case-insensitive. [{configaccessor}], [{ConfigAccessor}], and [{CONFIGACCESSOR}] all work the same.
  * Default 'after' value: '' (empty) for single values, '\n' (newline) for multiple values (wildcards)
@@ -1302,6 +1304,58 @@ function displayFeatures(f: PluginFormatters, configManager: ConfigurationManage
   return html;
 }
 
+// ─── displayInterWiki ──────────────────────────────────────────────────────
+
+/**
+ * #2949: the enabled InterWiki sites from `ngdpbase.interwiki.sites`, in the
+ * order configured. A table of name, description and URL pattern; with
+ * `valueonly`, the bare names with `before` and `after`, as a wildcard key does.
+ * The sites go through shownValue like every other value this plugin shows.
+ */
+function displayInterWiki(
+  f: PluginFormatters,
+  configManager: ConfigurationManager,
+  valueonly: boolean,
+  before: string,
+  after: string | undefined,
+  levels: Map<string, ValueLevel>,
+  viewer: ValueViewer
+): string {
+  const { escapeHtml } = f;
+  const none = valueonly ? '' : '<p class="text-muted">No InterWiki sites configured</p>';
+  if (configManager.getProperty('ngdpbase.interwiki.enabled', true) === false) return none;
+
+  const key = 'ngdpbase.interwiki.sites';
+  const shown = shownValue(key, configManager.getProperty(key, {}), levels, viewer);
+  if (!shown || typeof shown !== 'object' || Array.isArray(shown)) return none;
+
+  const sites = Object.entries(shown as Record<string, unknown>).filter(([, site]) =>
+    site !== null && typeof site === 'object' && (site as Record<string, unknown>)['enabled'] !== false);
+  if (sites.length === 0) return none;
+
+  if (valueonly) {
+    const processedBefore = processEscapeSequences(before);
+    const processedAfter = processEscapeSequences(after !== undefined ? after : '\n');
+    const items = sites.map(([name]) => processedBefore + escapeHtml(name) + processedAfter).join('');
+    return `<span class="config-values">${items.replace(/\n/g, '<br>\n')}</span>`;
+  }
+
+  let html = '<div class="config-accessor-plugin config-accessor-interwiki">\n';
+  html += '  <div class="card">\n';
+  html += '    <div class="card-header"><h6 class="mb-0"><i class="fas fa-globe me-1"></i>InterWiki sites</h6></div>\n';
+  html += '    <div class="table-responsive"><table class="table table-sm table-hover mb-0">\n';
+  html += '      <thead class="table-light"><tr><th>Site</th><th>Description</th><th>URL pattern</th></tr></thead>\n';
+  html += '      <tbody>\n';
+  for (const [name, raw] of sites) {
+    const site = raw as Record<string, unknown>;
+    html += `        <tr><td data-interwiki="${escapeHtml(name)}"><strong>${escapeHtml(name)}</strong></td>`;
+    html += `<td>${escapeHtml(safeStr(site['description']))}</td>`;
+    html += `<td><code>${escapeHtml(safeStr(site['url']))}</code></td></tr>\n`;
+  }
+  html += '      </tbody>\n    </table></div>\n  </div>\n</div>\n';
+  return html;
+}
+
 // ─── displayPermissionsList ────────────────────────────────────────────────
 
 function displayPermissionsList(f: PluginFormatters, configManager: ConfigurationManager): string {
@@ -1798,7 +1852,7 @@ const ConfigAccessorPlugin: SimplePlugin = {
   name: 'ConfigAccessorPlugin',
   description: 'Access configuration values including roles, features, and system settings',
   author: 'ngdpbase',
-  version: '2.9.0',
+  version: '2.10.0',
 
   /**
    * Execute the plugin
@@ -1886,12 +1940,16 @@ const ConfigAccessorPlugin: SimplePlugin = {
         return displayAddons(context.formatters, context?.engine?.getManager?.('AddonsManager') as AddonsSource | null,
           (await viewerOf(context)).sensitive);
 
+      case 'interwiki':
+        return displayInterWiki(context.formatters, configManager, valueonly, before, after,
+          valueLevels((k, d) => configManager.getProperty(k, d)), await viewerOf(context));
+
       case 'my-addons':
         return displayMyAddons(context.formatters, context?.engine?.getManager?.('AddonsManager') as AddonsSource | null,
           (context as ExtendedPluginContext).userContext as ActorContext | undefined);
 
       default:
-        return `<p class="error">Unknown type: ${escapeHtml(type)}. Valid types: 'roles', 'permissions', 'policy-summary', 'user-summary', 'actions', 'manager', 'feature', 'userKeywords', 'systemKeywords', 'systemCategories', 'policies', 'authMethods', 'features', 'permissionsList', 'addons', 'my-addons'.</p>`;
+        return `<p class="error">Unknown type: ${escapeHtml(type)}. Valid types: 'roles', 'permissions', 'policy-summary', 'user-summary', 'actions', 'manager', 'feature', 'userKeywords', 'systemKeywords', 'systemCategories', 'policies', 'authMethods', 'features', 'permissionsList', 'addons', 'my-addons', 'interwiki'.</p>`;
       }
 
     } catch (error) {
