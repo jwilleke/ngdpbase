@@ -16,57 +16,77 @@
 import PageManager from '../../../managers/PageManager';
 import { withWriteDoorAllowing } from '../../../__tests__/__fixtures__/pageWriteDoor';
 import { normalizeToNcm } from '../index';
-import { CORPUS, type CorpusEntry } from './__fixtures__/jspwikiCorpus';
-
-type EntryPoint = 'convert' | 'jspwiki-import';
-const ENTRY_POINTS: readonly EntryPoint[] = ['convert', 'jspwiki-import'];
-
-/** Constructs that are JSPWiki-only and must not survive a conversion. */
-interface Leak {
-  name: string;
-  test: RegExp;
-  /** Only an entry point that knows the source is JSPWiki converts it (#1343). */
-  entryPoints?: readonly EntryPoint[];
-}
-
-const LEAKS: readonly Leak[] = [
-  { name: '! heading', test: /^!{1,3}\s*\S/m },
-  { name: "''italic''", test: /''/ },
-  { name: '{{{ }}}', test: /\{\{\{|\}\}\}/ },
-  { name: '{{mono}}', test: /\{\{[^{}\n]+\}\}/, entryPoints: ['jspwiki-import'] },
-  { name: '* bullet', test: /^\s*\*+\s+\S/m },
-  { name: ';term:def', test: /^;/m },
-  { name: '[{INSERT}]', test: /\[\{INSERT\b/ },
-  { name: '[{org.apache...}]', test: /\[\{org\.apache\./ },
-  { name: '[{SET}]', test: /\[\{SET\b/ },
-  { name: 'bare %% closer', test: /%%(?![A-Za-z(])/ },
-  { name: '[1] / [#1] footnote', test: /(?<!\[)\[#?\d+\](?![(:])/ },
-  { name: '~ escape', test: /~\[/ }
-];
-
-/** The text outside code: fenced blocks and backtick spans are blanked first. */
-function outsideCode(text: string): string {
-  return text.replace(/^```[\s\S]*?^```/gm, '').replace(/`[^`\n]*`/g, '');
-}
-
-function leaksIn(output: string, entryPoint: EntryPoint): string[] {
-  const text = outsideCode(output);
-  return LEAKS.filter((l) => !l.entryPoints || l.entryPoints.includes(entryPoint))
-    .filter((l) => l.test.test(text))
-    .map((l) => l.name);
-}
+import { CORPUS, ENTRY_POINTS, leaksIn, type CorpusEntry, type EntryPoint } from './__fixtures__/jspwikiCorpus';
 
 /**
  * Corpus entries the funnel does not convert yet: `<entry id>:<entry point>`
- * to the issue that closes it. The gap is visible here, in one place.
+ * to the issue that closes it and the leak it must show. The gap is visible
+ * here, in one place.
  */
-const KNOWN_GAPS: Readonly<Record<string, string>> = {
+const KNOWN_GAPS: Readonly<Record<string, { issue: string; leak: string }>> = {
   // JSPWiki import converts [{SET}]; the funnel does not yet (honouring the [[ escape).
-  'plugin/set:convert': '#2865',
+  'plugin/set:convert': { issue: '#2865', leak: '[{SET}]' },
   // `[1]` is a Markdown shortcut reference, so only a known-JSPWiki source converts it.
-  'footnote/number:convert': '#1343',
-  'footnote/escape:convert': '#1343',
-  'footnote/escape:jspwiki-import': '#1343'
+  'footnote/number:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'footnote/escape:convert': { issue: '#1343', leak: '~ escape' },
+  'footnote/escape:jspwiki-import': { issue: '#1343', leak: '~ escape' },
+  // [1] footnotes and ~ escapes need a known-JSPWiki source.
+  'core/link-dispatch:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/link-dispatch:jspwiki-import': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/footnote-ref:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/footnote-anchor:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
+  'core/double-bracket-escape--tilde:convert': { issue: '#1343', leak: '~ escape' },
+  'core/double-bracket-escape--tilde:jspwiki-import': { issue: '#1343', leak: '~ escape' },
+  // [{SET}] the funnel does not convert yet.
+  'core/plugin-body--nested-variable:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/variable--escaped-value:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--spaces:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--unquoted-spaces:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--variable-ref:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--then-paragraph:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--invalid:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--alias:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/prettify-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/prettify-nonum-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/table-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/wiki-slides:convert': { issue: '#2865', leak: '[{SET}]' },
+  // '' inside a word.
+  'core/italic--midword:convert': { issue: '#2968', leak: "''italic''" },
+  'core/italic--midword:jspwiki-import': { issue: '#2968', leak: "''italic''" },
+  // {{{ }}} inline forms.
+  'core/code-inline--not-nested:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--not-nested:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--multiline:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--multiline:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer--spaced:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer--spaced:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/stray-close-braces--triple:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/stray-close-braces--triple:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  // {{{ }}} block forms.
+  'core/code-block--double-brace-inside:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--single-brace-inside:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--unclosed:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--text-after-closer:jspwiki-import': { issue: '#2970', leak: '{{{ }}}' },
+  // empty ** item.
+  'core/list-nesting--empty-second-level:convert': { issue: '#2971', leak: '* bullet' },
+  // ;term forms.
+  'core/definition-list--term-only:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--term-only:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--smiley-line:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--smiley-line:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--url-term:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--url-term:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  // bare %% closer in text.
+  'core/style-close-stray:convert': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray:jspwiki-import': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray--digit-after:convert': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray--digit-after:jspwiki-import': { issue: '#2973', leak: 'bare %% closer' },
+  // invalid [{SET}] forms in JSPWiki import.
+  'core/metadata-set--unquoted-spaces:jspwiki-import': { issue: '#2974', leak: '[{SET}]' },
+  'core/metadata-set--invalid:jspwiki-import': { issue: '#2974', leak: '[{SET}]' }
 };
 
 function makePageManager(): PageManager {
@@ -97,12 +117,14 @@ describe('#1340 JSPWiki conversion corpus', () => {
     for (const entryPoint of ENTRY_POINTS) {
       const key = `${entry.id}:${entryPoint}`;
       const gap = KNOWN_GAPS[key];
-      test(`${key}${gap ? ` (known gap, ${gap})` : ''}`, () => {
-        const leaks = leaksIn(run(pm, entryPoint, entry.input), entryPoint);
+      test(`${key}${gap ? ` (known gap, ${gap.issue})` : ''}`, () => {
+        const output = run(pm, entryPoint, entry.input);
+        const leaks = leaksIn(output, entryPoint);
         if (gap) {
-          expect(leaks, `${key} is converted now: remove it from KNOWN_GAPS`).not.toEqual([]);
+          expect(leaks, `${key} is converted now, or leaks something else: fix its KNOWN_GAPS entry`).toContain(gap.leak);
         } else {
           expect(leaks, `${entry.construct} survived ${entryPoint}`).toEqual([]);
+          if (entry.disposition === 'kept') expect(output).toMatchSnapshot();
         }
       });
     }
