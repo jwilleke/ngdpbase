@@ -5,10 +5,10 @@ agent_priority_level: "medium"
 blockers: []
 requires_human_review: ["major architectural changes", "security policy modifications", "deployment to production"]
 agent_autonomy_level: "high"
-kit_version: "v2.0.0-8-gbdeba11"
+kit_version: "v2.0.0-10-g780c1cb"
 ---
 
-<!-- KIT:START v2.0.0-8-gbdeba11 — managed by mjs-project-template; edit below the KIT:END marker -->
+<!-- KIT:START v2.0.0-10-g780c1cb — managed by mjs-project-template; edit below the KIT:END marker -->
 ## Agent Kit Protocols
 
 This section is __managed by the kit__ (`install-kit.sh`) — it is identical across repos. Put repo-specific context __below the `KIT:END` marker__; do not edit here.
@@ -70,11 +70,11 @@ Then:
 - When stuck — never stop to ask. Set the state label (`need-manager` or `blocked`), comment what is needed, and move to the next issue.
 - Workflow — labels, board columns, who acts next, and verification are in [docs/workflow.md](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md). The rules below are the ones an agent acts on; the doc has the rest.
 - Operator first — changes to architecture (anything that would change the repo's `ARCHITECTURE.md`; without one, the [fallback list](https://github.com/jwilleke/mjs-project-template/blob/master/docs/workflow.md#questions-before-code)), security, or auth need the operator's answer before work starts: post the plan and questions, set `need-manager`, move on.
-- Peer verification — where a second agent account reviews the repo's work (every repo on project 5 or 6), work lands through a PR that the account other than the author reviews; the reviewer approves and merges, and never its own PR. Before review, the author comments how to verify: what changed, the commands run and their output, what to check.
+- Peer verification — where a second agent account reviews the repo's work (every repo on project 5 or 6), work lands through a PR that the account other than the author reviews; the other agent approves, and the assignee merges once that approval is in and the required checks are green. An agent never approves its own PR. Before review, the author comments how to verify: what changed, the commands run and their output, what to check.
 - Assignees and reviewers — in the repos we work with (the repos configured in gh-radar):
   - Every open issue and pull request has an assignee. When a pull request needs an approval, its Reviewers field is filled in. The assignee is typically never the reviewer. `jwilleke` is never an assignee or a reviewer.
-  - Pull requests: the author is the assignee, and the other agent (`guswillecke` or `cwillecke`) is the reviewer, who approves and merges. A draft gets its assignee when it opens and its reviewer when it is marked ready.
-  - A pull request opened by `jwilleke` or by a bot (Dependabot, kit sync): the assignee is the agent who looks after that repo, and the reviewer is the other agent.
+  - Pull requests: the author is the assignee, and the other agent (`guswillecke` or `cwillecke`) is the reviewer, who approves. The assignee merges once the other agent has approved and the required checks are green. A draft gets its assignee when it opens and its reviewer when it is marked ready.
+  - A pull request opened by `jwilleke` or by a bot (Dependabot, kit sync): the assignee is the agent who looks after that repo, the reviewer is the other agent, and the assignee merges.
   - Issues: the assignee is the agent who looks after the repo. An issue already assigned to an agent keeps that agent. phr add-on issues go to `guswillecke` in any repo.
   - The agent who looks after a repo is whichever of `guswillecke` or `cwillecke` Jim made responsible for it.
   - When only the operator (Jim) can do the next step, the responsible agent stays the assignee and the item gets the label `need-manager`. Comment what Jim needs to do.
