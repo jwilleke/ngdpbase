@@ -139,6 +139,7 @@ import {
   type SitemapIndexEntry,
   type RestrictableMetadata
 } from '../utils/buildSitemap.js';
+import { buildRssXml, rssRoutePath } from '../utils/buildRssFeed.js';
 import { getSuggestedKeywordSets, type RecentPageKeywords, type KeywordSetSuggestion } from '../utils/suggestedKeywords.js';
 import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCollide, type KeywordFormStat } from '../utils/keywordNormalizer.js';
 import {
@@ -437,6 +438,8 @@ interface IConfigManager {
   resetToDefaults(ctx: ActorContext): Promise<void> | void;
   getFencedCodeTags?(): Set<string>;
   getBaseURL?(): string;
+  /** #2995: the site RSS feed's settings. */
+  getRSSConfig?(): { generate: unknown; fileName: unknown; interval: unknown; channelTitle: unknown; channelDescription: unknown };
   /** #2195: a value's environment references resolved as `getProperty` would. */
   resolveValueAs?(key: string, value: unknown): unknown;
 }
@@ -974,6 +977,9 @@ export const VIEW_PERMISSIONS = [
   // #2120: a page's "Export this page" entry.
   'page-export'
 ] as const;
+/** Items in the site RSS feed (#2995). */
+const RSS_ITEM_LIMIT = 20;
+
 class WikiRoutes {
   private engine: WikiEngine;
   /** Connected admin SSE clients — used to push real-time events to admin pages */
@@ -2694,6 +2700,142 @@ class WikiRoutes {
     return typeof pdp?.categoriesDenying === 'function' ? pdp.categoriesDenying('page-read') : null;
   }
 
+  /** Index entries of the current provider: its pageIndex, else getAllPageInfo() (#2285). */
+  private async _publicIndexEntries(provider: unknown): Promise<SitemapIndexEntry[] | undefined> {
+    const indexPages = (provider as { pageIndex?: { pages?: Record<string, SitemapIndexEntry> } } | null | undefined)
+      ?.pageIndex?.pages;
+    return indexPages
+      ? Object.values(indexPages)
+      : await this._sitemapEntriesFromPageInfo(provider as SitemapPageInfoSource | null | undefined);
+  }
+
+  /**
+   * The pages an anonymous visitor may be told about (#885), shared by
+   * `/sitemap.xml` and the RSS feed (#2995) so their guards cannot drift.
+   *
+   * Instance-wide anonymous read first, then the index pre-filter, then a
+   * second pass against each page's real frontmatter that fails closed. With
+   * `newest`, candidates are checked newest first and the walk stops once that
+   * many pass, so a feed reads tens of pages rather than the whole corpus.
+   */
+  private async selectVerifiedPublicEntries(
+    configManager: { getProperty?: (key: string, def?: unknown) => unknown; getBaseURL?: () => string },
+    ctx: ActorContext,
+    newest?: number
+  ): Promise<ReturnType<typeof selectPublicSitemapEntries>> {
+    const baseUrl = configManager.getBaseURL?.() ?? '';
+    const pageManager = this.engine.getManager('PageManager');
+    const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+    // #2285: only VersioningFileProvider keeps a pageIndex. Any other provider
+    // (the default FileSystemProvider) is listed through getAllPageInfo(),
+    // which every page provider implements and which reads the in-memory
+    // cache; private-store pages are never in it.
+    const indexEntries = await this._publicIndexEntries(provider);
+
+    const deniedCategories = this.anonymousDeniedCategories();
+    if (!indexEntries || !this._anonymousReadIsGloballyAllowed(configManager, deniedCategories !== null)) return [];
+
+    let candidates = selectPublicSitemapEntries(indexEntries, baseUrl);
+    if (newest !== undefined) {
+      const time = (lastmod?: string): number => {
+        const t = lastmod ? Date.parse(lastmod) : NaN;
+        return Number.isNaN(t) ? 0 : t;
+      };
+      candidates = [...candidates].sort((a, b) => time(b.lastmod) - time(a.lastmod));
+    }
+    // #2255: pushed pages stay out, as they did while they carried `access:`.
+    // #2996: so do the categories anonymous may not read (`ngdpbase.user-profile: private`).
+    const pushedCategories = [...this.pushedPageCategories(), ...(deniedCategories ?? [])];
+
+    // Second pass against each page's REAL frontmatter. The index carries a
+    // denormalised `audienceRoles`, but it is written on save, so a page not
+    // re-saved since #754 shows nothing there while its frontmatter still
+    // restricts it. Trusting the index alone leaked 345 audience-restricted
+    // journal entries into a generated sitemap during development, the
+    // field's own docs say "the page-frontmatter is the source of truth".
+    //
+    // Affordable: reading frontmatter for every page in the corpus measures
+    // ~240ms, against ~0.5s for the whole request. Cheap enough not to trade
+    // correctness for it.
+    const verified: typeof candidates = [];
+    for (const entry of candidates) {
+      if (newest !== undefined && verified.length >= newest) break;
+      const slug = decodeURIComponent(entry.loc.slice(entry.loc.lastIndexOf('/view/') + 6));
+      let meta: RestrictableMetadata | null;
+      try {
+        meta = await pageManager?.getPageMetadata?.(slug, ctx) ?? null;
+      } catch {
+        meta = null;
+      }
+
+      // FAIL CLOSED. A page whose metadata cannot be read (lookup threw, or
+      // the slug did not resolve) has not been shown to be public, and
+      // "we could not tell" must never become "list it". The verification
+      // pass only protects pages whose lookup succeeds, so treating a miss as
+      // public would leave a hole exactly where the index pre-filter is blind.
+      if (!meta || isRestrictedByMetadata(meta) || isPushedPage(meta, pushedCategories)) continue;
+      verified.push(entry);
+    }
+    return verified;
+  }
+
+  /** Rendered feed kept for `ngdpbase.rss.interval` seconds (#2995). */
+  private rssCache: { key: string; xml: string; expires: number } | null = null;
+
+  /**
+   * GET /<ngdpbase.rss.file-name> (default /rss.xml) (#2995).
+   *
+   * 404 unless `ngdpbase.seo.enabled` and `ngdpbase.rss.generate`, like the
+   * sitemap. Lists the 20 newest public pages, chosen by the sitemap's guards
+   * and read as an anonymous visitor so the cached XML is the same for every
+   * requester. Items carry title, link and date, no body text.
+   */
+  async rssFeed(_req: Request, res: Response): Promise<void | Response> {
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const rss = configManager?.getRSSConfig?.();
+      if (configManager?.getProperty?.('ngdpbase.seo.enabled', false) !== true || rss?.generate !== true) {
+        return res.status(404).send('Not found');
+      }
+
+      const baseUrl: string = configManager.getBaseURL?.() ?? '';
+      const title = typeof rss.channelTitle === 'string' ? rss.channelTitle : '';
+      const description = typeof rss.channelDescription === 'string' ? rss.channelDescription : '';
+      const seconds = Number(rss.interval);
+      const ttl = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+      const key = JSON.stringify([baseUrl, title, description]);
+
+      res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+      if (ttl > 0 && this.rssCache?.key === key && this.rssCache.expires > Date.now()) {
+        return res.send(this.rssCache.xml);
+      }
+
+      const entries = await this.selectVerifiedPublicEntries(configManager, ANONYMOUS_SUBJECT, RSS_ITEM_LIMIT);
+      const pageManager = this.engine.getManager('PageManager');
+      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const titles = new Map<string, string>();
+      for (const e of (await this._publicIndexEntries(provider)) ?? []) {
+        const slug = (e?.slug || e?.title || '').trim();
+        if (slug && e.title) titles.set(slug, e.title);
+      }
+
+      const xml = buildRssXml({
+        title,
+        link: baseUrl,
+        description,
+        items: entries.map((e) => {
+          const slug = decodeURIComponent(e.loc.slice(e.loc.lastIndexOf('/view/') + 6));
+          return { title: titles.get(slug) ?? slug, link: e.loc, lastmod: e.lastmod };
+        })
+      });
+      if (ttl > 0) this.rssCache = { key, xml, expires: Date.now() + ttl };
+      return res.send(xml);
+    } catch (err) {
+      logger.error('[rss] generation failed:', err);
+      return res.status(500).send('Feed unavailable');
+    }
+  }
+
   async sitemap(req: Request, res: Response): Promise<void | Response> {
     try {
       const configManager = this.engine.getManager('ConfigurationManager');
@@ -2702,58 +2844,7 @@ class WikiRoutes {
       }
 
       const baseUrl = configManager.getBaseURL?.() ?? '';
-      const pageManager = this.engine.getManager('PageManager');
-      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
-      const indexPages = (provider?.pageIndex as {
-        pages?: Record<string, SitemapIndexEntry>;
-      } | null)?.pages;
-      // #2285: only VersioningFileProvider keeps a pageIndex. Any other provider
-      // (the default FileSystemProvider) is listed through getAllPageInfo(),
-      // which every page provider implements and which reads the in-memory
-      // cache — private-store pages are never in it.
-      const indexEntries: SitemapIndexEntry[] | undefined = indexPages
-        ? Object.values(indexPages)
-        : await this._sitemapEntriesFromPageInfo(provider as unknown as SitemapPageInfoSource | null | undefined);
-
-      let entries: ReturnType<typeof selectPublicSitemapEntries> = [];
-      const deniedCategories = this.anonymousDeniedCategories();
-      if (indexEntries && this._anonymousReadIsGloballyAllowed(configManager, deniedCategories !== null)) {
-        const candidates = selectPublicSitemapEntries(indexEntries, baseUrl);
-        // #2255: pushed pages stay out, as they did while they carried `access:`.
-        // #2996: so do the categories anonymous may not read (`ngdpbase.user-profile: private`).
-        const pushedCategories = [...this.pushedPageCategories(), ...(deniedCategories ?? [])];
-
-        // Second pass against each page's REAL frontmatter. The index carries a
-        // denormalised `audienceRoles`, but it is written on save, so a page not
-        // re-saved since #754 shows nothing there while its frontmatter still
-        // restricts it. Trusting the index alone leaked 345 audience-restricted
-        // journal entries into a generated sitemap during development — the
-        // field's own docs say "the page-frontmatter is the source of truth".
-        //
-        // Affordable: reading frontmatter for every page in the corpus measures
-        // ~240ms, against ~0.5s for the whole request. Cheap enough not to trade
-        // correctness for it.
-        const verified: typeof candidates = [];
-        for (const entry of candidates) {
-          const slug = decodeURIComponent(entry.loc.slice(entry.loc.lastIndexOf('/view/') + 6));
-          let meta: RestrictableMetadata | null = null;
-          try {
-            meta = await pageManager?.getPageMetadata?.(slug, req.userContext) ?? null;
-          } catch {
-            meta = null;
-          }
-
-          // FAIL CLOSED. A page whose metadata cannot be read — lookup threw,
-          // or the slug did not resolve — has not been shown to be public, and
-          // "we could not tell" must never become "list it". This is not
-          // theoretical: the verification pass only protects pages whose
-          // lookup succeeds, so treating a miss as public would leave a hole
-          // exactly where the index pre-filter is already blind.
-          if (!meta || isRestrictedByMetadata(meta) || isPushedPage(meta, pushedCategories)) continue;
-          verified.push(entry);
-        }
-        entries = verified;
-      }
+      const entries = await this.selectVerifiedPublicEntries(configManager, req.userContext);
 
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
 
@@ -19813,6 +19904,13 @@ ${panes}
     // paths cannot collide. Both are no-ops unless ngdpbase.seo.enabled.
     app.get('/sitemap.xml', (req: Request, res: Response) => this.sitemap(req, res));
     app.get('/sitemap-:page.xml', (req: Request, res: Response) => this.sitemap(req, res));
+    // #2995 — site RSS feed at the configured file name. The handler 404s unless
+    // `ngdpbase.seo.enabled` and `ngdpbase.rss.generate`, so both switch live;
+    // the file name is read once, at startup.
+    app.get(
+      rssRoutePath(this.engine.getManager('ConfigurationManager')?.getRSSConfig?.()?.fileName),
+      (req: Request, res: Response) => this.rssFeed(req, res)
+    );
     app.get('/', (req: Request, res: Response) => this.homePage(req, res));
     // #1456: a private page's name is its path; its canonical URL is under
     // /vaults/ (#1506). An old /view/vaults%2F… link is sent there.
