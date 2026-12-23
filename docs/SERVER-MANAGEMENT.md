@@ -326,7 +326,11 @@ command ([#2208](https://github.com/jwilleke/ngdpbase/issues/2208)).
 
 In order, it:
 
-1. Refuses if `git status --porcelain` shows uncommitted changes, and lists them.
+1. Takes the site's lock, then refuses if `git status --porcelain` shows uncommitted changes,
+   and lists them. A second `update` of the same checkout (the path is resolved with `pwd -P`,
+   so a symlinked path is the same site) exits 1 and names the holder's pid and start time;
+   the lock is released on exit, and one left by a killed update is reclaimed. See
+   [Update locks](#update-locks).
 2. Notes the current commit and the version in `package.json`.
 3. Runs `git fetch --tags origin`, then `git pull --ff-only origin master` (no ref) or
    `git checkout <ref>`. A pull that is not a fast-forward is refused; nothing is ever forced.
@@ -454,6 +458,17 @@ runs do not overlap: the lock is a symlink in `~/.config/ngdpbase/update-all.loc
 is the holder's pid, and the second run exits and updates nothing. A lock that holds no pid is
 never taken over; remove it by hand once you know nothing is running. A dead holder's lock is
 replaced. `--dry-run` shows the same plan with no `update` run, and takes no lock.
+
+#### Update locks
+
+Both commands use the helper in `scripts/deploy-lock.sh`. `update all` holds one lock for the
+run, `update-all.lock`. A single-site `update` holds `site-<hash of the real checkout path>.update.lock`.
+Both are symlinks under `${XDG_CONFIG_HOME:-~/.config}/ngdpbase/` whose target is the holder's
+pid. The refusal reads `Another update of <path> is already running (pid N, started <time>)`;
+the time is left out where `ps` cannot give it. Each `update` that `update all` runs takes its
+site lock, so a hand-run `update` on a site `update all` is on is refused too. Nothing needs
+sudo. A lock that holds no pid is never taken over; remove it by hand once you know nothing is
+running.
 
 The command ends with a summary: updated (or would update), unchanged (already at that commit
 with a matching build, so nothing was installed, built or restarted; not shown in a dry run),
