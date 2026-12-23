@@ -2670,6 +2670,72 @@ class WikiRoutes {
     return pdp.categoriesGranting('pushed-pages-edit');
   }
 
+  /**
+   * The pages an anonymous visitor may be told about (#885), shared by
+   * `/sitemap.xml` and the RSS feed (#2995) so their guards cannot drift.
+   *
+   * Instance-wide anonymous read first, then the index pre-filter, then a
+   * second pass against each page's real frontmatter that fails closed. With
+   * `newest`, candidates are checked newest first and the walk stops once that
+   * many pass, so a feed reads tens of pages rather than the whole corpus.
+   */
+  private async selectVerifiedPublicEntries(
+    configManager: { getProperty?: (key: string, def?: unknown) => unknown; getBaseURL?: () => string },
+    ctx: ActorContext,
+    newest?: number
+  ): Promise<ReturnType<typeof selectPublicSitemapEntries>> {
+    const baseUrl = configManager.getBaseURL?.() ?? '';
+    const pageManager = this.engine.getManager('PageManager');
+    const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+    const indexPages = (provider?.pageIndex as {
+      pages?: Record<string, SitemapIndexEntry>;
+    } | null)?.pages;
+
+    if (!indexPages || !this._anonymousReadIsGloballyAllowed(configManager)) return [];
+
+    let candidates = selectPublicSitemapEntries(Object.values(indexPages), baseUrl);
+    if (newest !== undefined) {
+      const time = (lastmod?: string): number => {
+        const t = lastmod ? Date.parse(lastmod) : NaN;
+        return Number.isNaN(t) ? 0 : t;
+      };
+      candidates = [...candidates].sort((a, b) => time(b.lastmod) - time(a.lastmod));
+    }
+    // #2255: pushed pages stay out, as they did while they carried `access:`.
+    const pushedCategories = this.pushedPageCategories();
+
+    // Second pass against each page's REAL frontmatter. The index carries a
+    // denormalised `audienceRoles`, but it is written on save, so a page not
+    // re-saved since #754 shows nothing there while its frontmatter still
+    // restricts it. Trusting the index alone leaked 345 audience-restricted
+    // journal entries into a generated sitemap during development, the
+    // field's own docs say "the page-frontmatter is the source of truth".
+    //
+    // Affordable: reading frontmatter for every page in the corpus measures
+    // ~240ms, against ~0.5s for the whole request. Cheap enough not to trade
+    // correctness for it.
+    const verified: typeof candidates = [];
+    for (const entry of candidates) {
+      if (newest !== undefined && verified.length >= newest) break;
+      const slug = decodeURIComponent(entry.loc.slice(entry.loc.lastIndexOf('/view/') + 6));
+      let meta: RestrictableMetadata | null;
+      try {
+        meta = await pageManager?.getPageMetadata?.(slug, ctx) ?? null;
+      } catch {
+        meta = null;
+      }
+
+      // FAIL CLOSED. A page whose metadata cannot be read (lookup threw, or
+      // the slug did not resolve) has not been shown to be public, and
+      // "we could not tell" must never become "list it". The verification
+      // pass only protects pages whose lookup succeeds, so treating a miss as
+      // public would leave a hole exactly where the index pre-filter is blind.
+      if (!meta || isRestrictedByMetadata(meta) || isPushedPage(meta, pushedCategories)) continue;
+      verified.push(entry);
+    }
+    return verified;
+  }
+
   async sitemap(req: Request, res: Response): Promise<void | Response> {
     try {
       const configManager = this.engine.getManager('ConfigurationManager');
@@ -2678,49 +2744,7 @@ class WikiRoutes {
       }
 
       const baseUrl = configManager.getBaseURL?.() ?? '';
-      const pageManager = this.engine.getManager('PageManager');
-      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
-      const indexPages = (provider?.pageIndex as {
-        pages?: Record<string, SitemapIndexEntry>;
-      } | null)?.pages;
-
-      let entries: ReturnType<typeof selectPublicSitemapEntries> = [];
-      if (indexPages && this._anonymousReadIsGloballyAllowed(configManager)) {
-        const candidates = selectPublicSitemapEntries(Object.values(indexPages), baseUrl);
-        // #2255: pushed pages stay out, as they did while they carried `access:`.
-        const pushedCategories = this.pushedPageCategories();
-
-        // Second pass against each page's REAL frontmatter. The index carries a
-        // denormalised `audienceRoles`, but it is written on save, so a page not
-        // re-saved since #754 shows nothing there while its frontmatter still
-        // restricts it. Trusting the index alone leaked 345 audience-restricted
-        // journal entries into a generated sitemap during development — the
-        // field's own docs say "the page-frontmatter is the source of truth".
-        //
-        // Affordable: reading frontmatter for every page in the corpus measures
-        // ~240ms, against ~0.5s for the whole request. Cheap enough not to trade
-        // correctness for it.
-        const verified: typeof candidates = [];
-        for (const entry of candidates) {
-          const slug = decodeURIComponent(entry.loc.slice(entry.loc.lastIndexOf('/view/') + 6));
-          let meta: RestrictableMetadata | null = null;
-          try {
-            meta = await pageManager?.getPageMetadata?.(slug, req.userContext) ?? null;
-          } catch {
-            meta = null;
-          }
-
-          // FAIL CLOSED. A page whose metadata cannot be read — lookup threw,
-          // or the slug did not resolve — has not been shown to be public, and
-          // "we could not tell" must never become "list it". This is not
-          // theoretical: the verification pass only protects pages whose
-          // lookup succeeds, so treating a miss as public would leave a hole
-          // exactly where the index pre-filter is already blind.
-          if (!meta || isRestrictedByMetadata(meta) || isPushedPage(meta, pushedCategories)) continue;
-          verified.push(entry);
-        }
-        entries = verified;
-      }
+      const entries = await this.selectVerifiedPublicEntries(configManager, req.userContext);
 
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
 
