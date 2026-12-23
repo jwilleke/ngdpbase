@@ -717,6 +717,7 @@ describe('./server.sh update all', () => {
 
     expect(held.status, held.out).toBe(2);
     expect(held.out).toContain('already running');
+    expect(held.out).toContain(`pid ${process.pid}, started `);
     expect(git(site, 'rev-parse', 'HEAD')).toBe(head);
 
     fs.rmSync(lock);
