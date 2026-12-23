@@ -8,7 +8,7 @@ relatedModules: [ConfigurationManager, PageManager, PolicyDecisionPoint, WikiRou
 
 # SEO and discoverability guide
 
-How a site tells search engines, feed readers and chat apps what it has, and how an operator keeps pages out of that. Every setting, route and file named here was checked against the code on master (84ef2d9d7, 2026-12-23). What is not on master is marked __planned__ and is not available.
+How a site tells search engines, feed readers and chat apps what it has, and how an operator keeps pages out of that. Every setting, route and file named here was checked against the code on master (5e70e89e8, 2026-12-23). What is not on master is marked __planned__ and is not available.
 
 ## The one switch
 
@@ -25,7 +25,7 @@ Set `ngdpbase.application.base-url` to the real public address, with `https://`.
 | Sitemap | `/sitemap.xml` (and `/sitemap-<n>.xml` past 50,000 pages) | `ngdpbase.seo.enabled` | On master |
 | OpenGraph and Twitter tags | `<meta>` tags in every public page view | `ngdpbase.seo.enabled` | On master |
 | RSS feed | `/rss.xml`, or `/<ngdpbase.rss.file-name>` | `ngdpbase.seo.enabled` and `ngdpbase.rss.generate` | On master |
-| `robots.txt` | `/robots.txt` | `ngdpbase.seo.enabled` (as proposed) | Planned ([#2991](https://github.com/jwilleke/ngdpbase/issues/2991), PR open) |
+| `robots.txt` | `/robots.txt` | always answers; the content follows `ngdpbase.seo.enabled` | On master ([#2991](https://github.com/jwilleke/ngdpbase/issues/2991)) |
 | `llms.txt` and bare Markdown for pages | `/llms.txt` | `ngdpbase.seo.enabled` | Planned ([#2992](https://github.com/jwilleke/ngdpbase/issues/2992)) |
 | Per-site excluded categories | a configured list of `system-category` values | n/a | Planned ([#2260](https://github.com/jwilleke/ngdpbase/issues/2260)) |
 
@@ -78,13 +78,17 @@ Leaving a page out of the sitemap does not stop anyone reading it. Visibility is
 
 Planned, not available: a user making their own profile page private ([#2996](https://github.com/jwilleke/ngdpbase/issues/2996)), and a per-site list of excluded categories read by every discovery feature ([#2260](https://github.com/jwilleke/ngdpbase/issues/2260)).
 
-## Planned: robots.txt and llms.txt
+## robots.txt
 
-`/robots.txt` ([#2991](https://github.com/jwilleke/ngdpbase/issues/2991)) is not on master yet; its pull request is open, and what it serves can still change before it merges. As proposed there, it answers `Disallow: /` while SEO is off, and with SEO on it lists the private routes and the sitemap address. It does not list `Disallow:` lines for hidden page categories: that would advertise the paths, and a signed-in-only page already refuses an anonymous crawler. This guide is updated when it merges.
+`/robots.txt` always answers and never sets a cookie ([#2991](https://github.com/jwilleke/ngdpbase/issues/2991), full reference in [robots-txt.md](../robots-txt.md)). With `ngdpbase.seo.enabled` off it serves `Disallow: /`, so a private install tells well-behaved crawlers to stay out. With it on it serves `User-agent: *`, a fixed list of `Disallow:` lines for the admin, API, sign-in, edit, history, diff, delete and share routes, and a `Sitemap:` line. The `Sitemap:` line appears only when `ngdpbase.application.base-url` is an absolute `http(s)` address that is not localhost. A configuration fault answers 500, which crawlers read as "do not crawl yet".
 
-`/llms.txt`, and whether pages are offered as bare Markdown ([#2992](https://github.com/jwilleke/ngdpbase/issues/2992)), are planned and use the same switch and the same page selection as the sitemap.
+It lists no `Disallow:` line for hidden page categories or profiles: that would advertise the paths, and a signed-in-only page already refuses an anonymous crawler. Hiding a page from the sitemap does not hide it from crawlers that find the link elsewhere; page visibility does.
 
-Until these ship, a site has no `robots.txt` from the application. A crawler that finds none treats the whole site as allowed.
+`ngdpbase.seo.robots.content-signal` (empty by default) adds one `Content-Signal:` line when set to comma-separated `name=yes|no` pairs, for example `search=yes,ai-train=no`. A value in any other shape is ignored.
+
+## Planned: llms.txt
+
+`/llms.txt`, and whether pages are offered as bare Markdown ([#2992](https://github.com/jwilleke/ngdpbase/issues/2992)), are not on master; the pull request is open. They are planned to use the same switch and the same page selection as the sitemap. This guide is updated when it merges.
 
 ## Sessions on discovery requests
 
@@ -95,9 +99,9 @@ An anonymous GET, HEAD or OPTIONS request that carries no session cookie gets no
 These are settings in the Cloudflare dashboard, not in the application, and the application cannot check them.
 
 - Turn on __Always Use HTTPS__, so the sitemap, feed and `og:url` addresses all resolve to one scheme.
-- Once `/robots.txt` ships, leave Cloudflare's managed `robots.txt` off, so it does not prepend to or replace the application's file.
+- Leave Cloudflare's managed `robots.txt` off, so it does not prepend to or replace the application's file. If it stays on, publish content signals in one place only: either `ngdpbase.seo.robots.content-signal` or Cloudflare, not both. [robots-txt.md](../robots-txt.md) has the check to run against the public address.
 - Bot and AI-crawler rules (for example for `MJ12bot`, a spoofed `Firefox/160` agent, or `Go-http-client`) are Cloudflare firewall rules. The application does not block by agent.
-- Content Signals (`Content-Signal:` lines) are Cloudflare's, and only matter if the site has configured them.
+- Content Signals (`Content-Signal:` lines) can come from Cloudflare or from the application setting above, and only matter if the site has configured them.
 - Cloudflare cannot remove a URL from the application's `/sitemap.xml`. To drop a page from the sitemap, change its visibility as above.
 
 ## Checking a site
@@ -106,12 +110,13 @@ With SEO on and the base URL set, from any machine:
 
 - `curl -s https://<site>/sitemap.xml` lists page URLs, and none of them is a private or audience-restricted page.
 - `curl -s https://<site>/rss.xml` returns an `<rss>` document with up to 20 items.
+- `curl -s https://<site>/robots.txt` shows the `User-agent: *` group and, with SEO on and a real base URL, a `Sitemap:` line. If either is missing at the public address, check Cloudflare's managed `robots.txt`.
 - `curl -s https://<site>/view/<a public page> | grep 'property="og:'` shows the tags.
 - With `ngdpbase.seo.enabled` false, the first two answer 404.
 - An empty sitemap with SEO on: check the log for `[sitemap]` and the two guards above.
 
 ## Known gaps
 
-- No `robots.txt` or `llms.txt` yet (see above).
+- No `llms.txt` yet (see above).
 - The excluded-category list is fixed by policy until [#2260](https://github.com/jwilleke/ngdpbase/issues/2260) lands.
 - The feed lists the 20 newest pages only and carries no page text.
