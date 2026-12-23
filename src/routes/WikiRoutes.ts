@@ -139,6 +139,7 @@ import {
   type SitemapIndexEntry,
   type RestrictableMetadata
 } from '../utils/buildSitemap.js';
+import { buildRobotsTxt } from '../utils/buildRobotsTxt.js';
 import { buildRssXml, rssRoutePath } from '../utils/buildRssFeed.js';
 import { getSuggestedKeywordSets, type RecentPageKeywords, type KeywordSetSuggestion } from '../utils/suggestedKeywords.js';
 import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCollide, type KeywordFormStat } from '../utils/keywordNormalizer.js';
@@ -2833,6 +2834,35 @@ class WikiRoutes {
     } catch (err) {
       logger.error('[rss] generation failed:', err);
       return res.status(500).send('Feed unavailable');
+    }
+  }
+
+  /**
+   * GET /robots.txt (#2991).
+   *
+   * Always answers. With `ngdpbase.seo.enabled` off (the default) the body is
+   * `Disallow: /`, so a private or intranet install tells well-behaved
+   * crawlers to stay out; a 404 would read as "no rules". With it on, the body
+   * lists the private and action routes and, with a public
+   * `ngdpbase.application.base-url`, the sitemap. Sets no cookie. A failure
+   * is a 500, which crawlers treat as "do not crawl yet", never a permissive body.
+   *
+   * Cloudflare's managed robots.txt can prepend to or replace this body at the
+   * edge; see docs/robots-txt.md.
+   */
+  robotsTxt(_req: Request, res: Response): void | Response {
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const body = buildRobotsTxt({
+        seoEnabled: configManager?.getProperty?.('ngdpbase.seo.enabled', false) === true,
+        baseUrl: configManager?.getBaseURL?.() ?? '',
+        contentSignal: configManager?.getProperty?.('ngdpbase.seo.robots.content-signal', '')
+      });
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.send(body);
+    } catch (err) {
+      logger.error('[robots.txt] generation failed:', err);
+      return res.status(500).send('robots.txt unavailable');
     }
   }
 
@@ -19902,6 +19932,8 @@ ${panes}
     // Public routes
     // #885 — sitemap. Registered before /view/:page for clarity only; the
     // paths cannot collide. Both are no-ops unless ngdpbase.seo.enabled.
+    // #2991 — robots.txt. Answers whether or not SEO is on: off is `Disallow: /`.
+    app.get('/robots.txt', (req: Request, res: Response) => this.robotsTxt(req, res));
     app.get('/sitemap.xml', (req: Request, res: Response) => this.sitemap(req, res));
     app.get('/sitemap-:page.xml', (req: Request, res: Response) => this.sitemap(req, res));
     // #2995 — site RSS feed at the configured file name. The handler 404s unless
