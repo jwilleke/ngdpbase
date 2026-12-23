@@ -90,7 +90,7 @@ await configManager.setProperty('ngdpbase.application-name', 'My Wiki');
 | `getSearchConfig()` | `Object` | Search configuration |
 | `getAccessControlConfig()` | `Object` | ACL and business hours |
 | `getAuditConfig()` | `Object` | Audit logging settings |
-| `getRSSConfig()` | `Object` | RSS feed configuration |
+| `getRSSConfig()` | `Object` | RSS feed configuration (serves `/rss.xml` when `ngdpbase.seo.enabled` is on) |
 
 ## Configuration Files
 
