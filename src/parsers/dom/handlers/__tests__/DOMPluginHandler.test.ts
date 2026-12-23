@@ -461,11 +461,11 @@ describe('DOMPluginHandler', () => {
 
     test('createNodeFromExtract hands the raw body to the plugin as bodyContent', async () => {
       const { engine, executed } = engineWith();
-      const h = new DOMPluginHandler(engine as never);
+      const h = new DOMPluginHandler(engine);
       const doc = new WikiDocument('x');
       await h.createNodeFromExtract(
-        { type: 'plugin', inner: "Probe title='A'", id: 1, body: 'before [{Hello}] after' } as never,
-        { pageName: 'P' } as never,
+        { type: 'plugin', inner: "Probe title='A'", id: 1, body: 'before [{Hello}] after' },
+        { pageName: 'P' },
         doc
       );
       expect(executed).toHaveLength(1);
@@ -475,10 +475,10 @@ describe('DOMPluginHandler', () => {
 
     test('a call with no body keeps bodyContent null', async () => {
       const { engine, executed } = engineWith();
-      const h = new DOMPluginHandler(engine as never);
+      const h = new DOMPluginHandler(engine);
       await h.createNodeFromExtract(
-        { type: 'plugin', inner: 'Probe', id: 1 } as never,
-        { pageName: 'P' } as never,
+        { type: 'plugin', inner: 'Probe', id: 1 },
+        { pageName: 'P' },
         new WikiDocument('x')
       );
       expect(executed[0].context.bodyContent).toBeNull();
@@ -486,10 +486,10 @@ describe('DOMPluginHandler', () => {
 
     test('an empty body is an empty string, not null', async () => {
       const { engine, executed } = engineWith();
-      const h = new DOMPluginHandler(engine as never);
+      const h = new DOMPluginHandler(engine);
       await h.createNodeFromExtract(
-        { type: 'plugin', inner: 'Probe', id: 1, body: '' } as never,
-        { pageName: 'P' } as never,
+        { type: 'plugin', inner: 'Probe', id: 1, body: '' },
+        { pageName: 'P' },
         new WikiDocument('x')
       );
       expect(executed[0].context.bodyContent).toBe('');
@@ -498,12 +498,12 @@ describe('DOMPluginHandler', () => {
     test('renderBody renders markup through RenderingManager for the same page, viewer and enclosing render', async () => {
       const renderMarkdown = vi.fn(async (markup: string) => `<p>${markup}</p>`);
       const { engine, executed } = engineWith(renderMarkdown);
-      const h = new DOMPluginHandler(engine as never);
+      const h = new DOMPluginHandler(engine);
       const deps = { marker: 'deps' };
       const userContext = { username: 'ann' };
       await h.createNodeFromExtract(
-        { type: 'plugin', inner: 'Probe', id: 1, body: 'x' } as never,
-        { pageName: 'Home', userContext, cacheDependencies: deps } as never,
+        { type: 'plugin', inner: 'Probe', id: 1, body: 'x' },
+        { pageName: 'Home', userContext, cacheDependencies: deps },
         new WikiDocument('x')
       );
       const renderBody = executed[0].context.renderBody as (m: string) => Promise<string>;
@@ -514,10 +514,10 @@ describe('DOMPluginHandler', () => {
 
     test('renderBody falls back to escaped text when no RenderingManager can render', async () => {
       const { engine, executed } = engineWith(undefined);
-      const h = new DOMPluginHandler(engine as never);
+      const h = new DOMPluginHandler(engine);
       await h.createNodeFromExtract(
-        { type: 'plugin', inner: 'Probe', id: 1, body: 'x' } as never,
-        { pageName: 'Home' } as never,
+        { type: 'plugin', inner: 'Probe', id: 1, body: 'x' },
+        { pageName: 'Home' },
         new WikiDocument('x')
       );
       const renderBody = executed[0].context.renderBody as (m: string) => Promise<string>;
