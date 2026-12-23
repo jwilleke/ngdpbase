@@ -139,6 +139,7 @@ import {
   type SitemapIndexEntry,
   type RestrictableMetadata
 } from '../utils/buildSitemap.js';
+import { buildRssXml, rssRoutePath } from '../utils/buildRssFeed.js';
 import { getSuggestedKeywordSets, type RecentPageKeywords, type KeywordSetSuggestion } from '../utils/suggestedKeywords.js';
 import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCollide, type KeywordFormStat } from '../utils/keywordNormalizer.js';
 import {
@@ -437,6 +438,8 @@ interface IConfigManager {
   resetToDefaults(ctx: ActorContext): Promise<void> | void;
   getFencedCodeTags?(): Set<string>;
   getBaseURL?(): string;
+  /** #2995: the site RSS feed's settings. */
+  getRSSConfig?(): { generate: unknown; fileName: unknown; interval: unknown; channelTitle: unknown; channelDescription: unknown };
   /** #2195: a value's environment references resolved as `getProperty` would. */
   resolveValueAs?(key: string, value: unknown): unknown;
 }
@@ -963,6 +966,9 @@ export const VIEW_PERMISSIONS = [
   // #2120: a page's "Export this page" entry.
   'page-export'
 ] as const;
+/** Items in the site RSS feed (#2995). */
+const RSS_ITEM_LIMIT = 20;
+
 class WikiRoutes {
   private engine: WikiEngine;
   /** Connected admin SSE clients — used to push real-time events to admin pages */
@@ -2734,6 +2740,64 @@ class WikiRoutes {
       verified.push(entry);
     }
     return verified;
+  }
+
+  /** Rendered feed kept for `ngdpbase.rss.interval` seconds (#2995). */
+  private rssCache: { key: string; xml: string; expires: number } | null = null;
+
+  /**
+   * GET /<ngdpbase.rss.file-name> (default /rss.xml) (#2995).
+   *
+   * 404 unless `ngdpbase.seo.enabled` and `ngdpbase.rss.generate`, like the
+   * sitemap. Lists the 20 newest public pages, chosen by the sitemap's guards
+   * and read as an anonymous visitor so the cached XML is the same for every
+   * requester. Items carry title, link and date, no body text.
+   */
+  async rssFeed(_req: Request, res: Response): Promise<void | Response> {
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const rss = configManager?.getRSSConfig?.();
+      if (configManager?.getProperty?.('ngdpbase.seo.enabled', false) !== true || rss?.generate !== true) {
+        return res.status(404).send('Not found');
+      }
+
+      const baseUrl: string = configManager.getBaseURL?.() ?? '';
+      const title = typeof rss.channelTitle === 'string' ? rss.channelTitle : '';
+      const description = typeof rss.channelDescription === 'string' ? rss.channelDescription : '';
+      const seconds = Number(rss.interval);
+      const ttl = Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
+      const key = JSON.stringify([baseUrl, title, description]);
+
+      res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+      if (ttl > 0 && this.rssCache?.key === key && this.rssCache.expires > Date.now()) {
+        return res.send(this.rssCache.xml);
+      }
+
+      const entries = await this.selectVerifiedPublicEntries(configManager, ANONYMOUS_SUBJECT, RSS_ITEM_LIMIT);
+      const pageManager = this.engine.getManager('PageManager');
+      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const indexPages = (provider?.pageIndex as { pages?: Record<string, SitemapIndexEntry> } | null)?.pages ?? {};
+      const titles = new Map<string, string>();
+      for (const e of Object.values(indexPages)) {
+        const slug = (e?.slug || e?.title || '').trim();
+        if (slug && e.title) titles.set(slug, e.title);
+      }
+
+      const xml = buildRssXml({
+        title,
+        link: baseUrl,
+        description,
+        items: entries.map((e) => {
+          const slug = decodeURIComponent(e.loc.slice(e.loc.lastIndexOf('/view/') + 6));
+          return { title: titles.get(slug) ?? slug, link: e.loc, lastmod: e.lastmod };
+        })
+      });
+      if (ttl > 0) this.rssCache = { key, xml, expires: Date.now() + ttl };
+      return res.send(xml);
+    } catch (err) {
+      logger.error('[rss] generation failed:', err);
+      return res.status(500).send('Feed unavailable');
+    }
   }
 
   async sitemap(req: Request, res: Response): Promise<void | Response> {
@@ -19765,6 +19829,13 @@ ${panes}
     // paths cannot collide. Both are no-ops unless ngdpbase.seo.enabled.
     app.get('/sitemap.xml', (req: Request, res: Response) => this.sitemap(req, res));
     app.get('/sitemap-:page.xml', (req: Request, res: Response) => this.sitemap(req, res));
+    // #2995 — site RSS feed at the configured file name. The handler 404s unless
+    // `ngdpbase.seo.enabled` and `ngdpbase.rss.generate`, so both switch live;
+    // the file name is read once, at startup.
+    app.get(
+      rssRoutePath(this.engine.getManager('ConfigurationManager')?.getRSSConfig?.()?.fileName),
+      (req: Request, res: Response) => this.rssFeed(req, res)
+    );
     app.get('/', (req: Request, res: Response) => this.homePage(req, res));
     // #1456: a private page's name is its path; its canonical URL is under
     // /vaults/ (#1506). An old /view/vaults%2F… link is sent there.

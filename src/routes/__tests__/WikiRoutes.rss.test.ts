@@ -77,7 +77,7 @@ function makeRes() {
 
 const get = async (routes: WikiRoutes) => {
   const res = makeRes();
-  await routes.rssFeed({ params: {}, userContext: undefined } as never, res as never);
+  await routes.rssFeed({ params: {}, userContext: undefined }, res);
   return res;
 };
 

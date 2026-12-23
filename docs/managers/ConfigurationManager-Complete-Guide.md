@@ -227,6 +227,17 @@ getSessionHttpOnly()   // ngdpbase.session.http-only (as boolean)
 getRSSConfig()         // Complete RSS configuration object
 ```
 
+`getRSSConfig()` feeds the site RSS feed ([#2995](https://github.com/jwilleke/ngdpbase/issues/2995)). The feed is built on request, not written to disk, and sits beside `/sitemap.xml`: it is served only when both `ngdpbase.seo.enabled` and `ngdpbase.rss.generate` are `true`, and 404s otherwise.
+
+| Key | Effect |
+| --- | --- |
+| `ngdpbase.rss.generate` | `false` makes the feed 404. |
+| `ngdpbase.rss.file-name` | URL path of the feed at the site root (default `/rss.xml`). One plain file name; anything else falls back to `rss.xml`. Read at startup. |
+| `ngdpbase.rss.interval` | Seconds the rendered XML is kept in memory before it is rebuilt. `0` rebuilds on every request. |
+| `ngdpbase.rss.channel-title`, `ngdpbase.rss.channel-description` | The channel's title and description. |
+
+The feed lists the 20 newest pages by last-modified time as RSS 2.0 items with title, link and date, no body text. It picks pages with the same checks as the sitemap: private, audience-restricted and pushed-page categories are left out, a page whose frontmatter cannot be read is left out, and nothing is listed unless anonymous visitors may read pages under the site's policies. The feed does not add the `<link rel="alternate">` discovery tag to page heads yet.
+
 ## Configuration Categories
 
 ### Application Configuration
