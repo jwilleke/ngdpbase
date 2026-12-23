@@ -2690,6 +2690,16 @@ class WikiRoutes {
     return pdp.categoriesGranting('pushed-pages-edit');
   }
 
+  /**
+   * The system-categories anonymous may not read (#2996), asked of the PDP: left out of the sitemap
+   * one by one, where a deny used to empty it. Null when the PDP cannot say, so the caller keeps
+   * failing closed on any category deny.
+   */
+  private anonymousDeniedCategories(): string[] | null {
+    const pdp = this.engine.getManager<{ categoriesDenying?(action: string): string[] }>('PolicyDecisionPoint');
+    return typeof pdp?.categoriesDenying === 'function' ? pdp.categoriesDenying('page-read') : null;
+  }
+
   /** Index entries of the current provider: its pageIndex, else getAllPageInfo() (#2285). */
   private async _publicIndexEntries(provider: unknown): Promise<SitemapIndexEntry[] | undefined> {
     const indexPages = (provider as { pageIndex?: { pages?: Record<string, SitemapIndexEntry> } } | null | undefined)
@@ -2722,7 +2732,8 @@ class WikiRoutes {
     // cache; private-store pages are never in it.
     const indexEntries = await this._publicIndexEntries(provider);
 
-    if (!indexEntries || !this._anonymousReadIsGloballyAllowed(configManager)) return [];
+    const deniedCategories = this.anonymousDeniedCategories();
+    if (!indexEntries || !this._anonymousReadIsGloballyAllowed(configManager, deniedCategories !== null)) return [];
 
     let candidates = selectPublicSitemapEntries(indexEntries, baseUrl);
     if (newest !== undefined) {
@@ -2733,7 +2744,8 @@ class WikiRoutes {
       candidates = [...candidates].sort((a, b) => time(b.lastmod) - time(a.lastmod));
     }
     // #2255: pushed pages stay out, as they did while they carried `access:`.
-    const pushedCategories = this.pushedPageCategories();
+    // #2996: so do the categories anonymous may not read (`ngdpbase.user-profile: private`).
+    const pushedCategories = [...this.pushedPageCategories(), ...(deniedCategories ?? [])];
 
     // Second pass against each page's REAL frontmatter. The index carries a
     // denormalised `audienceRoles`, but it is written on save, so a page not
@@ -2909,7 +2921,7 @@ class WikiRoutes {
    */
   private _anonymousReadIsGloballyAllowed(configManager: {
     getProperty?: (key: string, def?: unknown) => unknown;
-  }): boolean {
+  }, categoryDeniesAreLeftOut = false): boolean {
     const policies = configManager?.getProperty?.('ngdpbase.access.policies', []) as Array<{
       effect?: string;
       subjects?: Array<{ type?: string; value?: string }>;
@@ -2944,7 +2956,11 @@ class WikiRoutes {
     const readers = policies.filter((p) =>
       (p.actions ?? []).includes('page-read') && (p.subjects ?? []).some(anonSubject)
     );
-    if (readers.some((p) => p.effect === 'deny')) return false;
+    // #2996: a deny that names only system-categories refuses those pages, not the site. The caller
+    // leaves those categories out (the PDP names them), so it is no reason to blank the sitemap.
+    const categoryOnly = (p: { resources?: Array<{ type?: string }> }) =>
+      categoryDeniesAreLeftOut && (p.resources ?? []).length > 0 && (p.resources ?? []).every((r) => r.type === 'system-category');
+    if (readers.some((p) => p.effect === 'deny' && !categoryOnly(p))) return false;
     return readers.some((p) => p.effect === 'allow');
   }
 

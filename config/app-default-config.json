@@ -876,6 +876,10 @@
     "ngdpbase.vaults.admin-access": {
       "group": "Access control",
       "restart": false
+    },
+    "ngdpbase.user-profile": {
+      "group": "Access control",
+      "restart": false
     }
   },
   "ngdpbase.security.egress.allowed-ranges": [],
@@ -1399,6 +1403,8 @@
   },
   "_comment_vaults_admin_access": "#2255 — whether a holder of admin-system may read and write inside another person's vault. true (shipped): yes, when the vault is not encrypted; an encrypted vault always needs its key, whatever this says. Every such access is recorded in the audit log with the administrator as the actor (vault-admin-access). Read on every request. false: no role reaches into a vault (the container rule, docs/guides/security-developer-guide.md).",
   "ngdpbase.vaults.admin-access": true,
+  "_comment_user_profile": "#2996 — who may read a Profile: page (system-category user-profile). anonymous (shipped): anyone, as before. private: only signed-in users; an anonymous visitor is refused on the page, its raw source, search results and page lists, and the page is left out of /sitemap.xml. Read on every decision, so changing it covers every profile page, existing and new, with no restart and no backfill. It is enforced as one deny of page-read and asset-read for the anonymous role on the user-profile category, added to the policies in force (docs/access-policies.md); it is not written to ngdpbase.access.policies.",
+  "ngdpbase.user-profile": "anonymous",
   "_comment_knowledge_role": "#706 — knowledge-role: opt-in per-page position in the knowledge graph (source / citation / concept). Distinct from system-category (page-type). Absence is valid and means 'not in the graph' (the common case). Present with a value outside this catalog is HARD-REJECTED by ValidationManager. Each entry's page-badge block renders alongside the system-category badge via the v3.14.0 mechanism.",
   "ngdpbase.knowledge-role": {
     "source": {

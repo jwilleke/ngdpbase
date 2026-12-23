@@ -26,6 +26,7 @@ Whether a user may do something is decided by the policies alone. No other setti
 | `ngdpbase.access.subject-attributes` | The attributes of whoever asks that a `condition` may read as `subject:<name>`, each with a `type` and the `from` source the PIP reads it from ([#2261](https://github.com/jwilleke/ngdpbase/issues/2261)). Shipped: `id` and `aal`. See [Subject attributes](#subject-attributes) |
 | `ngdpbase.access.environment-attributes` | The attributes of the moment or the site that a `condition` may read as `environment:<name>`, each a boolean with a `from` of `schedule:<name>` or `config:<key>` ([#2261](https://github.com/jwilleke/ngdpbase/issues/2261)). Shipped: `is-business-hours` and `vaults-admin-access`. See [Environment attributes](#environment-attributes) |
 | `ngdpbase.vaults.admin-access` | Whether a holder of `admin-system` may enter another person's unencrypted vault at a door ([#2255](https://github.com/jwilleke/ngdpbase/issues/2255)); shipped `true`. See the [security guide](guides/security-developer-guide.md#a-vault-is-its-owners-an-administrator-may-enter-one-that-is-not-encrypted) |
+| `ngdpbase.user-profile` | Who may read a `Profile:` page (`system-category: user-profile`, [#2996](https://github.com/jwilleke/ngdpbase/issues/2996)): `anonymous` (shipped, anyone) or `private` (signed-in users only). See [Profile pages](#profile-pages-ngdpbaseuser-profile) |
 
 All three live in `config/app-default-config.json`, overridable per instance in `app-custom-config.json`.
 
@@ -57,6 +58,30 @@ __Add-ons__ declare their own permissions and policies in their own `config/defa
 | `condition` | When the policy applies ([#2255](https://github.com/jwilleke/ngdpbase/issues/2255), [#2261](https://github.com/jwilleke/ngdpbase/issues/2261)) | One XACML 3.0 function in lowercase over its arguments, such as `{ "string-equal": [ a, b ] }`, or `and`, `or` or `not` over other conditions (see [Conditions](#conditions)). An argument is an attribute, `{ "attributeid": "subject:id", "datatype": "string" }`, or a literal, `{ "value": "sales", "datatype": "string" }`. An `attributeid` starts `subject:`, `resource:` or `environment:`. The attributes are those declared in `ngdpbase.access.subject-attributes` (`subject:id`, the signed-in account; `subject:aal`, the sign-in level; see [Subject attributes](#subject-attributes)) and those declared on the `page` resource type (`resource:system-category`, `resource:owner`, the page's `author`; `resource:vault-owner` and `resource:encrypted`, see [Resource attributes](#resource-attributes)). Environment attributes are those declared in `ngdpbase.access.environment-attributes` (`environment:is-business-hours`; see [Environment attributes](#environment-attributes)) | The policy applies whenever it matches |
 
 A permission that was renamed or split keeps working under its old name: a policy or an agent token naming it is read as what it now stands for, and a policy naming it is warned about once, at the first decision that reads it, naming the policy. The list is `RETIRED_PERMISSIONS` in `src/utils/permissionCatalog.ts`: `share-manage` is read as `share-create`, `share-extend` and `share-revoke` ([#1638](https://github.com/jwilleke/ngdpbase/issues/1638)); `contact-read` as `identity-read` and `contact-manage` as `identity-manage`, accepted for one release only ([#2038](https://github.com/jwilleke/ngdpbase/issues/2038)). Name the new permissions in anything you write.
+
+### Profile pages: `ngdpbase.user-profile`
+
+Some sites want profile pages open and some do not ([#2996](https://github.com/jwilleke/ngdpbase/issues/2996), Jim 2026-12-23). The key `ngdpbase.user-profile` in Admin → Configuration says which, and takes effect on the next request, with no restart:
+
+- `anonymous` (shipped, and what an unset or unknown value means): anyone can read a profile page, as before.
+- `private`: only signed-in users can. The code adds one policy to those in force, and writes nothing to `ngdpbase.access.policies`. It denies `page-read` and `asset-read` to the `anonymous` role on the `user-profile` system-category. An anonymous visitor is refused on the page, on `/api/page-source/`, in search results and in page lists, and `/sitemap.xml` leaves out the profile pages and nothing else. A signed-in user is let in by the grants they already hold (the shipped `anonymous-read-only` policy grants `page-read` to `vault-owner`, which every account has). Every existing profile page is covered; no page is edited.
+
+A site that wants the same rule with its own wording, or for another system-category, writes the deny itself in `ngdpbase.access.policies`:
+
+```json
+{
+  "id": "no-anonymous-capture-pages",
+  "name": "Capture pages for signed-in users only",
+  "effect": "deny",
+  "subjects": [{ "type": "role", "value": "anonymous" }],
+  "resources": [{ "type": "system-category", "pattern": "capture" }],
+  "actions": ["page-read", "asset-read"]
+}
+```
+
+A deny that names only system-categories does not empty `/sitemap.xml`: the sitemap asks the policy decision point which categories anonymous may not read (`categoriesDenying`) and leaves those pages out. A deny of `page-read` for anonymous that also names pages by name still empties it, because the sitemap cannot tell which pages that covers.
+
+Not built yet: a user making their own profile page private, into their default vault ([#2996](https://github.com/jwilleke/ngdpbase/issues/2996)).
 
 ### Conditions
 
