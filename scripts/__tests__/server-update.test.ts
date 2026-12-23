@@ -523,6 +523,81 @@ describe('./server.sh update (#2208)', () => {
       expect(r.out).not.toContain('nothing to do');
     }, 60000);
   });
+
+  // #2660: a checkout whose core.hooksPath points at a hook folder that has gone
+  // stale (husky's `.husky/_/h` missing) makes git's post-checkout hook fail, and
+  // git then exits non-zero for a checkout that worked. The update never needs a
+  // git hook, so it must run its git calls with hooks off.
+  describe('with a stale git hook folder (#2660)', () => {
+    /** core.hooksPath on the instance -> a post-checkout hook that sources a missing `h`, as husky's does. */
+    function staleHooks(): void {
+      const hooks = path.join(tmp, 'stale-hooks');
+      fs.mkdirSync(hooks);
+      fs.writeFileSync(path.join(hooks, 'post-checkout'), '#!/bin/sh\n. "$(dirname "$0")/h"\n');
+      fs.chmodSync(path.join(hooks, 'post-checkout'), 0o755);
+      git(instance, 'config', 'core.hooksPath', hooks);
+    }
+
+    it('the fixture hook makes a plain git checkout fail', () => {
+      staleHooks();
+      const r = runGit(instance, ['-c', `core.hooksPath=${path.join(tmp, 'stale-hooks')}`, 'checkout', '-q', 'master']);
+      expect(r.status).not.toBe(0);
+    });
+
+    it('fast-forwards to the tip of master', () => {
+      staleHooks();
+      const newSha = publish('1.1.0');
+
+      const r = update();
+
+      expect(r.out).not.toContain('Cannot check out');
+      expect(r.status, r.out).toBe(0);
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(newSha);
+      expect(r.out).toContain('Updated:');
+    }, 60000);
+
+    it('checks out a named tag', () => {
+      staleHooks();
+      publish('1.1.0');
+      const v12 = publish('1.2.0');
+
+      const r = update('v1.2.0');
+
+      expect(r.out).not.toContain('Cannot check out');
+      expect(r.status, r.out).toBe(0);
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(v12);
+    }, 60000);
+
+    it('rolls back to the old commit on the branch when the build fails', () => {
+      staleHooks();
+      const oldSha = git(instance, 'rev-parse', 'HEAD');
+      publish('1.1.0', 'BREAK_BUILD');
+
+      const r = update();
+
+      expect(r.out).not.toContain('Cannot check out');
+      expect(r.status).not.toBe(0);
+      expect(r.out).toContain('Rolled back');
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+      expect(git(instance, 'symbolic-ref', '--short', 'HEAD')).toBe('master');
+      expect(git(instance, 'status', '--porcelain')).toBe('');
+    }, 60000);
+
+    it('rolls back to a detached old commit when the build fails', () => {
+      const oldSha = git(instance, 'rev-parse', 'HEAD');
+      git(instance, 'checkout', '-q', '--detach');
+      staleHooks();
+      publish('1.1.0', 'BREAK_BUILD');
+
+      const r = update('v1.1.0');
+
+      expect(r.out).not.toContain('Cannot check out');
+      expect(r.status).not.toBe(0);
+      expect(r.out).toContain('Rolled back');
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+      expect(git(instance, 'status', '--porcelain')).toBe('');
+    }, 60000);
+  });
 });
 
 describe('./server.sh update takes a lock per site (#2694)', () => {
