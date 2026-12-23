@@ -10220,6 +10220,13 @@ ${panes}
       );
       // #1734: the Extend button is an affordance — held, not fresh; pressing it asks the door.
       const agentTokensCanExtend = agentTokensEnabled && (await wikiContext.holdsPermission('token-extend'));
+      // #3002: the New token form's Hours field used a hard-coded max of 24.
+      // Give it the bounds mint enforces, so a raised max-ttl-hours can be chosen.
+      const agentTokenTtlBounds = this.engine
+        .getManager<import('../managers/AgentTokenManager.js').default>('AgentTokenManager')
+        ?.ttlHoursBounds() ?? { defaultTtlHours: 24, maxTtlHours: 24 };
+      const agentTokenMaxTtlHours = agentTokenTtlBounds.maxTtlHours;
+      const agentTokenDefaultTtlHours = Math.min(agentTokenTtlBounds.defaultTtlHours, agentTokenMaxTtlHours);
 
       // #1517: files in the user's own vaults that no page there uses. Best-effort:
       // a failure leaves the section out rather than the profile.
@@ -10368,6 +10375,8 @@ ${panes}
         vaultRepairError: typeof req.query.vaultRepairError === 'string' ? req.query.vaultRepairError : null,
         agentTokensEnabled, // #946
         agentTokensCanExtend, // #1734
+        agentTokenMaxTtlHours, // #3002
+        agentTokenDefaultTtlHours, // #3002
         captureStartsPrivate: this.captureDefaultPrivatePreference(freshUser?.preferences), // #1504
         user: freshUser || currentUser, // Use fresh user data if available
         permissions: userPermissions,
