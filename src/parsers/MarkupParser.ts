@@ -1268,6 +1268,29 @@ class MarkupParser extends BaseManager {
     };
   }
 
+  /**
+   * The delegation the viewer acts under, read the way the PolicyDecisionPoint bounds a decision by it (#2719):
+   * a token's id and scopes, a proxy's kind, actor, grant and scopes, a share's id and actions. All three slots
+   * are kept as they are found, never collapsed into one, so a subject that carries a proxy and a token or a
+   * share (which `proxyCeiling` refuses) or a proxy claim of another kind cannot share an entry with a plain
+   * proxy. `null` when none is set. A `scopes` or `actions` that is not an array is `null`, not an empty list.
+   */
+  private delegationOf(userCtx: Record<string, unknown> | undefined): { token: unknown; proxy: unknown; share: unknown } | null {
+    if (!userCtx) return null;
+    const claim = (value: unknown): Record<string, unknown> | null =>
+      value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+    const list = (value: unknown): string[] | null => (Array.isArray(value) ? value.map(String).sort() : null);
+    const slot = (value: unknown, pick: (c: Record<string, unknown>) => Record<string, unknown>): unknown => {
+      if (!value) return null;
+      const c = claim(value);
+      return c ? pick(c) : { malformed: true };
+    };
+    const token = slot(userCtx['viaToken'], c => ({ id: c['id'] ?? null, scopes: list(c['scopes']) }));
+    const proxy = slot(userCtx['viaProxy'], c => ({ kind: c['kind'] ?? null, actor: c['actor'] ?? null, grantId: c['grantId'] ?? null, scopes: list(c['scopes']) }));
+    const share = slot(userCtx['viaShare'], c => ({ id: c['id'] ?? null, actions: list(c['actions']) }));
+    return token === null && proxy === null && share === null ? null : { token, proxy, share };
+  }
+
   generateCacheKey(content: string, context: ParseContextData): string {
     const contentHash = crypto.createHash('md5').update(content).digest('hex');
 
@@ -1307,12 +1330,23 @@ class MarkupParser extends BaseManager {
       volatile = crypto.randomUUID();
     }
 
+    // #2719: the token, proxy or share the viewer acts under. The PDP bounds every decision by it, so a render
+    // made for the account's own session must not be served to a delegate of the account, nor one delegate's to another.
+    let delegation: ReturnType<MarkupParser['delegationOf']> = null;
+    try {
+      delegation = this.delegationOf(userCtx);
+    } catch (error) {
+      logger.warn('Parse cache key: could not read the delegation, using a one-off key (#2719):', getErrorMessage(error));
+      volatile = volatile ?? crypto.randomUUID();
+    }
+
     const contextHash = crypto.createHash('md5')
       .update(JSON.stringify({
         pageName: pageCtx.pageName ?? context.pageName,
         userName,
         aal: signIn.aal,
         stepUpFresh: signIn.stepUpFresh,
+        delegation,
         volatile,
         // #1751: what the viewer may see is decided by their roles, which change
         // without the username changing (a role revoked, a weaker sign-in).
