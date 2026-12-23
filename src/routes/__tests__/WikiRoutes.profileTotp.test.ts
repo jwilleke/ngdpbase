@@ -80,7 +80,8 @@ describe('/profile/totp routes (#421)', () => {
     // The signed-in user is named by a test header; each has their own session.
     app.use((req: Request, res: Response, next: NextFunction) => {
       const username = req.get('x-test-user') ?? 'molly';
-      (req as unknown as { session: unknown }).session = sessions[username];
+      // Two fixed keys, not `sessions[username]`: a header value must not pick a property of the store.
+      (req as unknown as { session: unknown }).session = username === 'sam' ? sessions.sam : sessions.molly;
       (req as unknown as { userContext: unknown }).userContext = { username, isAuthenticated: true, roles: ['reader'] };
       // The page's locals, as JSON: the test reads the offered key from it as a person would from the page.
       res.render = ((view: string, locals: Record<string, unknown>) => { res.json({ view, seed: locals.seed, error: locals.error }); }) as never;

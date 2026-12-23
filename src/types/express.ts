@@ -22,6 +22,8 @@ import type { SignInRecord, PendingConnection, OutsideChoice, PendingStepUp, Ste
 declare module 'express-session' {
   interface SessionData {
     csrfToken?: string;
+    /** The client address, for the admin Session Manager (#776, #777). */
+    ip?: string;
     username?: string;
     userId?: string;
     user?: unknown;

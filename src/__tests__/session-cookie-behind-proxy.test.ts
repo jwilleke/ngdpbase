@@ -36,15 +36,30 @@ function buildApp(opts: { secure: boolean; trustProxy: TrustProxyValue }): Expre
   }));
   app.use(csrfMiddleware);
 
-  // Stands in for the rendered login form's hidden `_csrf` input.
+  // Stand-in view: the page text holds the hidden `_csrf` input of a rendered form, or none (#2993).
+  class TestView {
+    path: string;
+    constructor(public name: string) { this.path = name; }
+    render(options: object, cb: (e: Error | null, out?: string) => void): void {
+      const token = (options as { csrfToken?: string }).csrfToken ?? '';
+      cb(null, this.name === 'login' ? `<form method="post"><input type="hidden" name="_csrf" value="${token}"></form>` : '<p>home</p>');
+    }
+  }
+  app.set('view', TestView);
   app.get('/login', (req, res) => {
-    res.json({ csrfToken: (req.session as { csrfToken?: string }).csrfToken ?? null });
+    res.render('login', { csrfToken: (req.session as { csrfToken?: string }).csrfToken ?? '' });
   });
+  app.get('/', (_req, res) => { res.render('home', {}); });
   app.post('/login', (_req, res) => {
     res.status(200).json({ ok: true });
   });
 
   return app;
+}
+
+/** The `_csrf` value of the rendered form page. */
+function tokenOf(html: string): string | null {
+  return /name="_csrf" value="([^"]*)"/.exec(html)?.[1] || null;
 }
 
 /** The header an upstream TLS terminator adds; the whole point of the bug. */
@@ -59,14 +74,14 @@ describe('#1046 session cookie behind a TLS-terminating proxy', () => {
 
       // The exact production symptom: a token is rendered, but nothing is
       // stored client-side to check it against.
-      expect(page.body.csrfToken).toBeTruthy();
+      expect(tokenOf(page.text)).toBeTruthy();
       expect(page.headers['set-cookie']).toBeUndefined();
 
       const post = await request(app)
         .post('/login')
         .set(PROXIED)
         .type('form')
-        .send({ _csrf: page.body.csrfToken, username: 'someone', password: 'whatever' });
+        .send({ _csrf: tokenOf(page.text), username: 'someone', password: 'whatever' });
 
       expect(post.status).toBe(403);
       // #2071: the refusal now names the cause instead of only "invalid".
@@ -98,7 +113,7 @@ describe('#1046 session cookie behind a TLS-terminating proxy', () => {
         .set(PROXIED)
         .set('Cookie', cookies.map((c) => c.split(';')[0]).join('; '))
         .type('form')
-        .send({ _csrf: page.body.csrfToken, username: 'someone', password: 'whatever' });
+        .send({ _csrf: tokenOf(page.text), username: 'someone', password: 'whatever' });
 
       expect(post.status).toBe(200);
       expect(post.body).toEqual({ ok: true });
@@ -137,8 +152,37 @@ describe('#1046 session cookie behind a TLS-terminating proxy', () => {
         .post('/login')
         .set('Cookie', cookies.map((c) => c.split(';')[0]).join('; '))
         .type('form')
-        .send({ _csrf: page.body.csrfToken });
+        .send({ _csrf: tokenOf(page.text) });
 
+      expect(post.status).toBe(200);
+    });
+  });
+
+  // #2993: the session cookie is for visitors who need one. A crawler's first request gets none.
+  describe('a visitor with no session cookie, behind the proxy', () => {
+    test('a page view with no form sets no cookie', async () => {
+      const app = buildApp({ secure: true, trustProxy: true });
+      const res = await request(app).get('/').set(PROXIED).expect(200);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    test('a HEAD request sets no cookie', async () => {
+      const app = buildApp({ secure: true, trustProxy: true });
+      const res = await request(app).head('/').set(PROXIED).expect(200);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    test('the sign-in page still sets the cookie and its form token passes the POST', async () => {
+      const app = buildApp({ secure: true, trustProxy: true });
+      const page = await request(app).get('/login').set(PROXIED).expect(200);
+      const cookies = page.headers['set-cookie'] as unknown as string[];
+      expect(cookies?.join(';')).toMatch(/connect\.sid=.*Secure/i);
+      const post = await request(app)
+        .post('/login')
+        .set(PROXIED)
+        .set('Cookie', cookies.map((c) => c.split(';')[0]).join('; '))
+        .type('form')
+        .send({ _csrf: tokenOf(page.text), username: 'someone', password: 'whatever' });
       expect(post.status).toBe(200);
     });
   });

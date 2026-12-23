@@ -60,7 +60,8 @@ describe('/profile/channels routes (#2663)', () => {
     app.use(express.urlencoded({ extended: true }));
     app.use((req: Request, res: Response, next: NextFunction) => {
       const username = req.get('x-test-user') ?? 'molly';
-      (req as unknown as { session: unknown }).session = sessions[username];
+      // Two fixed keys, not `sessions[username]`: a header value must not pick a property of the store.
+      (req as unknown as { session: unknown }).session = username === 'sam' ? sessions.sam : sessions.molly;
       (req as unknown as { userContext: unknown }).userContext = { username, isAuthenticated: true, roles: ['reader'] };
       res.render = ((view: string, locals: Record<string, unknown>) => { res.json({ view, ...locals }); }) as never;
       next();

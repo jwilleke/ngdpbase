@@ -802,12 +802,8 @@ void (async (): Promise<void> => {
   // admin Session Manager can display it. Only writes when the session exists
   // and doesn't already have an ip — avoids triggering a session save on every
   // request (which would be expensive for the file store).
-  app.use((req, _res, next) => {
-    if (req.session && !(req.session as unknown as { ip?: string }).ip && req.ip) {
-      (req.session as unknown as { ip?: string }).ip = req.ip;
-    }
-    next();
-  });
+  const { stampSessionIp } = await import('./middleware/stampSessionIp.js');
+  app.use(stampSessionIp);
 
   // #649 — Cloudflare Access JWT trust. When the request carries a
   // `Cf-Access-Jwt-Assertion` header AND the provider is registered AND the
@@ -1118,8 +1114,10 @@ void (async (): Promise<void> => {
   const { signedOutWriteGate } = await import('./middleware/signedOutWriteGate.js');
   app.use(signedOutWriteGate(engine));
 
-  const { csrfMiddleware } = await import('./middleware/csrf.js');
+  const { csrfMiddleware, csrfTokenRoute } = await import('./middleware/csrf.js');
   app.use(csrfMiddleware);
+  // #2993: a page sent without a session has no token; csrfFetch asks for one here before its first write.
+  app.get('/csrf-token', csrfTokenRoute);
 
   // 6b'. The consent gate (#1603): a session asked at sign-in to accept the
   //      terms goes nowhere else until it does, and an add-on's registered

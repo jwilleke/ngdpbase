@@ -246,11 +246,9 @@ describe('GET /rss.xml', () => {
     });
   });
 
-  // #2993: the CSRF middleware touches req.session on every request, so an
-  // anonymous hit sets connect.sid. That is a separate fix. This test states
-  // the wanted behaviour and is expected to fail until #2993 lands; when it
-  // does, vitest reports the pass and `test.fails` must be dropped.
-  test.fails('sets no cookie on an anonymous request (known failure, #2993)', async () => {
+  // #2993: the CSRF middleware used to touch req.session on every request, so an
+  // anonymous hit set connect.sid. It no longer does; this pins that.
+  test('sets no cookie on an anonymous request (#2993)', async () => {
     const { routes } = makeRoutes();
     const app = express();
     // Production serves over https, so the cookie is secure; the request below
