@@ -122,3 +122,8 @@ function continueAfterSave(req: Request, res: Response, next: NextFunction): voi
 
   next();
 }
+
+/** Placeholder until the token route lands (#2993). */
+export function csrfTokenRoute(_req: Request, res: Response): void {
+  res.status(501).end();
+}

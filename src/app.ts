@@ -802,12 +802,8 @@ void (async (): Promise<void> => {
   // admin Session Manager can display it. Only writes when the session exists
   // and doesn't already have an ip — avoids triggering a session save on every
   // request (which would be expensive for the file store).
-  app.use((req, _res, next) => {
-    if (req.session && !(req.session as unknown as { ip?: string }).ip && req.ip) {
-      (req.session as unknown as { ip?: string }).ip = req.ip;
-    }
-    next();
-  });
+  const { stampSessionIp } = await import('./middleware/stampSessionIp.js');
+  app.use(stampSessionIp);
 
   // #649 — Cloudflare Access JWT trust. When the request carries a
   // `Cf-Access-Jwt-Assertion` header AND the provider is registered AND the

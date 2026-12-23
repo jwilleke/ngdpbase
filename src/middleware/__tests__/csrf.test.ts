@@ -4,7 +4,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import request from 'supertest';
-import { csrfMiddleware, generateCsrfToken } from '../csrf';
+import session from 'express-session';
+import { csrfMiddleware, csrfTokenRoute, generateCsrfToken } from '../csrf';
+import { stampSessionIp } from '../stampSessionIp';
 import {
   TEST_CSRF_TOKEN,
   csrfTestSessionFields,
@@ -56,9 +58,9 @@ function buildApp(initialSession: FakeSession, signedIn = false): {
 
 describe('csrfMiddleware', () => {
   describe('token issuance', () => {
-    it('populates session.csrfToken on a fresh GET when none exists', async () => {
+    it('populates session.csrfToken on a GET that carries a session cookie and no token yet', async () => {
       const { app, session } = buildApp({});
-      const res = await request(app).get('/probe').expect(200);
+      const res = await request(app).get('/probe').set('Cookie', 'connect.sid=s%3Aexisting').expect(200);
       expect(typeof res.body.token).toBe('string');
       expect((res.body.token as string).length).toBeGreaterThan(0);
       expect(session.csrfToken).toBe(res.body.token);
@@ -240,5 +242,131 @@ describe('csrfMiddleware', () => {
       const b = generateCsrfToken();
       expect(a).not.toBe(b);
     });
+  });
+});
+
+// #2993: a request with no session cookie gets no session, so crawlers, HEAD probes, 404s and
+// discovery files stop leaving a session file and a connect.sid each. The token is issued only
+// when a rendered page holds a form, or when a script asks for it.
+describe('#2993 cookie-less safe requests get no session', () => {
+  function buildSessionApp(): { app: express.Application; store: session.MemoryStore } {
+    const store = new session.MemoryStore();
+    const app = express();
+    // A stand-in view class: Express asks it for the page text, so no template files are needed.
+    class TestView {
+      path: string;
+      constructor(public name: string) { this.path = name; }
+      render(options: object, cb: (e: Error | null, out?: string) => void): void {
+        const token = (options as { csrfToken?: string }).csrfToken ?? '';
+        const form = this.name === 'form' ? `<form method="post"><input type="hidden" name="_csrf" value="${token}"></form>` : '';
+        cb(null, `<html><meta name="csrf-token" content="${token}">${form}</html>`);
+      }
+    }
+    app.set('view', TestView);
+    app.use(express.urlencoded({ extended: false }));
+    app.use(session({ store, secret: 'test-secret-2993', resave: false, saveUninitialized: false }));
+    app.use(stampSessionIp);
+    app.use(csrfMiddleware);
+    app.get('/csrf-token', csrfTokenRoute);
+    app.get('/', (req, res) => res.render('page', { csrfToken: (req.session as { csrfToken?: string }).csrfToken ?? '' }));
+    app.get('/login', (req, res) => res.render('form', { csrfToken: (req.session as { csrfToken?: string }).csrfToken ?? '' }));
+    app.post('/login', (_req, res) => { res.json({ ok: true }); });
+    app.post('/save', (_req, res) => { res.json({ saved: true }); });
+    app.get('/robots.txt', (_req, res) => { res.type('text/plain').send('User-agent: *'); });
+    return { app, store };
+  }
+
+  const storedCount = (store: session.MemoryStore): Promise<number> =>
+    new Promise((resolve, reject) => store.length!((err, n) => (err ? reject(err) : resolve(n as number))));
+
+  it.each(['get', 'head', 'options'] as const)('a cookie-less %s / sets no cookie and stores no session', async (method) => {
+    const { app, store } = buildSessionApp();
+    const res = await request(app)[method]('/');
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(await storedCount(store)).toBe(0);
+  });
+
+  it('a cookie-less GET of a 404 sets no cookie and stores no session', async () => {
+    const { app, store } = buildSessionApp();
+    const res = await request(app).get('/no-such-page').expect(404);
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(await storedCount(store)).toBe(0);
+  });
+
+  it('a cookie-less GET of a file route sets no cookie and stores no session', async () => {
+    const { app, store } = buildSessionApp();
+    const res = await request(app).get('/robots.txt').expect(200);
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect(await storedCount(store)).toBe(0);
+  });
+
+  it('a session that a cookie-less form page starts holds the client address', async () => {
+    const { app, store } = buildSessionApp();
+    await request(app).get('/login').expect(200);
+    const sessions = await new Promise<Record<string, { ip?: string }>>((resolve) => store.all!((_e, all) => resolve(all as Record<string, { ip?: string }>)));
+    expect(Object.values(sessions)[0].ip).toBeTruthy();
+  });
+
+  it('a cookie-less page with no form leaves the csrf meta tag empty', async () => {
+    const { app } = buildSessionApp();
+    const res = await request(app).get('/').expect(200);
+    expect(res.text).toContain('<meta name="csrf-token" content="">');
+  });
+
+  it('a cookie-less GET of a page with a form sets a session cookie and renders a token in the form and meta', async () => {
+    const { app, store } = buildSessionApp();
+    const res = await request(app).get('/login').expect(200);
+    expect(res.headers['set-cookie']?.join(';')).toMatch(/connect\.sid=/);
+    expect(await storedCount(store)).toBe(1);
+    const token = /name="_csrf" value="([0-9a-f]{64})"/.exec(res.text)?.[1];
+    expect(token).toBeDefined();
+    expect(res.text).toContain(`<meta name="csrf-token" content="${token}">`);
+  });
+
+  it('the POST that follows the form page passes with the rendered token', async () => {
+    const { app } = buildSessionApp();
+    const page = await request(app).get('/login').expect(200);
+    const token = /name="_csrf" value="([0-9a-f]{64})"/.exec(page.text)![1];
+    const cookie = (page.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+    await request(app).post('/login').set('Cookie', cookie).type('form').send({ _csrf: token }).expect(200);
+  });
+
+  it('a POST with no token is refused with 403 as before', async () => {
+    const { app } = buildSessionApp();
+    const page = await request(app).get('/login').expect(200);
+    const cookie = (page.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+    await request(app).post('/save').set('Cookie', cookie).set('Accept', 'application/json').send({}).expect(403);
+  });
+
+  it('a cookie-less POST is refused with 403 as before', async () => {
+    const { app } = buildSessionApp();
+    await request(app).post('/save').set('Accept', 'application/json').send({}).expect(403);
+  });
+
+  it('GET /csrf-token issues a token with a session cookie for a script that has none', async () => {
+    const { app } = buildSessionApp();
+    const res = await request(app).get('/csrf-token').expect(200);
+    expect(res.headers['cache-control']).toMatch(/no-store/);
+    expect(res.body.token).toMatch(/^[0-9a-f]{64}$/);
+    const cookie = (res.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+    await request(app).post('/save').set('Cookie', cookie).set('X-CSRF-Token', res.body.token).send({}).expect(200);
+  });
+
+  it('GET /csrf-token returns the token the session already holds', async () => {
+    const { app } = buildSessionApp();
+    const page = await request(app).get('/login').expect(200);
+    const cookie = (page.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+    const token = /name="_csrf" value="([0-9a-f]{64})"/.exec(page.text)![1];
+    const res = await request(app).get('/csrf-token').set('Cookie', cookie).expect(200);
+    expect(res.body.token).toBe(token);
+  });
+
+  it('a client that already has a session cookie gets its token on any page as before', async () => {
+    const { app, store } = buildSessionApp();
+    const first = await request(app).get('/login').expect(200);
+    const cookie = (first.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
+    const second = await request(app).get('/').set('Cookie', cookie).expect(200);
+    expect(second.text).toMatch(/<meta name="csrf-token" content="[0-9a-f]{64}">/);
+    expect(await storedCount(store)).toBe(1);
   });
 });
