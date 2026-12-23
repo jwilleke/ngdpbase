@@ -347,10 +347,7 @@ function hello() {
       ['inline %%sub', 'CO%%sub 2 /%'],
       ['inline %%strike', 'This is %%strike removed /%.'],
       ['bare %% closer', 'H%%sup 2%%O'],
-      ['inline status box', 'Don’t bother %%warning reading/% it.'],
-      ['block status box', '%%information\nImportant note\n/%'],
-      ['block status box, bare %% closer', '%%warning\nThis is a warning message.\nPlease read carefully.\n%%'],
-      ['several status boxes', '%%information Info here /%\n\n%%warning Warning here /%\n\n%%error Error here /%'],
+      ['status box word inside a sentence', 'Don’t bother %%warning reading/% it.'],
       ['class run', '%%btn.btn-info.btn-xs Button/%']
     ])('%s', (_label, input) => {
       const result = converter.convert(input);
@@ -363,9 +360,79 @@ function hello() {
       expect(result.content).toBe('Use `%%sup x/%` for superscript.');
     });
 
-    it('keeps a status box whose content shows its own markup in code (Haddock Styles)', () => {
+  });
+
+  // #2817: the status boxes are the one `%%` family the import rewrites, into
+  // GitHub alerts. The old boxes keep rendering, but nothing new is written in them.
+  describe('status boxes become GitHub alerts (#2817)', () => {
+    it.each([
+      ['information', 'NOTE'],
+      ['warning', 'WARNING'],
+      ['error', 'CAUTION']
+    ])('block form of %s becomes %s', (name, kind) => {
+      const result = converter.convert(`%%${name}\nFirst line\nSecond line\n/%`);
+      expect(result.content).toBe(`> [!${kind}]\n> First line\n> Second line`);
+    });
+
+    it('keeps blank lines inside a block as quote lines', () => {
+      const result = converter.convert('%%information\nOne\n\nTwo\n/%');
+      expect(result.content).toBe('> [!NOTE]\n> One\n>\n> Two');
+    });
+
+    it.each([
+      ['information', 'NOTE'],
+      ['warning', 'WARNING'],
+      ['error', 'CAUTION']
+    ])('inline form of %s on its own line becomes %s', (name, kind) => {
+      const result = converter.convert(`%%${name} Some text here /%`);
+      expect(result.content).toBe(`> [!${kind}]\n> Some text here`);
+    });
+
+    it('converts several boxes in one page', () => {
+      const result = converter.convert('%%information Info here /%\n\n%%warning Warning here /%\n\n%%error Error here /%');
+      expect(result.content).toBe(
+        '> [!NOTE]\n> Info here\n\n> [!WARNING]\n> Warning here\n\n> [!CAUTION]\n> Error here'
+      );
+    });
+
+    it('accepts a bare %% closer for the block form', () => {
+      const result = converter.convert('%%warning\nThis is a warning message.\nPlease read carefully.\n%%');
+      expect(result.content).toBe('> [!WARNING]\n> This is a warning message.\n> Please read carefully.');
+    });
+
+    it('separates the alert from text around it', () => {
+      const result = converter.convert('Before\n%%information\nNote\n/%\nAfter');
+      expect(result.content).toBe('Before\n\n> [!NOTE]\n> Note\n\nAfter');
+    });
+
+    it('converts the body markup too', () => {
+      const result = converter.convert('%%information\n__bold__ and [Link]\n* item\n/%');
+      expect(result.content).toBe('> [!NOTE]\n> **bold** and [Link]\n> - item');
+    });
+
+    it('leaves other styles inside a box alone and keeps the box whole', () => {
+      const result = converter.convert('%%information\nH%%sup 2 /%O\n%%small\nsmall text\n/%\nlast\n/%');
+      expect(result.content).toBe('> [!NOTE]\n> H%%sup 2 /%O\n> %%small\n> small text\n> /%\n> last');
+    });
+
+    it('keeps a box whose content shows its own markup in code (Haddock Styles)', () => {
       const result = converter.convert('%%information\n  {{{%%information}}}\n/%');
-      expect(result.content).toBe('%%information\n  `%%information`\n/%');
+      expect(result.content).toBe('> [!NOTE]\n>   `%%information`');
+    });
+
+    it('leaves a box inside a code block as code', () => {
+      const input = '{{{\n%%information\nNote\n/%\n}}}';
+      expect(converter.convert(input).content).toBe('```\n%%information\nNote\n/%\n```');
+    });
+
+    it('leaves an unclosed block alone', () => {
+      const input = '%%information\nNever closed';
+      expect(converter.convert(input).content).toBe(input);
+    });
+
+    it('leaves other %% styles and a status word with a class suffix alone', () => {
+      const input = '%%class-name\ntext\n/%\n\n%%information.big Note /%';
+      expect(converter.convert(input).content).toBe(input);
     });
   });
 
