@@ -7,7 +7,7 @@ vi.mock('../../utils/logger', () => ({
 }));
 
 import ConfigurationManager from '../ConfigurationManager';
-import { CONFIG_KEY_ALLOWLIST } from '../../utils/configKeyAllowlist';
+import { CONFIG_KEY_ALLOWLIST, isProbedKey } from '../../utils/configKeyAllowlist';
 import logger from '../../utils/logger';
 
 /**
@@ -98,6 +98,33 @@ describe('ConfigurationManager: undeclared key warning (#1190)', () => {
     const cm = await boot();
     for (const key of Object.keys(CONFIG_KEY_ALLOWLIST)) cm.getProperty(key, 'fallback');
     expect(warnings()).toEqual([]);
+  });
+
+  // The keys a clean boot of the shipped config reads and nothing declares (#1190):
+  // each is an optional, run-time-built or retired read, listed with a reason.
+  it.each([
+    'ngdpbase.addons.calendar.enabled',
+    'ngdpbase.markup.handlers.wikilink.enabled',
+    'ngdpbase.markup.handlers.wikilink.priority',
+    'ngdpbase.jobs.sessions.key-sweep.enabled',
+    'ngdpbase.jobs.audit.archive-retention.schedule',
+    'ngdpbase.filters.security.enabled',
+    'ngdpbase.page.provider.filesystem.private.files.storemeta',
+    'ngdpbase.config.secret-keys'
+  ])('stays silent for the probed key %s', async (key) => {
+    const cm = await boot();
+    expect(isProbedKey(key)).toBe(true);
+    cm.getProperty(key, false);
+    expect(warnings()).toEqual([]);
+  });
+
+  it('does not probe a misspelling of a probed key', async () => {
+    const cm = await boot();
+    for (const key of ['ngdpbase.addons.calendar.enable', 'ngdpbase.markup.handlers.wikilink.priorty', 'ngdpbase.jobs.x.schedul']) {
+      expect(isProbedKey(key)).toBe(false);
+      cm.getProperty(key, 1);
+    }
+    expect(warnings()).toHaveLength(3);
   });
 
   it('stays silent before initialize(), when no config is loaded yet', () => {
