@@ -52,7 +52,7 @@ describe('MarkupParser body plugins (#2786)', () => {
     await plugins.registerPlugin('Probe', {
       execute: async (ctx: Ctx) => {
         probeBodies.push(ctx.bodyContent);
-        const inner = ctx.bodyContent === null ? 'null' : await (ctx.renderBody as (m: string) => Promise<string>)(ctx.bodyContent);
+        const inner = ctx.bodyContent === null ? 'null' : await ctx.renderBody(ctx.bodyContent);
         return `<div class="probe" data-title="${ctx.parameters.title ?? ''}">${inner}</div>`;
       }
     });
@@ -75,7 +75,9 @@ describe('MarkupParser body plugins (#2786)', () => {
 
   afterEach(async () => { await adapter.close(); });
 
-  const render = (content: string, pageName = 'Home') => parser.parse(content, { pageName });
+  // The parser tags plugin output with data-plugin and data-jspwiki-id; the tests read the plugin's own markup.
+  const render = async (content: string, pageName = 'Home') =>
+    (await parser.parse(content, { pageName })).replace(/ data-(?:plugin|jspwiki-id)="[^"]*"/g, '');
 
   describe('the probe from the issue', () => {
     test("[{Probe title='A'}]before [{Hello}] after[{/Probe}] frames the body and expands the call inside it", async () => {
@@ -167,7 +169,7 @@ describe('MarkupParser body plugins (#2786)', () => {
     test('a call with no body inside a pair of another plugin is part of that body', async () => {
       const html = await render('[{Probe}][{Hello}][{/Probe}]');
       expect(helloRuns).toBe(1);
-      expect(html).toMatch(/class="probe"><b>HELLO-OUT<\/b><\/div>/);
+      expect(html).toMatch(/class="probe"[^>]*><b>HELLO-OUT<\/b><\/div>/);
     });
 
     test('a plugin that ignores bodies still runs once and leaves no end tag on the page', async () => {

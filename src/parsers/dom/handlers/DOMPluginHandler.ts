@@ -48,8 +48,14 @@ export interface PluginContext {
   wikiContext?: unknown;
   /** Plugin parameters */
   parameters: Record<string, string>;
-  /** Plugin body content (for body plugins) */
+  /** Raw text between `[{Name}]` and `[{/Name}]` for a body plugin; null for a plain call */
   bodyContent: string | null;
+  /**
+   * Renders markup to HTML as the page is rendered: same page, same viewer, and
+   * the same cache dependencies, so a volatile call inside the markup keeps the
+   * page out of the cache. A body plugin calls it on its `bodyContent`.
+   */
+  renderBody?: (markup: string) => Promise<string>;
   /** Plugin name */
   pluginName: string;
   /** WikiDocument reference */
@@ -93,6 +99,8 @@ interface PluginManager {
 interface RenderingManager {
   /** Link graph */
   linkGraph?: Record<string, unknown>;
+  /** Render markup to HTML; `enclosing` is the cache dependencies of the render it runs inside */
+  renderMarkdown?(content: string, pageName: string, userContext: unknown, requestInfo: unknown, enclosing: unknown): Promise<string>;
   /** Additional manager methods */
   [key: string]: unknown;
 }
@@ -115,6 +123,8 @@ export interface ExtractedPluginElement {
   type: string;
   /** Plugin inner content (e.g., "TableOfContents" or "Search query='wiki'") */
   inner: string;
+  /** Raw body of a plugin written as `[{Name}]body[{/Name}]` (#2786); absent for a plain call */
+  body?: string;
   /** Unique ID for tracking */
   id: number;
   /** Original text */
@@ -366,9 +376,10 @@ class DOMPluginHandler {
    * @param {Record<string, string>} parameters - Plugin parameters
    * @param {PluginContext} context - Rendering context
    * @param {unknown} pluginElement - The plugin DOM element
+   * @param {string | null} body - Raw body of a `[{Name}]body[{/Name}]` call (#2786); null for a plain call
    * @returns {Promise<string | null>} Plugin output HTML or null
    */
-  async executePlugin(pluginName: string, parameters: Record<string, string>, context: PluginContext, pluginElement: unknown): Promise<string | null> {
+  async executePlugin(pluginName: string, parameters: Record<string, string>, context: PluginContext, pluginElement: unknown, body: string | null = null): Promise<string | null> {
     if (!this.pluginManager) {
       throw new Error('PluginManager not available');
     }
@@ -384,9 +395,11 @@ class DOMPluginHandler {
       const resolvedUserContext = (context.userContext ?? pc.userContext) as PluginContext['userContext'];
       const resolvedRequestInfo = (context.requestInfo ?? pc.requestInfo) as Record<string, unknown> | undefined;
 
+      const pageName = context.pageName || pc.pageName || 'unknown';
+
       const pluginContext: PluginContext = {
         // Standard context
-        pageName: context.pageName || pc.pageName || 'unknown',
+        pageName,
         userName: context.userName || (resolvedUserContext as { username?: string })?.username || 'anonymous',
         userContext: resolvedUserContext,
         requestInfo: resolvedRequestInfo,
@@ -398,7 +411,8 @@ class DOMPluginHandler {
         // Enhanced context
         wikiContext: context,
         parameters: parameters,
-        bodyContent: null, // TODO: Support body plugins in Phase 4.1
+        bodyContent: body,
+        renderBody: this.bodyRenderer(renderingManager, context, pageName, resolvedUserContext, resolvedRequestInfo),
         pluginName: pluginName,
 
         // DOM context
@@ -423,6 +437,36 @@ class DOMPluginHandler {
       logger.error(`❌ Error executing plugin '${pluginName}':`, error);
       throw error;
     }
+  }
+
+  /**
+   * Builds the `renderBody` a body plugin calls on its `bodyContent` (#2786).
+   *
+   * It renders through RenderingManager, as InsertPlugin does, under the page
+   * being rendered and handing over its cache dependencies, so a volatile call
+   * inside the body keeps the whole page out of the cache. With no
+   * RenderingManager able to render, the markup comes back escaped as text:
+   * a body is never inserted as raw HTML.
+   */
+  private bodyRenderer(
+    renderingManager: RenderingManager | null,
+    context: PluginContext,
+    pageName: string,
+    userContext: unknown,
+    requestInfo: unknown
+  ): (markup: string) => Promise<string> {
+    return async (markup: string): Promise<string> => {
+      if (typeof renderingManager?.renderMarkdown !== 'function') {
+        return markup.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+      return renderingManager.renderMarkdown(
+        markup,
+        pageName,
+        userContext ?? null,
+        requestInfo ?? null,
+        (context as { cacheDependencies?: unknown }).cacheDependencies ?? null
+      );
+    };
   }
 
   /**
@@ -469,7 +513,8 @@ class DOMPluginHandler {
         pluginInfo.pluginName,
         pluginInfo.parameters,
         context,
-        null // pluginElement not needed here
+        null, // pluginElement not needed here
+        element.body ?? null
       );
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
