@@ -5,7 +5,7 @@ import { actorOf, type ActorContext } from '../context/ActorContext.js';
 
 import crypto from 'crypto';
 import logger from '../utils/logger.js';
-import { isReservedUsername, normalizeUsername, sameUsername } from '../utils/username.js';
+import { IDENTITY_ID_PREFIX, isReservedUsername, normalizeUsername, sameUsername } from '../utils/username.js';
 import { KeyedSerial } from '../utils/keyedSerial.js';
 import { hashPassword, verifyPassword } from '../utils/passwordHash.js';
 import LocaleUtils from '../utils/LocaleUtils.js';
@@ -955,6 +955,26 @@ class UserManager extends BaseManager {
   }
 
   /**
+   * Whether a profile page left behind by a former account (#2255) is the new
+   * account's (#2271): {@link IdentityManager.refersTo}, so an author stored
+   * as the account's identity @id (urn:) matches, a username matches in any
+   * case, and an orphan or another account's urn: matches nobody. With no
+   * identity store, or when it cannot answer, only a username in any case
+   * can match (sameUsername never matches an empty value); a urn: is refused.
+   */
+  private async keptProfileIsTheirs(author: unknown, username: string, ctx: JobContext): Promise<boolean> {
+    const identities = this.engine.getManager<IdentityManager>('IdentityManager');
+    if (typeof identities?.refersTo === 'function') {
+      try {
+        return await identities.refersTo(ctx, author, username);
+      } catch (error) {
+        logger.warn(`[UserManager] Could not tell whose the kept profile page is; comparing the username only: ${error instanceof Error ? error.message : String(error)} (#2271)`);
+      }
+    }
+    return typeof author === 'string' && !author.startsWith(IDENTITY_ID_PREFIX) && sameUsername(author, username);
+  }
+
+  /**
    * Create a user page for a new user.
    *
    * The page is the new user's (#1462): they are its author. Authored by the
@@ -996,7 +1016,9 @@ class UserManager extends BaseManager {
       // system job only ever creates (security review M2), never edits.
       const kept = await pageManager.getPageMetadata(profileTitle, job);
       if (kept) {
-        if (kept.author === user.username) {
+        // #2271: since #2097 the stored author can be the account's identity
+        // @id (urn:) or its username in another case, so ask refersTo.
+        if (await this.keptProfileIsTheirs(kept.author, user.username, job)) {
           logger.info(`User page '${profileTitle}' already exists for ${user.username}; kept`);
           return true;
         }
