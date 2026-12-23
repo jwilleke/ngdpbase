@@ -474,6 +474,9 @@ export const BACKUP_HEALTH_JOB_ID = 'backup.health';
 /** The title of the notification sent when backups stop working (#1563): a backup failed, or none is recent enough. */
 export const BACKUPS_NOT_WORKING_TITLE = 'Backups are not working';
 
+/** The title of the notification sent when a backup was written with a part missing (#1723, #1563). */
+export const BACKUP_INCOMPLETE_TITLE = 'A backup is incomplete';
+
 const DAY_MS = 86_400_000;
 
 /** A backup that failed (#1563), as kept in the health record until a backup succeeds. */
@@ -1081,7 +1084,7 @@ class BackupManager extends BaseManager {
       const incomplete = failures.length > 0 ? `Backup ${filename} was written, but without: ${failures.join('; ')}` : null;
       if (incomplete) {
         logger.error(`❌ ${incomplete}`);
-        await this.notifyAdmins('error', 'A backup is incomplete', incomplete);
+        await this.notifyAdmins('error', BACKUP_INCOMPLETE_TITLE, incomplete);
         await this.recordBackupFailure(`a backup is incomplete — ${failures.join('; ')}`, { filename, notify: false });
       } else {
         await this.clearBackupFailure();
@@ -1097,6 +1100,9 @@ class BackupManager extends BaseManager {
 
       // Clean up old backups
       if (!options.skipCleanup) await this.cleanupOldBackups();
+
+      // #1997: a good backup means the earlier backup failures are over.
+      if (!incomplete) await this.resolveBackupFailureNotices(filename);
 
       return backupPath;
     } catch (error) {
@@ -1210,8 +1216,9 @@ class BackupManager extends BaseManager {
    */
   private alreadyNotified(title: string, message?: string): boolean {
     try {
-      const notifications = this.engine.getManager<{ getAllNotifications?(includeExpired?: boolean): Array<{ title: string; message?: string }> }>('NotificationManager');
-      return Boolean(notifications?.getAllNotifications?.(true).some((n) => n.title === title && (message === undefined || n.message === message)));
+      const notifications = this.engine.getManager<{ getAllNotifications?(includeExpired?: boolean): Array<{ title: string; message?: string; resolvedAt?: Date | string | null }> }>('NotificationManager');
+      // #1997: a resolved notice no longer counts, so the same fault after a good backup is said again.
+      return Boolean(notifications?.getAllNotifications?.(true).some((n) => !n.resolvedAt && n.title === title && (message === undefined || n.message === message)));
     } catch (err) {
       logger.warn(`[BackupManager] Could not check for an earlier '${title}' notice:`, err);
       return false;
@@ -1459,6 +1466,24 @@ class BackupManager extends BaseManager {
       const lastGood = (await this.lastGoodBackup(failure))?.at;
       await this.notifyAdmins('error', BACKUPS_NOT_WORKING_TITLE,
         `A backup failed: ${reason}. Last good backup: ${lastGood ? localTime(lastGood) : 'never'}. The /admin dashboard lists Backup as not working until a backup succeeds.`);
+    }
+  }
+
+  /**
+   * A backup succeeded (#1997): the earlier "Backups are not working" and "A
+   * backup is incomplete" notifications still unresolved are marked resolved
+   * through NotificationManager, naming this backup. They are kept, not
+   * deleted. A failure after this raises a new notice: the one-time checks
+   * (`alreadyNotified`) do not count a resolved one. Never fails the backup.
+   */
+  private async resolveBackupFailureNotices(filename: string): Promise<void> {
+    try {
+      const notifications = this.engine.getManager<NotificationManager>('NotificationManager');
+      if (typeof notifications?.resolveByTitles !== 'function') return;
+      const resolved = await notifications.resolveByTitles([BACKUPS_NOT_WORKING_TITLE, BACKUP_INCOMPLETE_TITLE], `the backup ${filename}`);
+      if (resolved > 0) logger.info(`✅ ${resolved} earlier backup-failure notification(s) marked resolved by the backup ${filename} (#1997)`);
+    } catch (err) {
+      logger.warn('[BackupManager] Earlier backup-failure notifications could not be marked resolved (#1997):', err);
     }
   }
 
