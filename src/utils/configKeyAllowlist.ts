@@ -28,16 +28,6 @@ export const CONFIG_KEY_ALLOWLIST: Readonly<Record<string, string>> = {
     'Retired (#1203): read only to log that it is ignored, and to name ngdpbase.audit.events. Declaring it would hide that warning.',
   'ngdpbase.import.runs-dir':
     'Question for the operator role: the code falls back to ./data/... while its sibling paths use ${FAST_STORAGE}/... . Declaring either changes where an existing instance finds this file, so it stays unshipped until that is decided (#1190).',
-  'ngdpbase.interwiki.open-in-new-window':
-    'InterWikiLinkHandler reads this name, but the config declares ngdpbase.interwiki.sites as one object and ngdpbase.interwiki.options.openInNewWindow, and Admin saves to those. Fix the reader, not the config (#1190).',
-  'ngdpbase.interwiki.sites.C2':
-    'InterWikiLinkHandler reads this name, but the config declares ngdpbase.interwiki.sites as one object and ngdpbase.interwiki.options.openInNewWindow, and Admin saves to those. Fix the reader, not the config (#1190).',
-  'ngdpbase.interwiki.sites.JSPWiki':
-    'InterWikiLinkHandler reads this name, but the config declares ngdpbase.interwiki.sites as one object and ngdpbase.interwiki.options.openInNewWindow, and Admin saves to those. Fix the reader, not the config (#1190).',
-  'ngdpbase.interwiki.sites.MeatBall':
-    'InterWikiLinkHandler reads this name, but the config declares ngdpbase.interwiki.sites as one object and ngdpbase.interwiki.options.openInNewWindow, and Admin saves to those. Fix the reader, not the config (#1190).',
-  'ngdpbase.interwiki.sites.Wikipedia':
-    'InterWikiLinkHandler reads this name, but the config declares ngdpbase.interwiki.sites as one object and ngdpbase.interwiki.options.openInNewWindow, and Admin saves to those. Fix the reader, not the config (#1190).',
   'ngdpbase.media.index.file':
     'Question for the operator role: the code falls back to ${FAST_STORAGE}/... (./data when unset); declaring ${FAST_STORAGE} changes the unset case, so it stays unshipped until that is decided (#1190).',
   'ngdpbase.media.thumbnail.dir':

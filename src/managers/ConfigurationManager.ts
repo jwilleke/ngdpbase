@@ -165,6 +165,7 @@ class ConfigurationManager extends BaseManager {
       this.assertContactRecipientWellFormed();
       this.assertConfiguredAddonsExist();
       this.reportLegacyStoreKeys();
+      this.reportLeftoverInterwikiFile();
       logger.info(`ConfigurationManager initialized for environment: ${this.environment}`);
       logger.info(`Loaded configs: default + ${this.customConfig && Object.keys(this.customConfig).length > 0 ? 'custom' : 'no custom'}`);
     } catch (error) {
@@ -724,6 +725,18 @@ class ConfigurationManager extends BaseManager {
         ...(names.length > 50 ? [`and ${names.length - 50} more ${names.length - 50 === 1 ? 'rule' : 'rules'}`] : [])
       ]
     }];
+  }
+
+  /**
+   * #1190: `config/interwiki.json` used to be a second source of InterWiki
+   * sites, read by the link handlers. Nothing reads it now; the sites come
+   * from `ngdpbase.interwiki.sites`. A site that still has the file is told
+   * once at startup. The file is not opened, moved or deleted.
+   */
+  private reportLeftoverInterwikiFile(): void {
+    const file = path.resolve(process.cwd(), 'config', 'interwiki.json');
+    if (!fs.existsSync(file)) return;
+    logger.warn('[config] config/interwiki.json is no longer read, so the InterWiki sites in it are not used. Add them under ngdpbase.interwiki.sites in Admin → InterWiki, then delete config/interwiki.json (#1190)');
   }
 
   /**

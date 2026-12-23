@@ -1,7 +1,5 @@
 import BaseSyntaxHandler, { InitializationContext, ParseContext } from './BaseSyntaxHandler.js';
 import { LinkParser, type InterWikiSiteConfig, type ParserStats } from '../LinkParser.js';
-import fs from 'fs-extra';
-import path from 'path';
 import logger from '../../utils/logger.js';
 import { interWikiCaseSensitive } from '../interWikiLookup.js';
 
@@ -178,26 +176,12 @@ class LinkParserHandler extends BaseSyntaxHandler {
       const globalEnabled = cfg?.getProperty?.('ngdpbase.interwiki.enabled', true);
       if (!globalEnabled) return;
 
-      // Prefer ConfigurationManager (object of siteName -> siteObject)
+      // ConfigurationManager holds an object of siteName -> siteObject
       const sitesFromCfg = cfg?.getProperty<Record<string, InterWikiSiteDef> | null>('ngdpbase.interwiki.sites', null);
 
-      let sites: Record<string, InterWikiSiteDef> | null = null;
-      if (sitesFromCfg && typeof sitesFromCfg === 'object') {
-        sites = sitesFromCfg;
-      } else {
-        // Fallback to config/interwiki.json if present
-        const filePath = path.resolve(process.cwd(), 'config', 'interwiki.json');
-        if (await fs.pathExists(filePath)) {
-          try {
-            const json = await fs.readJson(filePath) as { interwiki?: Record<string, InterWikiSiteDef> };
-            if (json?.interwiki && typeof json.interwiki === 'object') {
-              sites = json.interwiki;
-            }
-          } catch {
-            // ignore
-          }
-        }
-      }
+      // Sites come from ConfigurationManager only; config/interwiki.json is not read (#1190)
+      let sites: Record<string, InterWikiSiteDef> | null =
+        sitesFromCfg && typeof sitesFromCfg === 'object' ? sitesFromCfg : null;
 
       // Built-in defaults as last resort
       if (!sites) {
