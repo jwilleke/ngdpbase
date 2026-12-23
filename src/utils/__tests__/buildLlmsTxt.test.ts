@@ -35,7 +35,7 @@ describe('buildLlmsTxt', () => {
   test('says there are no public pages rather than writing an empty list', () => {
     const body = buildLlmsTxt({ ...base, pages: [] });
     expect(body).toContain('No public pages.');
-    expect(body).not.toMatch(/^- \[/m);
+    expect(body).not.toContain('/view/');
   });
 
   test('links /sitemap.xml with an absolute URL, without a double slash', () => {
@@ -50,16 +50,24 @@ describe('buildLlmsTxt', () => {
     expect(body).toContain('(https://wiki.example.com/feed.xml)');
   });
 
+  test('leaves the Indexes section out when the base URL is the localhost default or not absolute', () => {
+    for (const baseUrl of ['http://localhost:3000', '/relative', '']) {
+      const body = buildLlmsTxt({ ...base, baseUrl, pages: [], rssPath: '/rss.xml' });
+      expect(body, baseUrl).not.toMatch(/sitemap|rss|Indexes/i);
+    }
+  });
+
   test('a title with brackets or newlines stays one link on one line', () => {
     const body = buildLlmsTxt({
       ...base,
       pages: [{ title: 'Evil](https://evil.test)\n## Injected\n[x', url: 'https://wiki.example.com/view/evil' }]
     });
     const pageLines = body.split('\n').filter((l) => l.startsWith('- ['));
-    expect(pageLines).toHaveLength(2 + 0); // the page, plus the sitemap line
+    expect(pageLines).toHaveLength(2); // the page, plus the sitemap line
     expect(body).not.toMatch(/^## Injected/m);
     expect(body).toContain('(https://wiki.example.com/view/evil)');
-    expect(body.match(/\]\(https:\/\/evil\.test\)/)).toBeNull();
+    // the title's own `](` is escaped, so no unescaped link to evil.test exists
+    expect(body).not.toMatch(/(^|[^\\])\]\(https:\/\/evil\.test\)/);
   });
 
   test('a site name with a newline cannot start another heading', () => {

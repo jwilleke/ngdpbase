@@ -41,9 +41,9 @@ function makeRoutes(opts: {
     getProperty: vi.fn((key: string, def: unknown) => {
       if (key === 'ngdpbase.seo.enabled') return opts.seo ?? true;
       if (key === 'ngdpbase.access.policies') return opts.policies ?? ALLOW_ANON;
+      if (key === 'ngdpbase.application-name') return opts.appName ?? 'My Wiki';
       return def;
     }),
-    getApplicationName: vi.fn(() => opts.appName ?? 'My Wiki'),
     getRSSConfig: vi.fn(() => ({
       generate: opts.rss ?? true,
       fileName: 'rss.xml',
