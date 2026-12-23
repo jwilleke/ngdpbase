@@ -141,6 +141,7 @@ import {
 } from '../utils/buildSitemap.js';
 import { buildRobotsTxt } from '../utils/buildRobotsTxt.js';
 import { buildRssXml, rssRoutePath } from '../utils/buildRssFeed.js';
+import { buildLlmsTxt } from '../utils/buildLlmsTxt.js';
 import { getSuggestedKeywordSets, type RecentPageKeywords, type KeywordSetSuggestion } from '../utils/suggestedKeywords.js';
 import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCollide, type KeywordFormStat } from '../utils/keywordNormalizer.js';
 import {
@@ -2780,6 +2781,16 @@ class WikiRoutes {
     return verified;
   }
 
+  /** Page title by slug, from the provider's index entries; shared by the RSS feed and /llms.txt. */
+  private async _indexTitles(provider: unknown): Promise<Map<string, string>> {
+    const titles = new Map<string, string>();
+    for (const e of (await this._publicIndexEntries(provider)) ?? []) {
+      const slug = (e?.slug || e?.title || '').trim();
+      if (slug && e.title) titles.set(slug, e.title);
+    }
+    return titles;
+  }
+
   /** Rendered feed kept for `ngdpbase.rss.interval` seconds (#2995). */
   private rssCache: { key: string; xml: string; expires: number } | null = null;
 
@@ -2814,11 +2825,7 @@ class WikiRoutes {
       const entries = await this.selectVerifiedPublicEntries(configManager, ANONYMOUS_SUBJECT, RSS_ITEM_LIMIT);
       const pageManager = this.engine.getManager('PageManager');
       const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
-      const titles = new Map<string, string>();
-      for (const e of (await this._publicIndexEntries(provider)) ?? []) {
-        const slug = (e?.slug || e?.title || '').trim();
-        if (slug && e.title) titles.set(slug, e.title);
-      }
+      const titles = await this._indexTitles(provider);
 
       const xml = buildRssXml({
         title,
@@ -2863,6 +2870,48 @@ class WikiRoutes {
     } catch (err) {
       logger.error('[robots.txt] generation failed:', err);
       return res.status(500).send('robots.txt unavailable');
+    }
+  }
+
+  /**
+   * GET /llms.txt (#2992).
+   *
+   * 404 unless `ngdpbase.seo.enabled`, like the sitemap. A Markdown index of the
+   * public pages for AI assistants: site name, a one-line description and one
+   * link per page. The pages are chosen by `selectVerifiedPublicEntries`, the
+   * selection `/sitemap.xml` and the RSS feed use, so private, restricted and
+   * pushed pages never appear and a policy the sitemap cannot judge gives an
+   * empty list. Sets no cookie (#2993). The Markdown form of a page itself is
+   * not served here.
+   */
+  async llmsTxt(req: Request, res: Response): Promise<void | Response> {
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      if (configManager?.getProperty?.('ngdpbase.seo.enabled', false) !== true) {
+        return res.status(404).send('Not found');
+      }
+
+      const baseUrl: string = configManager.getBaseURL?.() ?? '';
+      const entries = await this.selectVerifiedPublicEntries(configManager, req.userContext);
+      const pageManager = this.engine.getManager('PageManager');
+      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const titles = await this._indexTitles(provider);
+      const rss = configManager.getRSSConfig?.();
+
+      const body = buildLlmsTxt({
+        siteName: String(configManager.getProperty?.('ngdpbase.application-name', 'ngdpbase') || 'ngdpbase'),
+        baseUrl,
+        pages: entries.map((e) => {
+          const slug = decodeURIComponent(e.loc.slice(e.loc.lastIndexOf('/view/') + 6));
+          return { title: titles.get(slug) ?? slug, url: e.loc };
+        }),
+        rssPath: rss?.generate === true ? rssRoutePath(rss.fileName) : undefined
+      });
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(body);
+    } catch (err) {
+      logger.error('[llms.txt] generation failed:', err);
+      return res.status(500).send('llms.txt unavailable');
     }
   }
 
@@ -19936,6 +19985,8 @@ ${panes}
     app.get('/robots.txt', (req: Request, res: Response) => this.robotsTxt(req, res));
     app.get('/sitemap.xml', (req: Request, res: Response) => this.sitemap(req, res));
     app.get('/sitemap-:page.xml', (req: Request, res: Response) => this.sitemap(req, res));
+    // #2992 — llms.txt. 404s unless ngdpbase.seo.enabled, like the sitemap.
+    app.get('/llms.txt', (req: Request, res: Response) => this.llmsTxt(req, res));
     // #2995 — site RSS feed at the configured file name. The handler 404s unless
     // `ngdpbase.seo.enabled` and `ngdpbase.rss.generate`, so both switch live;
     // the file name is read once, at startup.

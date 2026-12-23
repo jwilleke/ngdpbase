@@ -88,7 +88,7 @@ await configManager.setProperty('ngdpbase.application-name', 'My Wiki');
 | `getFeatureConfig(name)` | `Object` | Feature toggle and settings |
 | `getLoggingConfig()` | `Object` | Logging configuration |
 | `getSearchConfig()` | `Object` | Search configuration |
-| `getRSSConfig()` | `Object` | RSS feed configuration (serves `/rss.xml` when `ngdpbase.seo.enabled` is on) |
+| `getRSSConfig()` | `Object` | RSS feed configuration (serves `/rss.xml` when `ngdpbase.seo.enabled` is on; `/llms.txt` links it) |
 
 ## Configuration Files
 
