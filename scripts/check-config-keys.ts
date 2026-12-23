@@ -13,7 +13,8 @@
  * `src/` and `addons/` (tests excluded) and compares it with the keys declared
  * in `config/app-default-config.json` and each add-on's
  * `config/default-config.json`. A key read but not declared must be in
- * `scripts/config-key-allowlist.json`, with the reason it is deliberately
+ * `src/utils/configKeyAllowlist.ts` (shared with the run-time warning in
+ * the config manager's `getProperty`), with the reason it is deliberately
  * unshipped. Two findings:
  *
  * 1. A key is read, not declared, and not allow-listed: declare it, fix the
@@ -22,16 +23,17 @@
  *    entry, so the list only shrinks.
  *
  * Out of reach, by design: a key built at run time (`ngdpbase.addons.${slug}…`)
- * or read through a variable. The runtime signal in `getProperty` is the
- * complement; it ships after the allow-list is triaged (#1190).
+ * or read through a variable. The runtime warning in `getProperty` is the
+ * complement; it reads the same allow-list (#1190).
  */
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { CONFIG_KEY_ALLOWLIST } from '../src/utils/configKeyAllowlist.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ALLOWLIST = 'scripts/config-key-allowlist.json';
+const ALLOWLIST = 'src/utils/configKeyAllowlist.ts';
 
 export interface Finding { file: string; line: number; detail: string }
 
@@ -67,7 +69,10 @@ export function keyReads(source: string): Array<{ key: string; line: number }> {
 }
 
 /** Findings for the repository at `repo` (default: this one). Exported so a test can plant a tree. */
-export function scan(repo: string = REPO_ROOT): { findings: Finding[]; keysRead: number; keysDeclared: number } {
+export function scan(
+  repo: string = REPO_ROOT,
+  allowed: Readonly<Record<string, string>> = CONFIG_KEY_ALLOWLIST
+): { findings: Finding[]; keysRead: number; keysDeclared: number } {
   const findings: Finding[] = [];
 
   const declared = new Set<string>();
@@ -79,9 +84,6 @@ export function scan(repo: string = REPO_ROOT): { findings: Finding[]; keysRead:
   for (const rel of configs) {
     if (existsSync(path.join(repo, rel))) for (const key of Object.keys(readJson(path.join(repo, rel)))) declared.add(key);
   }
-
-  const allowFile = path.join(repo, ALLOWLIST);
-  const allowed = existsSync(allowFile) ? readJson(allowFile) : {};
 
   const files: string[] = [];
   for (const dir of ['src', 'addons']) if (existsSync(path.join(repo, dir))) walk(path.join(repo, dir), files);

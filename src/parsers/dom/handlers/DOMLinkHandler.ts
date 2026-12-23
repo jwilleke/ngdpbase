@@ -24,6 +24,7 @@
  */
 
 import { LinkParser, Link } from '../../LinkParser.js';
+import { interWikiCaseSensitive } from '../../interWikiLookup.js';
 import logger from '../../../utils/logger.js';
 import PageNameMatcher from '../../../utils/PageNameMatcher.js';
 import { headingSlug } from '../../../utils/SectionUtils.js';
@@ -372,6 +373,7 @@ class DOMLinkHandler {
 
       if (this.linkParser) {
         this.linkParser.setInterWikiSites(normalized);
+        this.linkParser.setInterWikiCaseSensitive(interWikiCaseSensitive(cfg?.getProperty('ngdpbase.interwiki.options', {})));
       }
       logger.debug(`🌐 DOMLinkHandler loaded ${Object.keys(normalized).length} InterWiki sites`);
 
@@ -610,9 +612,7 @@ class DOMLinkHandler {
     if (!this.linkParser) {
       return;
     }
-    const interWikiSites = this.linkParser.interWikiSites;
-    const siteConfig = interWikiSites.get(wikiName) ||
-                       interWikiSites.get(wikiName.toLowerCase());
+    const siteConfig = this.linkParser.findInterWikiSite(wikiName);
 
     if (!siteConfig) {
       logger.warn(`⚠️  Unknown InterWiki site: ${wikiName}`);
@@ -843,9 +843,7 @@ class DOMLinkHandler {
       const match = linkTarget.match(/^([A-Za-z0-9]+):(.+)$/);
       if (match) {
         const [, wikiName, pageName] = match;
-        const interWikiSites = this.linkParser.interWikiSites;
-        const siteConfig = interWikiSites.get(wikiName) ||
-                             interWikiSites.get(wikiName.toLowerCase());
+        const siteConfig = this.linkParser.findInterWikiSite(wikiName);
 
         if (siteConfig) {
           // Generate URL

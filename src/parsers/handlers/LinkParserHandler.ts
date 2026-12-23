@@ -3,6 +3,7 @@ import { LinkParser, type InterWikiSiteConfig, type ParserStats } from '../LinkP
 import fs from 'fs-extra';
 import path from 'path';
 import logger from '../../utils/logger.js';
+import { interWikiCaseSensitive } from '../interWikiLookup.js';
 
 /**
  * Wiki engine interface
@@ -222,6 +223,7 @@ class LinkParserHandler extends BaseSyntaxHandler {
       }
 
       this.linkParser.setInterWikiSites(normalized);
+      this.linkParser.setInterWikiCaseSensitive(interWikiCaseSensitive(cfg?.getProperty?.('ngdpbase.interwiki.options', {})));
       logger.info(`LinkParserHandler loaded ${Object.keys(normalized).length} InterWiki sites from configuration`);
 
     } catch (error) {
