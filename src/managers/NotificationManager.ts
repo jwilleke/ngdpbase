@@ -29,6 +29,14 @@ export interface Notification {
   expiresAt: Date | null;
   /** Who dismissed it, by identity `@id` (#2041); a name with no account as given. */
   dismissedBy: string[];
+  /**
+   * When what it reported was over (#1997): set by `resolveByTitles`, never by a
+   * person. A resolved notification is kept — history keeps it — but is no
+   * longer active. Absent on one never resolved.
+   */
+  resolvedAt?: Date | null;
+  /** What resolved it (#1997), e.g. the backup that succeeded. */
+  resolvedBy?: string;
 }
 
 /**
@@ -198,6 +206,9 @@ class NotificationManager extends BaseManager {
         }
         if (notification.expiresAt) {
           notification.expiresAt = new Date(notification.expiresAt);
+        }
+        if (notification.resolvedAt) {
+          notification.resolvedAt = new Date(notification.resolvedAt);
         }
 
         this.notifications.set(id, notification);
@@ -402,8 +413,8 @@ class NotificationManager extends BaseManager {
     const userNotifications: Notification[] = [];
 
     for (const notification of this.notifications.values()) {
-      // Check if notification is expired
-      if (!includeExpired && notification.expiresAt && notification.expiresAt < now) {
+      // Check if notification is expired (or resolved, #1997)
+      if (!includeExpired && ((notification.expiresAt && notification.expiresAt < now) || notification.resolvedAt)) {
         continue;
       }
 
@@ -477,6 +488,46 @@ class NotificationManager extends BaseManager {
   }
 
   /**
+   * Mark every stored notification whose whole title is one of `titles`, and
+   * that is not resolved yet, as resolved (#1997). Nothing is deleted: the
+   * notification stays stored, with when it was resolved and what resolved it,
+   * and " Resolved by <resolvedBy>." added to its message, but it is no longer
+   * active (`getAllNotifications(false)`). It matches a title exactly, never a
+   * start of one, and refuses an empty list or an empty title or `resolvedBy`.
+   * @param {readonly string[]} titles - The whole titles to resolve
+   * @param {string} resolvedBy - What resolved them, as an admin reads it
+   * @returns {Promise<number>} Number of notifications newly resolved
+   */
+  async resolveByTitles(titles: readonly string[], resolvedBy: string): Promise<number> {
+    if (!Array.isArray(titles) || titles.length === 0 || titles.some((t) => typeof t !== 'string' || t.length === 0)) {
+      throw new Error('resolveByTitles needs a non-empty list of non-empty titles');
+    }
+    if (typeof resolvedBy !== 'string' || resolvedBy.length === 0) {
+      throw new Error('resolveByTitles needs what resolved them');
+    }
+    const wanted = new Set<string>(titles);
+    const now = new Date();
+    let resolvedCount = 0;
+
+    for (const notification of this.notifications.values()) {
+      if (typeof notification.title !== 'string' || !wanted.has(notification.title) || notification.resolvedAt) {
+        continue;
+      }
+      notification.resolvedAt = now;
+      notification.resolvedBy = resolvedBy;
+      notification.message = `${notification.message ? `${notification.message} ` : ''}Resolved by ${resolvedBy}.`;
+      resolvedCount++;
+    }
+
+    if (resolvedCount > 0) {
+      this.logger.info(`Resolved ${resolvedCount} notifications with one of ${wanted.size} fixed titles (resolved by ${resolvedBy})`);
+      await this.saveNotifications();
+    }
+
+    return resolvedCount;
+  }
+
+  /**
    * Get all active notifications
    * @param {boolean} includeExpired - Include expired notifications
    * @returns {Notification[]} Array of all notifications
@@ -486,7 +537,7 @@ class NotificationManager extends BaseManager {
     const allNotifications: Notification[] = [];
 
     for (const notification of this.notifications.values()) {
-      if (!includeExpired && notification.expiresAt && notification.expiresAt < now) {
+      if (!includeExpired && ((notification.expiresAt && notification.expiresAt < now) || notification.resolvedAt)) {
         continue;
       }
       allNotifications.push(notification);
@@ -526,8 +577,8 @@ class NotificationManager extends BaseManager {
     let clearedCount = 0;
 
     for (const [id, notification] of this.notifications.entries()) {
-      // Only delete active notifications (not expired ones)
-      if (!notification.expiresAt || notification.expiresAt >= now) {
+      // Only delete active notifications (not expired ones, and not resolved ones, which are kept as history, #1997)
+      if ((!notification.expiresAt || notification.expiresAt >= now) && !notification.resolvedAt) {
         this.notifications.delete(id);
         clearedCount++;
       }
@@ -589,6 +640,9 @@ class NotificationManager extends BaseManager {
     for (const notification of this.notifications.values()) {
       if (notification.expiresAt && notification.expiresAt < now) {
         expired++;
+      } else if (notification.resolvedAt) {
+        // #1997: resolved is kept, but not active.
+        continue;
       } else {
         active++;
       }

@@ -82,18 +82,20 @@ function makePolicyInformationPoint({ subject = OWNER_SUBJECT } = {}) {
   return { subjectFor: vi.fn().mockResolvedValue(subject) };
 }
 
-function makeEngine({ pageManager = undefined, templateManager = undefined, validationManager = undefined, configManager = undefined, policyInformationPoint = undefined }: {
+function makeEngine({ pageManager = undefined, templateManager = undefined, validationManager = undefined, configManager = undefined, policyInformationPoint = undefined, identityManager = undefined }: {
   pageManager?: ReturnType<typeof makePageManager>;
   templateManager?: ReturnType<typeof makeTemplateManager>;
   validationManager?: ReturnType<typeof makeValidationManager>;
   configManager?: ReturnType<typeof makeConfigManager>;
   policyInformationPoint?: ReturnType<typeof makePolicyInformationPoint>;
+  identityManager?: ReturnType<typeof makeIdentityManager> | null;
 } = {}) {
   const pm = pageManager       ?? makePageManager();
   const tm = templateManager   ?? makeTemplateManager();
   const vm = validationManager ?? makeValidationManager();
   const cm = configManager     ?? makeConfigManager();
   const pip = policyInformationPoint ?? makePolicyInformationPoint();
+  const im = identityManager;
 
   return {
     getManager: vi.fn((name) => {
@@ -103,10 +105,29 @@ function makeEngine({ pageManager = undefined, templateManager = undefined, vali
       case 'ValidationManager':    return vm;
       case 'ConfigurationManager': return cm;
       case 'PolicyInformationPoint': return pip;
+      case 'IdentityManager':      return im ?? null;
       default:                     return null;
       }
     }),
     getConfig: vi.fn(() => ({ get: vi.fn() }))
+  };
+}
+
+/**
+ * IdentityManager as #2097 defines refersTo: a stored author is the user's
+ * when it is their identity @id (urn:), or, not yet converted, their
+ * username in any case. An orphan or another urn: never matches.
+ */
+const JSMITH_ID = 'urn:uuid:11111111-1111-4111-8111-111111111111';
+const OTHER_ID  = 'urn:uuid:22222222-2222-4222-8222-222222222222';
+
+function makeIdentityManager({ ids = { jsmith: JSMITH_ID } } = {}) {
+  return {
+    refersTo: vi.fn(async (_ctx: unknown, stored: unknown, username: string | null | undefined) => {
+      if (typeof stored !== 'string' || !stored || !username || stored.startsWith('orphan:')) return false;
+      if (!stored.startsWith('urn:')) return stored.trim().toLowerCase() === username.trim().toLowerCase();
+      return ids[username.trim().toLowerCase()] === stored;
+    })
   };
 }
 
@@ -315,5 +336,52 @@ describe('UserManager.createUserPage()', () => {
     await expect(manager.createUserPage(TEST_USER, ADMIN_CTX)).resolves.toBe(false);
     expect(pageManager.savePage).not.toHaveBeenCalled();
     await manager.shutdown();
+  });
+
+  describe("#2271: a kept profile page is matched by the account's urn: identity ID or username in any case", () => {
+    async function remade(author: unknown, identityManager: ReturnType<typeof makeIdentityManager> | null | { refersTo: unknown } = makeIdentityManager()) {
+      const pm  = makePageManager({ profilePage: { title: 'Profile: Jane Smith', author } });
+      const mgr = new UserManager(makeEngine({ pageManager: pm, identityManager: identityManager as never }));
+      await mgr.initialize();
+      try {
+        const result = await mgr.createUserPage(TEST_USER, ADMIN_CTX);
+        return { result, saved: pm.savePage.mock.calls.length };
+      } finally {
+        await mgr.shutdown();
+      }
+    }
+
+    test("a re-made account keeps its profile page when the page's author is the account's urn: ID", async () => {
+      expect(await remade(JSMITH_ID)).toEqual({ result: true, saved: 0 });
+    });
+
+    test('the same holds when the author is the username in different case', async () => {
+      expect(await remade('JSmith')).toEqual({ result: true, saved: 0 });
+      expect(await remade(' jsmith ')).toEqual({ result: true, saved: 0 });
+    });
+
+    test('a profile page authored by a different account is still refused', async () => {
+      expect(await remade('mallory')).toEqual({ result: false, saved: 0 });
+      expect(await remade(OTHER_ID)).toEqual({ result: false, saved: 0 });
+    });
+
+    test('a missing or empty author, or an orphaned name, is refused', async () => {
+      expect(await remade(undefined)).toEqual({ result: false, saved: 0 });
+      expect(await remade('')).toEqual({ result: false, saved: 0 });
+      expect(await remade('orphan:jsmith')).toEqual({ result: false, saved: 0 });
+    });
+
+    test('when the identity store cannot answer, a urn: author is refused and a username still matches by case', async () => {
+      const broken = { refersTo: vi.fn().mockRejectedValue(new Error('store down')) };
+      expect(await remade(JSMITH_ID, broken)).toEqual({ result: false, saved: 0 });
+      expect(await remade('JSMITH', broken)).toEqual({ result: true, saved: 0 });
+      expect(await remade('mallory', broken)).toEqual({ result: false, saved: 0 });
+    });
+
+    test('with no IdentityManager, the username matches in any case and a urn: author is refused', async () => {
+      expect(await remade('JSMITH', null)).toEqual({ result: true, saved: 0 });
+      expect(await remade(JSMITH_ID, null)).toEqual({ result: false, saved: 0 });
+      expect(await remade('mallory', null)).toEqual({ result: false, saved: 0 });
+    });
   });
 });
