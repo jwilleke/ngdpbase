@@ -1,7 +1,7 @@
 /**
  * Unit tests for the CSRF middleware (#663).
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import request from 'supertest';
 import session from 'express-session';
@@ -277,7 +277,7 @@ describe('#2993 cookie-less safe requests get no session', () => {
   }
 
   const storedCount = (store: session.MemoryStore): Promise<number> =>
-    new Promise((resolve, reject) => store.length!((err, n) => (err ? reject(err) : resolve(n as number))));
+    new Promise((resolve, reject) => store.length((err, n) => (err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve(n))));
 
   it.each(['get', 'head', 'options'] as const)('a cookie-less %s / sets no cookie and stores no session', async (method) => {
     const { app, store } = buildSessionApp();
@@ -303,7 +303,7 @@ describe('#2993 cookie-less safe requests get no session', () => {
   it('a session that a cookie-less form page starts holds the client address', async () => {
     const { app, store } = buildSessionApp();
     await request(app).get('/login').expect(200);
-    const sessions = await new Promise<Record<string, { ip?: string }>>((resolve) => store.all!((_e, all) => resolve(all as Record<string, { ip?: string }>)));
+    const sessions = await new Promise<Record<string, { ip?: string }>>((resolve) => store.all((_e, all) => resolve(all as Record<string, { ip?: string }>)));
     expect(Object.values(sessions)[0].ip).toBeTruthy();
   });
 
@@ -326,7 +326,7 @@ describe('#2993 cookie-less safe requests get no session', () => {
   it('the POST that follows the form page passes with the rendered token', async () => {
     const { app } = buildSessionApp();
     const page = await request(app).get('/login').expect(200);
-    const token = /name="_csrf" value="([0-9a-f]{64})"/.exec(page.text)![1];
+    const token = /name="_csrf" value="([0-9a-f]{64})"/.exec(page.text)[1];
     const cookie = (page.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
     await request(app).post('/login').set('Cookie', cookie).type('form').send({ _csrf: token }).expect(200);
   });
@@ -356,7 +356,7 @@ describe('#2993 cookie-less safe requests get no session', () => {
     const { app } = buildSessionApp();
     const page = await request(app).get('/login').expect(200);
     const cookie = (page.headers['set-cookie'] as unknown as string[]).map((c) => c.split(';')[0]).join('; ');
-    const token = /name="_csrf" value="([0-9a-f]{64})"/.exec(page.text)![1];
+    const token = /name="_csrf" value="([0-9a-f]{64})"/.exec(page.text)[1];
     const res = await request(app).get('/csrf-token').set('Cookie', cookie).expect(200);
     expect(res.body.token).toBe(token);
   });

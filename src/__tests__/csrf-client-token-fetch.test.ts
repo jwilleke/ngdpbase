@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'fs';
 import path from 'path';
+import vm from 'vm';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -14,12 +15,7 @@ interface Page { csrfFetch: (input: string, init?: RequestInit) => Promise<Respo
 function load(metaToken: string, fetchImpl: (url: string, init?: RequestInit) => Promise<Response>): Page {
   const meta = { content: metaToken, getAttribute: () => meta.content, setAttribute: (_n: string, v: string) => { meta.content = v; } };
   const win: Record<string, unknown> = {};
-  new Function('window', 'document', 'fetch', 'Headers', SOURCE)(
-    win,
-    { querySelector: () => meta },
-    fetchImpl,
-    Headers
-  );
+  vm.runInNewContext(SOURCE, { window: win, document: { querySelector: () => meta }, fetch: fetchImpl, Headers, Promise });
   return { csrfFetch: win.csrfFetch as Page['csrfFetch'], metaContent: () => meta.content };
 }
 

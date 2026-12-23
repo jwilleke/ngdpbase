@@ -1114,8 +1114,10 @@ void (async (): Promise<void> => {
   const { signedOutWriteGate } = await import('./middleware/signedOutWriteGate.js');
   app.use(signedOutWriteGate(engine));
 
-  const { csrfMiddleware } = await import('./middleware/csrf.js');
+  const { csrfMiddleware, csrfTokenRoute } = await import('./middleware/csrf.js');
   app.use(csrfMiddleware);
+  // #2993: a page sent without a session has no token; csrfFetch asks for one here before its first write.
+  app.get('/csrf-token', csrfTokenRoute);
 
   // 6b'. The consent gate (#1603): a session asked at sign-in to accept the
   //      terms goes nowhere else until it does, and an add-on's registered

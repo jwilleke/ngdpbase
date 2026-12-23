@@ -59,7 +59,7 @@ function issueTokenForRenderedForms(req: Request, res: Response): void {
   const render = res.render.bind(res) as (view: string, options?: object, cb?: (err: Error | null, html?: string) => void) => void;
   res.render = ((view: string, options?: object | ((err: Error | null, html?: string) => void), callback?: (err: Error | null, html?: string) => void): void => {
     if (typeof options === 'function' || callback) {
-      render(view, options as object, callback ?? (options as (err: Error | null, html?: string) => void));
+      render(view, options, callback ?? (options as (err: Error | null, html?: string) => void));
       return;
     }
     const opts = options ?? {};
