@@ -28,7 +28,7 @@ How to add or change a configuration key. Config selects and parameterises; it n
 
 - 1 Add the key and its shipped default to `config/app-default-config.json`.
 - 2 If it is env-owned, add it to `ngdpbase.config.env-keys` and `.env.example`.
-- 3 Read it with `ConfigurationManager.getProperty(key, shippedDefault)`. `npm run lint:config-keys` fails when a literal key you read is declared in no shipped config and is not in `scripts/config-key-allowlist.json`; fix the spelling or declare it ([#1190](https://github.com/jwilleke/ngdpbase/issues/1190)).
+- 3 Read it with `ConfigurationManager.getProperty(key, shippedDefault)`. `npm run lint:config-keys` fails when a literal key you read is declared in no shipped config and is not in `src/utils/configKeyAllowlist.ts`; fix the spelling or declare it ([#1190](https://github.com/jwilleke/ngdpbase/issues/1190)).
 - 4 If it is a security-related setting the instance should report, add it to `ngdpbase.security.posture` (see [security-posture.md](../security-posture.md) D15/D16). That change is an audited event.
 - 5 Decide who may see its value, every time, and record it in `ngdpbase.config.sensitive-values` (an add-on in its own `config/default-config.json`):
   - `secret` — it lets someone act as the instance or a user: a password, salt, signing key, client secret, API key or token.
