@@ -457,6 +457,23 @@ case "${1:-}" in
     READY_TIMEOUT="${UPDATE_READY_TIMEOUT:-120}"
     cd "$SCRIPT_DIR" || exit 1
 
+    # One update per site at a time (#2694): a second one on the same checkout,
+    # also reached through a symlinked path, is refused and names the first.
+    # Released on exit, however the update ends; a killed one is reclaimed.
+    if [ ! -f "$SCRIPT_DIR/scripts/deploy-lock.sh" ]; then
+      echo "❌ Missing $SCRIPT_DIR/scripts/deploy-lock.sh. Nothing was updated."
+      echo "   Restore it with: git -C $SCRIPT_DIR checkout -- scripts/deploy-lock.sh"
+      exit 1
+    fi
+    # shellcheck source=scripts/deploy-lock.sh
+    . "$SCRIPT_DIR/scripts/deploy-lock.sh"
+    SITE_DIR="$(pwd -P)"
+    SITE_LOCK="$(ngdp_lock_site_path "$SITE_DIR")" || exit 1
+    if ! ngdp_lock_acquire "$SITE_LOCK" "update of $SITE_DIR"; then
+      exit 1
+    fi
+    trap 'ngdp_lock_release "$SITE_LOCK"' EXIT
+
     DIRTY=$(git status --porcelain)
     if [ -n "$DIRTY" ]; then
       echo "❌ Refusing to update: uncommitted changes in $SCRIPT_DIR"
@@ -477,6 +494,13 @@ case "${1:-}" in
       exit 1
     fi
 
+    # The update needs no git hook, and a stale one aborts it: a checkout whose
+    # core.hooksPath points at husky's `.husky/_` folder without its `h` file
+    # makes post-checkout fail, and git then exits non-zero for a checkout that
+    # worked ("Cannot check out master", #2660). So every git call that can run
+    # a hook runs with hooks off, with no dependency on husky or dev packages.
+    _git() { git -c core.hooksPath=/dev/null "$@"; }
+
     _version() { node -p "require('./package.json').version" 2>/dev/null || echo "unknown"; }
     OLD_SHA=$(git rev-parse HEAD)
     OLD_BRANCH=$(git symbolic-ref -q --short HEAD || true)
@@ -490,7 +514,7 @@ case "${1:-}" in
     _npm_install() {
       npm install
       local rc=$?
-      git checkout -q -- package-lock.json 2>/dev/null || true
+      _git checkout -q -- package-lock.json 2>/dev/null || true
       return $rc
     }
 
@@ -499,9 +523,9 @@ case "${1:-}" in
     # npm install may have made; the tree was clean when we started.
     _checkout_old() {
       if [ -n "$OLD_BRANCH" ]; then
-        git checkout -q -f "$OLD_BRANCH" && git reset -q --hard "$OLD_SHA"
+        _git checkout -q -f "$OLD_BRANCH" && _git reset -q --hard "$OLD_SHA"
       else
-        git checkout -q -f "$OLD_SHA"
+        _git checkout -q -f "$OLD_SHA"
       fi
     }
 
@@ -561,17 +585,17 @@ case "${1:-}" in
     }
 
     echo "📥 Fetching..."
-    if ! git fetch --tags origin; then
+    if ! _git fetch --tags origin; then
       echo "❌ git fetch failed — nothing changed"
       exit 1
     fi
     if [ -n "$UPDATE_REF" ]; then
-      if ! git checkout -q "$UPDATE_REF"; then
+      if ! _git checkout -q "$UPDATE_REF"; then
         echo "❌ Cannot check out $UPDATE_REF — nothing changed"
         exit 1
       fi
     else
-      if ! git checkout -q master || ! git pull -q --ff-only origin master; then
+      if ! _git checkout -q master || ! _git pull -q --ff-only origin master; then
         _checkout_old
         echo "❌ master cannot be fast-forwarded (local commits, or not on master) — nothing changed"
         echo "   Never forced. Resolve by hand, then run: ./server.sh update"
