@@ -5739,9 +5739,8 @@ exports[`#1340 JSPWiki conversion corpus > haddock/box-error:jspwiki-import 1`] 
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-%%error
-Error block.
-/%
+> [!CAUTION]
+> Error block.
 "
 `;
 
@@ -5815,9 +5814,8 @@ exports[`#1340 JSPWiki conversion corpus > haddock/box-information:jspwiki-impor
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-%%information
-Information block.
-/%
+> [!NOTE]
+> Information block.
 "
 `;
 
@@ -5874,9 +5872,8 @@ exports[`#1340 JSPWiki conversion corpus > haddock/box-warning:jspwiki-import 1`
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-%%warning
-Warning block.
-/%
+> [!WARNING]
+> Warning block.
 "
 `;
 
@@ -11097,9 +11094,8 @@ exports[`#1340 JSPWiki conversion corpus > style/block:jspwiki-import 1`] = `
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-%%information
-note
-/%
+> [!NOTE]
+> note
 "
 `;
 
