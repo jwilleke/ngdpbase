@@ -59,6 +59,7 @@ function layServer(dir: string): void {
   fs.chmodSync(path.join(dir, 'server.sh'), 0o755);
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
   fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'update-all.sh'), path.join(dir, 'scripts', 'update-all.sh'));
+  fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'deploy-lock.sh'), path.join(dir, 'scripts', 'deploy-lock.sh'));
   fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'update-all-scan.mjs'), path.join(dir, 'scripts', 'update-all-scan.mjs'));
 }
 

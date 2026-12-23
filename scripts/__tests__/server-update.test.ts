@@ -161,9 +161,7 @@ beforeEach(() => {
   fs.copyFileSync(path.join(REPO_ROOT, 'server.sh'), path.join(seed, 'server.sh'));
   fs.chmodSync(path.join(seed, 'server.sh'), 0o755);
   fs.mkdirSync(path.join(seed, 'scripts'));
-  if (fs.existsSync(path.join(REPO_ROOT, 'scripts', 'deploy-lock.sh'))) {
-    fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'deploy-lock.sh'), path.join(seed, 'scripts', 'deploy-lock.sh'));
-  }
+  fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'deploy-lock.sh'), path.join(seed, 'scripts', 'deploy-lock.sh'));
   fs.writeFileSync(path.join(seed, '.gitignore'), 'dist/\nnode_modules/\n.ngdpbase*.pid\n');
   publish('1.0.0');
   git(tmp, 'clone', '-q', origin, instance);
@@ -547,8 +545,9 @@ describe('./server.sh update takes a lock per site (#2694)', () => {
 
     const third = update();
 
+    // The first update built this commit, so the third runs and finds nothing to do.
     expect(third.status, third.out).toBe(0);
-    expect(npmCalls()).toEqual(['install', 'run build']);
+    expect(third.out).toContain('nothing to do');
   }, 120000);
 
   it('treats a symlinked path to the same checkout as the same site', async () => {
@@ -579,6 +578,16 @@ describe('./server.sh update takes a lock per site (#2694)', () => {
     expect(second.status, second.out).toBe(0);
     fs.writeFileSync(`${hold}.go`, '');
     expect(await exited(first)).toBe(0);
+  }, 120000);
+
+  it('releases the lock when an update fails and rolls back', () => {
+    publish('1.1.0', 'BREAK_BUILD');
+
+    const failed = update();
+
+    expect(failed.status, failed.out).not.toBe(0);
+    const left = fs.existsSync(path.join(xdg, 'ngdpbase')) ? fs.readdirSync(path.join(xdg, 'ngdpbase')) : [];
+    expect(left.filter((name) => name.endsWith('.update.lock'))).toEqual([]);
   }, 120000);
 
   it('reclaims the lock of an update that was killed, and then runs', async () => {
