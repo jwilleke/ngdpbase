@@ -25,6 +25,7 @@ import type { ActorContext } from '../context/ActorContext.js';
 import type { PageRef } from '../utils/pageNotes.js';
 import { jsonForScript } from '../utils/jsonForScript.js';
 import { safeSourceUrl } from '../utils/footnoteLinks.js';
+import { findInterWikiSite, interWikiCaseSensitive } from '../parsers/interWikiLookup.js';
 import { FOOTNOTE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 
 interface PageManagerLike {
@@ -60,7 +61,7 @@ function autoLink(f: PluginFormatters, text: string): string {
   );
 }
 
-function renderWikiLink(f: PluginFormatters, raw: string, interWikiSites: Map<string, InterWikiSiteConfig>): string {
+function renderWikiLink(f: PluginFormatters, raw: string, interWikiSites: Map<string, InterWikiSiteConfig>, caseSensitive: boolean): string {
   const { escapeHtml } = f;
   const mdLinkRe = /(?<!!)\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g;
   const result = raw.replace(mdLinkRe, (_m: string, display: string, url: string) =>
@@ -72,7 +73,7 @@ function renderWikiLink(f: PluginFormatters, raw: string, interWikiSites: Map<st
     if (colonIdx > 0) {
       const prefix = target.slice(0, colonIdx);
       const pagePart = target.slice(colonIdx + 1).replace(/\/+$/, '');
-      const site = interWikiSites.get(prefix) ?? interWikiSites.get(prefix.toLowerCase());
+      const site = findInterWikiSite(interWikiSites, prefix, caseSensitive);
       if (site?.enabled !== false && site?.url) {
         const resolvedUrl = safeSourceUrl(site.url.replace(/%s/g, encodeURIComponent(pagePart)));
         if (!resolvedUrl) return escapeHtml(display);
@@ -91,6 +92,7 @@ async function readLegacyFootnotes(
   pageName: string,
   pageManager: PageManagerLike,
   interWikiSites: Map<string, InterWikiSiteConfig>,
+  caseSensitive: boolean,
   viewer: unknown
 ): Promise<Array<{ id: string; html: string }>> {
   const read = await pageManager.readPage(pageName, viewer ?? ANONYMOUS_SUBJECT);
@@ -106,12 +108,12 @@ async function readLegacyFootnotes(
   }
   MD_FOOTNOTE_BULLET_RE.lastIndex = 0;
   while ((m = MD_FOOTNOTE_BULLET_RE.exec(raw)) !== null) {
-    footnotes.push({ id: m[1], html: renderWikiLink(f, m[2].trim(), interWikiSites) });
+    footnotes.push({ id: m[1], html: renderWikiLink(f, m[2].trim(), interWikiSites, caseSensitive) });
   }
   JSPWIKI_FOOTNOTE_RE.lastIndex = 0;
   while ((m = JSPWIKI_FOOTNOTE_RE.exec(raw)) !== null) {
     if (!footnotes.find(note => note.id === m![1])) {
-      footnotes.push({ id: m[1], html: renderWikiLink(f, m[2].trim(), interWikiSites) });
+      footnotes.push({ id: m[1], html: renderWikiLink(f, m[2].trim(), interWikiSites, caseSensitive) });
     }
   }
   footnotes.sort((a, b) => {
@@ -383,8 +385,9 @@ const FootnotesPlugin: SimplePlugin = {
       'ngdpbase.interwiki.sites', {}
     ) ?? {};
     const interWikiSites = new Map(Object.entries(sitesConfig));
+    const caseSensitive = interWikiCaseSensitive(configManager?.getProperty<unknown>('ngdpbase.interwiki.options', {}));
 
-    const footnotes = await readLegacyFootnotes(context.formatters, pageName, pageManager, interWikiSites, context.userContext);
+    const footnotes = await readLegacyFootnotes(context.formatters, pageName, pageManager, interWikiSites, caseSensitive, context.userContext);
 
     if (footnotes.length === 0) {
       parts.push('<p class="no-footnotes"><em>No footnotes on this page.</em></p>');
