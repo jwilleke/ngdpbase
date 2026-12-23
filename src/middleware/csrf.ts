@@ -43,10 +43,9 @@ export function isSessionlessRequest(req: Request): boolean {
 
 /** Gives the session its token (and, for the admin Session Manager, its client address). */
 function issueCsrfToken(req: Request): string {
-  const session = req.session as Request['session'] & { ip?: string };
-  if (!session.csrfToken) session.csrfToken = generateCsrfToken();
-  if (!session.ip && req.ip) session.ip = req.ip;
-  return session.csrfToken;
+  if (!req.session.csrfToken) req.session.csrfToken = generateCsrfToken();
+  if (!req.session.ip && req.ip) req.session.ip = req.ip;
+  return req.session.csrfToken;
 }
 
 /**

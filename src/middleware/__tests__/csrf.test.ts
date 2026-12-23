@@ -264,7 +264,7 @@ describe('#2993 cookie-less safe requests get no session', () => {
     }
     app.set('view', TestView);
     app.use(express.urlencoded({ extended: false }));
-    app.use(session({ store, secret: 'test-secret-2993', resave: false, saveUninitialized: false }));
+    app.use(session({ store, secret: 'test-secret-2993', resave: false, saveUninitialized: false, cookie: { secure: 'auto', httpOnly: true, sameSite: 'lax' } }));
     app.use(stampSessionIp);
     app.use(csrfMiddleware);
     app.get('/csrf-token', csrfTokenRoute);
