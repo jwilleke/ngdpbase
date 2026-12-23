@@ -41,6 +41,7 @@
 import PageNameMatcher from '../utils/PageNameMatcher.js';
 import logger from '../utils/logger.js';
 import { headingSlug } from '../utils/SectionUtils.js';
+import { findInterWikiSite } from './interWikiLookup.js';
 
 /**
  * A bracket that is not escaped: preceded by an even number of backslashes,
@@ -366,6 +367,9 @@ export class LinkParser {
   /** InterWiki sites configuration */
   public interWikiSites: Map<string, InterWikiSiteConfig>;
 
+  /** True when InterWiki prefixes must match the configured name exactly (default false) */
+  public interWikiCaseSensitive: boolean;
+
   /** Link pattern regex */
   public linkPattern: RegExp;
 
@@ -419,6 +423,7 @@ export class LinkParser {
 
     // InterWiki sites configuration
     this.interWikiSites = new Map<string, InterWikiSiteConfig>();
+    this.interWikiCaseSensitive = false;
 
     // Link pattern: [text] or [text|target] or [text|target|attributes]
     this.linkPattern = wikiLinkPattern();
@@ -468,6 +473,24 @@ export class LinkParser {
     } else if (typeof sites === 'object') {
       this.interWikiSites = new Map(Object.entries(sites));
     }
+  }
+
+  /**
+   * Set whether InterWiki prefixes must match the configured name exactly
+   * (`ngdpbase.interwiki.options.caseSensitive`; default false)
+   * @param {boolean} caseSensitive - true for exact match only
+   */
+  setInterWikiCaseSensitive(caseSensitive: boolean): void {
+    this.interWikiCaseSensitive = caseSensitive;
+  }
+
+  /**
+   * Find an InterWiki site by prefix, honouring the case-sensitivity option
+   * @param {string} wikiName - prefix as typed
+   * @returns {InterWikiSiteConfig | undefined} site configuration, if any
+   */
+  findInterWikiSite(wikiName: string): InterWikiSiteConfig | undefined {
+    return findInterWikiSite(this.interWikiSites, wikiName, this.interWikiCaseSensitive);
   }
 
   /**
@@ -749,8 +772,7 @@ export class LinkParser {
     }
 
     const [, wikiName, pageName] = match;
-    const siteConfig = this.interWikiSites.get(wikiName) ||
-                       this.interWikiSites.get(wikiName.toLowerCase());
+    const siteConfig = this.findInterWikiSite(wikiName);
 
     if (!siteConfig) {
       throw new Error(`Unknown InterWiki site: ${wikiName}`);
