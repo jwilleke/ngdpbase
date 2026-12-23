@@ -10,10 +10,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { keyReads, scan } from '../check-config-keys';
+import { CONFIG_KEY_ALLOWLIST } from '../../src/utils/configKeyAllowlist';
 
 describe('#1190 lint:config-keys — a key read is a key declared', () => {
   test('this repository has no finding', () => {
     expect(scan().findings.map((f) => `${f.file}:${f.line} ${f.detail}`)).toEqual([]);
+  });
+
+  test('this repository is scanned against the one shared allow-list (#1190)', () => {
+    // scan() with no list reads the module ConfigurationManager also reads,
+    // so a key the check accepts is a key the run-time warning leaves silent.
+    expect(scan().findings).toEqual(scan(undefined, CONFIG_KEY_ALLOWLIST).findings);
   });
 
   test('the sweep reads literal keys, not run-time-built ones', () => {
@@ -77,25 +84,25 @@ describe('#1190 lint:config-keys — a key read is a key declared', () => {
       ].join('\n'));
       plant('addons/planted/index.ts', "export const on = (cm: any) => cm.getProperty('ngdpbase.addons.planted.enabled', true);\n");
       plant('src/__tests__/Handler.test.ts', "cm.getProperty('ngdpbase.only.in.a.test', 1);\n");
-      plant('scripts/config-key-allowlist.json', JSON.stringify({ 'ngdpbase.filters.unshipped': 'internal tuning' }));
     });
+
+    const planted = { 'ngdpbase.filters.unshipped': 'internal tuning' };
 
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
     test('a misspelt key is the one finding; declared, allow-listed, built and test keys are not', () => {
-      const found = scan(root).findings;
+      const found = scan(root, planted).findings;
       expect(found.map((f) => `${f.file}:${f.line}`)).toEqual(['src/Handler.ts:2']);
       expect(found[0].detail).toMatch(/ngdpbase\.attachment\.enhanced\.generate-thumbnails/);
-      expect(found[0].detail).toMatch(/config-key-allowlist\.json/);
+      expect(found[0].detail).toMatch(/configKeyAllowlist\.ts/);
     });
 
     test('an allow-list entry that is declared now, or read by nothing, is a finding', () => {
-      plant('scripts/config-key-allowlist.json', JSON.stringify({
+      const found = scan(root, {
         'ngdpbase.filters.unshipped': 'internal tuning',
         'ngdpbase.attachment.enhanced.generatethumbnails': 'was unshipped',
         'ngdpbase.gone': 'code removed'
-      }));
-      const found = scan(root).findings.filter((f) => f.file.endsWith('config-key-allowlist.json'));
+      }).findings.filter((f) => f.file.endsWith('configKeyAllowlist.ts'));
       expect(found.map((f) => f.detail)).toEqual([
         expect.stringMatching(/"ngdpbase\.attachment\.enhanced\.generatethumbnails" is declared now/),
         expect.stringMatching(/"ngdpbase\.gone" is read by no code/)
