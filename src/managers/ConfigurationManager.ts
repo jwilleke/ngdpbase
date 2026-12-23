@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { WikiConfig } from '../types/Config.js';
 import logger from '../utils/logger.js';
+import { CONFIG_KEY_ALLOWLIST } from '../utils/configKeyAllowlist.js';
 import BaseManager, { BackupData, type ManagerStatus } from './BaseManager.js';
 import { configFilePaths, enabledEntries, installCompletePath, mergeArrays, readConfigFilesSync } from '../utils/configFiles.js';
 import {
@@ -95,6 +96,8 @@ class ConfigurationManager extends BaseManager {
   private defaultConfig: WikiConfig | null;
   private customConfig: Partial<WikiConfig> | null;
   private mergedConfig: WikiConfig | null;
+  /** #1190: keys already warned about as undeclared; each is warned once per process. */
+  private readonly warnedUndeclared = new Set<string>();
   /** #2279: counts every change to `mergedConfig`, so a reader may keep what it derived from a value until the next one. */
   private revision = 0;
   /** #1638: shipped ⊕ enabled addons, before the operator's file — what the build declares. */
@@ -830,10 +833,15 @@ class ConfigurationManager extends BaseManager {
    * @param {*} [defaultValue=null] - Default value if property not found
    * @returns {*} Configuration value or default
    *
+   * #1190: a key found in neither the merged config nor the allow-list of
+   * deliberately unshipped keys logs one warning per key and still returns the
+   * default; it never throws.
+   *
    * @example
    * const appName = configManager.getProperty('ngdpbase.application-name', 'MyWiki');
    */
   getProperty(key: string, defaultValue: unknown = null): unknown {
+    this.warnIfUndeclared(key);
     // #1089: environment-owned keys are DECLARED in `ngdpbase.config.env-keys`
     // rather than hardcoded here, so the admin configuration screen can see
     // which keys it must render read-only. This used to be a six-entry object
@@ -854,6 +862,25 @@ class ConfigurationManager extends BaseManager {
     }
 
     return this.resolveEnvRef(raw, key);
+  }
+
+  /**
+   * #1190: one warning per key, once per process, for a read of a key that no
+   * config declares and `CONFIG_KEY_ALLOWLIST` does not explain. Silent before
+   * the config is loaded. A key declared with a null value is declared. The
+   * read goes on to return its default whatever happens here.
+   */
+  private warnIfUndeclared(key: string): void {
+    if (!this.mergedConfig || key in this.mergedConfig || key in CONFIG_KEY_ALLOWLIST || this.warnedUndeclared.has(key)) return;
+    this.warnedUndeclared.add(key);
+    try {
+      logger.warn(
+        `[config] reads undeclared key '${key}': no shipped or custom config sets it, so the default was used. ` +
+        'Declare it in config/app-default-config.json (or the add-on\'s config/default-config.json), or fix the spelling (#1190)'
+      );
+    } catch {
+      // a failing log sink must not turn an optional key into an error
+    }
   }
 
   /**
