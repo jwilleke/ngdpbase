@@ -11,10 +11,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { CONFIG_KEY_ALLOWLIST } from '../../src/utils/configKeyAllowlist';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const shipped = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
-const allowList = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/config-key-allowlist.json'), 'utf8')) as Record<string, string>;
+const allowList: Record<string, string> = CONFIG_KEY_ALLOWLIST;
 
 // src/managers/AuthManager.ts, the Authentik bearer registration (#818)
 const FALLBACKS: Record<string, unknown> = {
