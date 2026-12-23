@@ -59,6 +59,23 @@ import { recordAuditEvent } from '../utils/auditEvents.js';
 
 export const POLICIES_KEY = 'ngdpbase.access.policies';
 export const POLICIES_ENABLED_KEY = 'ngdpbase.access.policies.enabled';
+/** Who may read a `Profile:` page (#2996): `anonymous` (shipped) or `private`, signed-in users only. */
+export const USER_PROFILE_KEY = 'ngdpbase.user-profile';
+
+/**
+ * The rule `ngdpbase.user-profile: private` stands for, added to the policies in force and never written to
+ * the site's list, so changing the key changes every profile page, existing and new, with no backfill (#2996).
+ * Only `anonymous` is refused: a signed-in user is let in by the grants they already hold.
+ */
+const PRIVATE_PROFILES: Policy = {
+  id: 'user-profile-signed-in-only',
+  name: 'Profile pages for signed-in users only',
+  description: 'ngdpbase.user-profile is private: an anonymous visitor cannot read a page whose system-category is user-profile',
+  effect: 'deny',
+  subjects: [{ type: 'role', value: 'anonymous' }],
+  resources: [{ type: 'system-category', pattern: 'user-profile' }],
+  actions: ['page-read', 'asset-read']
+};
 /** Whether an administrator may enter another person's unencrypted vault (#2255). */
 export const VAULTS_ADMIN_ACCESS_KEY = 'ngdpbase.vaults.admin-access';
 
@@ -100,6 +117,12 @@ interface PolicyEvaluatorLike {
     userContext?: { username: string; roles: string[]; isAuthenticated: boolean; job?: string };
     readAttribute?: (name: string) => unknown;
   }): Promise<EvaluationLike>;
+}
+
+/** Whether a policy applies to an anonymous visitor: no subjects, `anyone`, or the `anonymous` role. */
+export function deniesAnonymous(policy: Policy): boolean {
+  const subjects = policy.subjects ?? [];
+  return subjects.length === 0 || subjects.some((s) => s.type === 'anyone' || (s.type === 'role' && String(s.value).toLowerCase() === 'anonymous'));
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -161,7 +184,8 @@ export class PolicyDecisionPoint extends BaseManager {
     if (!configManager || configManager.getProperty(POLICIES_ENABLED_KEY, false) !== true) return [];
     const raw = configManager.getProperty(POLICIES_KEY, []);
     if (!Array.isArray(raw)) return [];
-    return raw.filter(isPolicy)
+    const derived = configManager.getProperty(USER_PROFILE_KEY, 'anonymous') === 'private' ? [PRIVATE_PROFILES] : [];
+    return [...raw.filter(isPolicy), ...derived]
       // #1638: a policy written before a permission was split still grants
       // what the old name stood for; #2038: or renamed, said once per policy and name.
       .map((p) => {
@@ -1015,6 +1039,18 @@ export class PolicyDecisionPoint extends BaseManager {
       policyIds: result.policyIds ?? [],
       ...(result.conditionNotMet?.length ? { conditionNotMet: result.conditionNotMet } : {})
     };
+  }
+
+  /**
+   * The system-categories whose pages an anonymous visitor may not read, by a deny of `action` that names
+   * only categories (#2996): the shipped `ngdpbase.user-profile: private` rule or one a site wrote. A deny
+   * with a condition counts, since leaving a page out is the safe error. The sitemap leaves these out and
+   * keeps the rest, as `categoriesGranting` does for pushed pages (#2255).
+   */
+  categoriesDenying(action: string): string[] {
+    const policies = this.policies().filter((p) => p.effect === 'deny' && (p.actions ?? []).some((a) => a === action || a === '*') && deniesAnonymous(p));
+    return this.declaredCategories().filter((category) => policies.some((p) =>
+      (p.resources ?? []).some((r) => r.type === 'system-category' && micromatch.isMatch(category, r.pattern))));
   }
 
   categoriesGranting(action: string): string[] {
