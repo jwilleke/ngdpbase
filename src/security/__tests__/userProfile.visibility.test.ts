@@ -51,10 +51,10 @@ describe('read visibility of user-profile pages (#2996)', () => {
   }
 
   const may = (subject: unknown, action: string, pageMetadata: unknown, pageName = 'Profile: rae') =>
-    pip.checkPagePermissionWithContext({ pageName, userContext: subject, pageMetadata } as never, action);
+    pip.checkPagePermissionWithContext({ pageName, userContext: subject, pageMetadata }, action);
 
   const listed = (subject: unknown, action = 'view') =>
-    pip.filterAccessiblePages(subject as never, action, [
+    pip.filterAccessiblePages(subject, action, [
       { title: 'Profile: rae', metadata: profile },
       { title: 'Home', metadata: general }
     ]);
