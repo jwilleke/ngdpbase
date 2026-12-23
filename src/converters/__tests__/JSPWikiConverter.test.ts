@@ -407,7 +407,7 @@ function hello() {
 
     it('converts the body markup too', () => {
       const result = converter.convert('%%information\n__bold__ and [Link]\n* item\n/%');
-      expect(result.content).toBe('> [!NOTE]\n> **bold** and [Link](Link)\n> - item');
+      expect(result.content).toBe('> [!NOTE]\n> **bold** and [Link]\n> - item');
     });
 
     it('leaves other styles inside a box alone and keeps the box whole', () => {

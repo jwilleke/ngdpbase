@@ -15,6 +15,7 @@ import { jspwikiHeadings } from './ncm/fix/jspwikiHeadings.js';
 import { jspwikiDefinitions } from './ncm/fix/jspwikiDefinitions.js';
 import { jspwikiItalic } from './ncm/fix/jspwikiItalic.js';
 import { codeSpan } from './ncm/fix/jspwikiCodeMarkers.js';
+import { STYLE_BLOCK_OPENER } from '../parsers/styleBlockSyntax.js';
 import { buildBlockMap, joinLines } from './ncm/fix/blocks.js';
 
 /**
@@ -54,7 +55,11 @@ class JSPWikiConverter implements IContentConverter {
     result = this.convertHorizontalRules(result);
     result = this.convertLinks(result, warnings);
     result = this.convertFootnotes(result, warnings);
-    // `%%` style runs and blocks (%%sup, %%information, %%class …) and the `\\`
+    // The status boxes become GitHub alerts (#2817). Last of the body
+    // conversions, so the lists, headings and links inside a box are already
+    // Markdown when each of its lines goes behind `> `.
+    result = this.convertStatusBoxes(result);
+    // Every other `%%` style run and block (%%sup, %%class …) and the `\\`
     // line break are NCM and pass through unchanged: the renderer owns them
     // (#1367, #1370, scope of #1339).
     result = this.convertImagePaths(result);
@@ -330,6 +335,83 @@ class JSPWikiConverter implements IContentConverter {
     }
 
     return result;
+  }
+
+  /**
+   * Convert %%information, %%warning and %%error boxes to GitHub alerts (#2817)
+   *
+   * Block form: the opener alone on its line, closed by a line that is only `/%`
+   * (or a bare `%%`), nested `%%` blocks counted. Inline form: the whole line is
+   * `%%information text /%`. A box in the middle of a sentence cannot be a
+   * block quote and is left as written, as is a box never closed. Fenced code
+   * is skipped.
+   */
+  private convertStatusBoxes(content: string): string {
+    const kinds: Record<string, string> = { information: 'NOTE', warning: 'WARNING', error: 'CAUTION' };
+    const lines = content.split('\n');
+    const out: string[] = [];
+    let fence = false;
+
+    const alert = (kind: string, body: string[]): void => {
+      if (out.length > 0 && out[out.length - 1].trim() !== '') out.push('');
+      out.push(`> [!${kind}]`);
+      for (const line of body) out.push(line.trim() === '' ? '>' : `> ${line}`);
+    };
+    const padAfter = (next: string | undefined): void => {
+      if (next !== undefined && next.trim() !== '') out.push('');
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^\s*```/.test(line)) {
+        fence = !fence;
+        out.push(line);
+        continue;
+      }
+      if (fence) {
+        out.push(line);
+        continue;
+      }
+
+      const inline = /^\s*%%(information|warning|error)[ \t]+(\S.*?)[ \t]*\/%[ \t]*$/.exec(line);
+      if (inline && !inline[2].includes('/%')) {
+        alert(kinds[inline[1]], [inline[2]]);
+        padAfter(lines[i + 1]);
+        continue;
+      }
+
+      const opener = /^\s*%%(information|warning|error)[ \t]*$/.exec(line);
+      if (opener) {
+        const body: string[] = [];
+        let depth = 1;
+        let inCode = false;
+        let end = -1;
+        for (let j = i + 1; j < lines.length && end < 0; j++) {
+          const l = lines[j];
+          if (/^\s*```/.test(l)) inCode = !inCode;
+          if (!inCode) {
+            if (/^\s*(?:\/%|%%)[ \t]*$/.test(l)) {
+              depth--;
+              if (depth === 0) {
+                end = j;
+                break;
+              }
+            } else if (STYLE_BLOCK_OPENER.test(l) || /^\s*%%\([^)]*\)[ \t]*$/.test(l)) {
+              depth++;
+            }
+          }
+          body.push(l);
+        }
+        if (end >= 0) {
+          alert(kinds[opener[1]], body);
+          padAfter(lines[end + 1]);
+          i = end;
+          continue;
+        }
+      }
+      out.push(line);
+    }
+    return out.join('\n');
   }
 
   /**
