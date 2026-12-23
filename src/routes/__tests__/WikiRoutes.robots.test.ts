@@ -1,0 +1,75 @@
+/**
+ * #2991 — GET /robots.txt route.
+ *
+ * Driven through a real session and CSRF stack (the pair #2993 fixed), so the
+ * no-Set-Cookie assertion keeps that fix covered for this route.
+ */
+import { describe, test, expect } from 'vitest';
+import express from 'express';
+import session from 'express-session';
+import request from 'supertest';
+import WikiRoutes from '../WikiRoutes';
+import { csrfMiddleware } from '../../middleware/csrf.js';
+
+function makeApp(opts: { seo?: boolean; baseUrl?: string; signal?: string; throws?: boolean } = {}) {
+  const configManager = {
+    getProperty: (key: string, def: unknown) => {
+      if (opts.throws) throw new Error('config unavailable');
+      if (key === 'ngdpbase.seo.enabled') return opts.seo ?? false;
+      if (key === 'ngdpbase.seo.robots.content-signal') return opts.signal ?? def;
+      return def;
+    },
+    getBaseURL: () => opts.baseUrl ?? 'https://x.test'
+  };
+  const routes = Object.create(WikiRoutes.prototype);
+  routes.engine = { getManager: (n: string) => (n === 'ConfigurationManager' ? configManager : null) };
+
+  const app = express();
+  app.use(session({ secret: 'test-secret-2991', resave: false, saveUninitialized: false, cookie: { httpOnly: true } }));
+  app.use(csrfMiddleware);
+  app.get('/robots.txt', (req, res) => (routes as WikiRoutes).robotsTxt(req, res));
+  return app;
+}
+
+describe('GET /robots.txt', () => {
+  test('answers Disallow: / as text/plain when ngdpbase.seo.enabled is off (the default)', async () => {
+    const res = await request(makeApp({ seo: false })).get('/robots.txt');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/plain; charset=utf-8/);
+    expect(res.text).toBe('User-agent: *\nDisallow: /\n');
+  });
+
+  test('answers the public rules and the Sitemap line when enabled with a public base URL', async () => {
+    const res = await request(makeApp({ seo: true, baseUrl: 'https://wiki.example.com' })).get('/robots.txt');
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^text\/plain; charset=utf-8/);
+    expect(res.text).toContain('Disallow: /edit/\n');
+    expect(res.text).not.toContain('Disallow: /\n');
+    expect(res.text).toContain('Sitemap: https://wiki.example.com/sitemap.xml\n');
+  });
+
+  test('omits the Sitemap line when enabled with the localhost default base URL', async () => {
+    const res = await request(makeApp({ seo: true, baseUrl: 'http://localhost:3000' })).get('/robots.txt');
+    expect(res.text).not.toMatch(/Sitemap:/);
+  });
+
+  test('writes the configured Content-Signal and no other', async () => {
+    const withSignal = await request(makeApp({ seo: true, signal: 'search=yes,ai-train=no' })).get('/robots.txt');
+    expect(withSignal.text).toContain('Content-Signal: search=yes,ai-train=no\n');
+    const without = await request(makeApp({ seo: true })).get('/robots.txt');
+    expect(without.text).not.toMatch(/Content-Signal/);
+  });
+
+  test('sets no cookie, enabled or not (#2993)', async () => {
+    for (const seo of [false, true]) {
+      const res = await request(makeApp({ seo })).get('/robots.txt');
+      expect(res.headers['set-cookie'], `seo=${seo}`).toBeUndefined();
+    }
+  });
+
+  test('answers 500 rather than a permissive body when the configuration cannot be read', async () => {
+    const res = await request(makeApp({ throws: true })).get('/robots.txt');
+    expect(res.status).toBe(500);
+    expect(res.text).not.toMatch(/Disallow|Allow/);
+  });
+});
