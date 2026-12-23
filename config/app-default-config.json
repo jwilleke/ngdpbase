@@ -1711,6 +1711,7 @@
     }
   },
   "_comment_schedules": "Access schedules (role/category/default and named definitions)",
+  "ngdpbase.time-zone": "UTC",
   "ngdpbase.schedules": {
     "business-hours": {
       "name": "Standard Business Hours",
