@@ -181,6 +181,32 @@ __Errors__: `401`, `403` (not allowed to reserve at all), `404`. A caller who is
 
 ---
 
+## For other add-ons (in-process)
+
+Another add-on books through `CalendarDataManager`, not over HTTP ([#2965](https://github.com/jwilleke/ngdpbase/issues/2965)):
+
+```ts
+const calendar = engine.getManager('CalendarDataManager') as CalendarDataManager;
+```
+
+`POST /api/calendar/reservations` is unchanged: it stores `CONFIRMED` only, and a requester cannot ask for `TENTATIVE` over HTTP. The three methods below are not routes, so they check no permission: the calling add-on decides who may call them.
+
+### `reserve(input)`
+
+Runs `checkConflict`, then `create`. `status` is `TENTATIVE` unless `input.status` is `'CONFIRMED'`. The event is always `CLASS: CONFIDENTIAL` and `TRANSP: OPAQUE`, as an HTTP reservation is. A `TENTATIVE` booking holds its slot: `checkConflict` does not look at status. Put the requester block in `_private` (`requester` as an identity `@id`, `requesterEmail`, `notes`) and set `createdBy`.
+
+Throws `CalendarConflictError` (exported from the manager) when the slot is taken, and a plain `Error` for a missing title, a start or end that is not ISO 8601, or an end that is not after the start. Each message says what to do next.
+
+### `setChecklist(id, { ticked, by, at })`
+
+Stores the result in `_private.checklist`, replacing an earlier one. The rest of `_private` is kept, so `requester`, `requesterEmail` and `notes` survive. `ticked` is an array of ticked values, the same shape the Forms `checklist` field type uses; `by` is the identity `@id` of who recorded it; `at` is an ISO 8601 datetime. `stripPrivate` hides it from every viewer but the requester and a manager. Throws `Event not found` for an id that is not there.
+
+### `confirm(id)`
+
+Moves a `TENTATIVE` booking to `CONFIRMED` and returns it. A `CONFIRMED` booking is returned as it is. Throws `Event not found` for an id that is not there, and refuses a `CANCELLED` one.
+
+---
+
 ## ICS Feed
 
 ### GET /api/calendar/:calendarId/feed.ics

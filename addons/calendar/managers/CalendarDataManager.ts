@@ -87,6 +87,34 @@ export interface UserContext {
   roles?: string[];
 }
 
+/**
+ * What another add-on hands `reserve` (#2965). `status` is `TENTATIVE` unless
+ * the caller asks for `CONFIRMED`; the booking is always `CONFIDENTIAL` and
+ * `OPAQUE`, as a reservation made over HTTP is. `_private` carries the
+ * requester block (`requester`, `requesterEmail`, `notes`).
+ */
+export type ReserveInput = Omit<CalendarEvent, 'id' | 'created' | 'updated' | 'dtstamp' | 'status' | 'class' | 'transp' | 'end'> & {
+  end: string;
+  status?: 'TENTATIVE' | 'CONFIRMED';
+};
+
+/** A checklist result kept in `_private.checklist` (#2965): the ticked values, who ticked them and when. */
+export interface ChecklistResult {
+  ticked: string[];
+  /** Who recorded it: their identity `@id` (#2041). */
+  by: string;
+  /** ISO 8601 datetime the result was recorded. */
+  at: string;
+}
+
+/** `reserve` found the slot taken. Callers tell it from a bad input by its class. */
+export class CalendarConflictError extends Error {
+  constructor(calendarId: string) {
+    super(`The requested time on calendar '${calendarId}' is already reserved. Ask for a different time, or cancel the existing reservation first.`);
+    this.name = 'CalendarConflictError';
+  }
+}
+
 /** The cache topic a render that lists events depends on; bumped after every write (#2568). */
 export const CALENDAR_DATA_TOPIC = 'CalendarDataManager';
 
@@ -420,6 +448,60 @@ class CalendarDataManager {
     this.events.set(updated.id, updated);
     await this.save();
     return updated;
+  }
+
+  // ── In-process helpers for other add-ons (#2965) ─────────────────────────────
+  // Not routes: POST /api/calendar/reservations stays CONFIRMED-only.
+
+  /**
+   * Book a slot after the conflict check. `TENTATIVE` unless the caller asks
+   * for `CONFIRMED`. A `TENTATIVE` booking holds its slot: `checkConflict`
+   * does not look at status.
+   *
+   * @throws CalendarConflictError  when the slot overlaps an existing event.
+   */
+  async reserve(input: ReserveInput): Promise<CalendarEvent> {
+    if (!input.title) throw new Error('title is required. Pass the booking title and call reserve again.');
+    const start = parseISO(input.start);
+    const end = parseISO(input.end);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new Error('start and end must be ISO 8601 datetimes, for example 2026-12-05T10:00:00. Fix them and call reserve again.');
+    }
+    if (end.getTime() <= start.getTime()) {
+      throw new Error('end must be after the start. Fix the times and call reserve again.');
+    }
+    const calendarId = input.calendarId ?? 'default';
+    if (this.checkConflict(calendarId, input.start, input.end)) throw new CalendarConflictError(calendarId);
+
+    return this.create({
+      ...input,
+      calendarId,
+      status: input.status ?? 'TENTATIVE',
+      class: 'CONFIDENTIAL',
+      transp: 'OPAQUE'
+    });
+  }
+
+  /**
+   * Keep a checklist result in `_private.checklist`, replacing an earlier one.
+   * The rest of `_private` (`requester`, `requesterEmail`, `notes`) is kept.
+   * `stripPrivate` hides it from everyone but the requester and a manager.
+   */
+  async setChecklist(id: string, result: ChecklistResult): Promise<CalendarEvent> {
+    const existing = this.events.get(String(id));
+    if (!existing) throw new Error(`Event not found: ${id}. Book it with reserve first, then call setChecklist with the id reserve returned.`);
+    return this.update(existing.id, { _private: { ...existing._private, checklist: result } });
+  }
+
+  /** Move a `TENTATIVE` booking to `CONFIRMED`. A `CONFIRMED` one is returned as it is. */
+  async confirm(id: string): Promise<CalendarEvent> {
+    const existing = this.events.get(String(id));
+    if (!existing) throw new Error(`Event not found: ${id}. Book it with reserve first, then call confirm with the id reserve returned.`);
+    if (existing.status === 'CANCELLED') {
+      throw new Error(`Event ${id} is CANCELLED and cannot be confirmed. Book a new slot with reserve instead.`);
+    }
+    if (existing.status === 'CONFIRMED') return existing;
+    return this.update(existing.id, { status: 'CONFIRMED' });
   }
 
   /** Delete an event by id. */
