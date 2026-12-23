@@ -15,7 +15,8 @@ This guide walks an operator through everything they need to run The Fairways da
 3. Email may or may not be wired up. Look at the bottom of any page footer: if you see a Contact link, mail-bearing features are live. If not, contact-form submissions still get saved to disk but no email goes out — that's expected pre-mail-setup.
 4. Open two browser windows side-by-side. Window A: signed in as admin. Window B: signed in as a regular member (or signed out entirely). This is the single most useful demo setup — it lets you show audience-targeted content from both sides at the same time.
 
-%%informationAbout the URLs in this guide: every example URL uses `http://fairways.localhost:2121/`. In a real deployment substitute your actual hostname and port. The path portion (`/admin/...`, `/view/...`) is identical regardless of host.
+> [!NOTE]
+> About the URLs in this guide: every example URL uses `http://fairways.localhost:2121/`. In a real deployment substitute your actual hostname and port. The path portion (`/admin/...`, `/view/...`) is identical regardless of host.
 
 ---
 
@@ -41,7 +42,8 @@ Go to `/login`, enter admin credentials, submit. You land back on the home page 
 - Every page is a Markdown file on disk. No database. Easy to back up, easy to inspect, easy to recover. We come back to this in Act 7.
 - Your role is `admin`. That gives you (a) ability to view every page regardless of audience restriction, (b) ability to edit every page, (c) ability to manage other users + roles, and (d) access to the operational tools (logs, backups, config).
 
-%%information🗣️ *Talk-track: "As admin you have a master key. Most of what you'll do day-to-day is page editing and member management — the same screens regular editors use. The admin-only screens come up when you're setting things up or troubleshooting."*
+> [!NOTE]
+> 🗣️ *Talk-track: "As admin you have a master key. Most of what you'll do day-to-day is page editing and member management — the same screens regular editors use. The admin-only screens come up when you're setting things up or troubleshooting."*
 
 ---
 
@@ -70,7 +72,8 @@ Each row is one member. Columns include username, display name, email, roles, la
 
 - Save. The new member gets their credentials out-of-band (you tell them, or in some setups email is configured to send a welcome).
 
-%%information⚠️ *Common pitfall: don't give residents `admin`. The `editor` role is what you usually want for the newsletter editor / board secretary. Reserve `admin` for the technical contact.*
+> [!NOTE]
+> ⚠️ *Common pitfall: don't give residents `admin`. The `editor` role is what you usually want for the newsletter editor / board secretary. Reserve `admin` for the technical contact.*
 
 ### Edit an existing member
 
@@ -80,10 +83,8 @@ Click any row → Edit. You can change display name, email, password (force a re
 
 Each member who fills in their profile gets a profile page at `/view/<Their-Name>`. When a member visits `/profile`, they edit their own. As admin, you can also edit profile pages directly from Admin → Required Pages or via the page's Edit button.
 
-%%information
-🗣️ Talk-track: "Profile pages are author-locked — only the owner (or an admin) can edit them. This is a recent fix; old installs may have a stale profile page floating around as just a regular page. If you see one, the system flags it."
-
-%%
+> [!NOTE]
+> 🗣️ Talk-track: "Profile pages are author-locked — only the owner (or an admin) can edit them. This is a recent fix; old installs may have a stale profile page floating around as just a regular page. If you see one, the system flags it."
 
 ---
 
@@ -114,9 +115,8 @@ Click Create in the top nav (or `/create`).
 - Pick a template if one fits — Blank gives you a clean slate
 - Save → starts on the new page in edit mode
 
-%%information🗣️ Talk-track: "There is no separate 'publish' step. Save means it's live. If you want a draft, set Audience to just yourself + admins (Act 4) and flip it open later."
-
-%%
+> [!NOTE]
+> 🗣️ Talk-track: "There is no separate 'publish' step. Save means it's live. If you want a draft, set Audience to just yourself + admins (Act 4) and flip it open later."
 
 ### Attach a file
 
@@ -125,10 +125,8 @@ While editing, scroll to Attachments or use the toolbar attach button. Upload on
 - Reference inline with the bracket-link form: `[Lease Agreement|Lease-Agreement-2026.pdf]` renders as a download link to the file
 - For images use the same pattern with an image extension, or `[{Image src='floor-plan.png' caption='Clubhouse layout'}]` for finer control
 
-%%information
-🗣️ Talk-track: "Files attach to a specific page. They're stored content-addressed under the page's UUID, so the same PDF uploaded to two pages is one file on disk."
-
-%%
+> [!NOTE]
+> 🗣️ Talk-track: "Files attach to a specific page. They're stored content-addressed under the page's UUID, so the same PDF uploaded to two pages is one file on disk."
 
 ### Embed dynamic content
 
@@ -179,14 +177,10 @@ Then go back to Window A:
 
 That page is now visible to just that one member plus admins. Audience entries can be roles, individual usernames, or a mix — the engine accepts both.
 
-%%information⚠️ Common pitfall: "Audience: empty" is open access, not "nobody". Leave all roles unchecked + no users to make a page world-visible. If you want admins-only, check `admin` and nothing else.
-
-%%
-
-%%information
-⚠️ Common pitfall: Private overrides everything else. A page marked Private is invisible to everyone but the author and admins, regardless of audience.
-
-%%
+> [!NOTE]
+> ⚠️ Common pitfall: "Audience: empty" is open access, not "nobody". Leave all roles unchecked + no users to make a page world-visible. If you want admins-only, check `admin` and nothing else.
+>
+> ⚠️ Common pitfall: Private overrides everything else. A page marked Private is invisible to everyone but the author and admins, regardless of audience.
 
 ---
 
@@ -207,9 +201,8 @@ Goal: Show the two most common public-facing flows.
 
 - Save. The page is live; Recent Changes picks it up automatically.
 
-%%information🗣️ Talk-track: "Most HOA sites post news as a single rolling page with newest-on-top. If you'd rather have one page per announcement, create them as separate pages and link them from a News index — works either way."
-
-%%
+> [!NOTE]
+> 🗣️ Talk-track: "Most HOA sites post news as a single rolling page with newest-on-top. If you'd rather have one page per announcement, create them as separate pages and link them from a News index — works either way."
 
 ### The contact form
 
@@ -226,7 +219,8 @@ tail -20 /path/to/data/contact-submissions.log
 
 Show this in a terminal during the demo. Each line is a JSON record with timestamp, IP, name, email, subject, message.
 
-%%information🗣️ *Talk-track: "The persisted log is the receipt-of-record — even if mail fails, you can see who submitted what. There are honeypot + rate-limit defenses in front of the form so you don't get spammed."*
+> [!NOTE]
+> 🗣️ *Talk-track: "The persisted log is the receipt-of-record — even if mail fails, you can see who submitted what. There are honeypot + rate-limit defenses in front of the form so you don't get spammed."*
 
 ### Where the contact configuration lives
 
@@ -265,7 +259,8 @@ If the calendar addon is wired into a page (e.g. `/view/Clubhouse-Reservations`)
 - As regular member: click an open day → reservation form appears → submit a reservation for the clubhouse → see confirmation.
 - As admin: open `/admin/events` (or whatever path the calendar admin lives at). See the new reservation, with the member's name and the time block. Approve or reject if approval flow is enabled.
 
-%%information🗣️ *Talk-track: "Conflicts are detected at submission time — two members can't double-book the same hour. The admin view lets you override, reschedule, or delete if needed."*
+> [!NOTE]
+> 🗣️ *Talk-track: "Conflicts are detected at submission time — two members can't double-book the same hour. The admin view lets you override, reschedule, or delete if needed."*
 
 ### Member forms
 
@@ -276,7 +271,8 @@ If you have a forms-driven survey or interest form set up (e.g. `/view/Architect
 
 If no forms are set up yet, show what the admin form-builder looks like (drop-down for field types, schema-driven, no code needed). This is where an operator would set up a new "Vote for board candidate" or "Maintenance request" form.
 
-%%information🗣️ *Talk-track: "Forms are JSON-defined — no programming. You list the fields, pick the types, give it a submission handler, and you have a working form. If you'd prefer a dedicated form for, say, lifeguard signup, that's a 10-minute admin task."*
+> [!NOTE]
+> 🗣️ *Talk-track: "Forms are JSON-defined — no programming. You list the fields, pick the types, give it a submission handler, and you have a working form. If you'd prefer a dedicated form for, say, lifeguard signup, that's a 10-minute admin task."*
 
 ---
 
@@ -314,10 +310,8 @@ If you see repeated errors, copy the message and either fix the obvious cause (p
 - Backups go into the configured backup directory. They include all pages, attachments, user data, and config — everything needed to restore.
 - Restore is a one-line operation but you should not need to demonstrate it on a live demo; that's for an actual recovery scenario.
 
-%%information
-⚠️ Operator habit: take a manual backup before every config change, and before applying a platform update.
-
-%%
+> [!NOTE]
+> ⚠️ Operator habit: take a manual backup before every config change, and before applying a platform update.
 
 ### Updating the platform
 
@@ -334,7 +328,8 @@ npm run build
 
 `./server.sh` is the only sanctioned way to start/stop. Don't use `pm2`, `kill`, or `node` directly — they bypass cleanup hooks. If a colleague tells you to do it, push back politely.
 
-%%information🗣️ *Talk-track: "Patch releases (3.14.x → 3.14.y) are safe; minor releases (3.14.x → 3.15.0) may add a feature you'll want to read the changelog for. Major releases are rare and announced separately."*
+> [!NOTE]
+> 🗣️ *Talk-track: "Patch releases (3.14.x → 3.14.y) are safe; minor releases (3.14.x → 3.15.0) may add a feature you'll want to read the changelog for. Major releases are rare and announced separately."*
 
 ### Routine restart
 
