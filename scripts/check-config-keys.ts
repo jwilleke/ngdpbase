@@ -14,7 +14,7 @@
  * in `config/app-default-config.json` and each add-on's
  * `config/default-config.json`. A key read but not declared must be in
  * `src/utils/configKeyAllowlist.ts` (shared with the run-time warning in
- * `ConfigurationManager.getProperty`), with the reason it is deliberately
+ * the config manager's `getProperty`), with the reason it is deliberately
  * unshipped. Two findings:
  *
  * 1. A key is read, not declared, and not allow-listed: declare it, fix the
