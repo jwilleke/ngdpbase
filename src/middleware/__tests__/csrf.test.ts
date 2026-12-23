@@ -303,7 +303,7 @@ describe('#2993 cookie-less safe requests get no session', () => {
   it('a session that a cookie-less form page starts holds the client address', async () => {
     const { app, store } = buildSessionApp();
     await request(app).get('/login').expect(200);
-    const sessions = await new Promise<Record<string, { ip?: string }>>((resolve) => store.all((_e, all) => resolve(all as Record<string, { ip?: string }>)));
+    const sessions = await new Promise<Record<string, { ip?: string }>>((resolve) => store.all((_e, all) => resolve(all)));
     expect(Object.values(sessions)[0].ip).toBeTruthy();
   });
 
