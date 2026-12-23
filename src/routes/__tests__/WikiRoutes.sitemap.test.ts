@@ -29,6 +29,8 @@ function makeRoutes(opts: {
   meta?: Record<string, unknown>;
   /** What the PDP says policy reserves to pushed-pages-edit; undefined means no PDP. */
   pushed?: string[];
+  /** What the PDP says anonymous may not read, by category (#2996); undefined means the PDP cannot say. */
+  denied?: string[];
 } = {}) {
   const configManager = {
     getProperty: vi.fn((key: string, def: unknown) => {
@@ -47,7 +49,10 @@ function makeRoutes(opts: {
       (opts.meta ?? { alpha: {}, secret: {}, 'team-only': { audience: ['editor'] } })[slug] ?? null)
   };
   const routes = Object.create(WikiRoutes.prototype);
-  const pdp = opts.pushed === undefined ? null : { categoriesGranting: vi.fn(() => opts.pushed) };
+  const pdp = opts.pushed === undefined && opts.denied === undefined ? null : {
+    categoriesGranting: vi.fn(() => opts.pushed ?? []),
+    ...(opts.denied === undefined ? {} : { categoriesDenying: vi.fn(() => opts.denied) })
+  };
   routes.engine = {
     getManager: vi.fn((n: string) =>
       n === 'ConfigurationManager' ? configManager : n === 'PageManager' ? pageManager : n === 'PolicyDecisionPoint' ? pdp : null)
@@ -117,6 +122,62 @@ describe('GET /sitemap.xml', () => {
       await makeRoutes({ pages: PAGES, meta: META, pushed: ['system'] }).sitemap(req(), res);
       expect(res.body).toContain('/view/help');
       expect(res.body).not.toContain('left-menu');
+    });
+  });
+
+  describe('#2996 a category anonymous may not read is left out, and nothing else is', () => {
+    const PAGES = {
+      a: { slug: 'alpha', title: 'Alpha', location: 'pages' },
+      p: { slug: 'Profile: rae', title: 'Profile: rae', location: 'pages' },
+      b: { slug: 'beta', title: 'Beta', location: 'pages' }
+    };
+    const META = {
+      alpha: { 'system-category': 'general' },
+      'Profile: rae': { 'system-category': 'user-profile' },
+      beta: { 'system-category': 'general' }
+    };
+    const CATEGORY_DENY = {
+      id: 'no-anon-profiles',
+      effect: 'deny',
+      subjects: [{ type: 'role', value: 'anonymous' }],
+      resources: [{ type: 'system-category', pattern: 'user-profile' }],
+      actions: ['page-read']
+    };
+
+    test('the PDP names user-profile: profile pages are dropped, the other public pages stay', async () => {
+      const res = makeRes();
+      await makeRoutes({ pages: PAGES, meta: META, pushed: [], denied: ['user-profile'] }).sitemap(req(), res);
+      expect(res.body).toContain('<loc>https://x.test/view/alpha</loc>');
+      expect(res.body).toContain('<loc>https://x.test/view/beta</loc>');
+      expect(res.body).not.toContain('Profile');
+    });
+
+    test('a category-only deny in the policy list does not blank the sitemap', async () => {
+      const res = makeRes();
+      await makeRoutes({ pages: PAGES, meta: META, pushed: [], denied: ['user-profile'], policies: [...ALLOW_ANON, CATEGORY_DENY] }).sitemap(req(), res);
+      expect(res.body).toContain('<loc>https://x.test/view/alpha</loc>');
+      expect(res.body).toContain('<loc>https://x.test/view/beta</loc>');
+      expect(res.body).not.toContain('Profile');
+    });
+
+    test('with no way to ask the PDP which categories, a category deny still fails closed to an empty sitemap', async () => {
+      const res = makeRes();
+      await makeRoutes({ pages: PAGES, meta: META, pushed: [], policies: [...ALLOW_ANON, CATEGORY_DENY] }).sitemap(req(), res);
+      expect(res.body).toContain('<urlset');
+      expect(res.body).not.toContain('<loc>');
+    });
+
+    test('a deny that is not by category alone still empties it', async () => {
+      const res = makeRes();
+      const wide = { ...CATEGORY_DENY, resources: [{ type: 'page', pattern: '*' }] };
+      await makeRoutes({ pages: PAGES, meta: META, pushed: [], denied: ['user-profile'], policies: [...ALLOW_ANON, wide] }).sitemap(req(), res);
+      expect(res.body).not.toContain('<loc>');
+    });
+
+    test('no denied category: every public page is listed, as today', async () => {
+      const res = makeRes();
+      await makeRoutes({ pages: PAGES, meta: META, pushed: [], denied: [] }).sitemap(req(), res);
+      expect(res.body).toContain('/view/Profile%3A%20rae');
     });
   });
 
