@@ -42,7 +42,7 @@ describe('LinkParserHandler: InterWiki sites only from ConfigurationManager (#11
 
   test('with no sites in the configuration the built-in sites load, not a file', async () => {
     const handler = await boot({});
-    const out = await handler.process('[Linux|Wikipedia:Linux]', { pageName: 'P', engine: null } as never);
+    const out = await handler.process('[Linux|Wikipedia:Linux]', { pageName: 'P', engine: null });
     expect(out).toContain('wikipedia.org');
     expect(out).not.toContain('file.example.org');
   });

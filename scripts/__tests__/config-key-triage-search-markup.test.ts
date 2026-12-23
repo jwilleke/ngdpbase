@@ -53,11 +53,6 @@ const KEPT = [
   'ngdpbase.audit.provider.cloud.service',
   'ngdpbase.audit.read-events',
   'ngdpbase.import.runs-dir',
-  'ngdpbase.interwiki.open-in-new-window',
-  'ngdpbase.interwiki.sites.C2',
-  'ngdpbase.interwiki.sites.JSPWiki',
-  'ngdpbase.interwiki.sites.MeatBall',
-  'ngdpbase.interwiki.sites.Wikipedia',
   'ngdpbase.media.index.file',
   'ngdpbase.media.thumbnail.dir'
 ];
