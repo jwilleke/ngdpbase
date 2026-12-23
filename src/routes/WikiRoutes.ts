@@ -10224,7 +10224,7 @@ ${panes}
       // Give it the bounds mint enforces, so a raised max-ttl-hours can be chosen.
       const agentTokenTtlBounds = this.engine
         .getManager<import('../managers/AgentTokenManager.js').default>('AgentTokenManager')
-        ?.ttlHoursBounds() ?? { defaultTtlHours: 24, maxTtlHours: 24 };
+        ?.ttlHoursBounds?.() ?? { defaultTtlHours: 24, maxTtlHours: 24 };
       const agentTokenMaxTtlHours = agentTokenTtlBounds.maxTtlHours;
       const agentTokenDefaultTtlHours = Math.min(agentTokenTtlBounds.defaultTtlHours, agentTokenMaxTtlHours);
 
