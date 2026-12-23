@@ -1,5 +1,5 @@
 /**
- * #2991 — /robots.txt body.
+ * #2991: /robots.txt body.
  *
  * The off state and the prefix rules are the tests that matter. An install
  * with `ngdpbase.seo.enabled` off must tell crawlers to stay out, and a

@@ -1,5 +1,5 @@
 /**
- * #2991 — GET /robots.txt route.
+ * #2991: GET /robots.txt route.
  *
  * Driven through a real session and CSRF stack (the pair #2993 fixed), so the
  * no-Set-Cookie assertion keeps that fix covered for this route.

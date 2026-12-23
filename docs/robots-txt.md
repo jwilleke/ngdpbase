@@ -47,7 +47,7 @@ The rules live in `ROBOTS_DISALLOW_PATHS` in `src/utils/buildRobotsTxt.ts`.
 
 ## Cloudflare's managed robots.txt
 
-A site behind Cloudflare may have Cloudflare's managed robots.txt switched on (the AI-crawler settings under Security, Bots). That is applied at the edge, so what a crawler fetches can differ from what ngdpbase serves:
+A site behind Cloudflare may have Cloudflare's managed robots.txt switched on. That is applied at the edge, so what a crawler fetches can differ from what ngdpbase serves:
 
 - Cloudflare's block is a set of comment lines naming content signals (`search`, `ai-input`, `ai-train`) and, depending on its settings, `Disallow:` lines for AI crawlers. On grandpaoffuture.com (2026-12-23), before ngdpbase had a `/robots.txt`, the response was only that comment block: no `User-agent:`, `Allow:`, `Disallow:` or `Sitemap:` line.
 - Cloudflare is expected to place its block ahead of the origin's file when the origin serves one. This guide was written without being able to reach Cloudflare's documentation, so confirm on the live site rather than rely on that sentence.
