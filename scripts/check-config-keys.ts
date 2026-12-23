@@ -30,7 +30,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { CONFIG_KEY_ALLOWLIST } from '../src/utils/configKeyAllowlist';
+import { CONFIG_KEY_ALLOWLIST } from '../src/utils/configKeyAllowlist.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALLOWLIST = 'src/utils/configKeyAllowlist.ts';
