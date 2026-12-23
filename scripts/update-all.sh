@@ -11,12 +11,14 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 fi
 
 _NGDP_UPDATE_ALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/deploy-lock.sh
+. "$_NGDP_UPDATE_ALL_DIR/deploy-lock.sh"
 _NGDP_UPDATE_ALL_LOCK=""
 _NGDP_UPDATE_ALL_TMPDIR=""
 
 ngdp_update_all_release() {
   if [ -n "$_NGDP_UPDATE_ALL_LOCK" ]; then
-    [ -L "$_NGDP_UPDATE_ALL_LOCK" ] && rm -f "$_NGDP_UPDATE_ALL_LOCK"
+    ngdp_lock_release "$_NGDP_UPDATE_ALL_LOCK"
     _NGDP_UPDATE_ALL_LOCK=""
   fi
   if [ -n "$_NGDP_UPDATE_ALL_TMPDIR" ]; then
@@ -36,51 +38,13 @@ ngdp_update_all_tmp() {
   printf '%s/%s\n' "$_NGDP_UPDATE_ALL_TMPDIR" "$1"
 }
 
-# The lock is a symlink whose target is the holder's pid: creating it is one
-# atomic step that also records the pid, so there is never a lock without one.
-# A lock that is anything else (an old-format directory, a file) is not ours to
-# take over. A dead holder's lock is replaced under a second mkdir mutex, after
-# re-reading it, so two runs cannot both reclaim it.
+# update all holds one lock for the whole run, under ngdp_lock_acquire in
+# deploy-lock.sh, which the single-site update shares.
 ngdp_update_all_lock() {
-  local base="${XDG_CONFIG_HOME:-$HOME/.config}/ngdpbase"
-  mkdir -p "$base" || return 1
-  local lock="$base/update-all.lock"
-  # ln -s into an existing directory would create the link inside it, so only
-  # try when nothing is at the path.
-  if [ ! -e "$lock" ] && [ ! -L "$lock" ] && ln -s "$$" "$lock" 2>/dev/null; then
-    _NGDP_UPDATE_ALL_LOCK="$lock"
-    return 0
-  fi
-  local pid=""
-  if [ -L "$lock" ]; then
-    pid="$(readlink "$lock" 2>/dev/null || true)"
-  fi
-  case "$pid" in
-    ''|*[!0-9]*)
-      echo "❌ ${lock} exists but holds no pid, so it was not taken over. Nothing was updated."
-      echo "   If no update all is running, remove it and try again."
-      return 1
-      ;;
-  esac
-  if kill -0 "$pid" 2>/dev/null; then
-    echo "❌ Another update all is already running (pid $pid). Nothing was updated."
-    return 1
-  fi
-  local mutex="$lock.reclaim"
-  if ! mkdir "$mutex" 2>/dev/null; then
-    echo "❌ Another update all is reclaiming ${lock} (or died doing so; remove ${mutex}). Nothing was updated."
-    return 1
-  fi
-  local now got=1
-  now="$(readlink "$lock" 2>/dev/null || true)"
-  if [ "$now" = "$pid" ] && rm -f "$lock" && ln -s "$$" "$lock" 2>/dev/null; then
-    got=0
-    _NGDP_UPDATE_ALL_LOCK="$lock"
-  else
-    echo "❌ Another update all took the lock first. Nothing was updated."
-  fi
-  rmdir "$mutex" 2>/dev/null || true
-  return "$got"
+  local lock
+  lock="$(ngdp_lock_base)/update-all.lock"
+  ngdp_lock_acquire "$lock" "update all" || return 1
+  _NGDP_UPDATE_ALL_LOCK="$lock"
 }
 
 ngdp_update_all_canon() {
@@ -291,7 +255,7 @@ ngdp_update_all_child_env() {
   [ -n "${_UA_RESULT_FILE:-}" ] && args+=("NGDP_UPDATE_RESULT_FILE=${_UA_RESULT_FILE}")
   local key
   for key in USER LOGNAME SHELL LANG LC_ALL LC_CTYPE TERM PM2_HOME \
-    SSH_AUTH_SOCK GIT_SSH_COMMAND GIT_SSH \
+    XDG_CONFIG_HOME SSH_AUTH_SOCK GIT_SSH_COMMAND GIT_SSH \
     HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy \
     UPDATE_READY_TIMEOUT; do
     if [ -n "${!key+x}" ] && [ -n "${!key}" ]; then

@@ -14,7 +14,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -25,6 +25,7 @@ let instance: string;
 let stubBin: string;
 let npmLog: string;
 let curlLog: string;
+let xdg: string;
 
 // Under a git hook (husky's pre-push runs this suite) git exports GIT_DIR,
 // GIT_INDEX_FILE and friends, which would aim these commands at the real repo.
@@ -78,23 +79,65 @@ function update(...args: string[]): { status: number | null; out: string } {
   return updateServing('http', ...args);
 }
 
+function updateEnv(scheme: 'http' | 'https', extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    PATH: `${stubBin}:${process.env.PATH}`,
+    HOME: process.env.HOME,
+    // The deploy lock lives under here, so a test never touches the real one.
+    XDG_CONFIG_HOME: xdg,
+    PORT: '39999',
+    UPDATE_READY_TIMEOUT: '2',
+    STUB_INSTANCE: instance,
+    STUB_PID: String(process.pid),
+    NPM_LOG: npmLog,
+    CURL_LOG: curlLog,
+    STUB_SCHEME: scheme,
+    ...extra
+  };
+}
+
 function updateServing(scheme: 'http' | 'https', ...args: string[]): { status: number | null; out: string } {
-  const r = spawnSync('bash', [path.join(instance, 'server.sh'), 'update', ...args], {
-    cwd: instance,
+  return updateIn(instance, scheme, {}, ...args);
+}
+
+function updateIn(dir: string, scheme: 'http' | 'https', extra: NodeJS.ProcessEnv, ...args: string[]): { status: number | null; out: string } {
+  const r = spawnSync('bash', [path.join(dir, 'server.sh'), 'update', ...args], {
+    cwd: dir,
     encoding: 'utf8',
-    env: {
-      PATH: `${stubBin}:${process.env.PATH}`,
-      HOME: process.env.HOME,
-      PORT: '39999',
-      UPDATE_READY_TIMEOUT: '2',
-      STUB_INSTANCE: instance,
-      STUB_PID: String(process.pid),
-      NPM_LOG: npmLog,
-      CURL_LOG: curlLog,
-      STUB_SCHEME: scheme
-    }
+    env: updateEnv(scheme, extra)
   });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
+}
+
+/**
+ * Starts an update that stops in the stub `npm install` until `<hold>.go`
+ * exists, so it holds the site's lock for as long as a test needs. Its own
+ * process group, so a test can kill it the way a crashed shell would die.
+ */
+function startHeldUpdate(dir: string, hold: string): ChildProcess {
+  const child = spawn('bash', [path.join(dir, 'server.sh'), 'update'], {
+    cwd: dir,
+    detached: true,
+    stdio: 'ignore',
+    env: updateEnv('http', { NPM_HOLD: hold })
+  });
+  held.push(child);
+  return child;
+}
+
+async function waitForFile(file: string, ms = 30000): Promise<void> {
+  const until = Date.now() + ms;
+  while (!fs.existsSync(file)) {
+    if (Date.now() > until) throw new Error(`timed out waiting for ${file}`);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+function exited(child: ChildProcess): Promise<number | null> {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve(child.exitCode);
+    child.once('exit', (code) => resolve(code));
+  });
 }
 
 function npmCalls(): string[] {
@@ -109,6 +152,7 @@ beforeEach(() => {
   stubBin = path.join(tmp, 'bin');
   npmLog = path.join(tmp, 'npm.log');
   curlLog = path.join(tmp, 'curl.log');
+  xdg = path.join(tmp, 'xdg');
   fs.mkdirSync(stubBin);
 
   git(tmp, 'init', '-q', '--bare', '-b', 'master', origin);
@@ -116,6 +160,8 @@ beforeEach(() => {
   git(seed, 'symbolic-ref', 'HEAD', 'refs/heads/master');
   fs.copyFileSync(path.join(REPO_ROOT, 'server.sh'), path.join(seed, 'server.sh'));
   fs.chmodSync(path.join(seed, 'server.sh'), 0o755);
+  fs.mkdirSync(path.join(seed, 'scripts'));
+  fs.copyFileSync(path.join(REPO_ROOT, 'scripts', 'deploy-lock.sh'), path.join(seed, 'scripts', 'deploy-lock.sh'));
   fs.writeFileSync(path.join(seed, '.gitignore'), 'dist/\nnode_modules/\n.ngdpbase*.pid\n');
   publish('1.0.0');
   git(tmp, 'clone', '-q', origin, instance);
@@ -123,6 +169,11 @@ beforeEach(() => {
   // The build writes dist/ and records whether this commit should be ready.
   stub('npm', [
     'echo "$*" >> "$NPM_LOG"',
+    // A held update stops here, inside the lock, until the test releases it.
+    'if [ "$1" = "install" ] && [ -n "$NPM_HOLD" ]; then',
+    '  touch "$NPM_HOLD.started"',
+    '  while [ ! -e "$NPM_HOLD.go" ]; do sleep 0.1; done',
+    'fi',
     'if [ "$1 $2" = "run build" ]; then',
     '  [ -f BREAK_BUILD ] && { echo "stub build failed"; exit 1; }',
     '  mkdir -p dist/src && echo "" > dist/src/app.js',
@@ -160,7 +211,19 @@ beforeEach(() => {
   stub('pkill', 'exit 0');
 });
 
+const held: ChildProcess[] = [];
+
 afterEach(() => {
+  // A test that failed mid-way must not leave a held update running.
+  for (const child of held.splice(0)) {
+    if (child.pid && child.exitCode === null) {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }
   // Only ever the per-test temp dir — never a repo path.
   if (tmp && tmp.startsWith(os.tmpdir())) fs.rmSync(tmp, { recursive: true, force: true });
 });
@@ -535,4 +598,84 @@ describe('./server.sh update (#2208)', () => {
       expect(git(instance, 'status', '--porcelain')).toBe('');
     }, 60000);
   });
+});
+
+describe('./server.sh update takes a lock per site (#2694)', () => {
+  it('refuses a second update of the same site, names the first, and runs once the first ends', async () => {
+    const hold = path.join(tmp, 'hold');
+    const first = startHeldUpdate(instance, hold);
+    await waitForFile(`${hold}.started`);
+
+    const second = update();
+
+    expect(second.status, second.out).not.toBe(0);
+    expect(second.out).toContain(`pid ${first.pid}`);
+    expect(second.out).toMatch(/started [A-Z][a-z]{2} [A-Z][a-z]{2}/);
+    expect(second.out).toContain('Nothing was updated');
+    expect(npmCalls()).toEqual(['install']);
+
+    fs.writeFileSync(`${hold}.go`, '');
+    expect(await exited(first)).toBe(0);
+    fs.rmSync(npmLog, { force: true });
+
+    const third = update();
+
+    // The first update built this commit, so the third runs and finds nothing to do.
+    expect(third.status, third.out).toBe(0);
+    expect(third.out).toContain('nothing to do');
+  }, 120000);
+
+  it('treats a symlinked path to the same checkout as the same site', async () => {
+    const link = path.join(tmp, 'instance-link');
+    fs.symlinkSync(instance, link);
+    const hold = path.join(tmp, 'hold');
+    const first = startHeldUpdate(instance, hold);
+    await waitForFile(`${hold}.started`);
+
+    const second = updateIn(link, 'http', {});
+
+    expect(second.status, second.out).not.toBe(0);
+    expect(second.out).toContain(`pid ${first.pid}`);
+    expect(npmCalls()).toEqual(['install']);
+    fs.writeFileSync(`${hold}.go`, '');
+    expect(await exited(first)).toBe(0);
+  }, 120000);
+
+  it('still updates a different site while the first is held', async () => {
+    const other = path.join(tmp, 'other-site');
+    git(tmp, 'clone', '-q', origin, other);
+    const hold = path.join(tmp, 'hold');
+    const first = startHeldUpdate(instance, hold);
+    await waitForFile(`${hold}.started`);
+
+    const second = updateIn(other, 'http', {});
+
+    expect(second.status, second.out).toBe(0);
+    fs.writeFileSync(`${hold}.go`, '');
+    expect(await exited(first)).toBe(0);
+  }, 120000);
+
+  it('releases the lock when an update fails and rolls back', () => {
+    publish('1.1.0', 'BREAK_BUILD');
+
+    const failed = update();
+
+    expect(failed.status, failed.out).not.toBe(0);
+    const left = fs.existsSync(path.join(xdg, 'ngdpbase')) ? fs.readdirSync(path.join(xdg, 'ngdpbase')) : [];
+    expect(left.filter((name) => name.endsWith('.update.lock'))).toEqual([]);
+  }, 120000);
+
+  it('reclaims the lock of an update that was killed, and then runs', async () => {
+    const hold = path.join(tmp, 'hold');
+    const first = startHeldUpdate(instance, hold);
+    await waitForFile(`${hold}.started`);
+    process.kill(-(first.pid as number), 'SIGKILL');
+    await exited(first);
+    fs.rmSync(npmLog, { force: true });
+
+    const second = update();
+
+    expect(second.status, second.out).toBe(0);
+    expect(npmCalls()).toEqual(['install', 'run build']);
+  }, 120000);
 });
