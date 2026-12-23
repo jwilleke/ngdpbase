@@ -34,6 +34,7 @@ function makeRoutes(opts: {
   pages?: Record<string, unknown>;
   meta?: Record<string, unknown>;
   pushed?: string[];
+  provider?: unknown;
 } = {}) {
   const configManager = {
     getProperty: vi.fn((key: string, def: unknown) => {
@@ -51,7 +52,7 @@ function makeRoutes(opts: {
     getBaseURL: vi.fn(() => opts.baseUrl ?? 'https://x.test')
   };
   const pageManager = {
-    getCurrentPageProvider: () => ({ pageIndex: { pages: opts.pages ?? INDEX } }),
+    getCurrentPageProvider: () => opts.provider ?? ({ pageIndex: { pages: opts.pages ?? INDEX } }),
     getPageMetadata: vi.fn(async (slug: string) =>
       (opts.meta ?? { alpha: {}, secret: {}, 'team-only': { audience: ['editor'] } })[slug] ?? null)
   };
@@ -94,6 +95,23 @@ describe('GET /rss.xml', () => {
     expect(res.body).toContain('<description>Site updates</description>');
     expect(res.body).toContain('<link>https://x.test/view/alpha</link>');
     expect(res.body).toContain('<pubDate>Tue, 10 Feb 2026 00:00:00 GMT</pubDate>');
+  });
+
+  // #2285: the default FileSystemProvider has no pageIndex, only getAllPageInfo().
+  test('lists public pages through getAllPageInfo() when the provider has no pageIndex', async () => {
+    const info = [
+      { title: 'Alpha', uuid: 'u1', filePath: '/p/u1.md', metadata: { title: 'Alpha', slug: 'alpha', lastModified: '2026-02-10T00:00:00.000Z' } },
+      { title: 'Secret', uuid: 'u2', filePath: '/p/u2.md', metadata: { title: 'Secret', slug: 'secret', private: true } }
+    ];
+    const { routes } = makeRoutes({
+      provider: { getAllPageInfo: vi.fn(async () => info) },
+      meta: { alpha: {}, secret: { private: true } }
+    });
+    const res = await get(routes);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<link>https://x.test/view/alpha</link>');
+    expect(res.body).toContain('<title>Alpha</title>');
+    expect(res.body).not.toContain('secret');
   });
 
   test('404s when ngdpbase.seo.enabled is off', async () => {
