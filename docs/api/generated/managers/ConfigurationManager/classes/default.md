@@ -223,54 +223,6 @@ was wrong before anyone edited anything.
 
 ***
 
-### getAccessControlConfig()
-
-> __getAccessControlConfig__(): `object`
-
-Defined in: src/managers/ConfigurationManager.ts:1442
-
-Get access control configuration
-
-#### Returns
-
-`object`
-
-Access control configuration
-
-##### businessHours
-
-> __businessHours__: `object`
-
-###### businessHours.days
-
-> __days__: `unknown`
-
-###### businessHours.enabled
-
-> __enabled__: `boolean`
-
-###### businessHours.end
-
-> __end__: `unknown`
-
-###### businessHours.start
-
-> __start__: `unknown`
-
-##### contextAware
-
-> __contextAware__: `object`
-
-###### contextAware.enabled
-
-> __enabled__: `boolean`
-
-###### contextAware.timeZone
-
-> __timeZone__: `unknown`
-
-***
-
 ### getAddonDatabaseDeclarations()
 
 > __getAddonDatabaseDeclarations__(): readonly [`AddonDatabaseDeclaration`](../../../utils/addonDatabaseRules/interfaces/AddonDatabaseDeclaration.md)[]
@@ -364,70 +316,6 @@ Application name (defaults to 'ngdpbase')
 ```ts
 const name = configManager.getApplicationName(); // 'ngdpbase'
 ```
-
-***
-
-### getAuditConfig()
-
-> __getAuditConfig__(): `object`
-
-Defined in: src/managers/ConfigurationManager.ts:1473
-
-Get audit configuration
-
-#### Returns
-
-`object`
-
-Audit configuration
-
-##### enabled
-
-> __enabled__: `boolean`
-
-##### includeContext
-
-> __includeContext__: `object`
-
-###### includeContext.decision
-
-> __decision__: `boolean`
-
-###### includeContext.ip
-
-> __ip__: `boolean`
-
-###### includeContext.reason
-
-> __reason__: `boolean`
-
-###### includeContext.timestamp
-
-> __timestamp__: `boolean`
-
-###### includeContext.userAgent
-
-> __userAgent__: `boolean`
-
-##### logDirectory
-
-> __logDirectory__: `unknown`
-
-##### logFile
-
-> __logFile__: `unknown`
-
-##### retention
-
-> __retention__: `object`
-
-###### retention.maxAge
-
-> __maxAge__: `unknown`
-
-###### retention.maxFiles
-
-> __maxFiles__: `number`
 
 ***
 
