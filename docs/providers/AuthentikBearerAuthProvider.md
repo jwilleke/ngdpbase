@@ -18,7 +18,7 @@ Unlike the interactive [OidcAuthProvider](OidcAuthProvider.md) code-exchange flo
 - `ngdpbase.auth.authentik-bearer.issuer` — OIDC issuer, e.g. `https://auth.example.com/application/o/ngdpbase/`
 - `ngdpbase.auth.authentik-bearer.jwks-url` — JWKS URI, e.g. `<issuer>jwks/`
 - `ngdpbase.auth.authentik-bearer.audience` — expected audience (the Authentik provider's client-id)
-- `ngdpbase.auth.authentik-bearer.default-role` — role for JIT-provisioned users (default `occupant`)
+- `ngdpbase.auth.authentik-bearer.default-role` — role for JIT-provisioned users (default `reader`)
 - `ngdpbase.auth.authentik-bearer.group-map` — map of Authentik group name → ngdpbase role
 
 All of issuer, jwks-url, and audience must be set or the provider is not registered.
