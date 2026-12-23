@@ -945,6 +945,17 @@ export function mediaSortDateKey(item: Record<string, unknown>): number {
 /** The cookie binding a pending two-step sign-in to the browser that started it (#1523). */
 const TWO_STEP_COOKIE = 'ngdp_two_step';
 
+/** The listing surface of a page provider without a page index (#2285). */
+interface SitemapPageInfoSource {
+  getAllPageInfo?: () => Promise<Array<{
+    title?: string;
+    location?: string;
+    lastModified?: string;
+    fromStore?: unknown;
+    metadata?: Record<string, unknown> | null;
+  }>>;
+}
+
 /**
  * The permissions a view may ask about with `can()` / `lockedUnless()`,
  * resolved once per render (#1198). A view asking for one not listed here
@@ -2635,9 +2646,12 @@ class WikiRoutes {
    *
    * ## How "public" is decided, and what it does not cover
    *
-   * Page selection reads the in-memory page index only — see
+   * Page selection reads the in-memory page index — see
    * `selectPublicSitemapEntries`, which excludes private pages and anything
-   * carrying `audienceRoles`. Running the full ACL evaluator per page is not an
+   * carrying `audienceRoles`. A provider without one (the default
+   * FileSystemProvider) is enumerated through `getAllPageInfo()` instead,
+   * mapped to the same index shape (#2285).
+   * Running the full ACL evaluator per page is not an
    * option at this size: jimstest indexes ~17,900 pages, and the evaluator does
    * a manager lookup, a metadata read and an info-level log per call.
    *
@@ -2693,11 +2707,18 @@ class WikiRoutes {
       const indexPages = (provider?.pageIndex as {
         pages?: Record<string, SitemapIndexEntry>;
       } | null)?.pages;
+      // #2285: only VersioningFileProvider keeps a pageIndex. Any other provider
+      // (the default FileSystemProvider) is listed through getAllPageInfo(),
+      // which every page provider implements and which reads the in-memory
+      // cache — private-store pages are never in it.
+      const indexEntries: SitemapIndexEntry[] | undefined = indexPages
+        ? Object.values(indexPages)
+        : await this._sitemapEntriesFromPageInfo(provider as unknown as SitemapPageInfoSource | null | undefined);
 
       let entries: ReturnType<typeof selectPublicSitemapEntries> = [];
       const deniedCategories = this.anonymousDeniedCategories();
-      if (indexPages && this._anonymousReadIsGloballyAllowed(configManager, deniedCategories !== null)) {
-        const candidates = selectPublicSitemapEntries(Object.values(indexPages), baseUrl);
+      if (indexEntries && this._anonymousReadIsGloballyAllowed(configManager, deniedCategories !== null)) {
+        const candidates = selectPublicSitemapEntries(indexEntries, baseUrl);
         // #2255: pushed pages stay out, as they did while they carried `access:`.
         // #2996: so do the categories anonymous may not read (`ngdpbase.user-profile: private`).
         const pushedCategories = [...this.pushedPageCategories(), ...(deniedCategories ?? [])];
@@ -2761,6 +2782,41 @@ class WikiRoutes {
       logger.error('[sitemap] generation failed:', err);
       return res.status(500).send('Sitemap unavailable');
     }
+  }
+
+  /**
+   * Sitemap candidates from a provider that has no page index (#2285), shaped
+   * like the index entries `selectPublicSitemapEntries` reads. This is only
+   * the enumeration and pre-filter: every survivor is still checked against
+   * its real frontmatter by the caller, which fails closed.
+   *
+   * FileSystemProvider's `getAllPageInfo()` carries no `location`; its cache
+   * holds only the ordinary page store (#1405, #1456), so a missing location
+   * means `'pages'`. A private-store entry, should one ever appear, is dropped.
+   */
+  private async _sitemapEntriesFromPageInfo(provider: SitemapPageInfoSource | null | undefined): Promise<SitemapIndexEntry[] | undefined> {
+    if (typeof provider?.getAllPageInfo !== 'function') return undefined;
+    const infos = await provider.getAllPageInfo();
+    if (!Array.isArray(infos)) return undefined;
+    const out: SitemapIndexEntry[] = [];
+    for (const info of infos) {
+      if (!info || info.fromStore) continue;
+      const md: Record<string, unknown> = info.metadata ?? {};
+      const audience = md.audience;
+      const lastModified = info.lastModified
+        ?? (typeof md.lastModified === 'string' ? md.lastModified : undefined)
+        ?? (typeof md['last-modified'] === 'string' ? md['last-modified'] : undefined);
+      out.push({
+        title: info.title,
+        slug: typeof md.slug === 'string' && md.slug.trim() ? md.slug : info.title,
+        lastModified,
+        location: info.location ?? 'pages',
+        audienceRoles: Array.isArray(audience) ? audience.map(String)
+          : typeof audience === 'string' && audience.trim() ? [audience] : undefined,
+        isPrivate: md.private === true || md.private === 'true'
+      });
+    }
+    return out;
   }
 
   /**

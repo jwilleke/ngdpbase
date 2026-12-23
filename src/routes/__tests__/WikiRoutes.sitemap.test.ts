@@ -292,3 +292,117 @@ describe('GET /sitemap.xml', () => {
     expect(res.body).toContain('<urlset');
   });
 });
+
+describe('#2285 sitemap under a provider with no pageIndex (default FileSystemProvider)', () => {
+  // FileSystemProvider.getAllPageInfo(): in-memory pageCache entries with full
+  // frontmatter and no location field. Private-store pages are never cached.
+  const FS_INFO = [
+    { title: 'Alpha', uuid: 'u1', filePath: '/p/u1.md', metadata: { title: 'Alpha', slug: 'alpha', lastModified: '2026-02-10T00:00:00.000Z' } },
+    { title: 'Beta Page', uuid: 'u2', filePath: '/p/u2.md', metadata: { title: 'Beta Page', lastModified: '2026-03-01T00:00:00.000Z' } },
+    { title: 'Secret', uuid: 'u3', filePath: '/p/u3.md', metadata: { title: 'Secret', private: true } },
+    { title: 'Team Only', uuid: 'u4', filePath: '/p/u4.md', metadata: { title: 'Team Only', audience: ['editor'] } },
+    { title: 'Stale Audience', uuid: 'u5', filePath: '/p/u5.md', metadata: { title: 'Stale Audience' } },
+    { title: 'LeftMenu', uuid: 'u6', filePath: '/p/u6.md', metadata: { title: 'LeftMenu', 'system-category': 'system' } }
+  ];
+  const FS_META: Record<string, unknown> = {
+    alpha: {},
+    'Beta Page': {},
+    Secret: { private: true },
+    'Team Only': { audience: ['editor'] },
+    'Stale Audience': { audience: ['jim'] },
+    LeftMenu: { 'system-category': 'system' }
+  };
+
+  function fsRoutes(opts: { policies?: unknown; seo?: boolean; meta?: Record<string, unknown> } = {}) {
+    const configManager = {
+      getProperty: vi.fn((key: string, def: unknown) => {
+        if (key === 'ngdpbase.seo.enabled') return opts.seo ?? true;
+        if (key === 'ngdpbase.access.policies') return opts.policies ?? ALLOW_ANON;
+        return def;
+      }),
+      getBaseURL: vi.fn(() => 'https://x.test')
+    };
+    const meta = opts.meta ?? FS_META;
+    const pageManager = {
+      getCurrentPageProvider: () => ({ getAllPageInfo: vi.fn(async () => FS_INFO) }),
+      getPageMetadata: vi.fn(async (slug: string) => meta[slug] ?? meta[decodeURIComponent(slug)] ?? null)
+    };
+    const routes = Object.create(WikiRoutes.prototype);
+    const pdp = { categoriesGranting: vi.fn(() => ['system', 'documentation', 'addon']) };
+    routes.engine = {
+      getManager: vi.fn((n: string) =>
+        n === 'ConfigurationManager' ? configManager : n === 'PageManager' ? pageManager : n === 'PolicyDecisionPoint' ? pdp : null)
+    };
+    return routes as WikiRoutes;
+  }
+
+  test('signed-out GET /sitemap.xml lists the pages anonymous visitors may read', async () => {
+    const res = makeRes();
+    await fsRoutes().sitemap(req(), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain('<loc>https://x.test/view/alpha</loc>');
+    expect(res.body).toContain('<lastmod>2026-02-10');
+    expect(res.body).toContain('/view/Beta%20Page</loc>');
+  });
+
+  test('omits private, audience-restricted (cache and frontmatter) and pushed pages', async () => {
+    const res = makeRes();
+    await fsRoutes().sitemap(req(), res);
+    expect(res.body).not.toContain('Secret');
+    expect(res.body).not.toContain('Team');
+    expect(res.body).not.toContain('Stale');
+    expect(res.body).not.toContain('LeftMenu');
+  });
+
+  test('fails closed: a page whose metadata will not resolve is omitted', async () => {
+    const res = makeRes();
+    await fsRoutes({ meta: {} }).sitemap(req(), res);
+    expect(res.body).not.toContain('<loc>');
+  });
+
+  test('Tier-2 guards still apply: no anonymous page-read yields no URLs', async () => {
+    const res = makeRes();
+    await fsRoutes({ policies: [] }).sitemap(req(), res);
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain('<loc>');
+  });
+
+  test('Tier-2 guards still apply: a page-scoped policy yields no URLs', async () => {
+    const res = makeRes();
+    await fsRoutes({
+      policies: [{ ...ALLOW_ANON[0], resources: [{ type: 'page', pattern: 'Secret*' }] }]
+    }).sitemap(req(), res);
+    expect(res.body).not.toContain('<loc>');
+  });
+
+  test('still 404s when ngdpbase.seo.enabled is off', async () => {
+    const res = makeRes();
+    await fsRoutes({ seo: false }).sitemap(req(), res);
+    expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('#2285 VersioningFileProvider keeps its pageIndex behaviour', () => {
+  test('lastmod from the page index is preserved', async () => {
+    const res = makeRes();
+    await makeRoutes().sitemap(req(), res);
+    expect(res.body).toContain('<loc>https://x.test/view/alpha</loc>');
+    expect(res.body).toContain('<lastmod>2026-02-10');
+  });
+
+  test('the page index wins when a provider has both', async () => {
+    const res = makeRes();
+    const routes = makeRoutes();
+    const getAllPageInfo = vi.fn(async () => [{ title: 'Other', uuid: 'o', filePath: '', metadata: { title: 'Other' } }]);
+    routes.engine.getManager = vi.fn((n: string) =>
+      n === 'ConfigurationManager'
+        ? { getProperty: (k: string, d: unknown) => (k === 'ngdpbase.seo.enabled' ? true : k === 'ngdpbase.access.policies' ? ALLOW_ANON : d), getBaseURL: () => 'https://x.test' }
+        : n === 'PageManager'
+          ? { getCurrentPageProvider: () => ({ pageIndex: { pages: INDEX }, getAllPageInfo }), getPageMetadata: async () => ({}) }
+          : null) as never;
+    await routes.sitemap(req(), res);
+    expect(res.body).toContain('/view/alpha');
+    expect(res.body).not.toContain('Other');
+    expect(getAllPageInfo).not.toHaveBeenCalled();
+  });
+});
