@@ -17,6 +17,9 @@ function sample(t: string, over: Partial<PerformanceSample> = {}): PerformanceSa
 describe('ParserPerformanceHistory (#2468)', () => {
   let dir: string;
   beforeEach(() => {
+    // The samples below are dated November 2026. Pin the clock there so the 30-day
+    // retention never removes them as the real date moves on (#2977).
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-23T12:00:00.000Z') });
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parser-perf-'));
     vi.spyOn(logger, 'warn').mockImplementation(() => logger);
     vi.spyOn(logger, 'info').mockImplementation(() => logger);
@@ -24,6 +27,7 @@ describe('ParserPerformanceHistory (#2468)', () => {
   afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   test('a check is appended as one JSON line in that day\'s file', async () => {
