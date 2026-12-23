@@ -8,6 +8,9 @@
  * Use `csrfFetch()` instead of `fetch()` for any state-changing same-origin
  * call — it auto-injects the header. Read-only calls (GET/HEAD) can keep
  * using plain `fetch()`.
+ *
+ * A page sent to a visitor with no session cookie has an empty meta tag
+ * (#2993), so the first write asks GET /csrf-token for one.
  */
 (function () {
   'use strict';
@@ -15,6 +18,27 @@
   function getCsrfToken() {
     const meta = document.querySelector('meta[name="csrf-token"]');
     return (meta && meta.getAttribute('content')) || '';
+  }
+
+  var tokenRequest = null;
+
+  /** The page's token, or one asked from the server and kept in the meta tag. */
+  function ensureCsrfToken() {
+    const known = getCsrfToken();
+    if (known) return Promise.resolve(known);
+    if (!tokenRequest) {
+      tokenRequest = fetch('/csrf-token', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          const token = (data && data.token) || '';
+          const meta = document.querySelector('meta[name="csrf-token"]');
+          if (token && meta) meta.setAttribute('content', token);
+          return token;
+        })
+        .catch(function () { return ''; })
+        .then(function (token) { if (!token) tokenRequest = null; return token; });
+    }
+    return tokenRequest;
   }
 
   /**
@@ -33,12 +57,13 @@
     if (safe) {
       return fetch(input, opts);
     }
-    const token = getCsrfToken();
     const headers = new Headers(opts.headers || {});
-    if (!headers.has('X-CSRF-Token')) {
-      headers.set('X-CSRF-Token', token);
-    }
-    return fetch(input, Object.assign({}, opts, { headers: headers }));
+    return (headers.has('X-CSRF-Token') ? Promise.resolve('') : ensureCsrfToken()).then(function (token) {
+      if (!headers.has('X-CSRF-Token')) {
+        headers.set('X-CSRF-Token', token);
+      }
+      return fetch(input, Object.assign({}, opts, { headers: headers }));
+    });
   }
 
   /**
