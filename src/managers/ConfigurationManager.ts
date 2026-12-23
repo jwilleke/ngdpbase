@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { WikiConfig } from '../types/Config.js';
 import logger from '../utils/logger.js';
-import { CONFIG_KEY_ALLOWLIST } from '../utils/configKeyAllowlist.js';
+import { CONFIG_KEY_ALLOWLIST, isProbedKey } from '../utils/configKeyAllowlist.js';
 import BaseManager, { BackupData, type ManagerStatus } from './BaseManager.js';
 import { configFilePaths, enabledEntries, installCompletePath, mergeArrays, readConfigFilesSync } from '../utils/configFiles.js';
 import {
@@ -866,12 +866,12 @@ class ConfigurationManager extends BaseManager {
 
   /**
    * #1190: one warning per key, once per process, for a read of a key that no
-   * config declares and `CONFIG_KEY_ALLOWLIST` does not explain. Silent before
+   * config declares and `CONFIG_KEY_ALLOWLIST` and `CONFIG_KEY_PROBES` do not explain. Silent before
    * the config is loaded. A key declared with a null value is declared. The
    * read goes on to return its default whatever happens here.
    */
   private warnIfUndeclared(key: string): void {
-    if (!this.mergedConfig || key in this.mergedConfig || key in CONFIG_KEY_ALLOWLIST || this.warnedUndeclared.has(key)) return;
+    if (!this.mergedConfig || key in this.mergedConfig || key in CONFIG_KEY_ALLOWLIST || this.warnedUndeclared.has(key) || isProbedKey(key)) return;
     this.warnedUndeclared.add(key);
     try {
       logger.warn(

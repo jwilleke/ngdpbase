@@ -59,3 +59,43 @@ export const CONFIG_KEY_ALLOWLIST: Readonly<Record<string, string>> = {
   'ngdpbase.media.thumbnail.dir':
     'Question for the operator role: the code falls back to ${FAST_STORAGE}/... (./data when unset); declaring ${FAST_STORAGE} changes the unset case, so it stays unshipped until that is decided (#1190).'
 };
+
+/**
+ * Reads of an optional key that the check cannot see and that no config needs to
+ * declare: the key is built at run time, or it is a retired alias read only to
+ * warn. `ConfigurationManager.getProperty` stays silent for these, each with the
+ * reason, so a clean boot of the shipped config logs no undeclared-key warning
+ * (#1190). `npm run lint:config-keys` does not read this list: it checks
+ * literal keys only.
+ */
+export const CONFIG_KEY_PROBES: ReadonlyArray<{ readonly pattern: RegExp; readonly reason: string }> = [
+  {
+    pattern: /^ngdpbase\.addons\.[a-z0-9-]+\.enabled$/,
+    reason: 'An add-on declares its own switch in its default-config.json; the core asks for the switch of any add-on named, installed or not.'
+  },
+  {
+    pattern: /^ngdpbase\.markup\.handlers\.[A-Za-z0-9-]+\.(?:enabled|priority)$/,
+    reason: 'An optional override of a markup handler\'s own enabled and priority, read for every registered handler (MarkupParser); the handler holds the default.'
+  },
+  {
+    pattern: /^ngdpbase\.jobs\.[a-z0-9.-]+\.(?:enabled|schedule)$/,
+    reason: 'An optional override of one background job\'s schedule or pause switch, read for every registered job (BackgroundJobManager); the job holds the default.'
+  },
+  {
+    pattern: /^ngdpbase\.filters\.[a-z-]+\.enabled$/,
+    reason: 'BaseFilter asks for the switch of every filter kind; SecurityFilter has no off switch, so none is shipped.'
+  },
+  {
+    pattern: /^ngdpbase\.page\.provider\.filesystem\.private\.files\.[a-z]+$/,
+    reason: 'An optional override of a private-store file name; the name lives in DEFAULT_PRIVATE_STORE_LAYOUT, and declaring it here would be a second copy.'
+  },
+  {
+    pattern: /^ngdpbase\.config\.secret-keys$/,
+    reason: 'The retired alias of ngdpbase.config.sensitive-values (#1750), read only to warn that it is ignored; declaring it would hide that warning.'
+  }
+];
+
+/** True when a read of `key` is a deliberate probe of an optional key, not a possible misspelling. */
+export function isProbedKey(key: string): boolean {
+  return CONFIG_KEY_PROBES.some((probe) => probe.pattern.test(key));
+}
