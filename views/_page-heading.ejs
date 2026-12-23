@@ -1,0 +1,27 @@
+<%#
+  #2089: the page heading, one copy for core and add-on views. The title with its
+  icon on the left, an optional "Back to …" button on the right.
+
+  Include it as include('_page-heading', { icon, title, back }); the add-ons guide
+  has the example.
+
+  icon   Font Awesome classes for the <i> (optional).
+  title  The heading text.
+  back   { href, label } (optional; pass `back: null` for none). href is a path on
+         this site ("/admin") or an http(s) URL; anything else, javascript: and
+         // included, draws no button (#2089, the add-ons guide's CSP contract).
+
+  Every value is escaped. Nothing else belongs in here.
+%>
+<%
+  const _ph = locals;
+  const _back = _ph.back && /^(\/(?![\/\\])|https?:\/\/)/.test(String(_ph.back.href || '')) ? _ph.back : null;
+%>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1><% if (_ph.icon) { %><i class="<%= _ph.icon %>"></i> <% } %><%= _ph.title || '' %></h1>
+<% if (_back) { %>
+    <a href="<%= _back.href %>" class="btn btn-secondary">
+        <i class="fas fa-arrow-left"></i> <%= _back.label || 'Back' %>
+    </a>
+<% } %>
+</div>
