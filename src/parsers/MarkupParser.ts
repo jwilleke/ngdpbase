@@ -14,6 +14,7 @@ import { ParserPerformanceHistory, rollupSamples, countChecks, ROLLUP_WINDOWS, t
 import { importLegacyAlerts, legacyStats, readLegacyAlerts, type LegacyAlertSource } from './ParserPerformanceLegacyAlerts.js';
 import JSPWikiPreprocessor from './handlers/JSPWikiPreprocessor.js';
 import PluginSyntaxHandler from './handlers/PluginSyntaxHandler.js';
+import { findBodyPluginPairs } from './bodyPluginPairs.js';
 import WikiTagHandler from './handlers/WikiTagHandler.js';
 import WikiFormHandler from './handlers/WikiFormHandler.js';
 import LinkParserHandler from './handlers/LinkParserHandler.js';
@@ -164,6 +165,8 @@ export interface ExtractedElement {
   varName?: string;
   /** Plugin/tag inner content (for plugins) */
   inner?: string;
+  /** Raw text between `[{Name}]` and `[{/Name}]` (#2786), for a plugin written as a pair */
+  body?: string;
   /** Link target (for links) */
   target?: string;
   /** Escaped literal content (for escaped) */
@@ -1629,6 +1632,41 @@ class MarkupParser extends BaseManager {
         }
       }
       sanitized = outputLines.join('\n');
+    }
+
+    // Step 0.4 (#2786): a body plugin, `[{Name params}]body[{/Name}]`, is one
+    // plugin call that carries its body. It is lifted out here, after fenced
+    // code is protected and before anything reads the body's own syntax, so
+    // the body reaches the plugin as written and the plugin renders it through
+    // the parser. The end tag has to be paired before Step 3 takes each
+    // `[{...}]` as a call of its own.
+    const bodyPairs = findBodyPluginPairs(sanitized);
+    const bodyPlaceholders: string[] = [];
+    for (const pair of bodyPairs) {
+      const consumed = new Set<number>();
+      const body = pair.body.replace(new RegExp(`<span data-jspwiki-placeholder="${uuid}-(\\d+)"></span>`, 'g'),
+        (placeholder: string, n: string) => {
+          const lifted = jspwikiElements.find((e) => e.id === Number(n));
+          if (!lifted) return placeholder;
+          consumed.add(lifted.id);
+          return lifted.syntax;
+        });
+      for (let i = jspwikiElements.length - 1; i >= 0; i--) {
+        if (consumed.has(jspwikiElements[i].id)) jspwikiElements.splice(i, 1);
+      }
+      jspwikiElements.push({
+        type: 'plugin',
+        syntax: sanitized.slice(pair.start, pair.end),
+        inner: pair.inner,
+        body,
+        id: id++,
+        position: pair.start
+      });
+      bodyPlaceholders.push(`<span data-jspwiki-placeholder="${uuid}-${id - 1}"></span>`);
+    }
+    // Replace from the end so each pair's offsets still hold.
+    for (let i = bodyPairs.length - 1; i >= 0; i--) {
+      sanitized = `${sanitized.slice(0, bodyPairs[i].start)}${bodyPlaceholders[i]}${sanitized.slice(bodyPairs[i].end)}`;
     }
 
     // #940/#944: mask `%` inside inline code spans before ANY style extraction.

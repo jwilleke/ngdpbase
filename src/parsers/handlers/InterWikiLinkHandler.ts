@@ -2,6 +2,7 @@ import BaseSyntaxHandler, { InitializationContext, ParseContext } from './BaseSy
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import logger from '../../utils/logger.js';
+import { findInterWikiSite } from '../interWikiLookup.js';
 
 /**
  * InterWiki link match information
@@ -330,20 +331,7 @@ class InterWikiLinkHandler extends BaseSyntaxHandler {
    * @returns Site configuration or null
    */
   private findInterWikiSite(wikiName: string): InterWikiSiteConfig | undefined {
-    // Try exact match first
-    if (this.interWikiSites.has(wikiName)) {
-      return this.interWikiSites.get(wikiName);
-    }
-
-    // Try case-insensitive match
-    const lowerWikiName = wikiName.toLowerCase();
-    for (const [siteName, siteConfig] of this.interWikiSites) {
-      if (siteName.toLowerCase() === lowerWikiName) {
-        return siteConfig;
-      }
-    }
-
-    return undefined;
+    return findInterWikiSite(this.interWikiSites, wikiName);
   }
 
   /**

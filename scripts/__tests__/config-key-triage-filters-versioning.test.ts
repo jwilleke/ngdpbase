@@ -19,10 +19,11 @@ import SecurityFilter from '../../src/parsers/filters/SecurityFilter';
 import SpamFilter from '../../src/parsers/filters/SpamFilter';
 import ValidationFilter from '../../src/parsers/filters/ValidationFilter';
 import VersioningFileProvider from '../../src/providers/VersioningFileProvider';
+import { CONFIG_KEY_ALLOWLIST } from '../../src/utils/configKeyAllowlist';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const shipped = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
-const allowList = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/config-key-allowlist.json'), 'utf8')) as Record<string, string>;
+const allowList: Record<string, string> = CONFIG_KEY_ALLOWLIST;
 
 /** The value each key's reading code falls back to, read from the code (see the file named). */
 const FALLBACKS: Record<string, unknown> = {
