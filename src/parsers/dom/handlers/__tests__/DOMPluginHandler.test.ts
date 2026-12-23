@@ -439,6 +439,92 @@ describe('DOMPluginHandler', () => {
     });
   });
 
+  describe('Body plugins (#2786)', () => {
+    const engineWith = (renderMarkdown?: ReturnType<typeof vi.fn>) => {
+      const executed: Array<{ pluginName: string; context: Record<string, unknown> }> = [];
+      const engine = {
+        getManager: vi.fn((name: string) => {
+          if (name === 'PluginManager') {
+            return {
+              execute: vi.fn(async (pluginName: string, _page: string, _params: unknown, context: Record<string, unknown>) => {
+                executed.push({ pluginName, context });
+                return '<div class="out">ok</div>';
+              })
+            };
+          }
+          if (name === 'RenderingManager') return { linkGraph: {}, renderMarkdown };
+          return null;
+        })
+      };
+      return { engine, executed };
+    };
+
+    test('createNodeFromExtract hands the raw body to the plugin as bodyContent', async () => {
+      const { engine, executed } = engineWith();
+      const h = new DOMPluginHandler(engine as never);
+      const doc = new WikiDocument('x');
+      await h.createNodeFromExtract(
+        { type: 'plugin', inner: "Probe title='A'", id: 1, body: 'before [{Hello}] after' } as never,
+        { pageName: 'P' } as never,
+        doc
+      );
+      expect(executed).toHaveLength(1);
+      expect(executed[0].context.bodyContent).toBe('before [{Hello}] after');
+      expect(executed[0].context.parameters).toEqual({ title: 'A' });
+    });
+
+    test('a call with no body keeps bodyContent null', async () => {
+      const { engine, executed } = engineWith();
+      const h = new DOMPluginHandler(engine as never);
+      await h.createNodeFromExtract(
+        { type: 'plugin', inner: 'Probe', id: 1 } as never,
+        { pageName: 'P' } as never,
+        new WikiDocument('x')
+      );
+      expect(executed[0].context.bodyContent).toBeNull();
+    });
+
+    test('an empty body is an empty string, not null', async () => {
+      const { engine, executed } = engineWith();
+      const h = new DOMPluginHandler(engine as never);
+      await h.createNodeFromExtract(
+        { type: 'plugin', inner: 'Probe', id: 1, body: '' } as never,
+        { pageName: 'P' } as never,
+        new WikiDocument('x')
+      );
+      expect(executed[0].context.bodyContent).toBe('');
+    });
+
+    test('renderBody renders markup through RenderingManager for the same page, viewer and enclosing render', async () => {
+      const renderMarkdown = vi.fn(async (markup: string) => `<p>${markup}</p>`);
+      const { engine, executed } = engineWith(renderMarkdown);
+      const h = new DOMPluginHandler(engine as never);
+      const deps = { marker: 'deps' };
+      const userContext = { username: 'ann' };
+      await h.createNodeFromExtract(
+        { type: 'plugin', inner: 'Probe', id: 1, body: 'x' } as never,
+        { pageName: 'Home', userContext, cacheDependencies: deps } as never,
+        new WikiDocument('x')
+      );
+      const renderBody = executed[0].context.renderBody as (m: string) => Promise<string>;
+      expect(typeof renderBody).toBe('function');
+      await expect(renderBody('inner [{Hello}]')).resolves.toBe('<p>inner [{Hello}]</p>');
+      expect(renderMarkdown).toHaveBeenCalledWith('inner [{Hello}]', 'Home', userContext, null, deps);
+    });
+
+    test('renderBody falls back to escaped text when no RenderingManager can render', async () => {
+      const { engine, executed } = engineWith(undefined);
+      const h = new DOMPluginHandler(engine as never);
+      await h.createNodeFromExtract(
+        { type: 'plugin', inner: 'Probe', id: 1, body: 'x' } as never,
+        { pageName: 'Home' } as never,
+        new WikiDocument('x')
+      );
+      const renderBody = executed[0].context.renderBody as (m: string) => Promise<string>;
+      await expect(renderBody('a <b> & c')).resolves.toBe('a &lt;b&gt; &amp; c');
+    });
+  });
+
   describe('Performance', () => {
     test('handles many plugins efficiently', async () => {
       const plugins = Array(50).fill('[{CurrentTimePlugin}]').join(' ');
