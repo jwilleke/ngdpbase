@@ -77,7 +77,10 @@ export const DEFAULT_MEDIA_EXTENSIONS: string[] = [
   // makes it a *video* to the rest of the system — without it the fallback is
   // application/octet-stream and getThumbnailBuffer skips it, so it would
   // index with no poster frame.
-  'mp4', 'mov', 'avi', 'mkv', 'm4v', 'wmv', '3gp', 'm2ts'
+  'mp4', 'mov', 'avi', 'mkv', 'm4v', 'wmv', '3gp', 'm2ts',
+  // Audio (#1311). The MIME entries below make these `audio/*`, which the
+  // base provider maps to AudioObject.
+  'mp3', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac', 'wav'
 ];
 
 /** MIME type lookup by extension */
@@ -107,7 +110,16 @@ const MIME_MAP: Record<string, string> = {
   '3gp': 'video/3gpp',
   // AVCHD / MPEG-2 Transport Stream (#1097). ffmpeg reads it, so the poster
   // frame works; no browser decodes it inline, so playback will not.
-  m2ts: 'video/mp2t'
+  m2ts: 'video/mp2t',
+  // Audio (#1311)
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/opus',
+  flac: 'audio/flac',
+  wav: 'audio/wav'
 };
 
 /**

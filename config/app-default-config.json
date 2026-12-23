@@ -3977,6 +3977,14 @@
     "m4v": true,
     "wmv": true,
     "3gp": true,
-    "m2ts": true
+    "m2ts": true,
+    "mp3": true,
+    "m4a": true,
+    "aac": true,
+    "ogg": true,
+    "oga": true,
+    "opus": true,
+    "flac": true,
+    "wav": true
   }
 }
