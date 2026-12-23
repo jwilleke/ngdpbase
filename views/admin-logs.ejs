@@ -3,12 +3,7 @@
 <div class="container mt-4">
   <div class="row">
     <div class="col-12">
-      <div class="d-flex justify-content-between align-items-center mb-4">
-        <h1><i class="fas fa-file-alt"></i> System Logs</h1>
-        <a href="/admin" class="btn btn-secondary">
-          <i class="fas fa-arrow-left"></i> Back to Dashboard
-        </a>
-      </div>
+      <%- include('_page-heading', { icon: 'fas fa-file-alt', title: 'System Logs', back: { href: '/admin', label: 'Back to Dashboard' } }) %>
 
       <% if (typeof successMessage !== 'undefined' && successMessage) { %>
         <div class="alert alert-success alert-dismissible fade show" role="alert">

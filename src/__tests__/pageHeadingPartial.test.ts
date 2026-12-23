@@ -9,6 +9,8 @@ import ejs from 'ejs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
+import os from 'os';
+import express from 'express';
 import { JSDOM } from 'jsdom';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -128,5 +130,30 @@ describe('#2089 the core admin views use the partial', () => {
   test('admin-addons.ejs includes the partial with its icon, title and back link', () => {
     const src = fs.readFileSync(path.join(VIEWS, 'admin-addons.ejs'), 'utf8');
     expect(src).toContain("include('_page-heading', { icon: 'fas fa-puzzle-piece', title: 'Add-ons', back: { href: '/admin', label: 'Back to Dashboard' } })");
+  });
+});
+
+describe('#2089 an add-on view reaches the partial by its bare name', () => {
+  // How an add-on registers its views (addons/journal/index.ts): its folder is
+  // appended to the app's `views`. Core's folder stays first.
+  test("include('_page-heading', ...) from a view in an add-on's own folder, with no relative path", async () => {
+    const addonViews = fs.mkdtempSync(path.join(os.tmpdir(), 'page-heading-2089-'));
+    try {
+      fs.writeFileSync(
+        path.join(addonViews, 'example-page.ejs'),
+        "<%- include('_page-heading', { icon: 'fas fa-flask', title: 'Example', back: { href: '/admin', label: 'Back to Dashboard' } }) %>"
+      );
+      const app = express();
+      app.set('views', [VIEWS, addonViews]);
+      app.set('view engine', 'ejs');
+      const html = await new Promise<string>((resolve, reject) => {
+        app.render('example-page', {}, (err: Error | null, out?: string) => (err ? reject(err) : resolve(out ?? '')));
+      });
+      const doc = new JSDOM(html).window.document;
+      expect(text(doc.querySelector('h1'))).toBe('Example');
+      expect(doc.querySelector('a')!.getAttribute('href')).toBe('/admin');
+    } finally {
+      fs.rmSync(addonViews, { recursive: true, force: true });
+    }
   });
 });
