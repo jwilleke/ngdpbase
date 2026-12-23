@@ -235,11 +235,21 @@ describe('GET /rss.xml', () => {
   test.fails('sets no cookie on an anonymous request (known failure, #2993)', async () => {
     const { routes } = makeRoutes();
     const app = express();
-    app.use(session({ secret: 'test', resave: false, saveUninitialized: false, name: 'connect.sid' }));
+    // Production serves over https, so the cookie is secure; the request below
+    // says so through the proxy header.
+    app.set('trust proxy', 1);
+    app.use(session({
+      secret: 'test',
+      resave: false,
+      saveUninitialized: false,
+      name: 'connect.sid',
+      proxy: true,
+      cookie: { secure: true, httpOnly: true, sameSite: 'lax' }
+    }));
     app.use(csrfMiddleware);
     app.get('/rss.xml', (req, res) => routes.rssFeed(req, res));
 
-    const res = await request(app).get('/rss.xml');
+    const res = await request(app).get('/rss.xml').set('X-Forwarded-Proto', 'https');
     expect(res.status).toBe(200);
     expect(res.headers['set-cookie']).toBeUndefined();
   });
