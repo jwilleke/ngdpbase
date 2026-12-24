@@ -78,6 +78,7 @@ import type ConsentManager from '../managers/ConsentManager.js';
 import { ConsentChangedError, ConsentRefusedError } from '../managers/ConsentManager.js';
 import type ChannelManager from '../managers/ChannelManager.js';
 import type { ChannelSection, VerificationOutcome } from '../managers/ChannelManager.js';
+import type { DeliveryMethod } from '../types/Person.js';
 import { CONSENT_PATH, CORE_CONSENT_SCOPE, RECOVERY_WORDS_CONSENT_SCOPE, REMEMBER_BROWSER_CONSENT_SCOPE, SHARED_FOLDERS_WORDS_CONSENT_SCOPE, type ConsentDocument, type ConsentSeen } from '../types/Consent.js';
 import { recoveryWordsPending, recoveryWordsState } from '../utils/recoveryWordsConsent.js';
 import { sharedFoldersWordsState } from '../utils/sharedFoldersWordsConsent.js';
@@ -8462,6 +8463,25 @@ ${panes}
       if (!channels) throw new Error('That channel is not available on this site right now.');
       await channels.setSignInChannel(wikiContext.userContext, typeof which === 'string' ? which : '');
       res.redirect(`/profile?success=${encodeURIComponent('Saved. That address is preferred for sign-in links.')}#how-we-reach-you`);
+    } catch (err) {
+      res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
+    }
+  }
+
+  /**
+   * POST /profile/channels/delivery — how the person wants a document delivered: email, postal mail, both or neither (#1969).
+   * A choice about one's own record, so `profile-manage`; ChannelManager refuses a method with no address on file and says what to add.
+   */
+  async channelSetDelivery(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    const raw = (req.body as { method?: unknown }).method;
+    const methods = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter((m): m is string => typeof m === 'string');
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    try {
+      if (!channels) throw new Error('That choice is not available on this site right now.');
+      await channels.setDelivery(wikiContext.userContext, wikiContext.userContext.username, methods as DeliveryMethod[]);
+      res.redirect(`/profile?success=${encodeURIComponent('Saved. That is how documents are delivered to you.')}#how-we-reach-you`);
     } catch (err) {
       res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
     }
@@ -20066,6 +20086,7 @@ ${panes}
     app.post('/profile/channels/confirm', (req: Request, res: Response) => { void this.channelConfirmCarriedOver(req, res); });
     app.post('/profile/channels/consent', (req: Request, res: Response) => { void this.channelSetConsent(req, res); });
     app.post('/profile/channels/prefer', (req: Request, res: Response) => { void this.channelSetPreferred(req, res); });
+    app.post('/profile/channels/delivery', (req: Request, res: Response) => { void this.channelSetDelivery(req, res); });
     app.get('/auth/reauth', (req: Request, res: Response) => { void this.reauthPage(req, res); });
     app.post('/auth/reauth', (req: Request, res: Response) => { void this.reauthWithPassword(req, res); });
     app.post('/auth/reauth/totp', (req: Request, res: Response) => { void this.reauthWithTotp(req, res); }); // #421 slice 2c

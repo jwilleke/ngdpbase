@@ -110,6 +110,26 @@
                     <%# #2702: until the email second step reads consent, every confirmed email address approves it. %>
                     <p class="small text-muted" data-approves-sign-ins>A confirmed email address here can also approve a password sign-in (the email second step), whatever its sign-in links setting. Remove an address you no longer control.</p>
                     <% } %>
+                    <%# #1969: how a document is delivered. A method with no address on file is disabled and says what to add. %>
+                    <% if (cs.delivery) { const dl = cs.delivery; %>
+                    <form method="POST" action="/profile/channels/delivery" class="mb-3" style="max-width: 32rem;" data-delivery>
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <fieldset>
+                            <legend class="form-label small">Send me documents by</legend>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="method" value="email" id="delivery-email"<% if (dl.chosen.includes('email')) { %> checked<% } %><% if (!dl.email && !dl.chosen.includes('email')) { %> disabled<% } %>>
+                                <label class="form-check-label" for="delivery-email">Email<% if (dl.email) { %>: <%= dl.email %><% } %></label>
+                                <% if (!dl.email) { %><div class="small text-muted">Add an email address above to use this.</div><% } %>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="method" value="mail" id="delivery-mail"<% if (dl.chosen.includes('mail')) { %> checked<% } %><% if (!dl.postalAddress && !dl.chosen.includes('mail')) { %> disabled<% } %>>
+                                <label class="form-check-label" for="delivery-mail">Postal mail<% if (dl.postalAddress) { %>: <%= dl.postalAddress %><% } %></label>
+                                <% if (!dl.postalAddress) { %><div class="small text-muted">Add a postal address on your profile to use this.</div><% } %>
+                            </div>
+                        </fieldset>
+                        <button type="submit" class="btn btn-sm btn-outline-primary mt-2">Save</button>
+                    </form>
+                    <% } %>
                     <% cs.addable.forEach(function (c) { %>
                     <form method="POST" action="/profile/channels/address" class="mb-2" style="max-width: 28rem;">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
