@@ -75,7 +75,7 @@ SLOW_STORAGE=/srv/ngdpbase/data   # may be the same folder as FAST_STORAGE
 PORT=3000
 ```
 
-Run from a git checkout, the server and its scripts refuse to start while neither `FAST_STORAGE` nor `INSTANCE_DATA_FOLDER` is set, so instance data is never written into the checkout (#1562). `FAST_STORAGE=./data` is accepted when you mean it. Both storage folders must be writable by `PUID`:`PGID`. Keys such as the session secret, credentials key and backup key are generated into `<FAST_STORAGE>/.env` on the first start; save the backup key somewhere off the server.
+The server and its scripts refuse to start, anywhere, while `FAST_STORAGE` and `INSTANCE_DATA_FOLDER` are both unset or blank: there is no `./data` fallback (#3038, formerly #1562 for checkouts only). `INSTANCE_DATA_FOLDER`, its old name, alone is accepted as `FAST_STORAGE` with one deprecation warning: rename it. `FAST_STORAGE=./data` is accepted when you mean it. `SLOW_STORAGE`, when unset, becomes `FAST_STORAGE` and the server logs one warning. Both storage folders must be writable by `PUID`:`PGID`. Keys such as the session secret, credentials key and backup key are generated into `<FAST_STORAGE>/.env` on the first start; save the backup key somewhere off the server.
 
 A direct install ends up with two `.env` files:
 

@@ -56,9 +56,10 @@ describe('ConfigurationManager', () => {
     originalCwd = process.cwd();
     process.chdir(tempDir);
 
-    // Reset storage env vars so tests see clean defaults
+    // Reset storage env vars. FAST_STORAGE is required, with no ./data fallback (#3038):
+    // the explicit ./data is the folder these tests used to get by default.
     delete process.env.INSTANCE_DATA_FOLDER;
-    delete process.env.FAST_STORAGE;
+    process.env.FAST_STORAGE = './data';
     delete process.env.SLOW_STORAGE;
 
     // Create mock engine
@@ -87,7 +88,7 @@ describe('ConfigurationManager', () => {
   });
 
   describe('getInstanceDataFolder', () => {
-    test('should return default ./data path when INSTANCE_DATA_FOLDER not set', async () => {
+    test('should resolve FAST_STORAGE=./data from cwd', async () => {
       await configManager.initialize();
 
       const result = configManager.getInstanceDataFolder();
@@ -95,7 +96,14 @@ describe('ConfigurationManager', () => {
       expect(result).toBe(path.resolve(tempDir, './data'));
     });
 
-    test('should respect INSTANCE_DATA_FOLDER environment variable', async () => {
+    test('should refuse to start with FAST_STORAGE and INSTANCE_DATA_FOLDER both unset, naming FAST_STORAGE (#3038)', () => {
+      delete process.env.FAST_STORAGE;
+
+      expect(() => new ConfigurationManager(mockEngine)).toThrow(/FAST_STORAGE is not set/);
+    });
+
+    test('should respect the legacy INSTANCE_DATA_FOLDER environment variable', async () => {
+      delete process.env.FAST_STORAGE;
       process.env.INSTANCE_DATA_FOLDER = '/var/lib/ngdpbase/data';
 
       // Create new manager to pick up new env var
@@ -108,6 +116,7 @@ describe('ConfigurationManager', () => {
     });
 
     test('should resolve relative INSTANCE_DATA_FOLDER from cwd', async () => {
+      delete process.env.FAST_STORAGE;
       process.env.INSTANCE_DATA_FOLDER = './custom-data';
 
       const newConfigManager = new ConfigurationManager(mockEngine);
@@ -161,6 +170,7 @@ describe('ConfigurationManager', () => {
     });
 
     test('should resolve correctly with custom INSTANCE_DATA_FOLDER', async () => {
+      delete process.env.FAST_STORAGE;
       process.env.INSTANCE_DATA_FOLDER = '/var/lib/wiki';
       const newConfigManager = new ConfigurationManager(mockEngine);
       await newConfigManager.initialize();
@@ -1414,6 +1424,21 @@ describe('ConfigurationManager', () => {
       const { cm } = await makeCm({ 'test.path': '${NGDPBASE_TEST_PATH}/sessions' });
       expect(cm.getProperty('test.path')).toBe('/tmp/fast/sessions');
       delete process.env.NGDPBASE_TEST_PATH;
+    });
+
+    test.each(['FAST_STORAGE', 'SLOW_STORAGE', 'INSTANCE_DATA_FOLDER'])('brace ${%s} left blank is unset: the placeholder stays, never a root-level path (#3038)', async (name) => {
+      const saved = process.env[name];
+      const savedLegacy = process.env.INSTANCE_DATA_FOLDER;
+      // The manager still needs a data folder: with FAST_STORAGE blank, the legacy one stands in.
+      if (name === 'FAST_STORAGE') process.env.INSTANCE_DATA_FOLDER = '/legacy-data';
+      process.env[name] = '';
+      try {
+        const { cm } = await makeCm({ 'test.path': `\${${name}}/sessions` });
+        expect(cm.getProperty('test.path')).toBe(`\${${name}}/sessions`);
+      } finally {
+        if (saved === undefined) delete process.env[name]; else process.env[name] = saved;
+        if (savedLegacy === undefined) delete process.env.INSTANCE_DATA_FOLDER; else process.env.INSTANCE_DATA_FOLDER = savedLegacy;
+      }
     });
 
     test('$$literal escape hatch returns $literal', async () => {
