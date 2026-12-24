@@ -53,7 +53,7 @@ const UNREAD_LIST = 'scripts/config-key-unread.json';
  */
 const DYNAMIC_READS: readonly RegExp[] = [
   ...CONFIG_KEY_PROBES.map((probe) => probe.pattern),
-  // ConfigurationManager.getManagerConfig(name): `ngdpbase.managers.${name}.enabled`.
+  // The config manager's getManagerConfig(name): `ngdpbase.managers.${name}.enabled`.
   /^ngdpbase\.managers\.[a-z-]+\.enabled$/,
   // BaseFilter: `ngdpbase.filters.${filterType}.priority`.
   /^ngdpbase\.filters\.[a-z-]+\.priority$/,
