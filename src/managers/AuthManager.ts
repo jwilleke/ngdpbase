@@ -62,6 +62,7 @@ import {
   lockPrivateStores,
   openKeyCopy,
   personKeyOf,
+  removePasskeyKekCopy,
   sealKekCopyFor
 } from '../utils/privateStoreUnlock.js';
 import { isLockbox, type Lockbox } from '../utils/shareLockbox.js';
@@ -2313,6 +2314,9 @@ class AuthManager extends BaseManager {
     if ((WAY_IN_KINDS.has(row.kind) || row.kind === 'sms') && !(await this.keepsWayInWithout(username, id))) {
       throw new Error('This is the last way into the account; add another before removing it');
     }
+    // #1702: a removed passkey leaves no wrapped copy of the vault key behind. The copy goes
+    // first and the row second, so a failed envelope write leaves the passkey in place.
+    if (row.kind === 'passkey') await this.removePasskeyVaultCopy(username, row.subject);
     const removed = await store.remove(id);
     if (removed) this.auditCredentialChange(ctx, username, 'credential-remove', row);
     // #2663: an address removed takes its channel consents with it.
@@ -2320,6 +2324,26 @@ class AuthManager extends BaseManager {
     // Q5: removing a remembered browser withdraws the agreement to remember it.
     if (removed && row.kind === 'device') await this.withdrawRememberConsent(ctx, username, row.subject, 'removed');
     return removed;
+  }
+
+  /**
+   * Delete `credentialId`'s copy of the vault key from `username`'s key file
+   * (#1702). Nothing to do when no pages directory is configured or the person
+   * has no keys. A read or write error is logged and thrown with the next step,
+   * so the caller leaves the passkey row in place.
+   */
+  private async removePasskeyVaultCopy(username: string, credentialId: string): Promise<void> {
+    const pagesDirectory = this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getResolvedDataPath?.(
+      'ngdpbase.page.provider.filesystem.storagedir',
+      './data/pages'
+    );
+    if (!pagesDirectory) return;
+    try {
+      await removePasskeyKekCopy(pagesDirectory, username, credentialId);
+    } catch (err) {
+      logger.error(`[AuthManager] the vault key copy of a passkey of ${username} could not be removed: ${err instanceof Error ? err.message : String(err)}`);
+      throw new Error('The passkey was not removed: its copy of the vault key could not be deleted. Try again, and if it keeps failing ask an administrator to check the key file of this account.', { cause: err });
+    }
   }
 
   /**
