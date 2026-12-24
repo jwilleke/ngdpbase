@@ -157,7 +157,7 @@ A refusal names which kind it is, because the two need different fixes:
 - `unmapped` — the surface is not open to tokens at all. No token will reach it; use a session, or open an issue asking for it to be mapped.
 - `malformed-path` — the request path could not be normalized safely (traversal, an encoded separator, a control character). Not a scope problem.
 
-__Session requests are unaffected.__ The gate applies only where a token is present, so a browser never encounters it.
+__Session requests are unaffected.__ The gate applies only where a token is present, so a browser never encounters it. Since [#3035](https://github.com/jwilleke/ngdpbase/issues/3035) an Authentik bearer JWT is held to the same map: a route the map does not name is refused as `unmapped`. It carries no ngdpbase scopes, so on a named route the account's own permission decides.
 
 __Both checks still run.__ Passing the gate does not authorize the request — the handler still asks whether the token's owner holds the permission, and the token is still capped at its own scopes. The gate limits *reach*; the permission check decides *action*.
 

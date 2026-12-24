@@ -75,8 +75,9 @@ describe('shared folders hold pages through the page door (#2125)', () => {
   let pdp: VaultDecider = standIn as never;
 
   /** A request's subject, with the folders it may read opened as the middleware opens them. */
-  const request = async (username: string, roles?: string[]): Promise<ActorContext> => {
-    const ctx = actor(username, roles);
+  const request = async (username: string, roles?: string[], aal?: number): Promise<ActorContext> => {
+    // #3035: shared-folder-admin applies at AAL2, so an admin acting in every folder signed in at AAL2.
+    const ctx = aal === undefined ? actor(username, roles) : { ...actor(username, roles), signIn: { aal } } as ActorContext;
     for (const folder of ['default', 'executive', 'finance']) await permitsInSharedFolder(pdp, ctx, 'shared-folder-read', folder);
     return ctx;
   };
@@ -190,17 +191,17 @@ describe('shared folders hold pages through the page door (#2125)', () => {
     pdp = await pdpOver(shipped);
 
     // shared-folder-admin covers shared/*: read and file.
-    const ada = await request('ada', ['admin', 'vault-owner']);
+    const ada = await request('ada', ['admin', 'vault-owner'], 2);
     expect((await manager.getPage(BOARD, ada))?.content).toContain('merger');
     expect((await manager.listVaultPages(ada, SHARED_FOLDER_OWNER, 'executive')).map((p) => p.name)).toEqual([BOARD]);
     const hits = await manager.searchSharedFolderPages(ada, ['default', 'executive'], { query: 'quince' });
     expect(hits.map((h) => h.name).sort()).toEqual([BOARD, MINUTES].sort());
     await manager.savePage(BOARD, 'The quince merger is announced.', { uuid: BOARD_UUID }, ada);
     await manager.savePage(LEDGER, 'The quince ledger.', { uuid: LEDGER_UUID }, ada);
-    expect((await manager.getPage(LEDGER, await request('ada', ['admin', 'vault-owner'])))?.content).toContain('ledger');
-    await manager.deletePage(LEDGER, await request('ada', ['admin', 'vault-owner']));
-    expect(await manager.getPage(LEDGER, await request('ada', ['admin', 'vault-owner']))).toBeNull();
-    expect((await manager.getPage(BOARD, await request('ada', ['admin', 'vault-owner'])))?.content).toContain('announced');
+    expect((await manager.getPage(LEDGER, await request('ada', ['admin', 'vault-owner'], 2)))?.content).toContain('ledger');
+    await manager.deletePage(LEDGER, await request('ada', ['admin', 'vault-owner'], 2));
+    expect(await manager.getPage(LEDGER, await request('ada', ['admin', 'vault-owner'], 2))).toBeNull();
+    expect((await manager.getPage(BOARD, await request('ada', ['admin', 'vault-owner'], 2)))?.content).toContain('announced');
 
     // An ordinary account: shared/default (every account), and nothing of shared/executive.
     const rita = await request('rita', ['editor', 'vault-owner']);

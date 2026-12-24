@@ -12,7 +12,8 @@
 import WikiRoutes from '../WikiRoutes';
 
 const ID = '0b6f5d3e-1c2a-4f6b-9a7e-2d4c8e1f0a9b';
-const viewer = { username: 'dana', roles: ['reader'], isAuthenticated: true };
+// #3035: deciding needs AAL2, so the viewer signed in with a passkey.
+const viewer = { username: 'dana', roles: ['reader'], isAuthenticated: true, signIn: { aal: 2 } };
 const request = { id: ID, kind: 'accommodation.new-owner', subject: 'Unit 12B', summary: 'Add an owner', status: 'open' };
 const card = { addonName: 'accounting', title: 'Accounting', icon: 'fas fa-book', adminUrl: '/accounting', figures: [], message: '', failed: false };
 

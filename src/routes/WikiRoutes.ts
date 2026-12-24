@@ -92,6 +92,7 @@ import { UPGRADE_INTRO, UPGRADE_LIST_HEADING, UPGRADE_READ_ONLY, upgradeEmpty, u
 import { SharedFolderRefusedError, SharedFoldersUnavailableError, SharedFolderWordsMismatchError } from '../managers/SharedFolderManager.js';
 import { recordRecoveryWordsExport, recoveryWordsFilename, recoveryWordsSheet, recoveryWordsText, type RecoveryWordsExport, type RecoveryWordsSet } from '../utils/recoveryWordsFile.js';
 import type { ApprovedApp, OidcManager } from '../managers/OidcManager.js';
+import { effectiveAal } from '../utils/policyAttributes.js';
 import { ACCOUNT_SETUP_PATH, ACTING_FOR_PATH, answeredWithPage, PasskeyRefused, ProxyGrantRefused, INVITATION_PATH, STEP_UP_CONTINUE_PATH, stepUpModeFor, stepUpPromptId, type InvitationView, type OutsideProvider, type PendingSignIn, type ProxyGrantInput, type ProxyGrantView } from '../managers/AuthManager.js';
 import type { ScopeDescription } from '../utils/permissionCatalog.js';
 import { VAULT_PROXY_PERMISSION } from '../utils/delegation.js';
@@ -19533,6 +19534,19 @@ ${panes}
   async decideReview(req: Request, res: Response): Promise<void> {
     const wikiContext = this.createWikiContext(req);
     if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    // #3035: deciding a request needs AAL2. A password-only (AAL1) session, an
+    // executive (required-aal 1) and any credential with no sign-in level (an
+    // Authentik bearer JWT, an agent token made without one) are refused; a
+    // missing level fails closed. A bearer credential is refused even when it
+    // was minted at AAL2. A passkey/MFA browser session is AAL2 already.
+    // RequestManager.decide asks the same, for the add-on door.
+    const decideAal = effectiveAal(wikiContext.userContext);
+    const decideSubject = (wikiContext.userContext ?? {}) as { viaToken?: unknown; bearerWithoutLevel?: unknown };
+    if (decideSubject.viaToken || decideSubject.bearerWithoutLevel || decideAal === undefined || decideAal < 2) {
+      logger.warn('[reviews] decision refused: the sign-in level is ' + (decideAal === undefined ? 'missing' : 'AAL' + decideAal) + ', and deciding needs AAL2 (#3035)');
+      await this.renderError(req, res, 403, 'Access Denied', 'Deciding a request needs a sign-in with a passkey or a second factor (AAL2).');
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const id = String(req.params.id);
     // #2093: the Executive Hub decides through this same route and asks to be
