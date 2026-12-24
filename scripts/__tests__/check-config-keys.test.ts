@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { keyReads, scan } from '../check-config-keys';
+import { keyReads, readsByPrefix, scan } from '../check-config-keys';
 import { CONFIG_KEY_ALLOWLIST } from '../../src/utils/configKeyAllowlist';
 
 describe('#1190 lint:config-keys — a key read is a key declared', () => {
@@ -106,6 +106,95 @@ describe('#1190 lint:config-keys — a key read is a key declared', () => {
       expect(found.map((f) => f.detail)).toEqual([
         expect.stringMatching(/"ngdpbase\.attachment\.enhanced\.generatethumbnails" is declared now/),
         expect.stringMatching(/"ngdpbase\.gone" is read by no code/)
+      ]);
+    });
+  });
+});
+
+describe('#1190 lint:config-keys — a key declared is a key read', () => {
+  test('this repository declares no key that nothing reads, except those listed with a reason', () => {
+    const unread = scan().findings.filter((f) => /no code reads/.test(f.detail));
+    expect(unread.map((f) => f.detail)).toEqual([]);
+  });
+
+  test('no reason in the unread list is left as "pending triage"', () => {
+    const list = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config-key-unread.json'), 'utf8')) as Record<string, string>;
+    expect(Object.keys(list).length).toBeGreaterThan(0);
+    for (const [key, reason] of Object.entries(list)) {
+      expect(reason, key).not.toMatch(/pending triage/i);
+      expect(reason.length, key).toBeGreaterThan(20);
+    }
+  });
+
+  test('a key built from a prefix constant is a read of that key', () => {
+    const source = [
+      "const KEY = 'ngdpbase.sms.transport.twilio.';",
+      'const sid = text(`${KEY}account-sid`);',
+      "const prefix = 'ngdpbase.managers.addons-manager.install';",
+      'const reg = read(`${prefix}.registry`, 1);'
+    ].join('\n');
+    expect(readsByPrefix(source, 'ngdpbase.sms.transport.twilio.account-sid')).toBe(true);
+    expect(readsByPrefix(source, 'ngdpbase.managers.addons-manager.install.registry')).toBe(true);
+    // The prefix is there, the name is not: nothing reads this one.
+    expect(readsByPrefix(source, 'ngdpbase.sms.transport.twilio.never-built')).toBe(false);
+    // A prefix of two segments is a namespace, not a reader: it proves nothing.
+    expect(readsByPrefix("const n = 'ngdpbase.user'; const x = 'enabled';", 'ngdpbase.user.enabled')).toBe(false);
+  });
+
+  describe('a planted tree', () => {
+    let root: string;
+    const plant = (rel: string, text: string): void => {
+      const file = path.join(root, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    };
+    const detail = (unread: Record<string, string>): string[] =>
+      scan(root, {}, unread).findings.filter((f) => /no code reads|is read now|is not declared/.test(f.detail)).map((f) => f.detail);
+
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'config-keys-unread-'));
+      plant('config/app-default-config.json', JSON.stringify({
+        '_comment_x': 'a comment key is not a setting',
+        'ngdpbase.read.literal': 1,
+        'ngdpbase.read.in.comment.only': 1,
+        'ngdpbase.dead.key': 1,
+        'ngdpbase.listed.dead': 1,
+        'ngdpbase.sms.gateway.url': '',
+        'ngdpbase.managers.page-manager.enabled': true,
+        'ngdpbase.filters.spam.priority': 1,
+        'ngdpbase.addons.planted.enabled': true
+      }));
+      plant('src/Reader.ts', [
+        "const a = cm.getProperty('ngdpbase.read.literal', 1);",
+        "// cm.getProperty('ngdpbase.read.in.comment.only', 1)",
+        "const KEY = 'ngdpbase.sms.gateway';",
+        'const url = cm.getProperty(`${KEY}.url`, "");',
+        ''
+      ].join('\n'));
+      plant('src/__tests__/Reader.test.ts', "expect(cm.getProperty('ngdpbase.dead.key', 1)).toBe(1);\n");
+    });
+
+    afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+    test('a declared key nothing reads is a finding; literal, prefix, built and comment keys are judged correctly', () => {
+      const found = detail({ 'ngdpbase.listed.dead': 'No code reads it; the docs still describe it, to be removed with them.' });
+      expect(found).toEqual([
+        expect.stringMatching(/"ngdpbase\.dead\.key".*no code reads/),
+        expect.stringMatching(/"ngdpbase\.read\.in\.comment\.only".*no code reads/)
+      ]);
+    });
+
+    test('an unread-list entry that is read now, or no longer declared, is a finding', () => {
+      const found = detail({
+        'ngdpbase.dead.key': 'listed with a reason that is long enough',
+        'ngdpbase.read.literal': 'listed although a literal read exists',
+        'ngdpbase.listed.dead': 'listed with a reason that is long enough',
+        'ngdpbase.read.in.comment.only': 'listed with a reason that is long enough',
+        'ngdpbase.gone.from.config': 'removed from the config already'
+      });
+      expect(found).toEqual([
+        expect.stringMatching(/"ngdpbase\.gone\.from\.config" is not declared/),
+        expect.stringMatching(/"ngdpbase\.read\.literal" is read now/)
       ]);
     });
   });
