@@ -43,7 +43,8 @@ describe('ConfigurationManager: legacy store keys (#2246)', () => {
     originalCwd = process.cwd();
     process.chdir(tempDir);
     delete process.env.INSTANCE_DATA_FOLDER;
-    delete process.env.FAST_STORAGE;
+    // FAST_STORAGE is required, with no ./data fallback (#3038): the explicit ./data is the old default.
+    process.env.FAST_STORAGE = './data';
     delete process.env.SLOW_STORAGE;
   });
 

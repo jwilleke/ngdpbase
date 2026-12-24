@@ -86,6 +86,8 @@ function updateEnv(scheme: 'http' | 'https', extra: NodeJS.ProcessEnv = {}): Nod
     // The deploy lock lives under here, so a test never touches the real one.
     XDG_CONFIG_HOME: xdg,
     PORT: '39999',
+    // server.sh start refuses without it (#3038).
+    FAST_STORAGE: './data',
     UPDATE_READY_TIMEOUT: '2',
     STUB_INSTANCE: instance,
     STUB_PID: String(process.pid),

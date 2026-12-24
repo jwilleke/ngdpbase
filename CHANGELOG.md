@@ -13,6 +13,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.62.0] - 2026-12-24
+
+### Added
+
+- __#3006, #2995 (#2998), #3016__: `/robots.txt`, `/rss.xml` and `/llms.txt` are served, gated on `ngdpbase.seo.enabled`; the SEO and discoverability guide is in the docs (#3015).
+- __#2996 (#2999)__: per-site read visibility for user-profile pages.
+- __#3001 (#3022, #3028)__: the `[{Widget}]` card frame with an error boundary, and the Stat, List and DataTable plugins with no-code data sources. The plugin developer guide is in the docs (#3027).
+- __#2786 (#2983)__: body plugins, `[{X}]body[{/X}]`.
+- __#1311 (#2981)__: the media scanner indexes audio files.
+- __#1997 (#2989)__: a successful backup marks earlier backup-failure notices resolved.
+- __#3037__: the media path keys are declared under `FAST_STORAGE`.
+- __#3011__: calendar `reserve`, `setChecklist` and `confirm` helpers.
+- __#1190 (#3014)__: a config key read but declared nowhere logs one warning; InterWiki sites are read only through `ConfigurationManager`.
+- __#2817__: the importer writes GitHub alerts for status boxes.
+
+### Fixed
+
+- __#2993 (#2997)__: no session or `connect.sid` cookie is set for a cookie-less GET, HEAD or OPTIONS.
+- __#1702 (#3042)__: removing a passkey removes its copy of the vault key.
+- __#3010, #3005__: one update per site runs at a time, and the update's git calls run with hooks off.
+- __#3009__: the parse cache is keyed on token, proxy and share delegation.
+- __#2285 (#2988)__: `/sitemap.xml` is built without `provider.pageIndex`.
+- __#2271 (#2987)__: `createUserPage` matches `urn:` and case-insensitive authors.
+- __#2986__: InterWiki prefixes match case-insensitively.
+- __#3020, #3023__: unreadable front matter throws on every parse, and the remaining `matter(x)` calls pass `{}`.
+- __#2824 (#3000)__: `domutils` and `linkedom`'s `htmlparser2` are overridden to clear the audit.
+- __#1190 (#3008, #3019, #3021, #3024, #3025)__: 41 config keys nothing reads are removed, two unused getters are deleted, and the unread list is enforced.
+
+### Changed
+
+- __#3038 (breaking)__: a data folder is required at every start. With `FAST_STORAGE` and `INSTANCE_DATA_FOLDER` both unset or empty, the server and its scripts exit with status 1 and a message naming the variable; there is no `./data` fallback and no git-checkout test. `INSTANCE_DATA_FOLDER` alone is still accepted as `FAST_STORAGE`, with one deprecation warning at start; set with `FAST_STORAGE` it defaults to it. An empty value counts as unset. An unset `SLOW_STORAGE` becomes `FAST_STORAGE` with one warning at start. The Docker image sets `FAST_STORAGE=/app/data` and no longer sets `INSTANCE_DATA_FOLDER`; the compose files and Kubernetes ConfigMap example set `FAST_STORAGE`.
+  - __Upgrading__: set `FAST_STORAGE` (rename `INSTANCE_DATA_FOLDER`, same value, to silence the warning) in the environment, `.env`, compose file or ConfigMap, then set `SLOW_STORAGE` if bulk data is on another disk. Docker installs that mount data at `/app/data` need no change. The steps are in [docker/DOCKER.md](docker/DOCKER.md#upgrading-to-the-release-that-requires-fast_storage-3038).
+
 ## [5.61.0] - 2026-12-22
 
 ### Added
