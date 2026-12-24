@@ -350,6 +350,15 @@ describe('RequestManager (#2072)', () => {
         await rm.transitionStatus(user('dana'), filed.id, 'resolved');
         return rm.transitionStatus(user('dana'), filed.id, 'closed');
       }
+      if (status === 'approved') {
+        // Only decide approves; an approved request stays open when its handler fails.
+        rm.registerHandler('accommodation', 'accommodation.new-owner', () => Promise.reject(new Error('Mail relay down')));
+        await rm.decide(user('dana'), filed.id, 'approve').catch(() => undefined);
+        rm.registerHandler('accommodation', 'accommodation.new-owner', () => Promise.resolve({ summary: 'Account created and invitation sent' }));
+        const approved = await rm.get(user('dana'), filed.id);
+        if (approved?.status !== 'approved') throw new Error('could not bring the request to approved');
+        return approved;
+      }
       return rm.transitionStatus(user('dana'), filed.id, status);
     }
 
@@ -360,7 +369,8 @@ describe('RequestManager (#2072)', () => {
         for (const to of REQUEST_STATUSES) {
           if (from === to) continue;
           const req = await requestInStatus(from);
-          const allowed = ALLOWED_TRANSITIONS[from].includes(to);
+          // transitionStatus never approves and never closes an approved request: decide and its handler do.
+          const allowed = ALLOWED_TRANSITIONS[from].includes(to) && to !== 'approved' && !(from === 'approved' && to === 'closed');
           if (allowed) {
             const moved = await rm.transitionStatus(user('dana'), req.id, to, { note: `step ${from}->${to}` });
             expect(moved.status).toBe(to);
@@ -497,6 +507,29 @@ describe('RequestManager (#2072)', () => {
       ]);
     });
 
+    test('transitionStatus cannot approve, and cannot close an approved request; reject and withdraw still can', async () => {
+      const { ReviewTransitionError } = await import('../RequestManager');
+      const filed = await rm.fileRequest(user('ann'), input());
+      await expect(rm.transitionStatus(user('dana'), filed.id, 'approved')).rejects.toBeInstanceOf(ReviewTransitionError);
+      expect((await rm.get(user('dana'), filed.id))?.status).toBe('new');
+
+      const approved = await requestInStatus('approved');
+      await expect(rm.transitionStatus(user('dana'), approved.id, 'closed')).rejects.toBeInstanceOf(ReviewTransitionError);
+      expect((await rm.get(user('dana'), approved.id))?.status).toBe('approved');
+      expect((await rm.transitionStatus(user('dana'), approved.id, 'withdrawn')).status).toBe('withdrawn');
+    });
+
+    test('a handler id needs the dot: foo_bar and foo+bar are refused', () => {
+      expect(() => rm.registerHandler('foo', 'foo_bar', () => Promise.resolve({ summary: 'x' }))).toThrow(/only its own review handlers/);
+      expect(() => rm.registerHandler('foo', 'foo+bar', () => Promise.resolve({ summary: 'x' }))).toThrow(/only its own review handlers/);
+      expect(() => rm.registerHandler('foo', 'foo.bar', () => Promise.resolve({ summary: 'x' }))).not.toThrow();
+    });
+
+    test('a summary longer than the limit is shortened, not refused', async () => {
+      const filed = await rm.fileRequest(user('ann'), input({ summary: 'x'.repeat(600) }));
+      expect(filed.summary).toHaveLength(500);
+    });
+
     test('migrates existing open rows once to new so /reviews lists them and Approve works after upgrade', async () => {
       await provider.close();
       provider = null;
@@ -508,6 +541,11 @@ describe('RequestManager (#2072)', () => {
         VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
         .run('11111111-1111-4111-8111-111111111111', 'accommodation.new-owner', 'accommodation.new-owner',
           'user-create', 'Unit 4A', 'Legacy open request', '{}', '2026-10-25T00:00:00.000Z', 'ann');
+      oldDb.handle.prepare(`INSERT INTO review_requests
+        (id, kind, handler_id, decide_permission, subject, summary, details, status, outcome, filed_at, filed_by, decided_at, decided_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', 'Account created', ?, ?, ?, ?)`)
+        .run('22222222-2222-4222-8222-222222222222', 'accommodation.new-owner', 'accommodation.new-owner',
+          'user-create', 'Unit 5B', 'Legacy approved request', '{}', '2026-10-25T00:00:00.000Z', 'ann', '2026-10-26T00:00:00.000Z', 'dana');
       await oldDb.close();
 
       // Reopen with all migrations (including 20261224120000)
@@ -521,6 +559,10 @@ describe('RequestManager (#2072)', () => {
       expect(open[0].status).toBe('new');
       expect(open[0].priority).toBe('routine');
       expect(open[0].escalated).toBe(false);
+      // A slice 1 approval was finished, so it is closed, not waiting.
+      const legacyApproved = provider.handle.prepare('SELECT status FROM review_requests WHERE id = ?')
+        .get('22222222-2222-4222-8222-222222222222') as { status: string };
+      expect(legacyApproved.status).toBe('closed');
 
       const decided = await upgradedRm.decide(user('dana'), open[0].id, 'approve');
       expect(decided.status).toBe('closed');

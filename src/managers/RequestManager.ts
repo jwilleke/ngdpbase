@@ -107,7 +107,7 @@ const DEFAULT_LIST_LIMIT = 200;
 const DEFAULT_DETAILS_MAX_BYTES = 65536;
 
 /** `<slug>.<name>`: an add-on's own prefix, then a name. */
-const PREFIXED_ID = /^([a-z0-9][a-z0-9-]*).([a-z0-9][a-z0-9.-]*)$/;
+const PREFIXED_ID = /^([a-z0-9][a-z0-9-]*)\.([a-z0-9][a-z0-9.-]*)$/;
 
 /** The longest subject, summary and note kept, in characters. Fixed: they are labels, not content. */
 const SUBJECT_MAX = 200;
@@ -260,9 +260,7 @@ function fromHistoryRow(row: HistoryRow): RequestHistoryEntry {
 /** A short, single-line text, or the reason it is not one. */
 function label(value: unknown, field: string, max: number): string {
   if (typeof value !== 'string' || value.trim() === '') throw new ReviewInputError(`A request needs a ${field}`);
-  const clean = value.replace(/[\r\n]+/g, ' ').trim();
-  if (clean.length > max) throw new ReviewInputError(`A request's ${field} is at most ${max} characters`);
-  return clean;
+  return value.trim().replace(/\s+/g, ' ').slice(0, max);
 }
 
 function cleanOptionalNote(note: unknown): string | null {
@@ -281,34 +279,33 @@ function messageOf(err: unknown): string {
 }
 
 class RequestManager extends BaseManager {
+  readonly description = 'Requests for review: filed by add-ons, decided by the holders of a permission, carried out by the add-on (#2072)';
+
   private db: Handle | null = null;
   private readonly handlers = new Map<string, { owner: string; run: ReviewHandler }>();
   private readonly serial = new KeyedSerial();
   /** Non-null when requests cannot be kept on this site; shown on the admin dashboard and thrown by every door call. */
   private unavailable: string | null = 'RequestManager has not started';
 
-  constructor(engine: WikiEngine | { getManager: (name: string) => unknown }) {
-    super(engine as WikiEngine);
+  constructor(engine: WikiEngine) {
+    super(engine);
   }
 
-  /**
-   * Open the door only when the application database is on and encrypted.
-   * Without it, `getUnavailableReason()` says why and every call refuses,
-   * never falling back to a plain file.
-   */
-  override async initialize(config: Record<string, unknown> = {}): Promise<void> {
+  async initialize(config: Record<string, unknown> = {}): Promise<void> {
     await super.initialize(config);
     const database = this.engine.getManager<DatabaseDoor>('DatabaseManager');
-    if (!database || !database.isEnabled()) {
-      this.db = null;
-      this.unavailable = database?.getUnavailableReason?.()
-        ?? 'Reviews need the encrypted application database (set ngdpbase.database.provider = sqlite with a database key).';
+    if (!database?.isEnabled()) {
+      this.unavailable = 'Requests for review are kept in the application database, which is not open on this site. ' +
+        "Set ngdpbase.database.provider to 'sqlite' and NGDPBASE_DATABASE_KEY in <FAST_STORAGE>/.env, then restart.";
+      this.markDisabled(this.unavailable);
       logger.info(`[RequestManager] off: ${this.unavailable}`);
       return;
     }
     if (!database.isEncrypted()) {
-      this.db = null;
-      this.unavailable = 'Reviews need an encrypted application database: the database is open, but it is not encrypted. Set ngdpbase.database.key-env and restart.';
+      this.unavailable = 'Requests for review can hold personal details, and the application database is not encrypted, so none are kept. ' +
+        'Set NGDPBASE_DATABASE_KEY in <FAST_STORAGE>/.env and restart; an existing unencrypted database must be moved under the key first (a backup and restore).';
+      // #2354: the dashboard says it in plain words; the setting and key to change are in the log line below.
+      this.markNeedsAttention('Requests for review are switched off, because they can hold personal details and the database is not encrypted. Ask whoever runs the server to set up an encryption key for the database; this is outside this page.');
       logger.warn(`[RequestManager] ${this.unavailable}`);
       return;
     }
@@ -328,13 +325,13 @@ class RequestManager extends BaseManager {
    * add-on's slug (bound by `addonHost`); `handlerId` must start with
    * `<owner>.`, so one add-on cannot register or replace another's handler.
    */
-  registerHandler(owner: string, handlerId: string, handler: ReviewHandler): void {
+  registerHandler(owner: string, handlerId: string, run: ReviewHandler): void {
     const match = PREFIXED_ID.exec(String(handlerId));
     if (!match || match[1] !== owner) {
-      throw new ReviewInputError(`Add-on '${owner}' may register only its own review handlers ('${owner}.<name>'); '${String(handlerId)}' does not match`);
+      throw new Error(`Add-on '${owner}' may register only its own review handlers ('${owner}.<name>'); '${String(handlerId)}' is not one of them`);
     }
-    if (typeof handler !== 'function') throw new ReviewInputError(`Review handler '${handlerId}' must be a function`);
-    this.handlers.set(handlerId, { owner, run: handler });
+    if (typeof run !== 'function') throw new Error(`Review handler '${handlerId}' is not a function`);
+    this.handlers.set(handlerId, { owner, run });
     logger.info(`[RequestManager] handler registered: ${handlerId}`);
   }
 
@@ -507,11 +504,13 @@ class RequestManager extends BaseManager {
       const from = normalizeStatus(row.status);
       if (isTerminalStatus(from)) throw new ReviewNotOpenError(`This request was ${from} already`);
       if (!canTransition(from, toStatus)) throw new ReviewTransitionError(from, toStatus);
+      // Locked rule (#2799): only decide approves, and only a confirmed handler closes an approved request.
+      if (toStatus === 'approved' || (from === 'approved' && toStatus === 'closed')) throw new ReviewTransitionError(from, toStatus);
 
       const now = new Date().toISOString();
       const actor = actorName(ctx);
       const actionType = options.actionType ?? actionTypeForTransition(toStatus, from);
-      const setDecisionFields = toStatus === 'approved' || isTerminalStatus(toStatus);
+      const setDecisionFields = isTerminalStatus(toStatus);
       const decidedAt = setDecisionFields ? (row.decided_at ?? now) : row.decided_at;
       const decidedBy = setDecisionFields ? (row.decided_by ?? actor) : row.decided_by;
       const nextNote = cleanNote ?? row.note;

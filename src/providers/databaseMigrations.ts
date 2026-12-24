@@ -148,6 +148,9 @@ const DATABASE_MIGRATIONS: Migration[] = [
     up: (db) => {
       db.exec("ALTER TABLE review_requests ADD COLUMN priority TEXT NOT NULL DEFAULT 'routine'");
       db.exec('ALTER TABLE review_requests ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0');
+      // Slice 1 finished an approved request: its handler ran and it has an outcome. Close those,
+      // so they do not show as waiting under the new rule where approved stays open.
+      db.exec("UPDATE review_requests SET status = 'closed' WHERE status = 'approved' AND outcome IS NOT NULL");
       db.exec("UPDATE review_requests SET status = 'new' WHERE status = 'open'");
       db.exec(`CREATE TABLE review_request_history (
         id TEXT PRIMARY KEY,
