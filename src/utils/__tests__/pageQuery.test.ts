@@ -5,6 +5,7 @@
  */
 import { hasPageQuery, queryPages, sortPages } from '../pageQuery';
 import { build, VIEWER } from '../../test-support/pageDataContext';
+import { TEST_FORMATTERS } from '../../test-support/plugins';
 
 const names = async (params: Record<string, string>, options = {}) => {
   const { context } = build(options);
@@ -146,30 +147,30 @@ describe('sortPages', () => {
   };
 
   test('title is the default, ascending, case-insensitive', async () => {
-    expect(sortPages(await pages(), undefined).map((p) => p.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(sortPages(TEST_FORMATTERS, await pages(), undefined).map((p) => p.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
   });
 
   test('title-desc reverses it', async () => {
-    expect(sortPages(await pages(), 'title-desc').map((p) => p.name)).toEqual(['Gamma', 'Beta', 'Alpha']);
+    expect(sortPages(TEST_FORMATTERS, await pages(), 'title-desc').map((p) => p.name)).toEqual(['Gamma', 'Beta', 'Alpha']);
   });
 
   test('modified-desc puts the most recent first, modified-asc the oldest', async () => {
-    expect(sortPages(await pages(), 'modified-desc').map((p) => p.name)).toEqual(['Beta', 'Gamma', 'Alpha']);
-    expect(sortPages(await pages(), 'modified-asc').map((p) => p.name)).toEqual(['Alpha', 'Gamma', 'Beta']);
+    expect(sortPages(TEST_FORMATTERS, await pages(), 'modified-desc').map((p) => p.name)).toEqual(['Beta', 'Gamma', 'Alpha']);
+    expect(sortPages(TEST_FORMATTERS, await pages(), 'modified-asc').map((p) => p.name)).toEqual(['Alpha', 'Gamma', 'Beta']);
   });
 
   test('created-desc sorts on the creation time', async () => {
-    expect(sortPages(await pages(), 'created-desc').map((p) => p.name)).toEqual(['Gamma', 'Beta', 'Alpha']);
+    expect(sortPages(TEST_FORMATTERS, await pages(), 'created-desc').map((p) => p.name)).toEqual(['Gamma', 'Beta', 'Alpha']);
   });
 
   test('an unknown sort falls back to title', async () => {
-    expect(sortPages(await pages(), 'bogus').map((p) => p.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
+    expect(sortPages(TEST_FORMATTERS, await pages(), 'bogus').map((p) => p.name)).toEqual(['Alpha', 'Beta', 'Gamma']);
   });
 
   test('does not change the array it was given', async () => {
     const input = await pages();
     const before = input.map((p) => p.name);
-    sortPages(input, 'title-desc');
+    sortPages(TEST_FORMATTERS, input, 'title-desc');
     expect(input.map((p) => p.name)).toEqual(before);
   });
 });

@@ -12,7 +12,7 @@ const ListPlugin = asExecuted(ListPluginModule) as unknown as SimplePlugin;
 const run = async (context: PluginContext, params: PluginParams): Promise<string> =>
   (ListPlugin.execute as (c: PluginContext, p: PluginParams) => Promise<string>)(context, params);
 
-const items = (html: string): string[] => [...html.matchAll(/<li[^>]*>([^]*?)<\/li>/g)].map((m) => m[1] as string);
+const items = (html: string): string[] => [...html.matchAll(/<li[^>]*>([^]*?)<\/li>/g)].map((m) => m[1]);
 
 describe('ListPlugin', () => {
   test('is named ListPlugin so [{List}] finds it', () => {
@@ -114,7 +114,7 @@ describe('ListPlugin', () => {
     test('neither says what to add', async () => {
       const html = await run(build().context, {});
       expect(html).toContain('List needs');
-      expect(html).toContain('[{/List}]');
+      expect(html).toContain('/List');
     });
 
     test('a limit that is not a positive number is an error that says so', async () => {

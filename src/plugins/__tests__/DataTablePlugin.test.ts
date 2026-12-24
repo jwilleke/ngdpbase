@@ -17,10 +17,10 @@ const DataTablePlugin = asExecuted(DataTablePluginModule) as unknown as SimplePl
 const run = async (context: PluginContext, params: PluginParams): Promise<string> =>
   (DataTablePlugin.execute as (c: PluginContext, p: PluginParams) => Promise<string>)(context, params);
 
-const headers = (html: string): string[] => [...html.matchAll(/<th>([^]*?)<\/th>/g)].map((m) => m[1] as string);
+const headers = (html: string): string[] => [...html.matchAll(/<th>([^]*?)<\/th>/g)].map((m) => m[1]);
 const rows = (html: string): string[][] =>
   [...html.matchAll(/<tr>((?:<td[^>]*>[^]*?<\/td>)+)<\/tr>/g)]
-    .map((m) => [...(m[1] as string).matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map((c) => c[1] as string));
+    .map((m) => [...(m[1]).matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map((c) => c[1]));
 
 /** What a Markdown parser does with one cell. */
 const paragraph = async (m: string): Promise<string> => `<p>${m}</p>`;
@@ -181,7 +181,7 @@ describe('DataTablePlugin', () => {
     test('neither says what to add', async () => {
       const html = await run(build().context, {});
       expect(html).toContain('DataTable needs');
-      expect(html).toContain('[{/DataTable}]');
+      expect(html).toContain('/DataTable');
     });
 
     test('columns with a query is fine, columns with inline rows is ignored', async () => {

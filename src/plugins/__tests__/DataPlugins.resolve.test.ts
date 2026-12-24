@@ -15,7 +15,7 @@ describe('Stat, List, DataTable and Table through PluginManager', () => {
   };
 
   beforeAll(async () => {
-    pluginManager = new PluginManager(engine as never);
+    pluginManager = new PluginManager(engine);
     await pluginManager.initialize();
   });
 
@@ -25,17 +25,17 @@ describe('Stat, List, DataTable and Table through PluginManager', () => {
   });
 
   test('[{Stat value="7" label="Seven"}] renders the number', async () => {
-    const html = await pluginManager.execute('Stat', { value: '7', label: 'Seven' }, { pageName: 'P', linkGraph: {} });
+    const html = await pluginManager.execute('Stat', 'P', { value: '7', label: 'Seven' });
     expect(html).toContain('>7<');
     expect(html).toContain('Seven');
   });
 
   test('[{Table}] still renders nothing', async () => {
-    expect(await pluginManager.execute('Table', {}, { pageName: 'P', linkGraph: {} })).toBe('');
+    expect(await pluginManager.execute('Table', 'P', {})).toBe('');
   });
 
   test('[{DataTable}] is not [{Table}]', async () => {
-    const html = await pluginManager.execute('DataTable', {}, { pageName: 'P', linkGraph: {} });
+    const html = await pluginManager.execute('DataTable', 'P', {});
     expect(html).toContain('DataTable needs');
   });
 });
