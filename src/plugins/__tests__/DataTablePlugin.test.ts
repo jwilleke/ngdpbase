@@ -18,9 +18,19 @@ const run = async (context: PluginContext, params: PluginParams): Promise<string
   (DataTablePlugin.execute as (c: PluginContext, p: PluginParams) => Promise<string>)(context, params);
 
 const headers = (html: string): string[] => [...html.matchAll(/<th>([^]*?)<\/th>/g)].map((m) => m[1]);
+/** Cells of each body row, found with split and indexOf so no pattern can backtrack. */
 const rows = (html: string): string[][] =>
-  [...html.matchAll(/<tr>((?:<td[^>]*>[^]*?<\/td>)+)<\/tr>/g)]
-    .map((m) => [...(m[1]).matchAll(/<td[^>]*>([^]*?)<\/td>/g)].map((c) => c[1]));
+  html
+    .split('<tr>')
+    .slice(1)
+    .map((chunk) => chunk.split('</tr>')[0] ?? '')
+    .map((row) =>
+      row
+        .split('</td>')
+        .slice(0, -1)
+        .map((cell) => cell.slice(cell.indexOf('>', cell.indexOf('<td')) + 1))
+    )
+    .filter((cells) => cells.length > 0);
 
 /** What a Markdown parser does with one cell. */
 const paragraph = async (m: string): Promise<string> => `<p>${m}</p>`;
