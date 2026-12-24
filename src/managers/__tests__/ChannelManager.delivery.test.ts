@@ -25,6 +25,7 @@ describe('ChannelManager delivery choice (#1969)', () => {
   let people: Record<string, Rec>;
   let audited: Array<Record<string, unknown>>;
   let accountEmail: Record<string, string>;
+  let verifiedRows: Record<string, Array<{ kind: string; subject: string }>>;
   let cm: ChannelManager;
 
   const build = async (): Promise<ChannelManager> => {
@@ -32,7 +33,7 @@ describe('ChannelManager delivery choice (#1969)', () => {
       ConfigurationManager: { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.channels.storagedir' ? dir : d) },
       UserManager: { getUser: (u: string) => Promise.resolve({ username: u, createdAt: '2026-01-01T00:00:00.000Z', email: accountEmail[u] }) },
       // Sign-in by magic link is off on this site: accountEmailLink answers null for everyone (#1969 review).
-      AuthManager: { channelAddress: () => null, accountEmailLink: () => Promise.resolve(null), listCredentials: () => Promise.resolve([]) },
+      AuthManager: { channelAddress: () => null, accountEmailLink: () => Promise.resolve(null), listCredentials: (c: { username: string; roles: string[] }, u: string) => (c.roles.includes('credential-manage') || c.username === u ? Promise.resolve(verifiedRows[u] ?? []) : Promise.reject(new Error('refused: credential-manage'))) },
       IdentityManager: {
         getByIdentifier: (ctx: { username: string; roles: string[] }, identifier: string) => {
           if (ctx.username !== identifier && !ctx.roles.includes('admin')) return Promise.reject(new Error('refused: identity-read'));
@@ -57,6 +58,7 @@ describe('ChannelManager delivery choice (#1969)', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'channels-1969-'));
     audited = [];
     accountEmail = {};
+    verifiedRows = {};
     people = {
       ann: { '@id': 'urn:uuid:ann', identifier: 'ann', email: 'ann@example.org', address: HOME },
       bob: { '@id': 'urn:uuid:bob', identifier: 'bob' },
@@ -99,6 +101,11 @@ describe('ChannelManager delivery choice (#1969)', () => {
       expect((await cm.resolveDelivery(as('bob'), 'bob')).email).toBe('bob@example.org');
       accountEmail.bob = '   ';
       expect((await cm.resolveDelivery(as('bob'), 'bob')).email).toBeNull();
+    });
+
+    test('a verified email row counts for an administrator who may read the person but not their credentials', async () => {
+      verifiedRows.bob = [{ kind: 'email', subject: 'bob@verified.example' }];
+      expect((await cm.resolveDelivery(as('root', ['admin']), 'bob')).email).toBe('bob@verified.example');
     });
 
     test('a record deleted while it is saved is refused, not reported as saved', async () => {
