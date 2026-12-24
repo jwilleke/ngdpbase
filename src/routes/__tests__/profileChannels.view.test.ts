@@ -199,3 +199,44 @@ describe('the How we reach you section (#2663)', () => {
     });
   });
 });
+
+describe('how a document is delivered (#1969)', () => {
+  const delivery = (chosen: string[], email: string | null, postalAddress: string | null) =>
+    ({ ...section, delivery: { chosen, email, postalAddress } });
+  const form = (html: string): string => (html.match(/<form[^>]*action="\/profile\/channels\/delivery"[\s\S]*?<\/form>/) ?? [''])[0];
+  const box = (f: string, method: string): string => (f.match(new RegExp(`<input[^>]*name="method" value="${method}"[^>]*>`)) ?? [''])[0];
+
+  test('posts to the delivery route with the CSRF token', async () => {
+    const f = form(await render({ channelSection: delivery([], 'pat@example.org', null) }));
+    expect(f).toContain('name="_csrf" value="tok"');
+  });
+
+  test('shows the saved choice ticked', async () => {
+    const f = form(await render({ channelSection: delivery(['mail'], 'pat@example.org', '1 Elm St, Springfield') }));
+    expect(box(f, 'mail')).toContain('checked');
+    expect(box(f, 'email')).not.toContain('checked');
+  });
+
+  test('a method with no address on file is disabled and says what to add', async () => {
+    const f = form(await render({ channelSection: delivery([], 'pat@example.org', null) }));
+    expect(box(f, 'mail')).toContain('disabled');
+    expect(box(f, 'email')).not.toContain('disabled');
+    expect(f).toContain('Add a postal address');
+  });
+
+  test('shows where each method goes', async () => {
+    const f = form(await render({ channelSection: delivery([], 'pat@example.org', '1 Elm St, Springfield') }));
+    expect(f).toContain('pat@example.org');
+    expect(f).toContain('1 Elm St, Springfield');
+  });
+
+  test('a saved method whose address is gone is still shown, ticked, with what is missing', async () => {
+    const f = form(await render({ channelSection: delivery(['mail'], 'pat@example.org', null) }));
+    expect(box(f, 'mail')).toContain('checked');
+    expect(f).toContain('Add a postal address');
+  });
+
+  test('a page whose section has no delivery data shows no delivery form', async () => {
+    expect(form(await render())).toBe('');
+  });
+});

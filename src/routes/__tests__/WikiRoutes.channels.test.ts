@@ -22,6 +22,7 @@ describe('/profile/channels routes (#2663)', () => {
     confirmCarriedOver: ReturnType<typeof vi.fn>;
     setConsent: ReturnType<typeof vi.fn>;
     setSignInChannel: ReturnType<typeof vi.fn>;
+    setDelivery: ReturnType<typeof vi.fn>;
   };
   let app: express.Application;
 
@@ -35,7 +36,8 @@ describe('/profile/channels routes (#2663)', () => {
       confirmVerification: vi.fn().mockResolvedValue({ ok: true, id: 'row-1' }),
       confirmCarriedOver: vi.fn().mockResolvedValue({ ok: true }),
       setConsent: vi.fn().mockResolvedValue({ ok: true }),
-      setSignInChannel: vi.fn().mockResolvedValue(undefined)
+      setSignInChannel: vi.fn().mockResolvedValue(undefined),
+      setDelivery: vi.fn().mockResolvedValue(undefined)
     };
     const managers: Record<string, unknown> = {
       ChannelManager: channels,
@@ -73,6 +75,7 @@ describe('/profile/channels routes (#2663)', () => {
     app.post('/profile/channels/confirm', (req, res) => { void routes.channelConfirmCarriedOver(req, res); });
     app.post('/profile/channels/consent', (req, res) => { void routes.channelSetConsent(req, res); });
     app.post('/profile/channels/prefer', (req, res) => { void routes.channelSetPreferred(req, res); });
+    app.post('/profile/channels/delivery', (req, res) => { void routes.channelSetDelivery(req, res); });
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -253,6 +256,39 @@ describe('/profile/channels routes (#2663)', () => {
       channels.setSignInChannel.mockRejectedValue(new Error('That is not one of your addresses'));
       const res = await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-x' }).expect(302);
       expect(decodeURIComponent(res.headers.location)).toContain('error=That is not one of your addresses');
+    });
+  });
+
+  describe('choosing how a document is delivered (#1969)', () => {
+    const deliver = (body: Record<string, string | string[]>) =>
+      request(app).post('/profile/channels/delivery').type('form').send(body);
+
+    test('saves the methods ticked, for the signed-in person, and returns to the section', async () => {
+      const res = await deliver({ _csrf: TEST_CSRF_TOKEN, method: ['email', 'mail'] }).expect(302);
+      expect(channels.setDelivery.mock.calls.map(([ctx, who, methods]) => [(ctx as { username: string }).username, who, methods])).toEqual([['molly', 'molly', ['email', 'mail']]]);
+      expect(res.headers.location).toMatch(/^\/profile\?success=.+#how-we-reach-you$/);
+    });
+
+    test('one method ticked arrives as a single value and is saved as a list', async () => {
+      await deliver({ _csrf: TEST_CSRF_TOKEN, method: 'mail' }).expect(302);
+      expect(channels.setDelivery.mock.calls[0][2]).toEqual(['mail']);
+    });
+
+    test('nothing ticked clears the choice', async () => {
+      await deliver({ _csrf: TEST_CSRF_TOKEN }).expect(302);
+      expect(channels.setDelivery.mock.calls[0][2]).toEqual([]);
+    });
+
+    test('a refusal tells its reason and says nothing was saved', async () => {
+      channels.setDelivery.mockRejectedValue(new Error('Add a postal address first, to have documents sent by postal mail'));
+      const res = await deliver({ _csrf: TEST_CSRF_TOKEN, method: 'mail' }).expect(302);
+      expect(decodeURIComponent(res.headers.location)).toContain('error=Add a postal address first, to have documents sent by postal mail');
+      expect(res.headers.location).not.toContain('success=');
+    });
+
+    test('without the CSRF token nothing changes', async () => {
+      expect((await deliver({ method: 'email' })).status).toBe(403);
+      expect(channels.setDelivery).not.toHaveBeenCalled();
     });
   });
 });
