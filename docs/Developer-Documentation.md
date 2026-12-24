@@ -31,7 +31,7 @@ Workflow:
 | Category | Count (src/) | Documented | Description |
 | ---------- | --- | --- | ------------- |
 | [Managers](#managers) | 47 | 52 | Core system managers |
-| [Plugins](#plugins) | 33 | 38 | JSPWiki-style content plugins |
+| [Plugins](#plugins) | 37 | 42 | JSPWiki-style content plugins |
 | [Providers](#providers) | 47 | 52 | Storage and service providers |
 | [Architecture](#architecture) | n/a | 15+ | System design and patterns |
 | [Testing](#testing) | n/a | 3 | Testing guides and strategies |
@@ -122,10 +122,12 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | CounterPlugin | ✅ [doc](plugins/CounterPlugin.md) | Page-render-scoped counters: increment in place to number items or track invocations within a single render |
 | CurrentTimePlugin | ✅ [doc](plugins/CurrentTimePlugin.md) | Displays current date/time with customizable formatting |
 | DataFeedPlugin | ✅ [doc](plugins/DataFeedPlugin.md) | Render a feed source's records as a sortable table or list at view time — the curated-subject-page consumer of the feeds addon (#685 slice 7). |
+| DataTablePlugin | ✅ [doc](plugins/DataTablePlugin.md) | Shows a table: rows of cells between [{DataTable}] and [{/DataTable}], or pages found by tag, category or where |
 | FootnotesPlugin | ✅ [doc](plugins/FootnotesPlugin.md) | Renders footnote definitions from sidecar storage (FootnoteManager) with a CRUD UI for authorised users |
 | ImagePlugin | ✅ [doc](plugins/ImagePlugin.md) | Inline image display with alignment and caption support |
 | IndexPlugin | ✅ [doc](plugins/IndexPlugin.md) | Generates an alphabetical index of all wiki pages |
 | InsertPlugin | ✅ [doc](plugins/InsertPlugin.md) | Embed another page's content (or one section of it) into the current page at render time. |
+| ListPlugin | ✅ [doc](plugins/ListPlugin.md) | Shows rows: Markdown lines between [{List}] and [{/List}], or pages found by tag, category or where |
 | LocationPlugin | ✅ [doc](plugins/LocationPlugin.md) | Renders a location as a map link or embedded map preview; supports multiple map providers + coordinates or place names |
 | MarqueePlugin | ✅ [doc](plugins/MarqueePlugin.md) | CSS-based horizontally scrolling text banner |
 | MediaGallery | ✅ [doc](plugins/MediaGallery.md) | Displays a gallery of media items (stub — full implementation gated on MediaManager Phase 4) |
@@ -141,6 +143,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | SearchPlugin | ✅ [doc](plugins/SearchPlugin.md) | Embeds search results directly in pages via the [{Search ...}] markup |
 | SessionsPlugin | ✅ [doc](plugins/SessionsPlugin.md) | Shows the number of active sessions |
 | SlideshowPlugin | ✅ [doc](plugins/SlideshowPlugin.md) | Bootstrap 5 image carousel / slideshow |
+| StatPlugin | ✅ [doc](plugins/StatPlugin.md) | Shows one number with a label: a literal value, or a count of pages found by tag, category or where |
 | TableOfContentsPlugin | ✅ [doc](plugins/TableOfContentsPlugin.md) | JSPWiki-compatible table of contents built from the page headings |
 | TablePlugin | ✅ [doc](plugins/TablePlugin.md) | JSPWiki-compatible Table plugin — enables |
 | TabPlugin | ✅ [doc](plugins/TabPlugin.md) | Defines a single tab within a [{Tabs}] body block; rendering is handled by TabsPlugin |
@@ -150,6 +153,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | UptimePlugin | ✅ [doc](plugins/UptimePlugin.md) | Shows the server uptime in human-readable format |
 | UserLookupPlugin | ✅ [doc](plugins/UserLookupPlugin.md) | Searches users via the asset-search API and renders results as a sortable table (PII gated server-side) |
 | VariablesPlugin | ✅ [doc](plugins/VariablesPlugin.md) | Displays the system + contextual variables available in the current render (admin/debugging aid) |
+| WidgetPlugin | ✅ [doc](plugins/WidgetPlugin.md) | Frames a body as one card with a title, icon, hint and badge, as [{Widget title="..."}]body[{/Widget}] |
 <!-- AUTO:plugins-table END -->
 
 Note: end-user documentation pages for plugins live in `required-pages/` with `system-category: documentation`, not in `docs/`. The CalendarPlugin docs at `docs/plugins/CalendarPlugin.md` describe an addon plugin; see addon documentation in `addons/calendar/`.
@@ -355,7 +359,7 @@ Honest accounting of doc coverage. Targets are pragmatic — abstract base class
 <!-- AUTO:doc-status BEGIN -->
 __Managers:__ 47/47 with quick-reference docs (100%); 17 with Complete Guides.
 
-__Plugins:__ 33/33 with quick-reference docs (100%).
+__Plugins:__ 37/37 with quick-reference docs (100%).
 
 __Providers:__ 47/47 with quick-reference docs (100%); 5 with Complete Guides.
 <!-- AUTO:doc-status END -->

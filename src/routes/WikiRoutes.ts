@@ -139,7 +139,9 @@ import {
   type SitemapIndexEntry,
   type RestrictableMetadata
 } from '../utils/buildSitemap.js';
+import { buildRobotsTxt } from '../utils/buildRobotsTxt.js';
 import { buildRssXml, rssRoutePath } from '../utils/buildRssFeed.js';
+import { buildLlmsTxt } from '../utils/buildLlmsTxt.js';
 import { getSuggestedKeywordSets, type RecentPageKeywords, type KeywordSetSuggestion } from '../utils/suggestedKeywords.js';
 import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCollide, type KeywordFormStat } from '../utils/keywordNormalizer.js';
 import {
@@ -2779,6 +2781,16 @@ class WikiRoutes {
     return verified;
   }
 
+  /** Page title by slug, from the provider's index entries; shared by the RSS feed and /llms.txt. */
+  private async _indexTitles(provider: unknown): Promise<Map<string, string>> {
+    const titles = new Map<string, string>();
+    for (const e of (await this._publicIndexEntries(provider)) ?? []) {
+      const slug = (e?.slug || e?.title || '').trim();
+      if (slug && e.title) titles.set(slug, e.title);
+    }
+    return titles;
+  }
+
   /** Rendered feed kept for `ngdpbase.rss.interval` seconds (#2995). */
   private rssCache: { key: string; xml: string; expires: number } | null = null;
 
@@ -2813,11 +2825,7 @@ class WikiRoutes {
       const entries = await this.selectVerifiedPublicEntries(configManager, ANONYMOUS_SUBJECT, RSS_ITEM_LIMIT);
       const pageManager = this.engine.getManager('PageManager');
       const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
-      const titles = new Map<string, string>();
-      for (const e of (await this._publicIndexEntries(provider)) ?? []) {
-        const slug = (e?.slug || e?.title || '').trim();
-        if (slug && e.title) titles.set(slug, e.title);
-      }
+      const titles = await this._indexTitles(provider);
 
       const xml = buildRssXml({
         title,
@@ -2833,6 +2841,77 @@ class WikiRoutes {
     } catch (err) {
       logger.error('[rss] generation failed:', err);
       return res.status(500).send('Feed unavailable');
+    }
+  }
+
+  /**
+   * GET /robots.txt (#2991).
+   *
+   * Always answers. With `ngdpbase.seo.enabled` off (the default) the body is
+   * `Disallow: /`, so a private or intranet install tells well-behaved
+   * crawlers to stay out; a 404 would read as "no rules". With it on, the body
+   * lists the private and action routes and, with a public
+   * `ngdpbase.application.base-url`, the sitemap. Sets no cookie. A failure
+   * is a 500, which crawlers treat as "do not crawl yet", never a permissive body.
+   *
+   * Cloudflare's managed robots.txt can prepend to or replace this body at the
+   * edge; see docs/robots-txt.md.
+   */
+  robotsTxt(_req: Request, res: Response): void | Response {
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const body = buildRobotsTxt({
+        seoEnabled: configManager?.getProperty?.('ngdpbase.seo.enabled', false) === true,
+        baseUrl: configManager?.getBaseURL?.() ?? '',
+        contentSignal: configManager?.getProperty?.('ngdpbase.seo.robots.content-signal', '')
+      });
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.send(body);
+    } catch (err) {
+      logger.error('[robots.txt] generation failed:', err);
+      return res.status(500).send('robots.txt unavailable');
+    }
+  }
+
+  /**
+   * GET /llms.txt (#2992).
+   *
+   * 404 unless `ngdpbase.seo.enabled`, like the sitemap. A Markdown index of the
+   * public pages for AI assistants: site name, a one-line description and one
+   * link per page. The pages are chosen by `selectVerifiedPublicEntries`, the
+   * selection `/sitemap.xml` and the RSS feed use, so private, restricted and
+   * pushed pages never appear and a policy the sitemap cannot judge gives an
+   * empty list. Sets no cookie (#2993). The Markdown form of a page itself is
+   * not served here.
+   */
+  async llmsTxt(req: Request, res: Response): Promise<void | Response> {
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      if (configManager?.getProperty?.('ngdpbase.seo.enabled', false) !== true) {
+        return res.status(404).send('Not found');
+      }
+
+      const baseUrl: string = configManager.getBaseURL?.() ?? '';
+      const entries = await this.selectVerifiedPublicEntries(configManager, req.userContext);
+      const pageManager = this.engine.getManager('PageManager');
+      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const titles = await this._indexTitles(provider);
+      const rss = configManager.getRSSConfig?.();
+
+      const body = buildLlmsTxt({
+        siteName: String(configManager.getProperty?.('ngdpbase.application-name', 'ngdpbase') || 'ngdpbase'),
+        baseUrl,
+        pages: entries.map((e) => {
+          const slug = decodeURIComponent(e.loc.slice(e.loc.lastIndexOf('/view/') + 6));
+          return { title: titles.get(slug) ?? slug, url: e.loc };
+        }),
+        rssPath: rss?.generate === true ? rssRoutePath(rss.fileName) : undefined
+      });
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(body);
+    } catch (err) {
+      logger.error('[llms.txt] generation failed:', err);
+      return res.status(500).send('llms.txt unavailable');
     }
   }
 
@@ -4935,7 +5014,7 @@ ${panes}
    */
   static addonSourceUuid(sourceContent: string): string {
     try {
-      const uuid = matter(sourceContent).data?.uuid;
+      const uuid = matter(sourceContent, {}).data?.uuid;
       return typeof uuid === 'string' ? uuid.trim() : '';
     } catch {
       return '';
@@ -13305,7 +13384,7 @@ ${panes}
       // mirroring the MCP create path. The page door then sets `author`
       // from the WikiContext user (immutable across edits — decision A).
       const ncm = pageManager.convertPageToNcm(matter.stringify(markdown, metadata));
-      const ncmDoc = matter(ncm.content);
+      const ncmDoc = matter(ncm.content, {});
       const ncmWarnings = ncm.warnings.map(w => `${w.kind}: ${w.detail}`);
 
       // Save-time validation (#596), the same gate the editor's savePage
@@ -13372,7 +13451,7 @@ ${panes}
         { pageName, uuid: ncmDoc.data.uuid as string | undefined },
         currentUser
       );
-      const finalDoc = fn.warnings.length > 0 ? matter(fn.content) : ncmDoc;
+      const finalDoc = fn.warnings.length > 0 ? matter(fn.content, {}) : ncmDoc;
       ncmWarnings.push(...fn.warnings);
 
       // #1462: the door brings the shared indexes in step.
@@ -16428,7 +16507,7 @@ ${panes}
         let slug = '';
         let lastModified = '';
         try {
-          const { data } = matter(sourceContent);
+          const { data } = matter(sourceContent, {});
           title = (data.title as string) || uuid;
           slug = (data.slug as string) || '';
           lastModified = (data.lastModified as string) || '';
@@ -16582,7 +16661,7 @@ ${panes}
             let slug = '';
             let lastModified = '';
             try {
-              const { data } = matter(sourceContent);
+              const { data } = matter(sourceContent, {});
               title = (data.title as string) || file;
               slug = (data.slug as string) || '';
               lastModified = (data.lastModified as string) || '';
@@ -16697,7 +16776,7 @@ ${panes}
       const sourceTitles = new Map<string, string>();
       for (const file of mdFiles) {
         try {
-          const parsed = matter(await fse.readFile(path.join(requiredDirResolved, file), 'utf8'));
+          const parsed = matter(await fse.readFile(path.join(requiredDirResolved, file), 'utf8'), {});
           sourceTitles.set(`required-pages:${path.basename(file, '.md').toLowerCase()}`, String(parsed.data.title ?? file));
         } catch { /* a source we cannot read has no title to show */ }
       }
@@ -17040,7 +17119,7 @@ ${panes}
 
         if (oldPath) {
           const liveContent: string = await fse.readFile(oldPath, 'utf8');
-          const parsed = matter(liveContent) as { data: Record<string, unknown>; content: string };
+          const parsed = matter(liveContent, {}) as { data: Record<string, unknown>; content: string };
           // Update the UUID in frontmatter to the canonical source UUID
           parsed.data.uuid = sourceUuid;
           const updatedContent: string = matter.stringify(parsed.content, parsed.data);
@@ -17119,7 +17198,7 @@ ${panes}
         const sourcePath = path.join(requiredDirResolved, fileName);
         if (await fse.pathExists(livePath)) {
           const raw: string = await fse.readFile(livePath, 'utf8');
-          const parsed = matter(raw) as { data: Record<string, unknown>; content: string };
+          const parsed = matter(raw, {}) as { data: Record<string, unknown>; content: string };
           delete parsed.data['user-modified'];
           // #1395: the stamp describes this instance's live copy, not the source.
           delete parsed.data[REQUIRED_SOURCE_HASH_KEY];
@@ -17294,8 +17373,8 @@ ${panes}
       let titleA = uuid;
       let titleB = destUuid;
       try {
-        titleA = (matter(contentA).data.title as string) || uuid;
-        titleB = contentB ? (matter(contentB).data.title as string) || destUuid : destUuid;
+        titleA = (matter(contentA, {}).data.title as string) || uuid;
+        titleB = contentB ? (matter(contentB, {}).data.title as string) || destUuid : destUuid;
       } catch {
         // use defaults
       }
@@ -18741,7 +18820,7 @@ ${panes}
       if (fn.content === original) {
         return res.json({ success: true, page: pageName, changed: false, warnings });
       }
-      const split = matter(fn.content);
+      const split = matter(fn.content, {});
       // #1127: through the door WITH the user — savePage would audit this
       // write as 'system', and the person who converted is exactly what the
       // record is for.
@@ -19902,8 +19981,12 @@ ${panes}
     // Public routes
     // #885 — sitemap. Registered before /view/:page for clarity only; the
     // paths cannot collide. Both are no-ops unless ngdpbase.seo.enabled.
+    // #2991 — robots.txt. Answers whether or not SEO is on: off is `Disallow: /`.
+    app.get('/robots.txt', (req: Request, res: Response) => this.robotsTxt(req, res));
     app.get('/sitemap.xml', (req: Request, res: Response) => this.sitemap(req, res));
     app.get('/sitemap-:page.xml', (req: Request, res: Response) => this.sitemap(req, res));
+    // #2992 — llms.txt. 404s unless ngdpbase.seo.enabled, like the sitemap.
+    app.get('/llms.txt', (req: Request, res: Response) => this.llmsTxt(req, res));
     // #2995 — site RSS feed at the configured file name. The handler 404s unless
     // `ngdpbase.seo.enabled` and `ngdpbase.rss.generate`, so both switch live;
     // the file name is read once, at startup.

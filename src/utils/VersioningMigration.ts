@@ -277,7 +277,7 @@ class VersioningMigration {
   async _readPageFile(filePath: string, location: string): Promise<PageInfo | null> {
     try {
       const fileContent = await fs.readFile(filePath, 'utf8');
-      const { data, content } = matter(fileContent);
+      const { data, content } = matter(fileContent, {});
       const frontmatter = data as Record<string, unknown>;
 
       // Validate required fields

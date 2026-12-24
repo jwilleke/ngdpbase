@@ -669,7 +669,7 @@ class FileSystemProvider extends BasePageProvider {
     try {
       const io = await this.fileIOFor(ctx, info.filePath);
       const fullContent = await io.readText(info.filePath, this.encoding);
-      const { content } = matter(fullContent);
+      const { content } = matter(fullContent, {});
 
       if (!info.fromStore) {
         this.contentCache.set(info.title, content);

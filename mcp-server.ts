@@ -1297,7 +1297,7 @@ class NgdpbaseMCPServer {
       { pageName: title, uuid: metadata.uuid as string | undefined },
       this.mcpContext('create page')
     );
-    const ncmDoc = matter(completed.content);
+    const ncmDoc = matter(completed.content, {});
     const ncmWarnings = [...ncm.warnings.map(w => `${w.kind}: ${w.detail}`), ...completed.warnings];
 
     // #1455: MCP is an NCM funnel path — a title the rule refuses is
@@ -1391,7 +1391,7 @@ class NgdpbaseMCPServer {
       { pageName, uuid: updatedMetadata.uuid as string | undefined },
       this.mcpContext('update page')
     );
-    const ncmDoc = matter(completed.content);
+    const ncmDoc = matter(completed.content, {});
     const ncmWarnings = [...ncm.warnings.map(w => `${w.kind}: ${w.detail}`), ...completed.warnings];
 
     // #1462: the door indexes the page; this server does not.

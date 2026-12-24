@@ -238,6 +238,12 @@ getRSSConfig()         // Complete RSS configuration object
 
 The feed lists the 20 newest pages by last-modified time as RSS 2.0 items with title, link and date, no body text. It picks pages with the same checks as the sitemap: private, audience-restricted and pushed-page categories are left out, a page whose frontmatter cannot be read is left out, and nothing is listed unless anonymous visitors may read pages under the site's policies. The feed does not add the `<link rel="alternate">` discovery tag to page heads yet.
 
+### /llms.txt
+
+`GET /llms.txt` ([#2992](https://github.com/jwilleke/ngdpbase/issues/2992)) is a Markdown index of the public pages for AI assistants and search tools. It has no setting of its own: it is served as `text/markdown; charset=utf-8` when `ngdpbase.seo.enabled` is `true` and 404s otherwise, like `/sitemap.xml`.
+
+The file holds the site name (`ngdpbase.application-name`), a one-line description, one `[title](url)` link per public page with an absolute URL from `ngdpbase.application.base-url`, and, when the base URL is a public address (not the `http://localhost:3000` default), links to `/sitemap.xml` and, when `ngdpbase.rss.generate` is `true`, the RSS feed. Pages are chosen by the same code as the sitemap and the feed, so every rule above holds here too: private, audience-restricted and pushed-page categories are left out, a page whose frontmatter cannot be read is left out, and nothing is listed unless anonymous visitors may read pages under the site's policies. Titles are escaped so a bracket or newline in a page title cannot end the link or start a new line. The response sets no cookie. Pages are not served as bare Markdown.
+
 ## Configuration Categories
 
 ### Application Configuration
@@ -280,7 +286,6 @@ __Data and service providers:__
   "ngdpbase.pageProvider": "FileSystemProvider",
   "ngdpbase.attachment.provider": "BasicAttachmentProvider",
   "ngdpbase.searchProvider": "LuceneSearchProvider",
-  "ngdpbase.diff-provider": "TraditionalDiffProvider",
   "ngdpbase.userdatabase": "JSONUserDatabase",
   "ngdpbase.groupdatabase": "JSONGroupDatabase"
 }
@@ -295,9 +300,7 @@ __Feature toggles and settings:__
   "ngdpbase.rss.generate": true,
   "ngdpbase.rss.file-name": "rss.xml",
   "ngdpbase.rss.interval": 3600,
-  "ngdpbase.translatorReader.allowHTML": false,
-  "ngdpbase.plugin.searchresult.showScore": true,
-  "ngdpbase.plugin.versioning.use": true
+  "ngdpbase.translatorReader.allowHTML": false
 }
 ```
 

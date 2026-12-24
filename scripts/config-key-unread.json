@@ -1,0 +1,8 @@
+{
+  "ngdpbase.features.export.html": "Read only by the ConfigAccessor \"features\" view, which lists every ngdpbase.features.* key and shows its value; no feature code acts on it, so it is a label, not a switch. Kept for that view until the feature it names exists or is dropped.",
+  "ngdpbase.features.export.odt": "Read only by the ConfigAccessor \"features\" view, which lists every ngdpbase.features.* key and shows its value; no feature code acts on it, so it is a label, not a switch. Kept for that view until the feature it names exists or is dropped.",
+  "ngdpbase.features.export.pdf": "Read only by the ConfigAccessor \"features\" view, which lists every ngdpbase.features.* key and shows its value; no feature code acts on it, so it is a label, not a switch. Kept for that view until the feature it names exists or is dropped.",
+  "ngdpbase.features.llm.enabled": "Read only by the ConfigAccessor \"features\" view, which lists every ngdpbase.features.* key and shows its value; no feature code acts on it, so it is a label, not a switch. Kept for that view until the feature it names exists or is dropped.",
+  "ngdpbase.features.llm.endpoint": "Read only by the ConfigAccessor \"features\" view, which lists every ngdpbase.features.* key and shows its value; no feature code acts on it, so it is a label, not a switch. Kept for that view until the feature it names exists or is dropped.",
+  "ngdpbase.features.llm.model": "Read only by the ConfigAccessor \"features\" view, which lists every ngdpbase.features.* key and shows its value; no feature code acts on it, so it is a label, not a switch. Kept for that view until the feature it names exists or is dropped."
+}

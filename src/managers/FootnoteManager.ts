@@ -682,7 +682,7 @@ export default class FootnoteManager extends BaseManager {
     // one; otherwise the stored page's. Off: nothing moves, the body keeps its
     // definitions as written.
     let frontmatter: Record<string, unknown> = {};
-    try { frontmatter = matter(content).data; } catch { /* no readable frontmatter: the stored page's decides */ }
+    try { frontmatter = matter(content, {}).data; } catch { /* no readable frontmatter: the stored page's decides */ }
     if (!await this.isAllowedOn(page, ctx, Object.keys(frontmatter).length > 0 ? frontmatter : undefined)) {
       return { content, warnings: ['footnotes-off: footnotes are turned off for this page; body definitions kept'] };
     }
