@@ -84,6 +84,8 @@ export interface ChannelSection {
   noticeConsent: { id: string; version: string; title: string } | null;
   /** The row the person prefers for sign-in links (D2), or null. */
   signInChannel: string | null;
+  /** How the person wants a document delivered (#1969): their choice, and where each method would go. Null when it cannot be read. */
+  delivery: { chosen: DeliveryMethod[]; email: string | null; postalAddress: string | null } | null;
 }
 
 /** The person's identity record, read and written under IdentityManager's door (#1969). */
@@ -672,6 +674,21 @@ class ChannelManager extends BaseManager {
     return true;
   }
 
+  /**
+   * The saved delivery choice of `identifier` and the address each method would use, for the person's own page or an
+   * administrator's view of theirs. Null when the identity record cannot be read for `ctx` (IdentityManager's door).
+   */
+  async deliveryFor(ctx: ActorContext, identifier: string): Promise<ChannelSection['delivery']> {
+    try {
+      const person = await this.identities()?.getByIdentifier(ctx, identifier);
+      if (!person) return null;
+      const { email, postalAddress } = await this.addressesOf(person);
+      return { chosen: deliveryOf(person), email, postalAddress: postalAddress ? addressLine(postalAddress) : null };
+    } catch {
+      return null;
+    }
+  }
+
   /** The "How we reach you" section for the person `ctx` acts as. */
   async sectionFor(ctx: ActorContext): Promise<ChannelSection> {
     const username = ctx.username;
@@ -702,7 +719,8 @@ class ChannelManager extends BaseManager {
       inApp: true, addable, rows, waiting, account,
       signInConsent: await wording(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE),
       noticeConsent: await wording(CHANNEL_NOTICE_CONSENT_SCOPE),
-      signInChannel: await this.getSignInChannel(username)
+      signInChannel: await this.getSignInChannel(username),
+      delivery: await this.deliveryFor(ctx, ctx.username)
     };
   }
 

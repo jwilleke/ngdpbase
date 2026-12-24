@@ -224,4 +224,33 @@ describe('ChannelManager delivery choice (#1969)', () => {
       expect(await cm.resolveDelivery(as('ann'), 'ann')).toMatchObject({ methods: [], source: 'none', missing: ['mail'] });
     });
   });
+
+  describe('the section on /profile', () => {
+    test('carries the choice and where each method goes', async () => {
+      await cm.setDelivery(as('ann'), 'ann', ['mail']);
+      const { delivery } = await cm.sectionFor(as('ann'));
+      expect(delivery).toEqual({ chosen: ['mail'], email: 'ann@example.org', postalAddress: expect.stringContaining('1 Elm St') });
+    });
+
+    test('a person with no address has none to show', async () => {
+      expect((await cm.sectionFor(as('bob'))).delivery).toEqual({ chosen: [], email: null, postalAddress: null });
+    });
+
+    test('is null when the record cannot be read, and the rest of the section still loads', async () => {
+      const section = await cm.sectionFor(as('nobody'));
+      expect(section.delivery).toBeNull();
+      expect(section.inApp).toBe(true);
+    });
+  });
+
+  describe('deliveryFor, for an administrator\'s view of another person', () => {
+    test('shows that person\'s choice and addresses to an administrator', async () => {
+      await cm.setDelivery(as('ann'), 'ann', ['email']);
+      expect(await cm.deliveryFor(as('root', ['admin']), 'ann')).toEqual({ chosen: ['email'], email: 'ann@example.org', postalAddress: expect.stringContaining('1 Elm St') });
+    });
+
+    test('is null for someone the door refuses', async () => {
+      expect(await cm.deliveryFor(as('bob'), 'ann')).toBeNull();
+    });
+  });
 });
