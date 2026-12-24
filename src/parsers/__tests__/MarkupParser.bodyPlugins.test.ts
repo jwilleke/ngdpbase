@@ -9,6 +9,7 @@ import MarkupParser from '../MarkupParser';
 import PluginManager from '../../managers/PluginManager';
 import TabsPlugin from '../../plugins/TabsPlugin';
 import WidgetPlugin from '../../plugins/WidgetPlugin';
+import TablePlugin from '../../plugins/TablePlugin';
 import RegionCache from '../../cache/RegionCache';
 import NodeCacheAdapter from '../../cache/NodeCacheAdapter';
 
@@ -69,6 +70,7 @@ describe('MarkupParser body plugins (#2786)', () => {
     });
     await plugins.registerPlugin('Tabs', TabsPlugin as never);
     await plugins.registerPlugin('Widget', WidgetPlugin as never);
+    await plugins.registerPlugin('Table', TablePlugin as never);
 
     parser = new MarkupParser(engine);
     managers.MarkupParser = parser;
@@ -251,6 +253,13 @@ describe('MarkupParser body plugins (#2786)', () => {
       expect(html).not.toContain("Plugin 'Boom'");
       expect(html).toMatch(/<div class="mt-3">\s*a [^]*could not be read[^]* b <b>HELLO-OUT<\/b>[^]*<\/div>/);
       expect(html).toContain('after');
+    });
+
+    test('the JSPWiki [{Table}] marker is left alone: no card, no output of its own', async () => {
+      const html = await render('[{Table}]\n|| # || Col ||\n| # | one |');
+      expect(html).not.toContain('class="card');
+      expect(html).not.toContain('could not be read');
+      expect(html).not.toContain('[{Table}]');
     });
 
     test('a Widget inside a Widget frames both', async () => {
