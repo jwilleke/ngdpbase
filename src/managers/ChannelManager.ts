@@ -682,7 +682,7 @@ class ChannelManager extends BaseManager {
     try {
       const person = await this.identities()?.getByIdentifier(ctx, identifier);
       if (!person) return null;
-      const { email, postalAddress } = await this.addressesOf(ctx, person);
+      const { email, postalAddress } = await this.addressesOf(person);
       return { chosen: deliveryOf(person), email, postalAddress: postalAddress ? addressLine(postalAddress) : null };
     } catch {
       return null;
