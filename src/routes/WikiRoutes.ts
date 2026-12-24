@@ -85,6 +85,7 @@ import type SharedFolderManager from '../managers/SharedFolderManager.js';
 import { PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, PASSKEYS_CANNOT_WORK, PASSKEYS_OFF_BUTTON, PASSKEYS_OFF_HINT, PASSKEY_SETTING } from '../utils/passkeyAddressWording.js';
 import type PolicyEvaluator from '../managers/PolicyEvaluator.js';
 import { DENY_CHECKED_ACTION, NARROWED_WRITES_KEY } from '../utils/pageWritePolicies.js';
+import { defaultSiteIdentity, type SiteIdentityGap } from '../utils/defaultSiteIdentity.js';
 import type UpgradeCheckManager from '../managers/UpgradeCheckManager.js';
 import type { OpenUpgradeItem } from '../managers/UpgradeCheckManager.js';
 import { UPGRADE_INTRO, UPGRADE_LIST_HEADING, UPGRADE_READ_ONLY, upgradeEmpty, upgradeHeading, upgradeListLead, upgradeNotice, upgradeResult, type UpgradeResultKey } from '../upgradeChecks/wording.js';
@@ -14066,7 +14067,9 @@ ${panes}
         // #2301: one notice linking to "After updating" while it has items.
         upgradeItems: currentUser ? await this.upgradeItemsFor(currentUser) : [],
         upgradeVersion: this.upgradeVersion(),
-        upgradeNotice
+        upgradeNotice,
+        // #1878: which of the site name, icon and address still hold the shipped value.
+        defaultIdentityGaps: this.defaultIdentityGaps()
       };
 
       res.render('admin-dashboard', templateData);
@@ -14689,6 +14692,8 @@ ${panes}
         backupHealth,
         formatBytes,
         siteName: this.siteName(),
+        // #1878: the restore cards warn while the name an admin types to confirm is still the shipped one.
+        nameGaps: this.defaultIdentityGaps().filter((g) => g.key === 'name'),
         success: req.query.success as string | undefined,
         error: req.query.error as string | undefined,
         title: 'Backup Management'
@@ -15072,6 +15077,17 @@ ${panes}
         ? 'The backup was made and kept in the backup folder, but the download could not be started. Download it from the list of backups on this page.'
         : `${adminMessage(err, 'The backup could not be made. Try again. If it keeps failing, the backup status on this page says what is wrong.')} No backup was made. Your earlier backups and the backup folder are unchanged.`;
       return res.redirect('/admin/backup?error=' + encodeURIComponent(said));
+    }
+  }
+
+  /** The site name, icon and address that still hold the shipped value (#1878). Best-effort: a failure leaves the warning out, not the page. */
+  private defaultIdentityGaps(): SiteIdentityGap[] {
+    try {
+      const config = this.engine.getManager('ConfigurationManager');
+      return config ? defaultSiteIdentity(config) : [];
+    } catch (err) {
+      logger.warn('[identity] The default-settings check could not be read:', err);
+      return [];
     }
   }
 
