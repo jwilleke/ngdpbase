@@ -52,9 +52,7 @@ const KEPT = [
   'ngdpbase.audit.provider.cloud.region',
   'ngdpbase.audit.provider.cloud.service',
   'ngdpbase.audit.read-events',
-  'ngdpbase.import.runs-dir',
-  'ngdpbase.media.index.file',
-  'ngdpbase.media.thumbnail.dir'
+  'ngdpbase.import.runs-dir'
 ];
 
 describe('#1190 slice 2: a kept allow-list entry gives a reason', () => {

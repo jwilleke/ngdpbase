@@ -3905,6 +3905,8 @@
   "ngdpbase.media.folders": [],
   "ngdpbase.media.maxdepth": 5,
   "ngdpbase.media.scaninterval": 3600000,
+  "ngdpbase.media.index.file": "${FAST_STORAGE}/media-index.json",
+  "ngdpbase.media.thumbnail.dir": "${FAST_STORAGE}/media/thumbs",
   "ngdpbase.media.thumbnail.sizes": "300x300,150x150",
   "ngdpbase.media.metadata.priority": [
     "EXIF",
