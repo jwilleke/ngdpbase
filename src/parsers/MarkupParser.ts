@@ -1678,7 +1678,16 @@ class MarkupParser extends BaseManager {
     const bodyPlaceholders: string[] = [];
     for (const pair of bodyPairs) {
       const consumed = new Set<number>();
-      const body = pair.body.replace(new RegExp(`<span data-jspwiki-placeholder="${uuid}-(\\d+)"></span>`, 'g'),
+      // #3001: a fence that followed a quote was written as `~~~`, placeholder, `~~~` above so the
+      // quote would end. The body wants the fence as the author wrote it, so those two lines go.
+      const wrapped = new RegExp(
+        `(^|\\n)([ \\t]*(?:(?:[-*+]|\\d{1,9}[.)])[ \\t]+)?)~~~\\n[ \\t]*<span data-jspwiki-placeholder="${uuid}-(\\d+)"></span>\\n[ \\t]*~~~(?=\\n|$)`, 'g');
+      const body = pair.body.replace(wrapped, (whole: string, lead: string, marker: string, n: string) => {
+        const lifted = jspwikiElements.find((e) => e.id === Number(n));
+        if (lifted?.type !== 'fenced-code') return whole;
+        consumed.add(lifted.id);
+        return `${lead}${marker}${lifted.syntax}`;
+      }).replace(new RegExp(`<span data-jspwiki-placeholder="${uuid}-(\\d+)"></span>`, 'g'),
         (placeholder: string, n: string) => {
           const lifted = jspwikiElements.find((e) => e.id === Number(n));
           if (!lifted) return placeholder;
