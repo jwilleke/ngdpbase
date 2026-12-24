@@ -2526,7 +2526,7 @@ class AddonsManager extends BaseManager {
         for (const f of await fs.promises.readdir(pagesDir)) {
           if (!f.endsWith('.md')) continue;
           try {
-            const u = (matter(await fs.promises.readFile(path.join(pagesDir, f), 'utf8')).data.uuid) as string | undefined;
+            const u = (matter(await fs.promises.readFile(path.join(pagesDir, f), 'utf8'), {}).data.uuid) as string | undefined;
             if (u) set.add(u);
           } catch { /* skip unreadable/invalid source file */ }
         }
@@ -2597,7 +2597,7 @@ class AddonsManager extends BaseManager {
       } catch { continue; }
       for (const f of files) {
         try {
-          const uuid = matter(await fs.promises.readFile(path.join(pagesDir, f), 'utf8')).data.uuid as string | undefined;
+          const uuid = matter(await fs.promises.readFile(path.join(pagesDir, f), 'utf8'), {}).data.uuid as string | undefined;
           if (!uuid) continue;
           if (await pageManager.setIndexAddon(uuid, name)) stamped++;
         } catch { /* skip unreadable source file */ }
