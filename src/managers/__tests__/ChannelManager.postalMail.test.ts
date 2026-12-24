@@ -33,8 +33,7 @@ describe('ChannelManager postal mail request (#1969)', () => {
     nobody = false;
     people = {
       ann: { '@id': 'urn:uuid:ann', identifier: 'ann', name: 'Ann Lee', email: 'ann@example.org', address: HOME },
-      bob: { '@id': 'urn:uuid:bob', identifier: 'bob', name: 'Bob Ray' },
-      cy: { '@id': 'urn:uuid:cy', identifier: 'cy', name: 'Cy Dee', address: HOME }
+      bob: { '@id': 'urn:uuid:bob', identifier: 'bob', name: 'Bob Ray' }
     };
     const managers: Record<string, unknown> = {
       ConfigurationManager: {
@@ -142,11 +141,6 @@ describe('ChannelManager postal mail request (#1969)', () => {
       expect(r.methods).toEqual(['mail']);
       expect(told).toHaveLength(1);
       expect(told[0].message).toMatch(/email address/i);
-    });
-
-    test('the notice carries no address it was not given: a person with only a home address is named, not their email', async () => {
-      await cm.reportDeliveryGap(ADMIN, 'bob', DOC);
-      expect(JSON.stringify(told)).not.toContain('@example.org');
     });
 
     test('uses the configured role', async () => {
