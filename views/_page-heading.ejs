@@ -8,14 +8,18 @@
   icon   Font Awesome classes for the <i> (optional).
   title  The heading text.
   back   { href, label } (optional; pass `back: null` for none). href is a path on
-         this site ("/admin") or an http(s) URL; anything else, javascript: and
-         // included, draws no button (#2089, the add-ons guide's CSP contract).
+         this site ("/admin") or an http(s) URL, with no whitespace or control
+         character in it; anything else, javascript: and // included, draws no
+         button (#2089, the add-ons guide's CSP contract).
 
   Every value is escaped. Nothing else belongs in here.
 %>
 <%
   const _ph = locals;
-  const _back = _ph.back && /^(\/(?![\/\\])|https?:\/\/)/.test(String(_ph.back.href || '')) ? _ph.back : null;
+  const _href = _ph.back ? String(_ph.back.href || '') : '';
+  // Browsers drop tabs and newlines from a URL, so "/<TAB>/host" would read as "//host":
+  // refuse any whitespace or control character anywhere in the href.
+  const _back = _ph.back && /^(\/(?![\/\\])|https?:\/\/)/.test(_href) && !/[\s\u0000-\u001f\u007f]/.test(_href) ? _ph.back : null;
 %>
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h1><% if (_ph.icon) { %><i class="<%= _ph.icon %>"></i> <% } %><%= _ph.title || '' %></h1>
