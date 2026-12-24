@@ -62,6 +62,19 @@ describe('applyStorageDefaults', () => {
     expect(env.INSTANCE_DATA_FOLDER).toBe('/old');
   });
 
+  it('warns when a set INSTANCE_DATA_FOLDER names a different folder, so a baked FAST_STORAGE cannot move data unseen', () => {
+    const env: Record<string, string | undefined> = { FAST_STORAGE: '/app/data', INSTANCE_DATA_FOLDER: '/srv/old', SLOW_STORAGE: '/app/data' };
+    const { legacyWarning } = applyStorageDefaults(env);
+    expect(legacyWarning).toContain('INSTANCE_DATA_FOLDER');
+    expect(legacyWarning).toContain('/srv/old');
+    expect(legacyWarning).toContain('/app/data');
+  });
+
+  it('gives no INSTANCE_DATA_FOLDER warning when it is unset or equal to FAST_STORAGE', () => {
+    expect(applyStorageDefaults({ FAST_STORAGE: '/fast' }).legacyWarning).toBeNull();
+    expect(applyStorageDefaults({ FAST_STORAGE: '/fast', INSTANCE_DATA_FOLDER: '/fast' }).legacyWarning).toBeNull();
+  });
+
   it('defaults SLOW_STORAGE to FAST_STORAGE and returns one warning that names the folder', () => {
     const env: Record<string, string | undefined> = { FAST_STORAGE: '/srv/fast' };
     const { warning } = applyStorageDefaults(env);

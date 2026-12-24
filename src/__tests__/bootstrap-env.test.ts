@@ -168,6 +168,16 @@ describe('bootstrap-env', () => {
       expect(slow[0]).toContain(path.join(tmpRoot, 'data'));
     });
 
+    test('a leftover INSTANCE_DATA_FOLDER that names another folder gets one warning, and FAST_STORAGE is used', async () => {
+      process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
+      process.env.SLOW_STORAGE = path.join(tmpRoot, 'data');
+      process.env.INSTANCE_DATA_FOLDER = path.join(tmpRoot, 'elsewhere');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(process.env.INSTANCE_DATA_FOLDER).toBe(path.join(tmpRoot, 'elsewhere'));
+      expect(warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('INSTANCE_DATA_FOLDER'))).toHaveLength(1);
+    });
+
     test('SLOW_STORAGE set logs no warning', async () => {
       process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
       process.env.SLOW_STORAGE = path.join(tmpRoot, 'data');
