@@ -21,7 +21,8 @@ const request = (over: Record<string, unknown> = {}) => ({
 
 function setup(reviews: Record<string, unknown>) {
   const routes = new WikiRoutes({ getManager: (n: string) => (n === 'ReviewManager' ? reviews : null) });
-  const viewer = { username: 'dana', roles: ['reader'], isAuthenticated: true };
+  // #3035: deciding needs AAL2, so the viewer signed in with a passkey.
+  const viewer = { username: 'dana', roles: ['reader'], isAuthenticated: true, signIn: { aal: 2 } };
   vi.spyOn(routes as never, 'createWikiContext').mockReturnValue({ userContext: viewer, holdsPermission: () => Promise.resolve(false) });
   vi.spyOn(routes as never, 'permitted').mockResolvedValue(true);
   vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({});

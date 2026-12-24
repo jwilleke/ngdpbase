@@ -120,7 +120,8 @@ describe('shared folders answer to permission alone (#2125)', () => {
   });
 
   test('an admin reads and files in every folder (shared-folder-admin, #2095)', async () => {
-    const admin = user('ann', ['admin', 'vault-owner']);
+    // #3035: shared-folder-admin applies only at AAL2.
+    const admin = { ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 2 } };
     for (const page of [BOARD, LEDGER]) {
       for (const action of ['view', 'history', 'diff', 'edit', 'delete']) expect(await decide(admin, action, page)).toBe(true);
     }
@@ -133,8 +134,23 @@ describe('shared folders answer to permission alone (#2125)', () => {
     }
     // Without the shipped policy an admin is shut out like anyone else.
     policies = policies.filter((p) => p.id !== 'shared-folder-admin');
-    expect(await permitsInSharedFolder(pdp, user('ann', ['admin', 'vault-owner']), 'page-read', 'finance')).toBe(false);
+    expect(await permitsInSharedFolder(pdp, { ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 2 } }, 'page-read', 'finance')).toBe(false);
     expect(await permitsInSharedFolder(pdp, user('ann', ['admin', 'vault-owner']), 'shared-folder-file', 'executive')).toBe(false);
+  });
+
+  test('#3035 shared-folder-admin applies only at AAL2: AAL1, no level and an Authentik bearer JWT are refused; /shared/default stays open to every account', async () => {
+    const aal1 = { ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 1 } };
+    const noLevel = { ...user('ann', ['admin', 'vault-owner']), viaToken: { id: 't', name: 'old', scopes: ['shared-folder-read', 'shared-folder-file'] } };
+    const authentik = { ...user('ann', ['admin', 'vault-owner']), bearerWithoutLevel: true };
+    for (const admin of [aal1, noLevel, authentik]) {
+      for (const folder of ['executive', 'finance']) {
+        expect(await permitsInSharedFolder(pdp, admin, 'shared-folder-read', folder)).toBe(false);
+        expect(await permitsInSharedFolder(pdp, admin, 'shared-folder-file', folder)).toBe(false);
+      }
+      // /shared/default is granted to vault-owner by shared-folder-default, with no level asked: low friction stays.
+      expect(await permitsInSharedFolder(pdp, admin, 'shared-folder-read', 'default')).toBe(true);
+      expect(await permitsInSharedFolder(pdp, admin, 'shared-folder-file', 'default')).toBe(true);
+    }
   });
 
   test('an executive reads every folder (shared-folder-executive-read, #2095)', async () => {

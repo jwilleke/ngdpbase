@@ -9,8 +9,9 @@ import { bearerChallenge, metadataUrlFor, protectedResourceAt, resourceUriFor, t
 import logger from '../utils/logger.js';
 
 type EngineLike = { getManager: (name: string) => unknown };
+type RoleLevelsLike = { roleRequiredAal?: () => Record<string, number> };
 type SubjectSource = { subjectFor(username: string): Promise<NonNullable<Request['userContext']> | null> };
-type ViaTokenLike = { id: string; name: string; scopes: string[]; clientId?: string; audience?: string };
+type ViaTokenLike = { id: string; name: string; scopes: string[]; aal?: 1 | 2 | 3; clientId?: string; audience?: string };
 type AuthResultLike = { success: boolean; username?: string; viaToken?: ViaTokenLike; aal?: number };
 type AuthManagerLike = {
   authenticate?: (id: string, creds: { token?: string; audience?: string }) => Promise<AuthResultLike>;
@@ -27,15 +28,49 @@ const OAUTH_PROVIDER_ID = 'oidc-bearer';
  * roles, stepped down to the sign-in level the credential carries (#1569,
  * #1576), with the credential's scopes riding along (#946).
  */
+/**
+ * The sign-in level a verified credential carries (#3035): its own `aal`
+ * (this site's OIDC access tokens), else the level stored with an agent token
+ * when it was made, else none. An Authentik bearer JWT records none.
+ */
+function credentialAal(result: AuthResultLike): number | undefined {
+  if (result.aal !== undefined) return result.aal;
+  const stored = result.viaToken?.aal;
+  return typeof stored === 'number' ? stored : undefined;
+}
+
+/**
+ * The roles a credential with no sign-in level may act with (#3035): those a
+ * sign-in at AAL 1 reaches, read WITHOUT the account's cap and WITHOUT the
+ * lowering of a shipped level no factor reaches — a missing level is not a
+ * weak sign-in, it is no sign-in, so every role whose own `required-aal` is
+ * above 1 (`admin`, `user-admin`) steps down. Roles at 1 are kept, so a
+ * non-admin ingest account still drafts.
+ */
+function rolesWithoutLevel(engine: EngineLike, roles: readonly string[], authManager: AuthManagerLike): string[] {
+  const atAal1 = authManager.rolesAtSignIn ? authManager.rolesAtSignIn(roles, 1).kept : [...roles];
+  const declared = (engine.getManager('RoleManager') as RoleLevelsLike | null)?.roleRequiredAal?.();
+  // Without the role catalogue, fail closed: only roles no level is declared for stay.
+  return atAal1.filter((role) => (declared ? (declared[role] ?? 1) : 2) <= 1);
+}
+
 async function contextFor(
-  req: Request, authManager: AuthManagerLike, result: AuthResultLike, subject: NonNullable<Request['userContext']>
+  req: Request, engine: EngineLike, authManager: AuthManagerLike, result: AuthResultLike, subject: NonNullable<Request['userContext']>
 ): Promise<NonNullable<Request['userContext']>> {
   // #1576: a credential that carries its sign-in level holds only the
   // roles that level reaches, as a web session does (#1569).
+  // #3035: a credential that carries none is stepped down too (missing fails
+  // closed), instead of keeping every role of the account, `admin` included.
   const aalCap = await authManager.aalCapFor?.(result.username as string);
-  const roles = result.aal !== undefined && authManager.rolesAtSignIn
-    ? authManager.rolesAtSignIn(subject.roles, result.aal, aalCap).kept
-    : subject.roles;
+  const level = credentialAal(result);
+  // #3035: a bearer credential is never a live sign-in, whatever level it was
+  // minted at, so it never holds a role whose own required-aal is above 1
+  // (admin, user-admin). Only a browser session reaches those roles.
+  const roles = level === undefined || result.viaToken
+    ? rolesWithoutLevel(engine, subject.roles, authManager)
+    : authManager.rolesAtSignIn
+      ? authManager.rolesAtSignIn(subject.roles, level, aalCap).kept
+      : subject.roles;
   return {
     ...subject,
     roles,
@@ -91,7 +126,7 @@ async function protectedResource(
       refuse(403, metadataUrl, 'Insufficient scope', `This endpoint needs one of: ${resource.scopes.join(', ')}. Ask the authorization server for a token with one of them.`, 'insufficient_scope', resource.scopes);
       return;
     }
-    req.userContext = await contextFor(req, authManager, { ...result, viaToken: { ...result.viaToken, scopes: held } }, subject);
+    req.userContext = await contextFor(req, engine, authManager, { ...result, viaToken: { ...result.viaToken, scopes: held } }, subject);
     (req as Request & { bearerAuth?: boolean }).bearerAuth = true;
     logger.info(`[bearer:${OAUTH_PROVIDER_ID}] Authenticated request to ${resource.path} as: ${result.username}`);
     next();
@@ -173,7 +208,7 @@ export function bearerAuth(engine: EngineLike, pip: SubjectSource): RequestHandl
       if (result.success && result.username) {
         const subject = await pip.subjectFor(result.username);
         if (subject) {
-          req.userContext = await contextFor(req, authManager, result, subject);
+          req.userContext = await contextFor(req, engine, authManager, result, subject);
           (req as Request & { bearerAuth?: boolean }).bearerAuth = true;
           logger.info(`[bearer:${matchedProvider}] Authenticated API request as: ${result.username}`);
 
@@ -192,6 +227,21 @@ export function bearerAuth(engine: EngineLike, pip: SubjectSource): RequestHandl
           // Deliberately NOT applied to session requests — the guard is inside
           // the `result.viaToken` branch, so a browser is unaffected by
           // construction rather than by a check somebody has to maintain.
+          // #3035: an Authentik bearer JWT carries no `viaToken` and no scopes.
+          // It is held to the same map all the same: a route the map does not
+          // name is refused, and a named route is left to the handler's own
+          // permission check on the account (there is no scope to test).
+          if (!result.viaToken) {
+            const refusal = tokenGateRefusal(req.method, req.path, []);
+            if (refusal && refusal.reason !== 'out-of-scope') {
+              logger.warn(
+                `[bearer:gate] Authentik bearer JWT for ${result.username} refused — ` +
+                `${refusal.reason}: ${refusal.message}`
+              );
+              res.status(403).json(refusal);
+              return;
+            }
+          }
           if (result.viaToken) {
             const refusal = tokenGateRefusal(req.method, req.path, result.viaToken.scopes);
             if (refusal) {

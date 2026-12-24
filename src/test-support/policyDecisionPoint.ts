@@ -6,8 +6,9 @@
  */
 import PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import PolicyEvaluator from '../managers/PolicyEvaluator.js';
+import PolicyInformationPoint from '../security/PolicyInformationPoint.js';
 
-/** A PDP with its own PolicyEvaluator, reading every key from `config`. */
+/** A PDP with its own PolicyEvaluator and PolicyInformationPoint, reading every key from `config`. */
 export async function pdpOver(config: Record<string, unknown>): Promise<PolicyDecisionPoint> {
   const managers: Record<string, unknown> = {
     ConfigurationManager: {
@@ -21,5 +22,9 @@ export async function pdpOver(config: Record<string, unknown>): Promise<PolicyDe
   managers.PolicyEvaluator = evaluator;
   managers.PolicyDecisionPoint = pdp;
   await evaluator.initialize();
+  // #3035: subject attributes (`subject:aal`) are read through the PIP, as in the running site.
+  const pip = new PolicyInformationPoint(engine);
+  await pip.initialize();
+  managers.PolicyInformationPoint = pip;
   return pdp;
 }
