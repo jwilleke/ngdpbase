@@ -15,7 +15,7 @@ Three open/historical sources were trying to address this together; this plan un
 - __#602 (person-contacts addon)__ — already filed today; will be __updated__ to be the canonical entry point, with the data-model below.
 - __`docs/planning/Persons and relationships.md`__ — pre-existing exploration; correct directionally. Its "Policy Overlay" / per-attribute access-control content belongs to a future permission-role concern, not here.
 
-The permission-role nit (`ngdpbase.auth.google-oidc.default-roles: ["occupant"]` is a misnomer) is __out of scope__ — track separately if desired.
+The permission-role nit (the old Google `default-roles` setting was a misnomer; it was never read and is removed, #1190) is __out of scope__ — track separately if desired.
 
 ## What schema.org actually does — and the corrected model
 
