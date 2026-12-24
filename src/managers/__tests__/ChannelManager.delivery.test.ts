@@ -33,7 +33,7 @@ describe('ChannelManager delivery choice (#1969)', () => {
       ConfigurationManager: { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.channels.storagedir' ? dir : d) },
       UserManager: { getUser: (u: string) => Promise.resolve({ username: u, createdAt: '2026-01-01T00:00:00.000Z', email: accountEmail[u] }) },
       // Sign-in by magic link is off on this site: accountEmailLink answers null for everyone (#1969 review).
-      AuthManager: { channelAddress: () => null, accountEmailLink: () => Promise.resolve(null), listCredentials: (c: { username: string; roles: string[] }, u: string) => (c.roles.includes('credential-manage') || c.username === u ? Promise.resolve(verifiedRows[u] ?? []) : Promise.reject(new Error('refused: credential-manage'))) },
+      AuthManager: { channelAddress: () => null, accountEmailLink: () => Promise.resolve(null), listCredentials: (c: { username: string; roles: string[] }, u: string) => (c.username === 'system' || c.username === u ? Promise.resolve(verifiedRows[u] ?? []) : Promise.reject(new Error('refused: credential-manage'))) },
       IdentityManager: {
         getByIdentifier: (ctx: { username: string; roles: string[] }, identifier: string) => {
           if (ctx.username !== identifier && !ctx.roles.includes('admin')) return Promise.reject(new Error('refused: identity-read'));

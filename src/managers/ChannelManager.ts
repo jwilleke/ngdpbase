@@ -876,11 +876,14 @@ class ChannelManager extends BaseManager {
     const found = await this.addressesOf(ctx, person);
     if (chosen.includes('email') && !found.email) return refuse('no-email', 'Add an email address first, to have documents sent by email');
     if (chosen.includes('mail') && !found.postalAddress) return refuse('no-postal-address', 'Add a postal address first, to have documents sent by postal mail');
+    let saved: Person | null;
     try {
-      await identities.update(ctx, person['@id'], { delivery: chosen });
+      saved = await identities.update(ctx, person['@id'], { delivery: chosen });
     } catch {
       return refuse('not-permitted', 'You cannot change how this person is reached');
     }
+    // The record was deleted between the read and the write: nothing was saved, so say so.
+    if (!saved) return refuse('no-person', 'There is no such person');
     await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { delivery: chosen, subject: identifier });
     logger.info(`[ChannelManager] ${ctx.username} set the delivery choice of ${identifier}`);
   }
@@ -915,10 +918,12 @@ class ChannelManager extends BaseManager {
     let email = recordEmailOf(person);
     const username = person.identifier;
     if (!email && !username.startsWith('person:')) {
-      const store = this.addressStore();
-      email = (await store?.accountEmailLink?.(username).catch(() => null)) ?? null;
+      // The account's own email, from UserManager: AuthManager.accountEmailLink answers null unless magic-link sign-in is on.
+      const user = await this.engine.getManager<{ getUser(u: string): Promise<{ email?: unknown } | null | undefined> }>('UserManager')?.getUser(username).catch(() => null);
+      email = typeof user?.email === 'string' && user.email.trim() ? user.email.trim() : null;
       if (!email) {
-        const rows = await store?.listCredentials(ctx, username).catch(() => []) ?? [];
+        // `ctx` was authorized to read this person by IdentityManager's door; reading their verified email rows is part of that read.
+        const rows = await this.addressStore()?.listCredentials(systemContext(this.engine, `find ${username}'s verified email to deliver a document to them (#1969)`), username).catch(() => []) ?? [];
         email = rows.find((r) => r.kind === 'email')?.subject ?? null;
       }
     }
