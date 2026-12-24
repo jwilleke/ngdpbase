@@ -63,7 +63,10 @@ async function contextFor(
   // closed), instead of keeping every role of the account, `admin` included.
   const aalCap = await authManager.aalCapFor?.(result.username as string);
   const level = credentialAal(result);
-  const roles = level === undefined
+  // #3035: a bearer credential is never a live sign-in, whatever level it was
+  // minted at, so it never holds a role whose own required-aal is above 1
+  // (admin, user-admin). Only a browser session reaches those roles.
+  const roles = level === undefined || result.viaToken
     ? rolesWithoutLevel(engine, subject.roles, authManager)
     : authManager.rolesAtSignIn
       ? authManager.rolesAtSignIn(subject.roles, level, aalCap).kept

@@ -19515,9 +19515,12 @@ ${panes}
     // #3035: deciding a request needs AAL2. A password-only (AAL1) session, an
     // executive (required-aal 1) and any credential with no sign-in level (an
     // Authentik bearer JWT, an agent token made without one) are refused; a
-    // missing level fails closed. A passkey/MFA browser session is AAL2 already.
+    // missing level fails closed. A bearer credential is refused even when it
+    // was minted at AAL2. A passkey/MFA browser session is AAL2 already.
+    // RequestManager.decide asks the same, for the add-on door.
     const decideAal = effectiveAal(wikiContext.userContext);
-    if (decideAal === undefined || decideAal < 2) {
+    const decideSubject = (wikiContext.userContext ?? {}) as { viaToken?: unknown; bearerWithoutLevel?: unknown };
+    if (decideSubject.viaToken || decideSubject.bearerWithoutLevel || decideAal === undefined || decideAal < 2) {
       logger.warn('[reviews] decision refused: the sign-in level is ' + (decideAal === undefined ? 'missing' : 'AAL' + decideAal) + ', and deciding needs AAL2 (#3035)');
       await this.renderError(req, res, 403, 'Access Denied', 'Deciding a request needs a sign-in with a passkey or a second factor (AAL2).');
       return;

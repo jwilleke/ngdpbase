@@ -100,13 +100,13 @@ describe('#3035 a credential with a stored level is stepped down to it', () => {
     const res = await post(build(), '/api/page/ingest', 'ngdp_at_aal1');
     expect(res.body.roles).toEqual(['editor', 'vault-owner']);
   });
-  test('an agent token made at AAL2 keeps them (its scopes still bound it)', async () => {
+  test('an agent token made at AAL2 loses admin and user-admin too: a bearer token is never a live sign-in', async () => {
     const res = await post(build(), '/api/page/ingest', 'ngdp_at_aal2');
-    expect(res.body.roles).toEqual(['admin', 'user-admin', 'editor', 'vault-owner']);
+    expect(res.body.roles).toEqual(['editor', 'vault-owner']);
   });
-  test('an OIDC access token at AAL1 loses admin; at AAL2 keeps it', async () => {
+  test('an OIDC access token loses admin at AAL1 and at AAL2', async () => {
     expect((await post(build(), '/api/page/ingest', 'oidc-aal1')).body.roles).toEqual(['editor', 'vault-owner']);
-    expect((await post(build(), '/api/page/ingest', 'oidc-aal2')).body.roles).toEqual(['admin', 'user-admin', 'editor', 'vault-owner']);
+    expect((await post(build(), '/api/page/ingest', 'oidc-aal2')).body.roles).toEqual(['editor', 'vault-owner']);
   });
 });
 

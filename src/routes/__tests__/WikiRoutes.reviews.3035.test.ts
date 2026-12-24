@@ -50,12 +50,13 @@ describe('#3035 deciding a request needs AAL2', () => {
     expect(res.status).toHaveBeenCalledWith(403);
   });
 
-  test('an agent token made at AAL1 is refused; one made at AAL2 decides', async () => {
+  test('an agent token is refused, whether it was made at AAL1 or at AAL2', async () => {
     const weak = setup({ username: 'gus', roles: ['admin'], isAuthenticated: true, viaToken: { id: 't1', name: 'a', scopes: ['profile-manage'], aal: 1 } });
     await weak.routes.decideReview({ params: { id: ID }, body: { decision: 'approve' } }, weak.res);
     expect(weak.decide).not.toHaveBeenCalled();
     const strong = setup({ username: 'gus', roles: ['admin'], isAuthenticated: true, viaToken: { id: 't2', name: 'b', scopes: ['profile-manage'], aal: 2 } });
     await strong.routes.decideReview({ params: { id: ID }, body: { decision: 'approve' } }, strong.res);
-    expect(strong.decide).toHaveBeenCalledTimes(1);
+    expect(strong.decide).not.toHaveBeenCalled();
+    expect(strong.res.status).toHaveBeenCalledWith(403);
   });
 });

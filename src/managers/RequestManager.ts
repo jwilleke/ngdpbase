@@ -39,6 +39,7 @@ import logger from '../utils/logger.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import { actorOf } from '../context/ActorContext.js';
+import { effectiveAal } from '../utils/policyAttributes.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT, type AuditEventName } from '../utils/auditEventNames.js';
 import { isGrantable } from '../utils/permissionCatalog.js';
@@ -64,6 +65,22 @@ const SUMMARY_MAX = 500;
 const NOTE_MAX = 2000;
 
 /** The door said no: the caller may not decide (or see) this request. `decision` is the PDP's answer. */
+/**
+ * #3035: deciding a request needs a live AAL2 browser session (a passkey or a
+ * second factor). A bearer credential (an agent token, an OIDC access token, an
+ * Authentik JWT) never qualifies, even one minted at AAL2, because its level
+ * records who minted it, not who holds it. A share link and a missing level
+ * are refused too. Asked here, not only in the HTTP route, so the add-on door
+ * (reviews.decide) is covered as well.
+ */
+function requireLiveAal2(ctx: ActorContext, permission: string): void {
+  const facts = (ctx ?? {}) as { viaToken?: unknown; bearerWithoutLevel?: unknown; viaShare?: unknown };
+  const level = effectiveAal(ctx);
+  if (facts.viaToken || facts.bearerWithoutLevel || facts.viaShare || level === undefined || level < 2) {
+    throw new ReviewRefusedError(permission, { permit: false, applicable: true, reason: 'aal2_required', policyIds: [] });
+  }
+}
+
 export class ReviewRefusedError extends Error {
   override readonly name = 'ReviewRefusedError';
   constructor(public readonly permission: string, public readonly decision: Decision) {
@@ -347,6 +364,7 @@ class RequestManager extends BaseManager {
     return this.serial.run(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
+      requireLiveAal2(ctx, row.decide_permission);
       await this.requireDecider(ctx, row.decide_permission);
       if (row.status !== 'open') throw new ReviewNotOpenError(`This request was ${row.status} already`);
       const request = fromRow(row);

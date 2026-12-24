@@ -34,7 +34,7 @@ import logger from '../../utils/logger';
 import type { ActorContext } from '../../context/ActorContext';
 
 interface Subj { username: string; isAuthenticated: boolean; roles: string[]; ipAddress?: string }
-const user = (username: string): ActorContext => ({ username, roles: ['reader'], isAuthenticated: true, ipAddress: '192.0.2.10' }) as never;
+const user = (username: string): ActorContext => ({ username, roles: ['reader'], isAuthenticated: true, signIn: { aal: 2 }, ipAddress: '192.0.2.10' }) as never;
 const anonymous: ActorContext = { username: 'anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
 
 const DEFINITIONS = {
@@ -338,6 +338,48 @@ describe('RequestManager (#2072)', () => {
       host.registerReviewHandler('association.occupancy', () => Promise.resolve({ summary: 'Occupancy recorded' }));
       const filed = await host.reviews.fileRequest(anonymous, input({ kind: 'association.occupancy', handlerId: 'association.occupancy' }));
       expect((await host.reviews.decide(user('dana'), filed.id, 'approve')).outcome).toBe('Occupancy recorded');
+    });
+  });
+
+  describe('deciding needs a live AAL2 sign-in (#3035)', () => {
+    const withFacts = (facts: Record<string, unknown>): ActorContext => ({ username: 'dana', roles: ['reader'], isAuthenticated: true, ipAddress: '192.0.2.10', ...facts }) as never;
+
+    test('an AAL1 session, a session with no recorded level, and no level at all are refused, and nothing is decided', async () => {
+      for (const ctx of [withFacts({ signIn: { aal: 1 } }), withFacts({}), withFacts({ signIn: {} })]) {
+        const filed = await rm.fileRequest(anonymous, input());
+        const err = await rm.decide(ctx, filed.id, 'approve').catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ReviewRefusedError);
+        expect((await rm.listOpen(user('dana'))).map((r) => r.id)).toContain(filed.id);
+        await rm.decide(user('dana'), filed.id, 'reject');
+      }
+    });
+
+    test('a bearer credential is refused even when it was minted at AAL2', async () => {
+      const bearers = [
+        withFacts({ viaToken: { id: 't2', name: 'agent', scopes: ['profile-manage'], aal: 2 } }),
+        withFacts({ bearerWithoutLevel: true, signIn: { aal: 2 } })
+      ];
+      for (const ctx of bearers) {
+        const filed = await rm.fileRequest(anonymous, input());
+        await expect(rm.decide(ctx, filed.id, 'approve')).rejects.toBeInstanceOf(ReviewRefusedError);
+        await expect(rm.decide(ctx, filed.id, 'reject')).rejects.toBeInstanceOf(ReviewRefusedError);
+        await rm.decide(user('dana'), filed.id, 'reject');
+      }
+    });
+
+    test('the add-on door reviews.decide is held to the same rule', async () => {
+      const all = { ...managers(), ReviewManager: rm };
+      const host = buildAddonHost('association', {}, undefined, { getManager: (n: string) => (all as Record<string, unknown>)[n] ?? null });
+      host.registerReviewHandler('association.occupancy', () => Promise.resolve({ summary: 'Occupancy recorded' }));
+      const filed = await host.reviews.fileRequest(anonymous, input({ kind: 'association.occupancy', handlerId: 'association.occupancy' }));
+      await expect(host.reviews.decide(withFacts({ signIn: { aal: 1 } }), filed.id, 'approve')).rejects.toBeInstanceOf(ReviewRefusedError);
+      await expect(host.reviews.decide(withFacts({ viaToken: { id: 't2', name: 'agent', scopes: [], aal: 2 } }), filed.id, 'approve')).rejects.toBeInstanceOf(ReviewRefusedError);
+      expect((await host.reviews.decide(user('dana'), filed.id, 'approve')).outcome).toBe('Occupancy recorded');
+    });
+
+    test('an AAL2 browser session decides', async () => {
+      const filed = await rm.fileRequest(anonymous, input());
+      expect((await rm.decide(withFacts({ signIn: { aal: 2 } }), filed.id, 'approve')).status).toBe('approved');
     });
   });
 });
