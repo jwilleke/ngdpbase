@@ -50,7 +50,7 @@ afterEach(() => {
 
 describe('bootstrap-env', () => {
   test('loads the repo-root .env with no shell involvement', async () => {
-    fs.writeFileSync(path.join(tmpRoot, '.env'), `${KEY}=from-root\n`);
+    fs.writeFileSync(path.join(tmpRoot, '.env'), `FAST_STORAGE=${path.join(tmpRoot, 'data')}\n${KEY}=from-root\n`);
 
     await loadBootstrap();
 
@@ -105,8 +105,76 @@ describe('bootstrap-env', () => {
   });
 
   test('no .env anywhere is not an error', async () => {
+    process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
     await expect(loadBootstrap()).resolves.toBeUndefined();
     expect(process.env[KEY]).toBeUndefined();
+  });
+
+  describe('the storage folders (#3038)', () => {
+    const saved = { slow: process.env.SLOW_STORAGE, legacy: process.env.INSTANCE_DATA_FOLDER };
+    beforeEach(() => { delete process.env.SLOW_STORAGE; delete process.env.INSTANCE_DATA_FOLDER; });
+    afterEach(() => {
+      if (saved.slow === undefined) delete process.env.SLOW_STORAGE; else process.env.SLOW_STORAGE = saved.slow;
+      if (saved.legacy === undefined) delete process.env.INSTANCE_DATA_FOLDER; else process.env.INSTANCE_DATA_FOLDER = saved.legacy;
+    });
+
+    /** Run the module and report the exit code it asked for, with what it printed. */
+    async function bootExpectingExit(): Promise<{ code: number | undefined; errors: string }> {
+      const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit:${code}`); }) as never);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await expect(loadBootstrap()).rejects.toThrow(/^exit:/);
+      return { code: exit.mock.calls[0]?.[0] as number | undefined, errors: errors.mock.calls.map((c) => String(c[0])).join('\n') };
+    }
+
+    test('FAST_STORAGE unset exits 1 with the variable and an example, even outside a git checkout', async () => {
+      const { code, errors } = await bootExpectingExit();
+      expect(code).toBe(1);
+      expect(errors).toContain('FAST_STORAGE is not set');
+      expect(errors).toContain('FAST_STORAGE=/srv/ngdpbase/data');
+      expect(fs.existsSync(path.join(tmpRoot, 'data', '.env'))).toBe(false);
+    });
+
+    test('FAST_STORAGE blank exits 1', async () => {
+      process.env.FAST_STORAGE = '  ';
+      expect((await bootExpectingExit()).code).toBe(1);
+    });
+
+    test('only INSTANCE_DATA_FOLDER set exits 1 and says to rename it', async () => {
+      process.env.INSTANCE_DATA_FOLDER = path.join(tmpRoot, 'data');
+      const { code, errors } = await bootExpectingExit();
+      expect(code).toBe(1);
+      expect(errors).toMatch(/rename INSTANCE_DATA_FOLDER/i);
+      expect(fs.existsSync(path.join(tmpRoot, 'data', '.env'))).toBe(false);
+    });
+
+    test('only INSTANCE_DATA_FOLDER in the root .env exits 1 too', async () => {
+      fs.writeFileSync(path.join(tmpRoot, '.env'), `INSTANCE_DATA_FOLDER=${path.join(tmpRoot, 'data')}\n`);
+      expect((await bootExpectingExit()).code).toBe(1);
+    });
+
+    test('INSTANCE_DATA_FOLDER becomes an alias of FAST_STORAGE when unset', async () => {
+      process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
+      await loadBootstrap();
+      expect(process.env.INSTANCE_DATA_FOLDER).toBe(process.env.FAST_STORAGE);
+    });
+
+    test('SLOW_STORAGE unset defaults to FAST_STORAGE with exactly one warning that names the folder', async () => {
+      process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(process.env.SLOW_STORAGE).toBe(process.env.FAST_STORAGE);
+      const slow = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('SLOW_STORAGE'));
+      expect(slow).toHaveLength(1);
+      expect(slow[0]).toContain(path.join(tmpRoot, 'data'));
+    });
+
+    test('SLOW_STORAGE set logs no warning', async () => {
+      process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
+      process.env.SLOW_STORAGE = path.join(tmpRoot, 'data');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('SLOW_STORAGE'))).toHaveLength(0);
+    });
   });
 
   describe('the backup key and a restored .env (#1876)', () => {
