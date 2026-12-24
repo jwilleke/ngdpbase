@@ -48,7 +48,6 @@ In short: __a site can be backed up, and Admin → Backup can restore the whole 
   - Automatic backups switched on with a time or days setting that can't be read: an admin error notification ("Automatic backups are not running") and an error log line; nothing runs until it is fixed, and the no-recent-backup window is the fallback one.
   - A backup folder that can't be used at start (for example an unmounted volume): `BackupManager` is marked degraded, which the `/admin` dashboard shows, and backups are off until restart (`BaseManager.preflightConfiguredPath`).
 - __Shown__ (#1563): Admin → Backup and the `/admin` dashboard show the last successful backup (time in the viewer's local zone, size, location), the next automatic backup, and free space at the destination (`BackupManager.getBackupHealth`, `views/_backup-health.ejs`).
-- `ngdpbase.backup.compress` and `ngdpbase.backup.auto-backup-interval` are in the default config but nothing reads them. Compression is always on and the schedule is the time and days settings.
 
 ### The Admin → Backup page is six status cards, under a Backup folder row ([#2470](https://github.com/jwilleke/ngdpbase/issues/2470))
 
@@ -270,7 +269,6 @@ Only what the code supports:
 - __Download .env is only the instance file__ ([#1938](https://github.com/jwilleke/ngdpbase/issues/1938)). A variable set in the environment (a Kubernetes Secret, `PORT=… node`) or in the checkout's root `.env` is not in it; keep those where they are set. A site with no `<FAST_STORAGE>/.env` is told so on Admin → Backup.
 - __The `.env` reminder watches only the instance file, and only names__ ([#1976](https://github.com/jwilleke/ngdpbase/issues/1976)). A key set in the environment or the root `.env` is not watched, and a changed value under the same name (a rotated secret) does not ask. A change undone and made again after a confirmation repeats words already notified, so it shows on the dashboard without a second notification; deleting the earlier notification lets it come again. Confirming is recorded only as the configuration change (`config-change`), no event of its own.
 - __Showing the backup key is not audited__ (#1876). `GET /admin/backup/key` records nothing of its own; Download .env records `secret-reveal` and Download key file `backup-key-download` ([#2134](https://github.com/jwilleke/ngdpbase/issues/2134)).
-- __Two default-config keys do nothing__: `ngdpbase.backup.compress` and `ngdpbase.backup.auto-backup-interval` ([#1876](https://github.com/jwilleke/ngdpbase/issues/1876#issuecomment-6248952238)).
 
 ## Checklist
 
