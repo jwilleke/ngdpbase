@@ -914,7 +914,7 @@ class ChannelManager extends BaseManager {
   }
 
   /** The email and the postal address on file for a person; each null when there is none. */
-  private async addressesOf(ctx: ActorContext, person: Person): Promise<{ email: string | null; postalAddress: PostalAddress | null }> {
+  private async addressesOf(_ctx: ActorContext, person: Person): Promise<{ email: string | null; postalAddress: PostalAddress | null }> {
     let email = recordEmailOf(person);
     const username = person.identifier;
     if (!email && !username.startsWith('person:')) {
