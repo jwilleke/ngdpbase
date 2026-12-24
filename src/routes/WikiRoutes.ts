@@ -223,7 +223,7 @@ import type CatalogManager from '../managers/CatalogManager.js';
 import type RoleManager from '../managers/RoleManager.js';
 import type IdentityManager from '../managers/IdentityManager.js';
 import { ContactRefusedError } from '../utils/contactAccess.js';
-import { ReviewHandlerFailedError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
+import { isOpenStatus, ReviewHandlerFailedError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
 import type RequestManager from '../managers/RequestManager.js';
 import type { ReviewRequest } from '../types/Request.js';
 
@@ -19495,9 +19495,9 @@ ${panes}
       return none; // not theirs to read: nothing is said about it
     }
     if (!request) return none;
-    if (code === 'approved' && request.status === 'approved') return { success: `Approved: ${request.subject}. ${request.outcome ?? ''}`.trim(), error: '' };
+    if (code === 'approved' && (request.status === 'closed' || request.status === 'approved')) return { success: `Approved: ${request.subject}. ${request.outcome ?? ''}`.trim(), error: '' };
     if (code === 'rejected' && request.status === 'rejected') return { success: `Rejected: ${request.subject}.`, error: '' };
-    if (code === 'failed' && request.status === 'open' && request.failure) return { success: '', error: `Not carried out, so "${request.subject}" is still open: ${request.failure}` };
+    if (code === 'failed' && isOpenStatus(request.status) && request.failure) return { success: '', error: `Not carried out, so "${request.subject}" is still open: ${request.failure}` };
     return none;
   }
 
@@ -19524,7 +19524,7 @@ ${panes}
     if (!reviews) { back('unavailable'); return; }
     try {
       const decided = await reviews.decide(wikiContext.userContext, id, decision, typeof body.note === 'string' ? body.note : undefined);
-      back(decided.status === 'approved' ? 'approved' : 'rejected', true);
+      back(decided.status === 'closed' || decided.status === 'approved' ? 'approved' : 'rejected', true);
     } catch (err: unknown) {
       if (err instanceof ReviewRefusedError) {
         if (await wikiContext.holdsPermission(err.permission)) {
