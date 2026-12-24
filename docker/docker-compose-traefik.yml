@@ -12,17 +12,19 @@ services:
     user: "${UID:-1000}:${GID:-1000}"
 
     # Environment variables
-    # INSTANCE_DATA_FOLDER: Base path for all instance data (pages, users, logs, etc.)
-    # INSTANCE_CONFIG_FILE: Config filename to load from INSTANCE_DATA_FOLDER/config/
+    # FAST_STORAGE: Base path for all instance data (pages, users, logs, etc.). Required (#3038);
+    #   /app/data is the volume mounted below. INSTANCE_DATA_FOLDER is the legacy name:
+    #   accepted alone with a deprecation warning, but FAST_STORAGE here wins over it. Rename it.
+    # INSTANCE_CONFIG_FILE: Config filename to load from FAST_STORAGE/config/
     # EXTERNAL_PORT: Not used with Traefik (accessed via domain, set to 443 for HTTPS)
     # NGDPBASE_DOMAIN: Automatically set baseURL and hostname from .env
     #
     # Configuration merge order:
     #   1. config/app-default-config.json (read-only, in image)
-    #   2. INSTANCE_DATA_FOLDER/config/{INSTANCE_CONFIG_FILE} (instance overrides)
+    #   2. FAST_STORAGE/config/{INSTANCE_CONFIG_FILE} (instance overrides)
     environment:
       - NODE_ENV=production
-      - INSTANCE_DATA_FOLDER=${INSTANCE_DATA_FOLDER:-./data}
+      - FAST_STORAGE=${FAST_STORAGE:-/app/data}
       - INSTANCE_CONFIG_FILE=${INSTANCE_CONFIG_FILE:-app-custom-config.json}
       - EXTERNAL_PORT=443
       - NGDPBASE_BASE_URL=https://${NGDPBASE_DOMAIN}

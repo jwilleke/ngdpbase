@@ -12,7 +12,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import ConfigurationManager from '../../managers/ConfigurationManager';
-import { configFilePaths, deepMergeConfigs, enabledEntries, readConfigFilesSync } from '../configFiles';
+import { configFilePaths, instanceDataFolder, deepMergeConfigs, enabledEntries, readConfigFilesSync } from '../configFiles';
 import { loadMergedConfigSync } from '../addonConfigLayer';
 
 let dataDir: string;
@@ -39,8 +39,12 @@ describe('#1214 paths', () => {
       defaultConfigPath: path.join('/code', 'config', 'app-default-config.json'),
       customConfigPath: path.join('/fast', 'config', 'site.json')
     });
-    expect(configFilePaths({}, '/code').instanceDataFolder).toBe('./data');
     expect(configFilePaths({ INSTANCE_DATA_FOLDER: '/legacy' }, '/code').instanceDataFolder).toBe('/legacy');
+  });
+
+  test('no silent ./data fallback: with FAST_STORAGE and INSTANCE_DATA_FOLDER unset or blank it throws and names FAST_STORAGE (#3038)', () => {
+    expect(() => configFilePaths({}, '/code')).toThrow(/FAST_STORAGE is not set/);
+    expect(() => instanceDataFolder({ FAST_STORAGE: '  ' })).toThrow(/FAST_STORAGE=\/srv\/ngdpbase\/data/);
   });
 });
 

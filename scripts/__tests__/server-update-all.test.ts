@@ -66,6 +66,8 @@ function layServer(dir: string): void {
 function writeInstanceEnv(dir: string): void {
   fs.writeFileSync(path.join(dir, '.env'), [
     'PORT=39999',
+    // server.sh start refuses without it (#3038).
+    'FAST_STORAGE=./data',
     'UPDATE_READY_TIMEOUT=2',
     `NPM_LOG=${npmLog}`,
     `CURL_LOG=${curlLog}`,

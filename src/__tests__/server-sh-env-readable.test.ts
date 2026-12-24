@@ -28,7 +28,8 @@ describe('server.sh data/.env readability (#2648)', () => {
     return spawnSync('bash', ['./server.sh', 'env'], {
       cwd: dir,
       encoding: 'utf8',
-      env: { PATH: process.env.PATH, HOME: dir }
+      // server.sh no longer peeks at ./data/.env when no folder is set (#3038): point the legacy variable at it.
+      env: { PATH: process.env.PATH, HOME: dir, INSTANCE_DATA_FOLDER: './data' }
     });
   }
 

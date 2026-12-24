@@ -14,6 +14,7 @@ import { WikiConfig } from '../types/Config.js';
 import logger from '../utils/logger.js';
 import { CONFIG_KEY_ALLOWLIST, isProbedKey } from '../utils/configKeyAllowlist.js';
 import BaseManager, { BackupData, type ManagerStatus } from './BaseManager.js';
+import { isSet, STORAGE_ENV_NAMES } from '../utils/instanceDataLocation.js';
 import { configFilePaths, enabledEntries, installCompletePath, mergeArrays, readConfigFilesSync } from '../utils/configFiles.js';
 import {
   migrateStoredPageWritePolicies,
@@ -1054,7 +1055,9 @@ class ConfigurationManager extends BaseManager {
     // value surfaces at filesystem use-time).
     if (value.includes('${')) {
       return value.replace(/\$\{([^}]+)\}/g, (match: string, varName: string) => {
-        if (varName in process.env) {
+        // A blank storage variable is unset (#3038): `${FAST_STORAGE}/sessions` must not become `/sessions`.
+        const blankStorage = (STORAGE_ENV_NAMES as readonly string[]).includes(varName) && !isSet(process.env[varName]);
+        if (varName in process.env && !blankStorage) {
           this._envRefHitCount++;
           return process.env[varName] as string;
         }
