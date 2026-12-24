@@ -873,7 +873,7 @@ class ChannelManager extends BaseManager {
       return refuse('not-permitted', 'You cannot change how this person is reached');
     }
     if (!person) return refuse('no-person', 'There is no such person');
-    const found = await this.addressesOf(ctx, person);
+    const found = await this.addressesOf(person);
     if (chosen.includes('email') && !found.email) return refuse('no-email', 'Add an email address first, to have documents sent by email');
     if (chosen.includes('mail') && !found.postalAddress) return refuse('no-postal-address', 'Add a postal address first, to have documents sent by postal mail');
     let saved: Person | null;
@@ -898,7 +898,7 @@ class ChannelManager extends BaseManager {
   async resolveDelivery(ctx: ActorContext, identifier: string): Promise<DeliveryResolution> {
     const person = await this.identities()?.getByIdentifier(ctx, identifier);
     if (!person) return { methods: [], source: 'none', email: null, postalAddress: null, missing: [] };
-    const { email, postalAddress } = await this.addressesOf(ctx, person);
+    const { email, postalAddress } = await this.addressesOf(person);
     const have = (m: DeliveryMethod): boolean => (m === 'email' ? email !== null : postalAddress !== null);
     const chosen = deliveryOf(person);
     const base = { email, postalAddress };
@@ -914,7 +914,7 @@ class ChannelManager extends BaseManager {
   }
 
   /** The email and the postal address on file for a person; each null when there is none. */
-  private async addressesOf(_ctx: ActorContext, person: Person): Promise<{ email: string | null; postalAddress: PostalAddress | null }> {
+  private async addressesOf(person: Person): Promise<{ email: string | null; postalAddress: PostalAddress | null }> {
     let email = recordEmailOf(person);
     const username = person.identifier;
     if (!email && !username.startsWith('person:')) {
@@ -922,7 +922,7 @@ class ChannelManager extends BaseManager {
       const user = await this.engine.getManager<{ getUser(u: string): Promise<{ email?: unknown } | null | undefined> }>('UserManager')?.getUser(username).catch(() => null);
       email = typeof user?.email === 'string' && user.email.trim() ? user.email.trim() : null;
       if (!email) {
-        // `ctx` was authorized to read this person by IdentityManager's door; reading their verified email rows is part of that read.
+        // The caller was authorized to read this person by IdentityManager's door; reading their verified email rows is part of that read.
         const rows = await this.addressStore()?.listCredentials(systemContext(this.engine, `find ${username}'s verified email to deliver a document to them (#1969)`), username).catch(() => []) ?? [];
         email = rows.find((r) => r.kind === 'email')?.subject ?? null;
       }
