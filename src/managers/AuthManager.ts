@@ -2342,7 +2342,7 @@ class AuthManager extends BaseManager {
       await removePasskeyKekCopy(pagesDirectory, username, credentialId);
     } catch (err) {
       logger.error(`[AuthManager] the vault key copy of a passkey of ${username} could not be removed: ${err instanceof Error ? err.message : String(err)}`);
-      throw new Error('The passkey was not removed: its copy of the vault key could not be deleted. Try again, and if it keeps failing ask an administrator to check the key file of this account.');
+      throw new Error('The passkey was not removed: its copy of the vault key could not be deleted. Try again, and if it keeps failing ask an administrator to check the key file of this account.', { cause: err });
     }
   }
 

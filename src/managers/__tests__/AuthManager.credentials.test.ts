@@ -173,7 +173,7 @@ describe('AuthManager credentials (#1524)', () => {
 
       const after = readEnvelope(keysFile);
       expect(passkeyCanUnlock(after, 'credGone')).toBe(false);
-      expect(Buffer.compare(unwrapKekWithPasskey(after, 'credStays', outputs.get('credStays')!), kek)).toBe(0);
+      expect(Buffer.compare(unwrapKekWithPasskey(after, 'credStays', outputs.get('credStays')), kek)).toBe(0);
       expect((await am.listCredentials(subject('molly'), 'molly')).map((c) => c.id)).not.toContain(gone);
     });
 
