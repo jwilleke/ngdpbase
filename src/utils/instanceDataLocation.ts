@@ -1,37 +1,55 @@
 /**
- * Boot-time guard: instance data must not default into the source checkout (#1562).
+ * Boot-time storage rules (#3038, Jim's rules on #1190). Replaces the
+ * checkout-only guard of #1562.
  *
- * With neither `FAST_STORAGE` nor `INSTANCE_DATA_FOLDER` set, every `./data/...`
- * path resolves against the folder the process started in. Started from the
- * source checkout, that makes the repo's `data/` a live instance: it collected
- * import-runs, logs and a generated `data/.env` holding a session secret.
+ * - `FAST_STORAGE` is required at every startup. Unset, empty or whitespace-only
+ *   refuses to start: there is no `./data` fallback, in a git checkout or out of it.
+ * - `INSTANCE_DATA_FOLDER` is a legacy alias of `FAST_STORAGE`. It never satisfies
+ *   the requirement; once `FAST_STORAGE` is set it defaults to it.
+ * - `SLOW_STORAGE` defaults to `FAST_STORAGE`, with one warning so bulk data is
+ *   not silently put on the fast disk.
  *
- * The rule, decided by the operator on #1562 (2026-10-03): refuse only when both
- * variables are unset AND the working directory is a git checkout (a `.git`
- * entry, folder or file). That leaves untouched an explicit `FAST_STORAGE=./data`,
- * the Docker image (no `.git`, relies on the `./data` fallback at `/app/data`),
- * and the test runs (they set FAST_STORAGE to a temporary folder).
- *
- * Pure: the caller passes the environment (after every `.env` is applied), the
- * working directory and an existence check, so it is testable without a checkout.
+ * Pure: the caller passes the environment (after every `.env` is applied), so it
+ * is testable without a process, a checkout or POSIX user ids.
  */
-
-import path from 'path';
 
 type Env = Record<string, string | undefined>;
 
-/** The refusal message, or null when instance data is not headed into a checkout. */
-export function instanceDataLocationRefusal(
-  env: Env,
-  cwd: string,
-  exists: (p: string) => boolean
-): string | null {
-  if (env.FAST_STORAGE || env.INSTANCE_DATA_FOLDER) return null;
-  if (!exists(path.join(cwd, '.git'))) return null;
+const isSet = (value: string | undefined): value is string => typeof value === 'string' && value.trim() !== '';
 
+/** The text that says FAST_STORAGE is missing, how to set it, and, for an upgrader, what to rename. */
+export function fastStorageUnsetMessage(env: Env): string {
+  const hint = isSet(env.INSTANCE_DATA_FOLDER)
+    ? ' INSTANCE_DATA_FOLDER is set: it is a legacy alias and no longer satisfies FAST_STORAGE. Rename INSTANCE_DATA_FOLDER to FAST_STORAGE (same value).'
+    : '';
   return (
-    `Refusing to start: FAST_STORAGE is not set, so instance data would be written inside the source checkout at ${path.join(cwd, 'data')}. ` +
-    'That folder is not backed up as instance data, can be deleted with the code, and must never be committed. ' +
-    'Set FAST_STORAGE in .env to your instance data folder, for example FAST_STORAGE=/srv/ngdpbase/data (#1562).'
+    'Refusing to start: FAST_STORAGE is not set. It is required: ngdpbase no longer falls back to ./data, so instance data is never written to a folder you did not choose. ' +
+    'Set FAST_STORAGE in the environment or in .env to your instance data folder, for example FAST_STORAGE=/srv/ngdpbase/data (#3038).' +
+    hint
   );
+}
+
+/** The refusal message, or null when FAST_STORAGE is set. */
+export function instanceDataLocationRefusal(env: Env): string | null {
+  return isSet(env.FAST_STORAGE) ? null : fastStorageUnsetMessage(env);
+}
+
+/**
+ * With FAST_STORAGE set: default INSTANCE_DATA_FOLDER and SLOW_STORAGE to it,
+ * writing into `env`. Returns the one SLOW_STORAGE warning, or null when it was set.
+ * With FAST_STORAGE unset it changes nothing: the refusal comes first.
+ */
+export function applyStorageDefaults(env: Env): { warning: string | null } {
+  const fast = env.FAST_STORAGE;
+  if (!isSet(fast)) return { warning: null };
+
+  if (!isSet(env.INSTANCE_DATA_FOLDER)) env.INSTANCE_DATA_FOLDER = fast;
+  if (isSet(env.SLOW_STORAGE)) return { warning: null };
+
+  env.SLOW_STORAGE = fast;
+  return {
+    warning:
+      `[startup] SLOW_STORAGE is not set, so bulk data (pages, attachments, backups) goes to FAST_STORAGE: ${fast}. ` +
+      'Set SLOW_STORAGE to a separate folder to keep bulk data off the fast disk, or to the same folder to silence this (#3038)'
+  };
 }

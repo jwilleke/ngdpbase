@@ -51,7 +51,7 @@ import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
 import { applyInstanceEnvAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
-import { instanceDataLocationRefusal } from './utils/instanceDataLocation.js';
+import { instanceDataLocationRefusal, applyStorageDefaults } from './utils/instanceDataLocation.js';
 
 const rootEnvPath = path.join(process.cwd(), '.env');
 
@@ -59,41 +59,54 @@ const rootEnvPath = path.join(process.cwd(), '.env');
 const ambientEnvNames = new Set(Object.keys(process.env));
 
 /**
- * Where the per-instance .env lives. FAST_STORAGE may be set ambiently or
- * declared in the root .env, so peek at that file without applying it.
+ * Where the per-instance .env lives, or undefined when FAST_STORAGE is not set
+ * anywhere (#3038: no `./data` fallback, and the legacy INSTANCE_DATA_FOLDER does
+ * not stand in). FAST_STORAGE may be set ambiently or declared in the root .env,
+ * so peek at that file without applying it.
  */
-function resolveInstanceDataDir(): string {
-  if (process.env.FAST_STORAGE) return process.env.FAST_STORAGE;
-  if (process.env.INSTANCE_DATA_FOLDER) return process.env.INSTANCE_DATA_FOLDER;
+function resolveInstanceDataDir(): string | undefined {
+  if (process.env.FAST_STORAGE?.trim()) return process.env.FAST_STORAGE;
+  // A blank ambient value is "set" as far as dotenv goes, so the root file cannot fill it.
+  if (process.env.FAST_STORAGE !== undefined) return undefined;
 
   try {
-    const parsed = dotenv.parse(fs.readFileSync(rootEnvPath));
-    return parsed.FAST_STORAGE || parsed.INSTANCE_DATA_FOLDER || './data';
+    return dotenv.parse(fs.readFileSync(rootEnvPath)).FAST_STORAGE?.trim() || undefined;
   } catch {
-    return './data';
+    return undefined;
   }
 }
 
 // Per-instance first so it beats the root file; neither overrides the
-// ambient environment.
-dotenv.config({
-  path: path.join(resolveInstanceDataDir(), '.env'),
-  quiet: true
-});
+// ambient environment. With no FAST_STORAGE there is no per-instance file to load.
+const instanceDirAtStart = resolveInstanceDataDir();
+if (instanceDirAtStart) {
+  dotenv.config({
+    path: path.join(instanceDirAtStart, '.env'),
+    quiet: true
+  });
+}
 
 dotenv.config({ path: rootEnvPath, quiet: true });
 
 /**
- * #1562: with FAST_STORAGE unset, `./data` is the process's start folder; from
- * a source checkout that would make the repo's `data/` a live instance. Refuse
- * before anything below re-owns it or writes a `.env` secret into it.
+ * #3038 (Jim's rules on #1190): FAST_STORAGE is required, always. Refuse before
+ * anything below re-owns a folder or writes a `.env` secret. Then the defaults:
+ * INSTANCE_DATA_FOLDER (legacy alias) and SLOW_STORAGE both become FAST_STORAGE
+ * when unset, SLOW_STORAGE with one warning.
  */
 {
-  const refusal = instanceDataLocationRefusal(process.env, process.cwd(), fs.existsSync);
+  const refusal = instanceDataLocationRefusal(process.env);
   if (refusal) {
     console.error('🔥🔥🔥 FATAL: ' + refusal);
     process.exit(1);
   }
+  const { warning } = applyStorageDefaults(process.env);
+  if (warning) console.warn(warning);
+}
+
+/** The instance data folder. Safe to call below the refusal: FAST_STORAGE is set there. */
+function instanceDataDir(): string {
+  return resolveInstanceDataDir() ?? (process.env.FAST_STORAGE as string);
 }
 
 /**
@@ -105,8 +118,10 @@ dotenv.config({ path: rootEnvPath, quiet: true });
  * `src/utils/runAsUser.ts` has the rule.
  */
 try {
-  const idsFile = runAsIdsFile(ambientEnvNames, path.join(resolveInstanceDataDir(), '.env'));
-  const runAs = becomeRunAsUser(process.env, resolveInstanceDataDir(), process.env.SLOW_STORAGE, undefined, idsFile, offlineGroupMemberRunAllowed());
+  const idsFile = runAsIdsFile(ambientEnvNames, path.join(instanceDataDir(), '.env'));
+  // SLOW_STORAGE equal to FAST_STORAGE is the folder the run-as step already re-owns: no second check (#3038).
+  const slowDir = process.env.SLOW_STORAGE === process.env.FAST_STORAGE ? undefined : process.env.SLOW_STORAGE;
+  const runAs = becomeRunAsUser(process.env, instanceDataDir(), slowDir, undefined, idsFile, offlineGroupMemberRunAllowed());
   // #2917: an offline script run by a group member writes what the server can still write:
   // 660 files and 770 folders, the umask 007 the service start applies (docs/installation/bare-metal-service-account.md).
   if (runAs?.groupMemberRun) process.umask(0o007);
@@ -125,7 +140,7 @@ try {
  * database key lines are kept (`src/utils/instanceEnvBackup.ts`).
  */
 try {
-  const instanceDir = resolveInstanceDataDir();
+  const instanceDir = instanceDataDir();
   const restored = applyInstanceEnvAtStart(instanceDir, siteRestoreFileAtBoot(instanceDir));
   if (restored?.refused) console.error(`[startup] A staged restore of the instance .env was NOT applied: ${restored.refused} (#1876)`);
   if (restored?.applied) {
@@ -155,10 +170,10 @@ try {
   // #1560: the instance .env holds every generated secret. Owned by the account
   // the server runs as — checked before anything reads it. #2690: 640, so an
   // operator in that account's group can read it; nothing for other accounts.
-  const tightened = secureExistingSecretFile(path.join(resolveInstanceDataDir(), '.env'), ENV_FILE_MODE);
+  const tightened = secureExistingSecretFile(path.join(instanceDataDir(), '.env'), ENV_FILE_MODE);
   if (tightened) console.warn(tightened);
 
-  const result = ensureSessionSecret(process.env, resolveInstanceDataDir(), instanceEnvFs);
+  const result = ensureSessionSecret(process.env, instanceDataDir(), instanceEnvFs);
   process.env[SESSION_SECRET_ENV] = result.secret;
   sessionSecretOrigin = result.origin;
 
@@ -171,7 +186,7 @@ try {
       `[startup] Refusing to boot: ${CREDENTIALS_KEY_ENV} is not set and it could not be written to ${envPath} ` +
       `(${cause.message}). Make that file writable, or set it yourself: ${CREDENTIALS_KEY_ENV}=$(openssl rand -base64 32) (#1524)`,
       { cause })
-  }, process.env, resolveInstanceDataDir(), instanceEnvFs);
+  }, process.env, instanceDataDir(), instanceEnvFs);
   process.env[CREDENTIALS_KEY_ENV] = credentials.secret;
 
   // #1876 ("one thing to save"): every site has a backup key, made the same
@@ -184,7 +199,7 @@ try {
       `[startup] Refusing to boot: ${BACKUP_KEY_ENV} is not set and it could not be written to ${envPath} ` +
       `(${cause.message}). Make that file writable, or set it yourself: ${BACKUP_KEY_ENV}=$(openssl rand -base64 32) (#1876)`,
       { cause })
-  }, process.env, resolveInstanceDataDir(), instanceEnvFs);
+  }, process.env, instanceDataDir(), instanceEnvFs);
   process.env[BACKUP_KEY_ENV] = backupKey.secret;
 
   // #2124 (#1775 decision 1): the organization's shared-folders key, made the same way. Every
@@ -196,7 +211,7 @@ try {
       `[startup] Refusing to boot: ${SHARED_FOLDERS_KEY_ENV} is not set and it could not be written to ${envPath} ` +
       `(${cause.message}). Make that file writable, or set it yourself: ${SHARED_FOLDERS_KEY_ENV}=$(openssl rand -base64 32) (#2124)`,
       { cause })
-  }, process.env, resolveInstanceDataDir(), instanceEnvFs);
+  }, process.env, instanceDataDir(), instanceEnvFs);
   process.env[SHARED_FOLDERS_KEY_ENV] = sharedFoldersKey.secret;
 } catch (err) {
   console.error('🔥🔥🔥 FATAL: ' + (err as Error).message);
