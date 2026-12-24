@@ -797,7 +797,8 @@ class UserManager extends BaseManager {
   /**
    * Create the bootstrap admin account.
    *
-   * Called only when the user store is empty. The password is
+   * Called when the user store has no `admin` account (empty, or an `admin` that was
+   * removed, see the recovery in `initialize`). The password is
    * `ngdpbase.user.security.defaultpassword`, which ships as `admin123` so a
    * first run needs no setup; a headless install refuses that well-known value
    * (#1087), and startup warns while the admin still uses it. Low first-run

@@ -4,7 +4,7 @@
 # CONFIGURATION SURFACES (three-way split; see HEADLESS-DEPLOYMENT-NOTES.md §10):
 #
 #   1. configmap-env.yaml   → flat NON-SENSITIVE env vars (NODE_ENV, HEADLESS_INSTALL,
-#                             INSTANCE_DATA_FOLDER, NGDPBASE_BASE_URL, ...)
+#                             FAST_STORAGE, NGDPBASE_BASE_URL, ...)
 #                             Mounted via `envFrom: configMapRef:`.
 #
 #   2. secrets.yaml         → flat SENSITIVE env vars (NGDPBASE_SESSION_SECRET, OIDC

@@ -24,7 +24,7 @@ __Root cause.__ `UserManager.createDefaultAdmin` calls `applyRoleDiff(username, 
 
 > Headless installs do NOT seed the anchor org from config. Operators wanting a pre-seeded anchor org pre-supply the JSON-LD file alongside their custom config.
 
-__Fix.__ Drop a JSON-LD `Organization` record into `INSTANCE_DATA_FOLDER/organizations/<name>.json` BEFORE the first boot, and point at it from `app-custom-config.json`:
+__Fix.__ Drop a JSON-LD `Organization` record into `FAST_STORAGE/organizations/<name>.json` BEFORE the first boot, and point at it from `app-custom-config.json`:
 
 ```json
 // app-custom-config.json
@@ -246,7 +246,7 @@ __Symptom.__ Operators coming from docker-compose's `.env` pattern expect the sa
 
 __Root cause.__ ngdpbase has two distinct config surfaces with no shared shape:
 
-1. __Operational env toggles__ — `HEADLESS_INSTALL`, `INSTANCE_DATA_FOLDER`, `INSTANCE_CONFIG_FILE`, `NGDPBASE_BASE_URL`, `NODE_ENV`, `NGDPBASE_SESSION_SECRET`. Flat key=value, naturally env-var-shaped.
+1. __Operational env toggles__ — `HEADLESS_INSTALL`, `FAST_STORAGE`, `INSTANCE_CONFIG_FILE`, `NGDPBASE_BASE_URL`, `NODE_ENV`, `NGDPBASE_SESSION_SECRET`. Flat key=value, naturally env-var-shaped.
 2. __Structured app config__ — the `ngdpbase.*` dotted keys in `app-custom-config.json` (theme, addons-path arrays, page providers, nested objects). Doesn't fit flat env vars — would need shell-unfriendly value escaping and breaks for array-valued / nested keys.
 
 The fix splits across three k8s resources so each surface uses the mechanism it fits.
@@ -255,7 +255,7 @@ __Fix.__ Three resources, mounted three different ways:
 
 | Surface | Resource | Mount mechanism | Holds |
 |---|---|---|---|
-| Non-sensitive flat env | `ConfigMap` (e.g. `ngdpbase-env`) | `envFrom: configMapRef:` | `NODE_ENV`, `HEADLESS_INSTALL`, `INSTANCE_DATA_FOLDER`, `NGDPBASE_BASE_URL`, ... |
+| Non-sensitive flat env | `ConfigMap` (e.g. `ngdpbase-env`) | `envFrom: configMapRef:` | `NODE_ENV`, `HEADLESS_INSTALL`, `FAST_STORAGE`, `NGDPBASE_BASE_URL`, ... |
 | Sensitive flat env | `Secret` (e.g. `ngdpbase-secrets`) | `envFrom: secretRef:` | `NGDPBASE_SESSION_SECRET`, OIDC client secrets, SMTP password, ES password, ... |
 | Structured JSON | `ConfigMap` (e.g. `ngdpbase-config`) | `subPath` file mount | `app-custom-config.json` (the `ngdpbase.*` dotted keys) |
 

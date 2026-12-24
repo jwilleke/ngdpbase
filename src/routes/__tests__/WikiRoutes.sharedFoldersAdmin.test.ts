@@ -199,7 +199,7 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     await routes.adminSharedFolders(req(), res);
     expect(renderError).not.toHaveBeenCalled();
     const [, data] = res.render.mock.calls[0] as [string, Record<string, unknown>];
-    const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' });
+    const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' }, { filename: VIEW });
     expect(html).toContain('action="/admin/shared-folders/finance/access"');
     expect(html).toMatch(/name="read" value="editor" aria-label="editor may read \/shared\/finance" checked>/);
     expect(html).toMatch(/name="read" value="reader" aria-label="reader may read \/shared\/finance">/);
@@ -216,7 +216,7 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     const res = newRes();
     await routes.adminSharedFolders(req(), res);
     const [, data] = res.render.mock.calls[0] as [string, Record<string, unknown>];
-    const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' });
+    const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' }, { filename: VIEW });
     expect(html).toContain('<code>shared-folder-access-finance-read</code> (An add-on&#39;s): denies shared-folder-read to role:editor');
     expect(html).toContain('saving access here is refused until it is renamed or removed');
   });

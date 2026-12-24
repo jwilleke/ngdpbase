@@ -18,6 +18,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { fastStorageUnsetMessage, resolveInstanceDataFolder } from './instanceDataLocation.js';
 
 export const DEFAULT_CONFIG_FILE = 'app-default-config.json';
 export const DEFAULT_CUSTOM_CONFIG_FILE = 'app-custom-config.json';
@@ -32,9 +33,16 @@ export function installCompletePath(dataFolder: string): string {
   return path.join(dataFolder, '.install-complete');
 }
 
-/** Fast-storage data folder: FAST_STORAGE, then the legacy INSTANCE_DATA_FOLDER, then ./data. */
+/**
+ * Fast-storage data folder: FAST_STORAGE, then the legacy INSTANCE_DATA_FOLDER;
+ * blank counts as unset. No `./data` fallback (#3038): with neither set it throws.
+ * Startup refuses both unset earlier, in `bootstrap-env.ts`, so this is the guard
+ * for a caller that runs without it.
+ */
 export function instanceDataFolder(env: Env = process.env): string {
-  return env.FAST_STORAGE || env.INSTANCE_DATA_FOLDER || './data';
+  const folder = resolveInstanceDataFolder(env);
+  if (folder === undefined) throw new Error(fastStorageUnsetMessage(env));
+  return folder;
 }
 
 export interface ConfigFilePaths {

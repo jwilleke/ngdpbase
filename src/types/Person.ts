@@ -18,6 +18,12 @@
 
 import type { PostalAddress, ContactPointEntry } from './Organization.js';
 
+/** How a person wants a document delivered (#1969): by email, by postal mail (a person posts it), or both. */
+export type DeliveryMethod = 'email' | 'mail';
+
+/** Every delivery method, in the order a list of them is kept. */
+export const DELIVERY_METHODS: readonly DeliveryMethod[] = ['email', 'mail'];
+
 /**
  * One affiliation of a digital identity (#2039): schema.org `affiliation`
  * with an `OrganizationRole`, as the identity model says
@@ -86,6 +92,8 @@ export interface Person {
   image?: string;
   /** Other URLs that identify this person (LinkedIn, GitHub, etc.) */
   sameAs?: string[];
+  /** How this person wants a document delivered (#1969); empty or left out when they have not chosen. Read and written through ChannelManager. */
+  delivery?: DeliveryMethod[];
   /** Affiliations: each a schema.org OrganizationRole, an organization with a title and dates (#2039). */
   affiliation?: PersonAffiliation[];
   /** Allow extension fields (additionalProperty, etc.) */

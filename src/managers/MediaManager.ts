@@ -35,6 +35,7 @@ import type ConfigurationManager from './ConfigurationManager.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
 import type CatalogManager from './CatalogManager.js';
 import { MEDIA_DATA_TOPIC } from '../cache/CacheDependencies.js';
+import { instanceDataFolder } from '../utils/configFiles.js';
 import type NotificationManager from './NotificationManager.js';
 import type {
   CatalogSource,
@@ -98,12 +99,12 @@ class MediaManager extends BaseManager implements CatalogSource {
       throw new Error('[MediaManager] ConfigurationManager not available during initialization');
     }
 
-    const defaultThumbDir = path.join(process.env.FAST_STORAGE ?? './data', 'media', 'thumbs');
+    const defaultThumbDir = path.join(instanceDataFolder(), 'media', 'thumbs');
     const thumbnailDir =
       configManager.getResolvedDataPath('ngdpbase.media.thumbnail.dir', defaultThumbDir) ||
       defaultThumbDir;
 
-    const defaultIndexFile = path.join(process.env.FAST_STORAGE ?? './data', 'media-index.json');
+    const defaultIndexFile = path.join(instanceDataFolder(), 'media-index.json');
     const indexFile =
       configManager.getResolvedDataPath('ngdpbase.media.index.file', defaultIndexFile) ||
       defaultIndexFile;

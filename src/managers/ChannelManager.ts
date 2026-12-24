@@ -31,6 +31,9 @@ import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { emailDomain } from '../utils/emailForLog.js';
 import { CHANNEL_NOTICE_CONSENT_SCOPE, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, type ConsentScope, type ConsentSeen } from '../types/Consent.js';
 import { systemContext } from '../context/bootActions.js';
+import { DELIVERY_METHODS, type DeliveryMethod, type Person } from '../types/Person.js';
+import type { PostalAddress } from '../types/Organization.js';
+import { postalAddressOf, recordEmailOf } from '../utils/deliveryAddress.js';
 import { ConsentRefusedError } from './ConsentManager.js';
 import EmailChannel from '../channels/EmailChannel.js';
 import InAppChannel from '../channels/InAppChannel.js';
@@ -83,6 +86,34 @@ export interface ChannelSection {
   signInChannel: string | null;
 }
 
+/** The person's identity record, read and written under IdentityManager's door (#1969). */
+interface IdentityStore {
+  getByIdentifier(ctx: ActorContext, identifier: string): Promise<Person | null>;
+  update(ctx: ActorContext, id: string, patch: { delivery: DeliveryMethod[] }): Promise<Person | null>;
+}
+
+/** The document a request or notice is about: its title and a link to it. */
+export interface DeliveryDocument { title: string; link: string }
+
+/** NotificationManager's way to tell the holders of a role (#1969). */
+interface RoleNotifier {
+  notifyRoleHolders(roleName: string, input: { title?: string; message?: string; level?: 'info' | 'warning' | 'error' | 'success' }): Promise<string | null>;
+}
+
+/** Where a document for one person goes (#1969). */
+export interface DeliveryResolution {
+  /** The methods to use now. Empty when there is nothing to deliver to. */
+  methods: DeliveryMethod[];
+  /** `chosen`: the person's choice; `default`: nothing chosen; `fallback`: the choice could not be met, so the other method; `none`: no address at all. */
+  source: 'chosen' | 'default' | 'fallback' | 'none';
+  /** The email address to send to, or null when there is none on file. */
+  email: string | null;
+  /** The postal address to post to, or null when there is none on file. */
+  postalAddress: PostalAddress | null;
+  /** Methods the person chose whose address is no longer on file. */
+  missing: DeliveryMethod[];
+}
+
 /** A verified address row as AuthManager returns it. */
 interface AddressRow { id: string; username: string; kind: string; subject: string; createdAt?: string; label?: string }
 
@@ -117,12 +148,28 @@ type AddEntries = Map<string, { label: string | null; how: string | null }>;
 
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
 
-interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string }
+interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string; [field: string]: unknown }
 
 const SCOPE_OF: Record<Purpose, ConsentScope> = {
   'signin-link': CHANNEL_SIGNIN_LINK_CONSENT_SCOPE,
   notice: CHANNEL_NOTICE_CONSENT_SCOPE
 };
+
+/** A person's name for a notice: their name, else their account name; never a contact id. */
+function personName(person: Pick<Person, 'name' | 'identifier'>): string {
+  return (typeof person.name === 'string' && person.name.trim()) || (person.identifier.startsWith('person:') ? 'a contact' : person.identifier);
+}
+
+/** A postal address on one line. */
+function addressLine(a: PostalAddress): string {
+  return [a.streetAddress, a.addressLocality, [a.addressRegion, a.postalCode].filter(Boolean).join(' '), a.addressCountry].filter((x) => typeof x === 'string' && x.trim() !== '').join(', ');
+}
+
+/** The delivery methods on an identity record, in the order they are kept; anything else in the list is ignored. */
+function deliveryOf(person: Pick<Person, 'delivery'> | null | undefined): DeliveryMethod[] {
+  const saved = Array.isArray(person?.delivery) ? person.delivery : [];
+  return DELIVERY_METHODS.filter((m) => saved.includes(m));
+}
 
 /** A token, a share link or someone acting for the person: never the person themselves. */
 function delegated(ctx: ActorContext): boolean {
@@ -755,6 +802,16 @@ class ChannelManager extends BaseManager {
     return typeof saved.signInChannel === 'string' ? saved.signInChannel : null;
   }
 
+  /** The file's fields when it is this account's, else none: a file from an earlier account of the same name is dropped. */
+  private async readPreferenceFile(file: string, account: string | null): Promise<Partial<PreferenceFile>> {
+    try {
+      const saved = JSON.parse(await fs.promises.readFile(file, 'utf8')) as PreferenceFile;
+      return saved && typeof saved === 'object' && saved.account === account ? saved : {};
+    } catch {
+      return {};
+    }
+  }
+
   /** The row exists, is the person's, and is on for sign-in links. */
   private async signInUsable(username: string, rowId: string): Promise<boolean> {
     const found = this.addressStore()?.channelAddress(rowId) ?? null;
@@ -783,10 +840,173 @@ class ChannelManager extends BaseManager {
     }
     const file = this.preferencePath(username);
     if (!file) throw new Error('This preference cannot be saved on this site.');
-    const body: PreferenceFile = { account: await this.accountCreated(username), signInChannel: addressId, updatedAt: new Date().toISOString() };
+    const account = await this.accountCreated(username);
+    // Keep the file's other fields (#1969): a save of one preference never wipes another.
+    const body: PreferenceFile = { ...(await this.readPreferenceFile(file, account)), account, signInChannel: addressId, updatedAt: new Date().toISOString() };
     await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { address: addressId });
     await this.writeOwnerOnly(file, body);
     logger.info(`[ChannelManager] ${username} set their sign-in channel`);
+  }
+
+  // ── How the person wants a document delivered (#1969) ─────────────────
+
+  /** The person's saved delivery choice, `[]` when they have not chosen. Read under IdentityManager's door for `ctx`. */
+  async getDelivery(ctx: ActorContext, identifier: string): Promise<DeliveryMethod[]> {
+    const person = await this.identities()?.getByIdentifier(ctx, identifier);
+    return deliveryOf(person);
+  }
+
+  /**
+   * Save how `identifier` (an account's username, or `person:<uuid>` for a
+   * person with no account) wants a document delivered: `email`, `mail`, both,
+   * or `[]` to clear. The choice is one `delivery` list on their identity
+   * record, so an add-on reads it from core and nothing is kept twice.
+   *
+   * The person sets their own; another person's is set by someone IdentityManager's
+   * door lets (`identity-manage`, an admin). A token, share link or proxy never
+   * sets one. A method is saved only while its address is on file: `email`
+   * needs an email address, `mail` a postal address (home or mailing), else
+   * the save is refused saying what to add, and nothing is written.
+   */
+  async setDelivery(ctx: ActorContext, identifier: string, methods: readonly DeliveryMethod[]): Promise<void> {
+    const refuse = async (why: string, message: string): Promise<never> => {
+      logger.warn(`[ChannelManager] ${ctx.username} was refused a delivery choice for ${identifier}: ${why}`);
+      await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why, purpose: 'delivery' });
+      throw new Error(message);
+    };
+    if (delegated(ctx) || (ctx as { isAuthenticated?: boolean }).isAuthenticated === false) {
+      return refuse('delegated', 'Only the person, or an administrator, chooses how a document is delivered');
+    }
+    const given: readonly unknown[] = Array.isArray(methods) ? (methods as readonly unknown[]) : [null];
+    if (given.some((m) => !DELIVERY_METHODS.includes(m as DeliveryMethod))) {
+      return refuse('unknown-method', 'A document is delivered by email or by postal mail');
+    }
+    const chosen = DELIVERY_METHODS.filter((m) => methods.includes(m));
+    const identities = this.identities();
+    if (!identities) return refuse('no-identities', 'This choice cannot be saved on this site.');
+    let person: Person | null;
+    try {
+      person = await identities.getByIdentifier(ctx, identifier);
+    } catch {
+      return refuse('not-permitted', 'You cannot change how this person is reached');
+    }
+    if (!person) return refuse('no-person', 'There is no such person');
+    const found = await this.addressesOf(person);
+    if (chosen.includes('email') && !found.email) return refuse('no-email', 'Add an email address first, to have documents sent by email');
+    if (chosen.includes('mail') && !found.postalAddress) return refuse('no-postal-address', 'Add a postal address first, to have documents sent by postal mail');
+    let saved: Person | null;
+    try {
+      saved = await identities.update(ctx, person['@id'], { delivery: chosen });
+    } catch {
+      return refuse('not-permitted', 'You cannot change how this person is reached');
+    }
+    // The record was deleted between the read and the write: nothing was saved, so say so.
+    if (!saved) return refuse('no-person', 'There is no such person');
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { delivery: chosen, subject: identifier });
+    logger.info(`[ChannelManager] ${ctx.username} set the delivery choice of ${identifier}`);
+  }
+
+  /**
+   * Where a document for `identifier` goes now. The choice, when the address
+   * for it is on file. Nothing chosen: email if there is an address, else
+   * postal mail. A chosen method whose address is gone is listed in `missing`
+   * and the other method is used when it can be; with neither, `methods` is
+   * empty and the caller must tell a person (never skip them silently).
+   */
+  async resolveDelivery(ctx: ActorContext, identifier: string): Promise<DeliveryResolution> {
+    const person = await this.identities()?.getByIdentifier(ctx, identifier);
+    if (!person) return { methods: [], source: 'none', email: null, postalAddress: null, missing: [] };
+    const { email, postalAddress } = await this.addressesOf(person);
+    const have = (m: DeliveryMethod): boolean => (m === 'email' ? email !== null : postalAddress !== null);
+    const chosen = deliveryOf(person);
+    const base = { email, postalAddress };
+    if (chosen.length === 0) {
+      const methods = DELIVERY_METHODS.filter(have).slice(0, 1);
+      return { ...base, methods, source: methods.length ? 'default' : 'none', missing: [] };
+    }
+    const missing = chosen.filter((m) => !have(m));
+    const usable = chosen.filter(have);
+    if (usable.length > 0) return { ...base, methods: usable, source: 'chosen', missing };
+    const other = DELIVERY_METHODS.filter(have).slice(0, 1);
+    return { ...base, methods: other, source: other.length ? 'fallback' : 'none', missing };
+  }
+
+  /** The role told to post a letter, or about a person who cannot be reached: `ngdpbase.communication.postal-mail.role`, `admin` when unset or blank (#1969). */
+  private postalMailRole(): string {
+    return String(this.setting('ngdpbase.communication.postal-mail.role', 'admin') ?? '').trim() || 'admin';
+  }
+
+  /**
+   * Ask the people who handle postal mail to post `doc` to `identifier`
+   * (#1969). The site posts no letters: one notice goes to the holders of
+   * {@link postalMailRole} with who to send it to, at which postal address,
+   * and a link to the document. It names no email address. A request does not
+   * give its reader access to the document; they need permission for it.
+   *
+   * With no postal address on file nothing can be posted, so the same role is
+   * told the person cannot be reached ({@link reportDeliveryGap}'s notice) and
+   * `no-address` is returned. `nobody` when there was no one to tell.
+   */
+  async requestPostalMail(ctx: ActorContext, identifier: string, doc: DeliveryDocument): Promise<'requested' | 'no-address' | 'nobody'> {
+    const person = await this.identities()?.getByIdentifier(ctx, identifier);
+    const postal = person ? postalAddressOf(person) : null;
+    if (!person || !postal) {
+      if (person) await this.tellPostalRole('warning', `Cannot reach ${personName(person)}: no postal address`, `${personName(person)} has no postal address on file, so "${doc.title}" cannot be posted. Add one on their record. Document: ${doc.link}`);
+      return 'no-address';
+    }
+    const sent = await this.tellPostalRole('info', `Post a letter to ${personName(person)}: ${doc.title}`, `Please post "${doc.title}" to ${personName(person)}, ${addressLine(postal)}. Document: ${doc.link}`);
+    return sent ? 'requested' : 'nobody';
+  }
+
+  /**
+   * {@link resolveDelivery}, and a notice to the holders of the configured
+   * role (#1969) whenever a person cannot be reached as they chose: no email
+   * and no postal address at all, or a method they saved whose address has
+   * gone missing since, even when the other method still works. Nobody is
+   * skipped silently. The notice names the person, what is missing and the
+   * document; it carries no address. Returns what {@link resolveDelivery} says.
+   */
+  async reportDeliveryGap(ctx: ActorContext, identifier: string, doc: DeliveryDocument): Promise<DeliveryResolution> {
+    const resolved = await this.resolveDelivery(ctx, identifier);
+    const person = await this.identities()?.getByIdentifier(ctx, identifier);
+    if (!person || (resolved.methods.length > 0 && resolved.missing.length === 0)) return resolved;
+    const lost = resolved.missing.map((m) => (m === 'email' ? 'email address' : 'postal address'));
+    if (resolved.methods.length === 0) {
+      const what = lost.length ? `The ${lost.join(' and ')} they chose is gone, and they have no other address` : 'They have no email or postal address';
+      await this.tellPostalRole('warning', `Cannot reach ${personName(person)}: ${doc.title}`, `${what}, so "${doc.title}" cannot be delivered to ${personName(person)}. Add an address on their record. Document: ${doc.link}`);
+    } else {
+      await this.tellPostalRole('warning', `Address missing for ${personName(person)}: ${doc.title}`, `${personName(person)} chose delivery by ${lost.join(' and ')}, which is no longer on file. "${doc.title}" goes by ${resolved.methods.map((m) => (m === 'email' ? 'email' : 'postal mail')).join(' and ')} instead. Add the address back on their record. Document: ${doc.link}`);
+    }
+    return resolved;
+  }
+
+  /** One notice to the holders of the configured role; true when someone was told. */
+  private async tellPostalRole(level: 'info' | 'warning', title: string, message: string): Promise<boolean> {
+    const notifier = this.engine.getManager<RoleNotifier>('NotificationManager');
+    const id = await notifier?.notifyRoleHolders(this.postalMailRole(), { level, title, message });
+    if (!id) logger.error(`[ChannelManager] nobody could be told: ${title}`);
+    return Boolean(id);
+  }
+
+  /** The email and the postal address on file for a person; each null when there is none. */
+  private async addressesOf(person: Person): Promise<{ email: string | null; postalAddress: PostalAddress | null }> {
+    let email = recordEmailOf(person);
+    const username = person.identifier;
+    if (!email && !username.startsWith('person:')) {
+      // The account's own email, from UserManager: AuthManager.accountEmailLink answers null unless magic-link sign-in is on.
+      const user = await this.engine.getManager<{ getUser(u: string): Promise<{ email?: unknown } | null | undefined> }>('UserManager')?.getUser(username).catch(() => null);
+      email = typeof user?.email === 'string' && user.email.trim() ? user.email.trim() : null;
+      if (!email) {
+        // The caller was authorized to read this person by IdentityManager's door; reading their verified email rows is part of that read.
+        const rows = await this.addressStore()?.listCredentials(systemContext(this.engine, `find ${username}'s verified email to deliver a document to them (#1969)`), username).catch(() => []) ?? [];
+        email = rows.find((r) => r.kind === 'email')?.subject ?? null;
+      }
+    }
+    return { email, postalAddress: postalAddressOf(person) };
+  }
+
+  private identities(): IdentityStore | null {
+    return this.engine.getManager<IdentityStore>('IdentityManager') ?? null;
   }
 
   /**
