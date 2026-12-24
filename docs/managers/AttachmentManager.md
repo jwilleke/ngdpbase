@@ -139,8 +139,7 @@ The files are in every backup, beside the document, never in it ([#1876](https:/
   "ngdpbase.attachment.provider": "basicattachmentprovider",
   "ngdpbase.attachment.maxsize": 10485760,
   "ngdpbase.attachment.allowedtypes": "image/*,text/*,application/pdf",
-  "ngdpbase.attachment.provider.basic.storagedir": "./data/attachments",
-  "ngdpbase.attachment.provider.basic.hashcontent": true
+  "ngdpbase.attachment.provider.basic.storagedir": "./data/attachments"
 }
 ```
 

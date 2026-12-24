@@ -51,7 +51,6 @@ config/app-default-config.json - Added backup configuration properties
 ## BackupManger TODOs
 
 - src/managers/PageManager MUST have backup for regular "ngdpbase.directories.pages": "./pages"
-- src/managers/PageManager SHOULD have backup for "ngdpbase.directories.required-pages": "./required-pages",
 - src/managers/ConfigurationMaanger MUST have Backup for all Config data
 - src/managers/UserManager.js MUST have back for all USER data including Audit Data
 - /src/managers/TemplateManager.js MUST have Backup for all Template data
