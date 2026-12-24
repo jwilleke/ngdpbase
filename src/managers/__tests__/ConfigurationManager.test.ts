@@ -1428,12 +1428,16 @@ describe('ConfigurationManager', () => {
 
     test.each(['FAST_STORAGE', 'SLOW_STORAGE', 'INSTANCE_DATA_FOLDER'])('brace ${%s} left blank is unset: the placeholder stays, never a root-level path (#3038)', async (name) => {
       const saved = process.env[name];
+      const savedLegacy = process.env.INSTANCE_DATA_FOLDER;
+      // The manager still needs a data folder: with FAST_STORAGE blank, the legacy one stands in.
+      if (name === 'FAST_STORAGE') process.env.INSTANCE_DATA_FOLDER = '/legacy-data';
       process.env[name] = '';
       try {
         const { cm } = await makeCm({ 'test.path': `\${${name}}/sessions` });
         expect(cm.getProperty('test.path')).toBe(`\${${name}}/sessions`);
       } finally {
         if (saved === undefined) delete process.env[name]; else process.env[name] = saved;
+        if (savedLegacy === undefined) delete process.env.INSTANCE_DATA_FOLDER; else process.env.INSTANCE_DATA_FOLDER = savedLegacy;
       }
     });
 
