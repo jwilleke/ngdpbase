@@ -7875,7 +7875,10 @@ ${panes}
     try {
       const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
       const prfSalt = pagesDirectory ? await passkeyPrfSaltOf(pagesDirectory, username, credentialId) : null;
-      if (!prfSalt) return null;
+      if (!prfSalt) {
+        logger.info(`[passkey] no vault copy for ${username} (credential ${credentialId.slice(0, 8)}...); the vault stays locked after the passkey sign-in (#1700)`);
+        return null;
+      }
       const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string; rpId?: string };
       req.session.passkeyUnlockPending = { challenge: options.challenge, credentialId, expires: Date.now() + 5 * 60_000 };
       return {
