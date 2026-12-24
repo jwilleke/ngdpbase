@@ -7,7 +7,7 @@ How an ngdpbase instance comes up: how environment variables are found, which us
 - `src/bootstrap-env.ts` is the only environment bootstrap. Scripts that need instance paths import it first.
 - `PUID` and `PGID` are required on every boot, and the server never runs as root ([#1693](https://github.com/jwilleke/ngdpbase/issues/1693)). See [Run-as user](#run-as-user-puidpgid).
 - Nothing is written under the application folder at runtime (`/app` in the image). Only `FAST_STORAGE` and `SLOW_STORAGE` are written ([#1687](https://github.com/jwilleke/ngdpbase/issues/1687), [#1693](https://github.com/jwilleke/ngdpbase/issues/1693)).
-- Nothing writes a `.env` except the boot backfills: `NGDPBASE_SESSION_SECRET`, `NGDPBASE_CREDENTIALS_KEY` and `NGDPBASE_BACKUP_KEY` when they are absent, a staged restore of the `.env` itself, and, only when the OpenID Connect provider is enabled, `OIDC_AUTH_SERVER_JWKS` and `OIDC_AUTH_SERVER_COOKIE_KEYS`.
+- Nothing writes a `.env` except the boot backfills: `NGDPBASE_SESSION_SECRET`, `NGDPBASE_CREDENTIALS_KEY`, `NGDPBASE_BACKUP_KEY` and `NGDPBASE_SHARED_FOLDERS_KEY` when they are absent, a staged restore of the `.env` itself, and, only when the OpenID Connect provider is enabled, `OIDC_AUTH_SERVER_JWKS` and `OIDC_AUTH_SERVER_COOKIE_KEYS`.
 - `NGDPBASE_SYSTEM_USER` is required on every boot. `NGDPBASE_ADMIN_PASSWORD` is required for a headless install that would otherwise create the admin on the shipped password, and whenever `ngdpbase.user.security.defaultpassword` is the bare ref `$NGDPBASE_ADMIN_PASSWORD`. An interactive fresh install may boot on the shipped `admin123` and warn.
 - A required-setting refusal happens before the admin account is written ([#1953](https://github.com/jwilleke/ngdpbase/issues/1953)): `PUID`/`PGID` in `bootstrap-env.ts`, `NGDPBASE_SYSTEM_USER` in `WikiEngine.initialize()` right after configuration loads, and the headless admin password in `UserManager.initialize()` (`createDefaultAdmin()`), after the managers before it have started. A new refusal goes before the first write too, never after `engine.initialize()`.
 - Every required-setting refusal ends with `REQUIRED_SETTINGS_HELP` (`src/utils/requiredSettings.ts`), which points to SETUP.md's [Required settings](../../SETUP.md#required-settings), except one (Known gaps): `ngdpbase.user.security.defaultpassword` set to the bare `$NGDPBASE_ADMIN_PASSWORD` with the variable unset. That section lists each required setting with one line of why; `.env.example` stays the one list of every variable. A new required setting adds its line there and uses the constant.
@@ -22,13 +22,13 @@ Three layers, in the order they run:
 - 2 __Configuration__ — `ConfigurationManager` merges shipped defaults, each enabled addon's `config/default-config.json`, and instance overrides, then resolves `$VAR` references against that environment at every lookup.
 - 3 __Install__ — a `.install-complete` marker gates the setup wizard; `HEADLESS_INSTALL=true` skips it.
 
-Nothing in the codebase __writes__ a `.env` except the boot backfills below: `NGDPBASE_SESSION_SECRET`, `NGDPBASE_CREDENTIALS_KEY` and `NGDPBASE_BACKUP_KEY` when absent ([#1194](https://github.com/jwilleke/ngdpbase/issues/1194), [#1524](https://github.com/jwilleke/ngdpbase/issues/1524), [#1876](https://github.com/jwilleke/ngdpbase/issues/1876)), a staged site restore putting back the backup's `.env` (#1876), and, only when `oidc-auth-server.enabled` is true, `OIDC_AUTH_SERVER_JWKS` and `OIDC_AUTH_SERVER_COOKIE_KEYS` ([#1574](https://github.com/jwilleke/ngdpbase/issues/1574), `OidcManager`). Everything else you create by hand from `.env.example`.
+Nothing in the codebase __writes__ a `.env` except the boot backfills below: `NGDPBASE_SESSION_SECRET`, `NGDPBASE_CREDENTIALS_KEY`, `NGDPBASE_BACKUP_KEY` and `NGDPBASE_SHARED_FOLDERS_KEY` when absent ([#1194](https://github.com/jwilleke/ngdpbase/issues/1194), [#1524](https://github.com/jwilleke/ngdpbase/issues/1524), [#1876](https://github.com/jwilleke/ngdpbase/issues/1876)), a staged site restore putting back the backup's `.env` (#1876), and, only when `oidc-auth-server.enabled` is true, `OIDC_AUTH_SERVER_JWKS` and `OIDC_AUTH_SERVER_COOKIE_KEYS` ([#1574](https://github.com/jwilleke/ngdpbase/issues/1574), `OidcManager`). Everything else you create by hand from `.env.example`.
 
 `NGDPBASE_SYSTEM_USER` is __required__ on every boot and is never generated: the name of the system principal ([#631](https://github.com/jwilleke/ngdpbase/issues/631), below). An instance without it refuses to start. `NGDPBASE_ADMIN_PASSWORD` is never generated either. It is read only on a boot that creates the bootstrap `admin` account, which happens when the user store has no `admin` (an empty store, or one whose `admin` was removed). An interactive install may use the shipped `admin123` and then warn; a headless install refuses that shipped password.
 
 ### What `bootstrap-env.ts` is, and is not
 
-It is the __environment__ bootstrap: layer 1 only. Its job is to populate `process.env` from two `.env` files in a defined precedence, before anything else evaluates, then to become the run-as user (`PUID`/`PGID`, below), apply a staged restore of the instance `.env`, and guarantee `NGDPBASE_SESSION_SECRET`, `NGDPBASE_CREDENTIALS_KEY` and `NGDPBASE_BACKUP_KEY` are set, generating each one nothing supplied. It is the single mechanism for all of these, and the first thing that runs in any ngdpbase process.
+It is the __environment__ bootstrap: layer 1 only. Its job is to populate `process.env` from two `.env` files in a defined precedence, before anything else evaluates, then to become the run-as user (`PUID`/`PGID`, below), apply a staged restore of the instance `.env`, and guarantee `NGDPBASE_SESSION_SECRET`, `NGDPBASE_CREDENTIALS_KEY`, `NGDPBASE_BACKUP_KEY` and `NGDPBASE_SHARED_FOLDERS_KEY` are set, generating each one nothing supplied. It is the single mechanism for all of these, and the first thing that runs in any ngdpbase process.
 
 It is __not__ the whole bootstrap, and importing it does not make a script behave like the app:
 
@@ -70,14 +70,40 @@ There is a chicken-and-egg step worth knowing about: `FAST_STORAGE` may itself b
 `server.sh` reaches the same order between the two files by the opposite route, but not the same order against the shell (near the top of `server.sh`):
 
 ```bash
+# A file the invoking user cannot read (the app keeps data/.env at 640, group-readable) is
+# skipped with one warning, not a shell error.
+_source_env() {
+  if [ ! -r "$1" ]; then
+    echo "server.sh: $1 is not readable by $(id -un); skipping it. A restart by a user other than the file's owner does not load its settings." >&2
+    return 0
+  fi
+  set -a
+  source "$1"
+  set +a
+}
+
 # root first
-if [ -f "$SCRIPT_DIR/.env" ]; then set -a; source "$SCRIPT_DIR/.env"; set +a; fi
+if [ -f "$SCRIPT_DIR/.env" ]; then
+  _source_env "$SCRIPT_DIR/.env"
+fi
+
 # then per-instance — shell assignment overwrites, so this one wins
 _FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-./data}}"
-if [ -f "$_FAST/.env" ]; then set -a; source "$_FAST/.env"; set +a; fi
+if [ -f "$_FAST/.env" ]; then
+  # PUID/PGID in data/.env are the app's to read (it warns and carries on when only that
+  # file sets them, #2693). Exporting them here would make them look ambient and the
+  # mismatch fatal (#1693), so the values from the shell and root .env are put back.
+  _had_puid="${PUID+x}"; _keep_puid="${PUID-}"
+  _had_pgid="${PGID+x}"; _keep_pgid="${PGID-}"
+  _source_env "$_FAST/.env"
+  if [ -n "$_had_puid" ]; then PUID="$_keep_puid"; else unset PUID; fi
+  if [ -n "$_had_pgid" ]; then PGID="$_keep_pgid"; else unset PGID; fi
+  unset _had_puid _keep_puid _had_pgid _keep_pgid
+fi
+unset _FAST
 ```
 
-Sourcing order is reversed relative to `bootstrap-env.ts`, and the two agree on the instance file beating the root file: shell assignment overwrites (so last wins), `dotenv` does not (so first wins). They differ against the environment. `set -a; source` also overwrites a variable already exported in the shell or given on the `./server.sh` command line, so under `./server.sh` __both files beat the shell__. A direct `node dist/src/app.js` start keeps whatever is already in the environment, because `dotenv` never overwrites. Whether `server.sh` should let the shell win is tracked in [#2456](https://github.com/jwilleke/ngdpbase/issues/2456).
+Sourcing order is reversed relative to `bootstrap-env.ts`, and the two agree on the instance file beating the root file: shell assignment overwrites (so last wins), `dotenv` does not (so first wins). They differ against the environment. `_source_env` skips a file the invoking user cannot read, with one warning, and `set -a; source` also overwrites a variable already exported in the shell or given on the `./server.sh` command line, so under `./server.sh` __both files beat the shell__. A direct `node dist/src/app.js` start keeps whatever is already in the environment, because `dotenv` never overwrites. After the per-instance file, `server.sh` restores the `PUID` and `PGID` that the shell or the root `.env` had, so ids set only in `<FAST_STORAGE>/.env` stay the app's to read and produce the [#2693](https://github.com/jwilleke/ngdpbase/issues/2693) warning instead of a refusal. Whether `server.sh` should let the shell win is tracked in [#2456](https://github.com/jwilleke/ngdpbase/issues/2456).
 
 When launched via `server.sh`, both files are already in the ambient environment by the time node starts (with the file values, shell exports they overwrote included), so the file-loading half of `bootstrap-env.ts` finds nothing to conflict with. The session-secret guarantee below still runs. The file loading earns its keep in containers.
 
@@ -100,6 +126,8 @@ The repo-root `.env` is never written. It is shared by every instance launched f
 The same helper (`ensureInstanceEnvSecret` in `src/utils/instanceEnvSecret.ts`) backfills `NGDPBASE_CREDENTIALS_KEY` on every boot when it is absent ([#1524](https://github.com/jwilleke/ngdpbase/issues/1524)): it signs the credentials store and encrypts TOTP seeds, and it has no config key. When `oidc-auth-server.enabled` is true, `OidcManager.ensureKeys` backfills `OIDC_AUTH_SERVER_JWKS` and `OIDC_AUTH_SERVER_COOKIE_KEYS` the same way ([#1574](https://github.com/jwilleke/ngdpbase/issues/1574)). A failed append of the credentials key refuses boot, as for the session secret; it has no placeholder list, so any non-blank value is used. A failed append of the OpenID Connect keys does not stop the boot: the provider is not started and `OidcManager` is marked degraded.
 
 `NGDPBASE_BACKUP_KEY` is backfilled the same way ([#1876](https://github.com/jwilleke/ngdpbase/issues/1876), "one thing to save"): every site has one, and every backup is encrypted under it. The generated line's comment says to save a copy off the server; Admin → Backup shows its fingerprint, and a dashboard banner stays until an admin confirms it is saved (`ngdpbase.backup.key-saved-fingerprint`). __On a new server, put the saved key in the `.env` before the first start__: otherwise the site makes its own, and that line must be replaced with the saved one (and the server restarted) before a backup can be restored.
+
+`NGDPBASE_SHARED_FOLDERS_KEY` is backfilled the same way ([#2124](https://github.com/jwilleke/ngdpbase/issues/2124)): it is the organization's key that every shared folder's own key is wrapped under, and `SharedFolderManager` reads it once at start. A failed append refuses boot, as for the credentials key.
 
 Before the backfills, a staged site restore of the `.env` is applied (`applyInstanceEnvAtStart`, `src/utils/instanceEnvBackup.ts`; the manifest is found with `siteRestoreFileAtBoot`, before the configuration loads): the backup's file takes the live one's place, kept as `.env.pre-restore`, with the live `NGDPBASE_BACKUP_KEY` and `NGDPBASE_DATABASE_KEY` lines carried over, and the environment is reloaded from it — every variable the old instance file set is replaced, never one set in the ambient environment, and the root `.env` fills what is left.
 
@@ -155,7 +183,7 @@ The governing rule is __a key is owned by exactly one layer, never both__. These
 
 - They are __always read-only__ on `/admin/configuration`, whether or not the variable is currently set — shown with an `Environment` badge naming the variable. A write is refused with a `409`.
 - The value shipped in `app-default-config.json` for such a key is a __boot fallback__, not a setting. It exists so a fresh install comes up. For `ngdpbase.session.secret` the shipped value is never used at all: the guarantee above sets the variable before configuration is read.
-- To change one: set the variable in `.env` and restart. Nothing here writes `.env`, by design — except the boot backfills (session secret, credentials key, backup key, and the OpenID Connect keys when that provider is enabled), each one line, once, and only when that variable is absent.
+- To change one: set the variable in `.env` and restart. Nothing here writes `.env`, by design — except the boot backfills (session secret, credentials key, backup key, shared-folders key, and the OpenID Connect keys when that provider is enabled), each one line, once, and only when that variable is absent.
 
 `ngdpbase.application.base-url` is the one asymmetry: it may equally be set in `app-custom-config.json` — the install wizard writes it there — so its UI copy names both routes. It is listed because `docker-compose-traefik.yml` composes it at deploy time and `InstallService` names the variable as the alternative for headless installs, so the environment must remain a valid source.
 
@@ -242,7 +270,7 @@ Until `#1087` this was documentation without implementation: the comment claimed
 
 ## Setting `.env` values
 
-__By hand__, except the boot backfills. Those append one line each to `<FAST_STORAGE>/.env`, only when the variable is absent: `NGDPBASE_SESSION_SECRET` ([#1194](https://github.com/jwilleke/ngdpbase/issues/1194), `bootstrap-env.ts`), `NGDPBASE_CREDENTIALS_KEY` ([#1524](https://github.com/jwilleke/ngdpbase/issues/1524), same module), `NGDPBASE_BACKUP_KEY` ([#1876](https://github.com/jwilleke/ngdpbase/issues/1876), same module), and, only when the OpenID Connect provider is enabled, `OIDC_AUTH_SERVER_JWKS` and `OIDC_AUTH_SERVER_COOKIE_KEYS` ([#1574](https://github.com/jwilleke/ngdpbase/issues/1574), `OidcManager`). Everything else is yours to set. (Test fixtures also write, to scratch paths.)
+__By hand__, except the boot backfills. Those append one line each to `<FAST_STORAGE>/.env`, only when the variable is absent: `NGDPBASE_SESSION_SECRET` ([#1194](https://github.com/jwilleke/ngdpbase/issues/1194), `bootstrap-env.ts`), `NGDPBASE_CREDENTIALS_KEY` ([#1524](https://github.com/jwilleke/ngdpbase/issues/1524), same module), `NGDPBASE_BACKUP_KEY` ([#1876](https://github.com/jwilleke/ngdpbase/issues/1876), same module), `NGDPBASE_SHARED_FOLDERS_KEY` ([#2124](https://github.com/jwilleke/ngdpbase/issues/2124), same module), and, only when the OpenID Connect provider is enabled, `OIDC_AUTH_SERVER_JWKS` and `OIDC_AUTH_SERVER_COOKIE_KEYS` ([#1574](https://github.com/jwilleke/ngdpbase/issues/1574), `OidcManager`). Everything else is yours to set. (Test fixtures also write, to scratch paths.)
 
 `.env` is gitignored (`.gitignore:68-71` ignores `.env` and `.env.*` while keeping `!.env.example`). Copy the template and fill it in:
 
@@ -252,7 +280,7 @@ cp .env.example .env
 
 ### How values reach each implementation
 
-ngdpbase has one environment mechanism, `bootstrap-env.ts`. It does not know or care how it was launched. Every implementation hands it values the same two ways — the ambient environment, and `.env` files — and the ambient environment always wins.
+ngdpbase has one environment mechanism, `bootstrap-env.ts`. It does not know or care how it was launched. Every implementation hands it values the same two ways — the ambient environment, and `.env` files — and the ambient environment wins, except under `./server.sh`, where both `.env` files beat the shell (see [The shell path](#the-shell-path)).
 
 | Implementation | Ambient environment comes from | `.env` read at boot | To change a value |
 |---|---|---|---|
@@ -263,7 +291,7 @@ ngdpbase has one environment mechanism, `bootstrap-env.ts`. It does not know or 
 Rules that follow from this, for every implementation:
 
 - __Read once, at startup.__ A changed `.env` or Secret takes effect on the next restart, never live.
-- __The ambient environment beats the file.__ A variable set in the Deployment or compose file cannot be changed by editing `.env`; remove it from the launcher first.
+- __The ambient environment beats the file__, except under `./server.sh`, where the files beat the shell. Elsewhere a variable set in the Deployment or compose file cannot be changed by editing `.env`; remove it from the launcher first.
 - __The image carries no `.env`.__ A checkout's `.env` (yours, jimstest's) never reaches a container. Per-instance values live on the instance's own data volume or in its launcher.
 - __Names are exact.__ There are no aliases: `SESSION_SECRET` is not `NGDPBASE_SESSION_SECRET`, and a misnamed variable is silently unused ([#1678](https://github.com/jwilleke/ngdpbase/issues/1678)). An `optional: true` `secretKeyRef` hides a Secret that does not exist, so check the name in `.env.example`.
 - __Missing secrets are generated, not required.__ The boot backfills write `NGDPBASE_SESSION_SECRET`, `NGDPBASE_CREDENTIALS_KEY`, `NGDPBASE_BACKUP_KEY` and `NGDPBASE_SHARED_FOLDERS_KEY` into the instance `.env` when nothing supplied them, so a fresh volume works; supply them yourself only to manage them (rotation, a GitOps-held Secret).
@@ -299,7 +327,13 @@ That split is what lets an instance config be committed or managed by GitOps whi
 | `HEADLESS_INSTALL` | `true` skips the setup wizard |
 | `NGDPBASE_SYSTEM_USER` | Name of the system principal ([#631](https://github.com/jwilleke/ngdpbase/issues/631)). Required on a direct install; the Docker image bakes `system` |
 
-Both storage variables default to `./data`, so a single-drive setup can leave them alone or point both at the same path.
+Storage rules, decided by the operator on [#1190](https://github.com/jwilleke/ngdpbase/issues/1190#issuecomment-8030034803) and [#3038](https://github.com/jwilleke/ngdpbase/issues/3038) (2026-12-24):
+
+- __`FAST_STORAGE`__ is required. Startup refuses, in every environment and not only inside a git checkout, only when both `FAST_STORAGE` and `INSTANCE_DATA_FOLDER` are unset or blank (`""`).
+- __`INSTANCE_DATA_FOLDER` alone__ is accepted as `FAST_STORAGE`, with one clear deprecation warning, so legacy deployments (the Docker image sets only `INSTANCE_DATA_FOLDER=/app/data`) keep booting. When `INSTANCE_DATA_FOLDER` is unset or blank, it aliases the resolved `FAST_STORAGE`.
+- __`SLOW_STORAGE`__, when unset or blank, defaults to the resolved `FAST_STORAGE` (`process.env.SLOW_STORAGE` is set to it once at boot), with one clear startup warning, so a single-drive setup can leave it unset or point both at the same path.
+
+__Until [#3038](https://github.com/jwilleke/ngdpbase/issues/3038) lands, the code differs:__ with both variables unset it refuses only when the working directory is a git checkout (`src/utils/instanceDataLocation.ts`, [#1562](https://github.com/jwilleke/ngdpbase/issues/1562)) and falls back to `./data` everywhere else (`src/bootstrap-env.ts`, `src/utils/configFiles.ts`, `server.sh`); an `INSTANCE_DATA_FOLDER`-only start gets no deprecation warning; and an unset `SLOW_STORAGE` resolves under the instance data folder with no warning.
 
 ### A missing or wrong database key
 
@@ -359,9 +393,10 @@ The user the server runs as is a setting, the same on bare metal, Docker and Kub
 | root (a plain `docker run`, the shipped Compose file, a pod without `runAsUser`) | Walks the whole of `FAST_STORAGE` on every start and gives each entry that isn't `PUID:PGID` to them, then switches to that group and user. An entry that can't be changed (a read-only ConfigMap file mounted inside, a filesystem that maps owners, such as NFS) is skipped and reported by path and error code, never the end of the walk, so an interrupted hand-over finishes on the next start ([#1695](https://github.com/jwilleke/ngdpbase/issues/1695)). Once everything is theirs, a start only reads owners. The LinuxServer.io pattern, done in the app |
 | `PUID:PGID` already (bare metal, Compose `user:`, Kubernetes `runAsUser`) | Starts |
 | any other non-root user | Refuses, naming both ids and what to set |
+| any other non-root user that is a member of the `PGID` group, running an offline repair script that opted in with `--as-group-member --apply` | Warns, naming both ids, and continues as the user it is; new files get mode `660` in group `PGID` ([#2917](https://github.com/jwilleke/ngdpbase/issues/2917)). The server never opts in, so it still refuses, and so does an account outside the group |
 | any other non-root user, with `PUID` and `PGID` set only in the instance `.env` (neither in the environment it was started with) | Warns, naming the file, its ids and the real ones, and starts as the user it is. That file is the service user's own (`0640`: the group can read it, not write it), so whoever restarts the server often cannot fix it ([#2693](https://github.com/jwilleke/ngdpbase/issues/2693)) |
 
-After the switch, `SLOW_STORAGE` must be writable or the server refuses; it is never re-owned, since it can be a NAS holding tens of thousands of files.
+After the switch, when `SLOW_STORAGE` is set and that folder already exists, it must be writable or the server refuses (`src/utils/runAsUser.ts`); it is never re-owned, since it can be a NAS holding tens of thousands of files.
 
 Where to set them:
 
