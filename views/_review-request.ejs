@@ -8,7 +8,11 @@
 %>
 <div class="card mb-3" data-testid="review-request" data-review-id="<%= r.id %>">
     <div class="card-header d-flex justify-content-between flex-wrap gap-2">
-        <strong><%= r.subject %></strong>
+        <span>
+            <strong><%= r.subject %></strong>
+            <% if (r.priority && r.priority !== 'routine') { %><span class="badge bg-warning text-dark ms-1" data-testid="review-priority"><%= r.priority %></span><% } %>
+            <% if (r.escalated) { %><span class="badge bg-danger ms-1" data-testid="review-escalated">escalated</span><% } %>
+        </span>
         <span class="text-muted small">Asked <time datetime="<%= r.filedAt %>" data-local-time><%= utc(r.filedAt) %></time><% if (r.filedBy && r.filedBy !== 'anonymous') { %> by <%= r.filedBy %><% } %></span>
     </div>
     <div class="card-body">

@@ -127,7 +127,7 @@ describe('RequestManager (#2072)', () => {
       const filed = await rm.fileRequest(anonymous, input());
       await expect(rm.decide(user('ann'), filed.id, 'approve')).rejects.toBeInstanceOf(ReviewRefusedError);
       expect(run).not.toHaveBeenCalled();
-      expect((await rm.get(user('dana'), filed.id))?.status).toBe('open');
+      expect((await rm.get(user('dana'), filed.id))?.status).toBe('new');
     });
 
     test('a request names a permission the site grants, never an unknown or ungrantable one', async () => {
@@ -175,7 +175,7 @@ describe('RequestManager (#2072)', () => {
       const approved = await rm.decide(dana, filed.id, 'approve', 'Checked the deed');
       expect(seen).toEqual([dana]);
       expect(seen[0]).toBe(dana);
-      expect(approved.status).toBe('approved');
+      expect(approved.status).toBe('closed');
       expect(approved.outcome).toBe('Account created and invitation sent');
       expect(approved.decidedBy).toBe('dana');
       expect(approved.note).toBe('Checked the deed');
@@ -191,12 +191,12 @@ describe('RequestManager (#2072)', () => {
       expect(err).toBeInstanceOf(ReviewHandlerFailedError);
       expect((err as ReviewHandlerFailedError).reason).toBe('Email is not working, so no invitation was sent');
       const open = (await rm.listOpen(user('dana')))[0];
-      expect(open.status).toBe('open');
+      expect(open.status).toBe('approved');
       expect(open.failure).toBe('Email is not working, so no invitation was sent');
       expect(open.failedAt).toEqual(expect.any(String));
       fail = false;
       const approved = await rm.decide(user('dana'), filed.id, 'approve');
-      expect(approved.status).toBe('approved');
+      expect(approved.status).toBe('closed');
       expect(approved.failure).toBeNull();
     });
 
@@ -244,7 +244,7 @@ describe('RequestManager (#2072)', () => {
       const second = rm.decide(user('dana'), filed.id, 'approve').catch((e: unknown) => e);
       await tick();
       release();
-      expect((await first).status).toBe('approved');
+      expect((await first).status).toBe('closed');
       expect(await second).toBeInstanceOf(ReviewNotOpenError);
       expect(run).toHaveBeenCalledTimes(1);
     });
@@ -340,4 +340,235 @@ describe('RequestManager (#2072)', () => {
       expect((await host.reviews.decide(user('dana'), filed.id, 'approve')).outcome).toBe('Occupancy recorded');
     });
   });
+
+  describe('slice 2 (#2799): statuses, transitions, history, priority and migration', () => {
+    /** Bring a freshly filed request into any open status via legal steps. */
+    async function requestInStatus(status: import('../RequestManager').RequestStatus): Promise<import('../RequestManager').ReviewRequest> {
+      const filed = await rm.fileRequest(user('ann'), input());
+      if (status === 'new') return filed;
+      if (status === 'closed') {
+        await rm.transitionStatus(user('dana'), filed.id, 'resolved');
+        return rm.transitionStatus(user('dana'), filed.id, 'closed');
+      }
+      if (status === 'approved') {
+        // Only decide approves; an approved request stays open when its handler fails.
+        rm.registerHandler('accommodation', 'accommodation.new-owner', () => Promise.reject(new Error('Mail relay down')));
+        await rm.decide(user('dana'), filed.id, 'approve').catch(() => undefined);
+        rm.registerHandler('accommodation', 'accommodation.new-owner', () => Promise.resolve({ summary: 'Account created and invitation sent' }));
+        const approved = await rm.get(user('dana'), filed.id);
+        if (approved?.status !== 'approved') throw new Error('could not bring the request to approved');
+        return approved;
+      }
+      return rm.transitionStatus(user('dana'), filed.id, status);
+    }
+
+    test('walks every allowed transition in ALLOWED_TRANSITIONS and refuses disallowed transitions', async () => {
+      const { ALLOWED_TRANSITIONS, REQUEST_STATUSES, ReviewTransitionError, actionTypeForTransition } = await import('../RequestManager');
+
+      for (const from of REQUEST_STATUSES) {
+        for (const to of REQUEST_STATUSES) {
+          if (from === to) continue;
+          const req = await requestInStatus(from);
+          // transitionStatus never approves and never closes an approved request: decide and its handler do.
+          const allowed = ALLOWED_TRANSITIONS[from].includes(to) && to !== 'approved' && !(from === 'approved' && to === 'closed');
+          if (allowed) {
+            const moved = await rm.transitionStatus(user('dana'), req.id, to, { note: `step ${from}->${to}` });
+            expect(moved.status).toBe(to);
+            const history = await rm.getHistory(user('dana'), req.id);
+            const last = history[history.length - 1];
+            expect(last.actionType).toBe(actionTypeForTransition(to, from));
+            expect(last.actionStatus).toBe('CompletedActionStatus');
+            expect(last.fromStatus).toBe(from);
+            expect(last.toStatus).toBe(to);
+            expect(last.actor).toBe('dana');
+            expect(last.note).toBe(`step ${from}->${to}`);
+          } else if (ALLOWED_TRANSITIONS[from].length === 0) {
+            await expect(rm.transitionStatus(user('dana'), req.id, to)).rejects.toBeInstanceOf(ReviewNotOpenError);
+          } else {
+            await expect(rm.transitionStatus(user('dana'), req.id, to)).rejects.toBeInstanceOf(ReviewTransitionError);
+          }
+        }
+      }
+
+      const fresh = await rm.fileRequest(anonymous, input());
+      await expect(rm.transitionStatus(user('dana'), fresh.id, 'bogus' as unknown as import('../RequestManager').RequestStatus)).rejects.toBeInstanceOf(ReviewInputError);
+    });
+
+    test('escalate sets the escalated flag and appends InformAction without replacing status', async () => {
+      const filed = await rm.fileRequest(user('ann'), input());
+      await rm.transitionStatus(user('dana'), filed.id, 'in-progress');
+      const escalated = await rm.escalate(user('dana'), filed.id, 'SLA nearing breach');
+      expect(escalated.status).toBe('in-progress');
+      expect(escalated.escalated).toBe(true);
+
+      const history = await rm.getHistory(user('dana'), filed.id);
+      expect(history.map((h) => h.actionType)).toEqual(['CreateAction', 'AssessAction', 'InformAction']);
+      expect(history[2]).toMatchObject({
+        actionType: 'InformAction',
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: 'in-progress',
+        toStatus: 'in-progress',
+        note: 'SLA nearing breach'
+      });
+
+      await rm.decide(user('dana'), filed.id, 'reject');
+      await expect(rm.escalate(user('dana'), filed.id)).rejects.toBeInstanceOf(ReviewNotOpenError);
+    });
+
+    test('addNote appends CommentAction, AssignAction and TransferAction and keeps notes encrypted at rest', async () => {
+      const filed = await rm.fileRequest(user('ann'), input());
+      const c = await rm.addNote(user('dana'), filed.id, 'Secret note about Pat Lee');
+      const a = await rm.addNote(user('dana'), filed.id, 'Assigned to board', 'AssignAction');
+      const t = await rm.addNote(user('dana'), filed.id, 'Forwarded to maintenance', 'TransferAction');
+      expect(c.actionType).toBe('CommentAction');
+      expect(a.actionType).toBe('AssignAction');
+      expect(t.actionType).toBe('TransferAction');
+      await expect(rm.addNote(user('dana'), filed.id, '   ')).rejects.toBeInstanceOf(ReviewInputError);
+      const badAction: unknown = 'CreateAction';
+      await expect(rm.addNote(user('dana'), filed.id, 'hi', badAction as 'CommentAction')).rejects.toBeInstanceOf(ReviewInputError);
+
+      const loaded = await rm.get(user('dana'), filed.id);
+      expect(loaded?.history?.map((h) => h.actionType)).toEqual(['CreateAction', 'CommentAction', 'AssignAction', 'TransferAction']);
+
+      await provider.close();
+      provider = null;
+      const file = path.join(dir, 'ngdpbase.db');
+      const bytes = Buffer.concat([file, `${file}-wal`].filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f)));
+      expect(bytes.includes(Buffer.from('Secret note about Pat Lee'))).toBe(false);
+    });
+
+    test('withdraw lets the requester or a decider close with CancelAction and refuses others', async () => {
+      const filed = await rm.fileRequest(user('ann'), input());
+      await expect(rm.withdraw(user('root'), filed.id)).rejects.toBeInstanceOf(ReviewRefusedError);
+      await expect(rm.withdraw(anonymous, filed.id)).rejects.toBeInstanceOf(ReviewRefusedError);
+
+      const withdrawn = await rm.withdraw(user('ann'), filed.id, 'No longer needed');
+      expect(withdrawn.status).toBe('withdrawn');
+      expect(await rm.listOpen(user('dana'))).toEqual([]);
+
+      const history = await rm.getHistory(user('dana'), filed.id);
+      expect(history[history.length - 1]).toMatchObject({
+        actionType: 'CancelAction',
+        fromStatus: 'new',
+        toStatus: 'withdrawn',
+        actor: 'ann',
+        note: 'No longer needed'
+      });
+    });
+
+    test('HL7 FHIR RequestPriority defaults to routine, accepts all four codes and refuses unknown values', async () => {
+      const def = await rm.fileRequest(anonymous, input());
+      expect(def.priority).toBe('routine');
+      expect((await rm.get(user('dana'), def.id))?.priority).toBe('routine');
+
+      for (const priority of ['routine', 'urgent', 'asap', 'stat'] as const) {
+        const filed = await rm.fileRequest(anonymous, input({ priority }));
+        expect(filed.priority).toBe(priority);
+        expect((await rm.get(user('dana'), filed.id))?.priority).toBe(priority);
+      }
+
+      await expect(rm.fileRequest(anonymous, input({ priority: 'high' }))).rejects.toBeInstanceOf(ReviewInputError);
+      await expect(rm.fileRequest(anonymous, input({ priority: 'p0' }))).rejects.toBeInstanceOf(ReviewInputError);
+    });
+
+    test('locked lifecycle: approved stays open on handler failure (and survives retention) until retry confirms closed', async () => {
+      let fail = true;
+      rm.registerHandler('accommodation', 'accommodation.new-owner', () =>
+        (fail ? Promise.reject(new Error('Mail relay down')) : Promise.resolve({ summary: 'Invitation sent' })));
+      const filed = await rm.fileRequest(user('ann'), input({ priority: 'urgent' }));
+
+      await expect(rm.decide(user('dana'), filed.id, 'approve', 'Looks good')).rejects.toBeInstanceOf(ReviewHandlerFailedError);
+
+      const openList = await rm.listOpen(user('dana'));
+      expect(openList).toHaveLength(1);
+      expect(openList[0].status).toBe('approved');
+      expect(openList[0].failure).toBe('Mail relay down');
+      expect(openList[0].decidedBy).toBe('dana');
+
+      // An approved-but-unclosed request is still open, so retention must NOT purge it.
+      provider.handle.prepare('UPDATE review_requests SET decided_at = ?, filed_at = ? WHERE id = ?')
+        .run('2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z', filed.id);
+      settings['ngdpbase.reviews.retention-days'] = 30;
+      await rm.fileRequest(anonymous, input());
+      expect(await rm.get(user('dana'), filed.id)).not.toBeNull();
+
+      fail = false;
+      const closed = await rm.decide(user('dana'), filed.id, 'approve');
+      expect(closed.status).toBe('closed');
+      expect(closed.outcome).toBe('Invitation sent');
+      expect(closed.failure).toBeNull();
+
+      const history = await rm.getHistory(user('dana'), filed.id);
+      expect(history.map((h) => [h.actionType, h.actionStatus, h.fromStatus, h.toStatus])).toEqual([
+        ['CreateAction', 'CompletedActionStatus', null, 'new'],
+        ['AcceptAction', 'CompletedActionStatus', 'new', 'approved'],
+        ['ConfirmAction', 'FailedActionStatus', 'approved', 'approved'],
+        ['ConfirmAction', 'CompletedActionStatus', 'approved', 'closed']
+      ]);
+    });
+
+    test('transitionStatus cannot approve, and cannot close an approved request; reject and withdraw still can', async () => {
+      const { ReviewTransitionError } = await import('../RequestManager');
+      const filed = await rm.fileRequest(user('ann'), input());
+      await expect(rm.transitionStatus(user('dana'), filed.id, 'approved')).rejects.toBeInstanceOf(ReviewTransitionError);
+      expect((await rm.get(user('dana'), filed.id))?.status).toBe('new');
+
+      const approved = await requestInStatus('approved');
+      await expect(rm.transitionStatus(user('dana'), approved.id, 'closed')).rejects.toBeInstanceOf(ReviewTransitionError);
+      expect((await rm.get(user('dana'), approved.id))?.status).toBe('approved');
+      expect((await rm.transitionStatus(user('dana'), approved.id, 'withdrawn')).status).toBe('withdrawn');
+    });
+
+    test('a handler id needs the dot: foo_bar and foo+bar are refused', () => {
+      expect(() => rm.registerHandler('foo', 'foo_bar', () => Promise.resolve({ summary: 'x' }))).toThrow(/only its own review handlers/);
+      expect(() => rm.registerHandler('foo', 'foo+bar', () => Promise.resolve({ summary: 'x' }))).toThrow(/only its own review handlers/);
+      expect(() => rm.registerHandler('foo', 'foo.bar', () => Promise.resolve({ summary: 'x' }))).not.toThrow();
+    });
+
+    test('a summary longer than the limit is shortened, not refused', async () => {
+      const filed = await rm.fileRequest(user('ann'), input({ summary: 'x'.repeat(600) }));
+      expect(filed.summary).toHaveLength(500);
+    });
+
+    test('migrates existing open rows once to new so /reviews lists them and Approve works after upgrade', async () => {
+      await provider.close();
+      provider = null;
+      const upgradedFile = path.join(dir, 'upgrade.db');
+      const preSlice2 = DATABASE_MIGRATIONS.filter((m) => m.id < '20261224120000');
+      const oldDb = new SqliteDatabaseProvider(upgradedFile, key, preSlice2);
+      oldDb.handle.prepare(`INSERT INTO review_requests
+        (id, kind, handler_id, decide_permission, subject, summary, details, status, filed_at, filed_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
+        .run('11111111-1111-4111-8111-111111111111', 'accommodation.new-owner', 'accommodation.new-owner',
+          'user-create', 'Unit 4A', 'Legacy open request', '{}', '2026-10-25T00:00:00.000Z', 'ann');
+      oldDb.handle.prepare(`INSERT INTO review_requests
+        (id, kind, handler_id, decide_permission, subject, summary, details, status, outcome, filed_at, filed_by, decided_at, decided_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', 'Account created', ?, ?, ?, ?)`)
+        .run('22222222-2222-4222-8222-222222222222', 'accommodation.new-owner', 'accommodation.new-owner',
+          'user-create', 'Unit 5B', 'Legacy approved request', '{}', '2026-10-25T00:00:00.000Z', 'ann', '2026-10-26T00:00:00.000Z', 'dana');
+      await oldDb.close();
+
+      // Reopen with all migrations (including 20261224120000)
+      provider = new SqliteDatabaseProvider(upgradedFile, key, DATABASE_MIGRATIONS);
+      const upgradedRm = await build();
+      upgradedRm.registerHandler('accommodation', 'accommodation.new-owner', () => Promise.resolve({ summary: 'Migrated and done' }));
+
+      const open = await upgradedRm.listOpen(user('dana'));
+      expect(open).toHaveLength(1);
+      expect(open[0].id).toBe('11111111-1111-4111-8111-111111111111');
+      expect(open[0].status).toBe('new');
+      expect(open[0].priority).toBe('routine');
+      expect(open[0].escalated).toBe(false);
+      // A slice 1 approval was finished, so it is closed, not waiting.
+      const legacyApproved = provider.handle.prepare('SELECT status FROM review_requests WHERE id = ?')
+        .get('22222222-2222-4222-8222-222222222222') as { status: string };
+      expect(legacyApproved.status).toBe('closed');
+
+      const decided = await upgradedRm.decide(user('dana'), open[0].id, 'approve');
+      expect(decided.status).toBe('closed');
+      expect(decided.outcome).toBe('Migrated and done');
+      expect(await upgradedRm.listOpen(user('dana'))).toEqual([]);
+    });
+  });
 });
+
