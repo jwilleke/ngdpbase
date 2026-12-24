@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { instanceDataLocationRefusal, applyStorageDefaults } from '../instanceDataLocation.js';
+import { instanceDataLocationRefusal, applyStorageDefaults, resolveInstanceDataFolder } from '../instanceDataLocation.js';
 
 /**
- * #3038 (Jim's rules on #1190): FAST_STORAGE is required at every startup, with
- * no `./data` fallback and no git-checkout test. INSTANCE_DATA_FOLDER is a legacy
- * alias that never satisfies it. SLOW_STORAGE defaults to FAST_STORAGE with one
- * warning. Supersedes the checkout-only rule of #1562.
+ * #3038 (Jim's rules on #1190, and his 2026-12-24 decision): startup refuses, in
+ * every environment, only when FAST_STORAGE and INSTANCE_DATA_FOLDER are both
+ * unset or blank. INSTANCE_DATA_FOLDER alone is accepted as FAST_STORAGE with one
+ * deprecation warning. SLOW_STORAGE defaults to FAST_STORAGE with one warning.
+ * Supersedes the checkout-only rule of #1562.
  */
 describe('instanceDataLocationRefusal', () => {
   it('refuses when FAST_STORAGE is unset, anywhere', () => {
@@ -17,15 +18,20 @@ describe('instanceDataLocationRefusal', () => {
     expect(instanceDataLocationRefusal({ FAST_STORAGE: '   ' })).not.toBeNull();
   });
 
-  it('refuses when only the legacy INSTANCE_DATA_FOLDER is set, and says to rename it', () => {
-    const message = instanceDataLocationRefusal({ INSTANCE_DATA_FOLDER: '/srv/ngdpbase/data' }) ?? '';
-    expect(message).toContain('Refusing to start');
-    expect(message).toContain('INSTANCE_DATA_FOLDER');
-    expect(message).toMatch(/rename/i);
+  it('does not refuse when only the legacy INSTANCE_DATA_FOLDER is set (accepted with a deprecation warning)', () => {
+    expect(instanceDataLocationRefusal({ INSTANCE_DATA_FOLDER: '/srv/ngdpbase/data' })).toBeNull();
+    expect(instanceDataLocationRefusal({ FAST_STORAGE: '', INSTANCE_DATA_FOLDER: '/srv/ngdpbase/data' })).toBeNull();
   });
 
-  it('gives no INSTANCE_DATA_FOLDER hint when that variable is unset', () => {
-    expect(instanceDataLocationRefusal({}) ?? '').not.toContain('INSTANCE_DATA_FOLDER');
+  it('refuses when both are unset or blank', () => {
+    expect(instanceDataLocationRefusal({ FAST_STORAGE: '', INSTANCE_DATA_FOLDER: '' })).toContain('Refusing to start');
+    expect(instanceDataLocationRefusal({ FAST_STORAGE: ' ', INSTANCE_DATA_FOLDER: '  ' })).not.toBeNull();
+  });
+
+  it('says either variable satisfies it, and prefers FAST_STORAGE', () => {
+    const message = instanceDataLocationRefusal({}) ?? '';
+    expect(message).toContain('INSTANCE_DATA_FOLDER');
+    expect(message).toContain('FAST_STORAGE=/srv/ngdpbase/data');
   });
 
   it('names the variable, what to do and an example value', () => {
@@ -45,7 +51,41 @@ describe('instanceDataLocationRefusal', () => {
   });
 });
 
+describe('resolveInstanceDataFolder', () => {
+  it('returns FAST_STORAGE, then the legacy INSTANCE_DATA_FOLDER, else undefined', () => {
+    expect(resolveInstanceDataFolder({ FAST_STORAGE: '/fast', INSTANCE_DATA_FOLDER: '/old' })).toBe('/fast');
+    expect(resolveInstanceDataFolder({ INSTANCE_DATA_FOLDER: '/old' })).toBe('/old');
+    expect(resolveInstanceDataFolder({ FAST_STORAGE: '', INSTANCE_DATA_FOLDER: '/old' })).toBe('/old');
+    expect(resolveInstanceDataFolder({})).toBeUndefined();
+  });
+
+  it('treats blank and whitespace-only values as unset', () => {
+    expect(resolveInstanceDataFolder({ FAST_STORAGE: '', INSTANCE_DATA_FOLDER: '' })).toBeUndefined();
+    expect(resolveInstanceDataFolder({ FAST_STORAGE: '  ' })).toBeUndefined();
+  });
+});
+
 describe('applyStorageDefaults', () => {
+  it('accepts INSTANCE_DATA_FOLDER alone as FAST_STORAGE, with one deprecation warning that says to rename it', () => {
+    const env: Record<string, string | undefined> = { INSTANCE_DATA_FOLDER: '/srv/old', SLOW_STORAGE: '/srv/old' };
+    const { deprecationWarning, mismatchWarning } = applyStorageDefaults(env);
+    expect(env.FAST_STORAGE).toBe('/srv/old');
+    expect(deprecationWarning).toMatch(/rename INSTANCE_DATA_FOLDER to FAST_STORAGE/i);
+    expect(deprecationWarning).toContain('/srv/old');
+    expect(mismatchWarning).toBeNull();
+  });
+
+  it('accepts INSTANCE_DATA_FOLDER when FAST_STORAGE is blank, replacing the blank', () => {
+    const env: Record<string, string | undefined> = { FAST_STORAGE: '', INSTANCE_DATA_FOLDER: '/srv/old' };
+    expect(applyStorageDefaults(env).deprecationWarning).not.toBeNull();
+    expect(env.FAST_STORAGE).toBe('/srv/old');
+  });
+
+  it('gives no deprecation warning when FAST_STORAGE is set', () => {
+    expect(applyStorageDefaults({ FAST_STORAGE: '/fast' }).deprecationWarning).toBeNull();
+    expect(applyStorageDefaults({ FAST_STORAGE: '/fast', INSTANCE_DATA_FOLDER: '/fast' }).deprecationWarning).toBeNull();
+  });
+
   it('sets INSTANCE_DATA_FOLDER to FAST_STORAGE when unset or blank', () => {
     const unset: Record<string, string | undefined> = { FAST_STORAGE: '/fast' };
     applyStorageDefaults(unset);
@@ -64,15 +104,15 @@ describe('applyStorageDefaults', () => {
 
   it('warns when a set INSTANCE_DATA_FOLDER names a different folder, so a baked FAST_STORAGE cannot move data unseen', () => {
     const env: Record<string, string | undefined> = { FAST_STORAGE: '/app/data', INSTANCE_DATA_FOLDER: '/srv/old', SLOW_STORAGE: '/app/data' };
-    const { legacyWarning } = applyStorageDefaults(env);
-    expect(legacyWarning).toContain('INSTANCE_DATA_FOLDER');
-    expect(legacyWarning).toContain('/srv/old');
-    expect(legacyWarning).toContain('/app/data');
+    const { mismatchWarning } = applyStorageDefaults(env);
+    expect(mismatchWarning).toContain('INSTANCE_DATA_FOLDER');
+    expect(mismatchWarning).toContain('/srv/old');
+    expect(mismatchWarning).toContain('/app/data');
   });
 
   it('gives no INSTANCE_DATA_FOLDER warning when it is unset or equal to FAST_STORAGE', () => {
-    expect(applyStorageDefaults({ FAST_STORAGE: '/fast' }).legacyWarning).toBeNull();
-    expect(applyStorageDefaults({ FAST_STORAGE: '/fast', INSTANCE_DATA_FOLDER: '/fast' }).legacyWarning).toBeNull();
+    expect(applyStorageDefaults({ FAST_STORAGE: '/fast' }).mismatchWarning).toBeNull();
+    expect(applyStorageDefaults({ FAST_STORAGE: '/fast', INSTANCE_DATA_FOLDER: '/fast' }).mismatchWarning).toBeNull();
   });
 
   it('defaults SLOW_STORAGE to FAST_STORAGE and returns one warning that names the folder', () => {
@@ -97,10 +137,18 @@ describe('applyStorageDefaults', () => {
     expect(applyStorageDefaults(same).warning).toBeNull();
   });
 
-  it('changes nothing when FAST_STORAGE is unset (the refusal comes first)', () => {
-    const env: Record<string, string | undefined> = { INSTANCE_DATA_FOLDER: '/old' };
-    const { warning } = applyStorageDefaults(env);
+  it('changes nothing when both are unset or blank (the refusal comes first)', () => {
+    const env: Record<string, string | undefined> = { FAST_STORAGE: '', INSTANCE_DATA_FOLDER: ' ' };
+    const { warning, deprecationWarning } = applyStorageDefaults(env);
     expect(warning).toBeNull();
+    expect(deprecationWarning).toBeNull();
     expect(env.SLOW_STORAGE).toBeUndefined();
+    expect(env.FAST_STORAGE).toBe('');
+  });
+
+  it('defaults SLOW_STORAGE to the legacy folder when only INSTANCE_DATA_FOLDER is set', () => {
+    const env: Record<string, string | undefined> = { INSTANCE_DATA_FOLDER: '/srv/old' };
+    expect(applyStorageDefaults(env).warning).toContain('/srv/old');
+    expect(env.SLOW_STORAGE).toBe('/srv/old');
   });
 });

@@ -134,22 +134,59 @@ describe('bootstrap-env', () => {
       expect(fs.existsSync(path.join(tmpRoot, 'data', '.env'))).toBe(false);
     });
 
-    test('FAST_STORAGE blank exits 1', async () => {
+    test('both blank exit 1', async () => {
       process.env.FAST_STORAGE = '  ';
+      process.env.INSTANCE_DATA_FOLDER = '';
       expect((await bootExpectingExit()).code).toBe(1);
     });
 
-    test('only INSTANCE_DATA_FOLDER set exits 1 and says to rename it', async () => {
+    test('both unset skips <cwd>/data/.env: nothing is read from a folder nobody chose', async () => {
+      fs.writeFileSync(path.join(tmpRoot, 'data', '.env'), `${KEY}=from-default-folder\n`);
+      expect((await bootExpectingExit()).code).toBe(1);
+      expect(process.env[KEY]).toBeUndefined();
+    });
+
+    test('only INSTANCE_DATA_FOLDER set boots as FAST_STORAGE, with exactly one deprecation warning', async () => {
       process.env.INSTANCE_DATA_FOLDER = path.join(tmpRoot, 'data');
-      const { code, errors } = await bootExpectingExit();
-      expect(code).toBe(1);
-      expect(errors).toMatch(/rename INSTANCE_DATA_FOLDER/i);
-      expect(fs.existsSync(path.join(tmpRoot, 'data', '.env'))).toBe(false);
+      fs.writeFileSync(path.join(tmpRoot, 'data', '.env'), `${KEY}=from-legacy-folder\n`);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(process.env.FAST_STORAGE).toBe(path.join(tmpRoot, 'data'));
+      expect(process.env[KEY]).toBe('from-legacy-folder');
+      const messages = warn.mock.calls.map((c) => String(c[0]));
+      expect(messages.filter((m) => /rename INSTANCE_DATA_FOLDER to FAST_STORAGE/i.test(m))).toHaveLength(1);
     });
 
-    test('only INSTANCE_DATA_FOLDER in the root .env exits 1 too', async () => {
+    test('only INSTANCE_DATA_FOLDER in the root .env boots too', async () => {
       fs.writeFileSync(path.join(tmpRoot, '.env'), `INSTANCE_DATA_FOLDER=${path.join(tmpRoot, 'data')}\n`);
-      expect((await bootExpectingExit()).code).toBe(1);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(process.env.FAST_STORAGE).toBe(path.join(tmpRoot, 'data'));
+    });
+
+    test('a blank ambient FAST_STORAGE is unset: the root .env fills it', async () => {
+      process.env.FAST_STORAGE = '';
+      fs.writeFileSync(path.join(tmpRoot, '.env'), `FAST_STORAGE=${path.join(tmpRoot, 'data')}\n`);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(process.env.FAST_STORAGE).toBe(path.join(tmpRoot, 'data'));
+    });
+
+    test('a blank INSTANCE_DATA_FOLDER is aliased to FAST_STORAGE', async () => {
+      process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
+      process.env.INSTANCE_DATA_FOLDER = '';
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(process.env.INSTANCE_DATA_FOLDER).toBe(process.env.FAST_STORAGE);
+    });
+
+    test('a blank SLOW_STORAGE defaults to FAST_STORAGE with exactly one warning', async () => {
+      process.env.FAST_STORAGE = path.join(tmpRoot, 'data');
+      process.env.SLOW_STORAGE = '';
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await loadBootstrap();
+      expect(process.env.SLOW_STORAGE).toBe(process.env.FAST_STORAGE);
+      expect(warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('SLOW_STORAGE'))).toHaveLength(1);
     });
 
     test('INSTANCE_DATA_FOLDER becomes an alias of FAST_STORAGE when unset', async () => {

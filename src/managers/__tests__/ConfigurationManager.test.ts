@@ -1426,6 +1426,17 @@ describe('ConfigurationManager', () => {
       delete process.env.NGDPBASE_TEST_PATH;
     });
 
+    test.each(['FAST_STORAGE', 'SLOW_STORAGE', 'INSTANCE_DATA_FOLDER'])('brace ${%s} left blank is unset: the placeholder stays, never a root-level path (#3038)', async (name) => {
+      const saved = process.env[name];
+      process.env[name] = '';
+      try {
+        const { cm } = await makeCm({ 'test.path': `\${${name}}/sessions` });
+        expect(cm.getProperty('test.path')).toBe(`\${${name}}/sessions`);
+      } finally {
+        if (saved === undefined) delete process.env[name]; else process.env[name] = saved;
+      }
+    });
+
     test('$$literal escape hatch returns $literal', async () => {
       const { cm } = await makeCm({ 'test.lit': '$$abc' });
       expect(cm.getProperty('test.lit')).toBe('$abc');

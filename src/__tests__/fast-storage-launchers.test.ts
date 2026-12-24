@@ -5,10 +5,12 @@ import os from 'os';
 import path from 'path';
 
 /**
- * #3038: FAST_STORAGE is required, with no ./data fallback. `server.sh start` and
- * the PM2 ecosystem files are the launchers that used to paper over a missing one
- * (PM2 would have restarted a server that exits at once). They refuse early, with
- * the same words as the server.
+ * #3038: FAST_STORAGE is required, with no ./data fallback; the legacy
+ * INSTANCE_DATA_FOLDER alone is accepted with a deprecation warning (Jim, 2026-12-24).
+ * `server.sh start` and the PM2 ecosystem files are the launchers that used to
+ * paper over both missing (PM2 would have restarted a server that exits at once).
+ * They refuse early, with the same words as the server, only when both are unset
+ * or blank.
  */
 const ROOT = path.resolve(__dirname, '../..');
 
@@ -39,10 +41,15 @@ describe('launchers need FAST_STORAGE (#3038)', () => {
     expect(fs.existsSync(path.join(dir, 'data'))).toBe(false);
   });
 
-  it('server.sh start with only INSTANCE_DATA_FOLDER set exits 1 and says to rename it', () => {
-    const result = serverSh(['start'], { INSTANCE_DATA_FOLDER: path.join(dir, 'data') });
+  it('server.sh start with FAST_STORAGE and INSTANCE_DATA_FOLDER both blank exits 1', () => {
+    const result = serverSh(['start'], { FAST_STORAGE: '', INSTANCE_DATA_FOLDER: ' ' });
     expect(result.status).toBe(1);
-    expect(result.stdout + result.stderr).toMatch(/rename INSTANCE_DATA_FOLDER/i);
+    expect(result.stdout + result.stderr).toContain('FAST_STORAGE is not set');
+  });
+
+  it('server.sh start with only INSTANCE_DATA_FOLDER set is not refused', () => {
+    const result = serverSh(['start'], { INSTANCE_DATA_FOLDER: path.join(dir, 'data') });
+    expect(result.stdout + result.stderr).not.toContain('Refusing to start');
   });
 
   it('server.sh env still runs without FAST_STORAGE (it only shows paths)', () => {
@@ -57,11 +64,24 @@ describe('launchers need FAST_STORAGE (#3038)', () => {
     });
   }
 
-  it.each(['ecosystem.config.cjs', 'ecosystem.config.js'])('%s refuses to load with FAST_STORAGE unset, even with INSTANCE_DATA_FOLDER set', (file) => {
+  it.each(['ecosystem.config.cjs', 'ecosystem.config.js'])('%s refuses to load with FAST_STORAGE and INSTANCE_DATA_FOLDER both unset or blank', (file) => {
     // The .js copy is CommonJS-readable only outside a "type: module" folder; the temp folder has no package.json.
-    const result = loadEcosystem(file, { INSTANCE_DATA_FOLDER: '/old' });
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain('FAST_STORAGE is not set');
+    for (const env of [{}, { FAST_STORAGE: '', INSTANCE_DATA_FOLDER: ' ' }]) {
+      const result = loadEcosystem(file, env);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('FAST_STORAGE is not set');
+    }
+  });
+
+  it.each(['ecosystem.config.cjs', 'ecosystem.config.js'])('%s accepts INSTANCE_DATA_FOLDER alone as FAST_STORAGE, with one deprecation warning', (file) => {
+    for (const env of [{ INSTANCE_DATA_FOLDER: '/old' }, { FAST_STORAGE: '', INSTANCE_DATA_FOLDER: '/old' }]) {
+      const result = loadEcosystem(file, env);
+      expect(result.status).toBe(0);
+      const loaded = JSON.parse(result.stdout) as Record<string, string>;
+      expect(loaded.FAST_STORAGE).toBe('/old');
+      expect(loaded.SLOW_STORAGE).toBe('/old');
+      expect(result.stderr.match(/rename INSTANCE_DATA_FOLDER to FAST_STORAGE/gi)).toHaveLength(1);
+    }
   });
 
   it.each(['ecosystem.config.cjs', 'ecosystem.config.js'])('%s passes FAST_STORAGE through and defaults SLOW_STORAGE to it', (file) => {
