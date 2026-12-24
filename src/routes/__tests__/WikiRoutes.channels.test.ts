@@ -52,7 +52,7 @@ describe('/profile/channels routes (#2663)', () => {
       const userContext = req.userContext as unknown as { username: string };
       return {
         userContext,
-        hasPermission: (p: string) => Promise.resolve((p === 'account-security' && fresh.has(userContext.username)) || p === 'profile-manage'),
+        hasPermission: (p: string) => Promise.resolve((p === 'account-security' && fresh.has(userContext.username)) || p === 'profile-manage' || (p === 'identity-manage' && userContext.username === 'adm')),
         holdsPermission: (p: string) => Promise.resolve(p === 'account-security' || p === 'profile-manage')
       } as never;
     });
@@ -76,6 +76,7 @@ describe('/profile/channels routes (#2663)', () => {
     app.post('/profile/channels/consent', (req, res) => { void routes.channelSetConsent(req, res); });
     app.post('/profile/channels/prefer', (req, res) => { void routes.channelSetPreferred(req, res); });
     app.post('/profile/channels/delivery', (req, res) => { void routes.channelSetDelivery(req, res); });
+    app.post('/admin/users/:username/delivery', (req, res) => { void routes.adminSetDelivery(req, res); });
   });
 
   afterEach(() => vi.restoreAllMocks());
@@ -289,6 +290,28 @@ describe('/profile/channels routes (#2663)', () => {
     test('without the CSRF token nothing changes', async () => {
       expect((await deliver({ method: 'email' })).status).toBe(403);
       expect(channels.setDelivery).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('an administrator choosing for another person (#1969)', () => {
+    const adminDeliver = (user: string, who: string, body: Record<string, string | string[]>) =>
+      request(app).post(`/admin/users/${who}/delivery`).set('x-test-user', user).type('form').send(body);
+
+    test('saves for the person named, not the administrator, and returns to that person\'s edit page', async () => {
+      const res = await adminDeliver('adm', 'molly', { _csrf: TEST_CSRF_TOKEN, method: 'mail' }).expect(302);
+      expect(channels.setDelivery.mock.calls.map(([ctx, who, methods]) => [(ctx as { username: string }).username, who, methods])).toEqual([['adm', 'molly', ['mail']]]);
+      expect(res.headers.location).toMatch(/^\/admin\/users\/molly\/edit\?success=.+#delivery$/);
+    });
+
+    test('someone who may not manage identities is refused, and nothing is saved', async () => {
+      expect((await adminDeliver('sam', 'molly', { _csrf: TEST_CSRF_TOKEN, method: 'mail' })).status).toBe(403);
+      expect(channels.setDelivery).not.toHaveBeenCalled();
+    });
+
+    test('a refusal tells its reason on that person\'s edit page', async () => {
+      channels.setDelivery.mockRejectedValue(new Error('Add a postal address first, to have documents sent by postal mail'));
+      const res = await adminDeliver('adm', 'molly', { _csrf: TEST_CSRF_TOKEN, method: 'mail' }).expect(302);
+      expect(decodeURIComponent(res.headers.location)).toMatch(/^\/admin\/users\/molly\/edit\?error=Add a postal address first.*#delivery$/);
     });
   });
 });

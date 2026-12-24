@@ -240,3 +240,22 @@ describe('how a document is delivered (#1969)', () => {
     expect(form(await render())).toBe('');
   });
 });
+
+describe('the delivery form on the admin edit page (#1969)', () => {
+  const PARTIAL = path.join(process.cwd(), 'views', '_delivery-form.ejs');
+  const draw = (): Promise<string> =>
+    ejs.renderFile(PARTIAL, { dl: { chosen: ['email'], email: 'ann@example.org', postalAddress: null }, action: '/admin/users/ann/delivery', csrfToken: 'tok' });
+
+  test('posts to the action it is given, with the CSRF token, and shows the saved choice', async () => {
+    const html = await draw();
+    expect(html).toContain('action="/admin/users/ann/delivery"');
+    expect(html).toContain('name="_csrf" value="tok"');
+    expect((html.match(/<input[^>]*value="email"[^>]*>/) ?? [''])[0]).toContain('checked');
+  });
+
+  test('says whose address is missing in words about that person, not about the reader', async () => {
+    const html = await draw();
+    expect(html).toContain('Postal mail');
+    expect(html).toMatch(/no postal address/i);
+  });
+});

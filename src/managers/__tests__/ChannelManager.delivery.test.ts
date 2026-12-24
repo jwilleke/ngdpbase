@@ -242,4 +242,15 @@ describe('ChannelManager delivery choice (#1969)', () => {
       expect(section.inApp).toBe(true);
     });
   });
+
+  describe('deliveryFor, for an administrator\'s view of another person', () => {
+    test('shows that person\'s choice and addresses to an administrator', async () => {
+      await cm.setDelivery(as('ann'), 'ann', ['email']);
+      expect(await cm.deliveryFor(as('root', ['admin']), 'ann')).toEqual({ chosen: ['email'], email: 'ann@example.org', postalAddress: expect.stringContaining('1 Elm St') });
+    });
+
+    test('is null for someone the door refuses', async () => {
+      expect(await cm.deliveryFor(as('bob'), 'ann')).toBeNull();
+    });
+  });
 });
