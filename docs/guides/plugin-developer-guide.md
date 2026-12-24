@@ -43,7 +43,7 @@ const GreetingPlugin: SimplePlugin = {
 export default GreetingPlugin;
 ```
 
-Save it as `src/plugins/GreetingPlugin.ts` and `[{Greeting who='Jim'}]` on a page renders `Hello, Jim!`. Start from [docs/templates/Plugin-Template.md](../templates/Plugin-Template.md) for the per-plugin doc that goes with it, and read a small shipped plugin such as [MyLinksPlugin](../../src/plugins/MyLinksPlugin.ts) for the real shape.
+Save it as `src/plugins/GreetingPlugin.ts`, run `npm run build`, and restart the server with `./server.sh restart`. The server loads core plugins from `./dist/src/plugins`, so a new file is picked up only after it is compiled. Then `[{Greeting who='Jim'}]` on a page renders `Hello, Jim!`. A new file in `src/plugins/` also needs its entry in [docs/Developer-Documentation.md](../Developer-Documentation.md), because `npm run lint:docs` fails on a plugin source file that is not mentioned there. Start from [docs/templates/Plugin-Template.md](../templates/Plugin-Template.md) for the per-plugin doc that goes with it, and read a small shipped plugin such as [MyLinksPlugin](../../src/plugins/MyLinksPlugin.ts) for the real shape.
 
 `execute` may be synchronous or `async`. It returns a string of HTML; an empty string removes the call from the page.
 
@@ -93,7 +93,7 @@ The full helper reference is [docs/plugins/plugin-formatters.md](../plugins/plug
 
 ### Standard parameters
 
-Use the shared names so pages behave the same across plugins: `max` (0 means unlimited), `format`, `before`, `after`, `sort`, `page` and `pageSize`. Prefer `max` over a new synonym for the same cap.
+New plugins should use the shared names so pages behave the same across plugins: `max` (0 means unlimited), `format`, `before`, `after`, `sort`, `page` and `pageSize`, and prefer `max` over a new synonym for the same cap. Some older plugins differ: [RecentChangesPlugin](../../src/plugins/RecentChangesPlugin.ts) takes `limit` (and `since`) instead of `max`.
 
 ### Parsing parameters
 
@@ -145,7 +145,7 @@ The rules are in the [caching developer guide](caching-developer-guide.md#how-to
 
 - __Viewer-scoped reads.__ Reads that take a requester receive `context.userContext`. [RecentChangesPlugin](../../src/plugins/RecentChangesPlugin.ts) throws when there is none, and [MyContributionsPlugin](../../src/plugins/MyContributionsPlugin.ts) passes the viewer to `getPagesByCreator` and `countByAuthor`. Allow and deny come from the manager's permission checks, not from the plugin.
 - __Parameters do not widen access.__ A parameter such as `username='alice'` chooses what to show within what the viewer may see. MyContributionsPlugin shows a reduced card when the target is someone other than the viewer.
-- __Escape.__ `escapeHtml` for text. `formatAsList` escapes `text`, `title`, `icon` and `badge`, but puts `href` into the attribute as given, so escape a URL that comes from data. `trailingHtml` is inserted verbatim, so the caller escapes anything interpolated into it, as MyLinksPlugin does for its remove button. `formatAsTable` cells are raw HTML.
+- __Escape.__ `escapeHtml` for text. `formatAsList` escapes `text`, `title`, `icon` and `badge`. `href`, `cssClass`, `style`, `listClass`, `itemClass`, `trailingHtml` and `before`/`after` are inserted as given, so escape or allowlist anything in them that comes from data or page parameters. MyLinksPlugin escapes the URL it puts in its remove button's `trailingHtml`. `formatAsTable` escapes headers, but its cells and footer are raw HTML.
 - __Allowlist values used in markup.__ WidgetPlugin accepts an `icon` only if it matches `/^fa-[a-z0-9-]+$/i`.
 - __Plugin and route split.__ Keep a plugin to display and link to a dedicated route for detail views, forms, replies and token links. The accommodation add-on's `[{MyUnit}]` shows the viewer's own units on any page and links to `/addons/accommodation/mine`, where the route checks `accommodation-self` and handles the POST actions. Follow the [security developer guide](security-developer-guide.md) for routes and permissions.
 
@@ -171,11 +171,11 @@ Plugin tests live in [src/plugins/__tests__/](../../src/plugins/__tests__/).
 - [ ] Formatters destructured from `context.formatters`; no value import of `src/utils/pluginFormatters.ts`.
 - [ ] Standard parameter names; values parsed with the helpers.
 - [ ] Reads pass `context.userContext`; no parameter widens access.
-- [ ] Interpolated text and data URLs escaped; `trailingHtml` escaped by the caller.
+- [ ] Interpolated text escaped, and every value inserted as given escaped or allowlisted: `formatAsList` `href`, `cssClass`, `style`, `listClass`, `itemClass`, `trailingHtml` and `before`/`after`; `formatAsTable` cells and footer.
 - [ ] Cache dependencies covered: managers fetched through `context.engine`, other topics and the clock declared.
 - [ ] `''` when hidden; safe messages for bad input and failures; errors logged.
 - [ ] Tests in `src/plugins/__tests__/` using `asExecuted`.
-- [ ] Developer doc in `docs/plugins/` and user page as [DOCUMENTATION-STANDARDS.md](../DOCUMENTATION-STANDARDS.md) requires.
+- [ ] Developer doc in `docs/plugins/` and user page as [DOCUMENTATION-STANDARDS.md](../DOCUMENTATION-STANDARDS.md) requires, and an entry in `docs/Developer-Documentation.md`.
 - [ ] `npm run lint` and `npm test` pass.
 
 ## See also
