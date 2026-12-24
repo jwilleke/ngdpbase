@@ -37,7 +37,11 @@ describe('NotificationManager.notifyRoleHolders (#1969)', () => {
     const managers: Record<string, unknown> = {
       ConfigurationManager: config,
       PolicyDecisionPoint: { usersHolding: vi.fn(async (a: string) => (a === 'admin-system' ? admins : [])) },
-      IdentityManager: { getById: vi.fn(async (_c: unknown, id: string) => people[id] ?? null) }
+      IdentityManager: {
+        getById: vi.fn(async (_c: unknown, id: string) => people[id] ?? null),
+        identityIdOf: vi.fn(async () => null),
+        canAnswer: () => false
+      }
     };
     const engine = { getManager: (n: string) => managers[n] };
     managers.RoleManager = roleManagerOver(engine, { list: vi.fn(async () => roles as never) });
