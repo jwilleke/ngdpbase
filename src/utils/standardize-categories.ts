@@ -178,7 +178,7 @@ class CategoryStandardizer {
     try {
       const fileContent = await fs.readFile(filePath, 'utf-8');
        
-      const { data: metadata, content } = matter(fileContent) as { data: PageMetadata; content: string };
+      const { data: metadata, content } = matter(fileContent, {}) as { data: PageMetadata; content: string };
 
       const currentCategory = metadata.category;
       const correctCategory = determineCorrectCategory(filePath, currentCategory, metadata);

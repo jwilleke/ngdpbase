@@ -5014,7 +5014,7 @@ ${panes}
    */
   static addonSourceUuid(sourceContent: string): string {
     try {
-      const uuid = matter(sourceContent).data?.uuid;
+      const uuid = matter(sourceContent, {}).data?.uuid;
       return typeof uuid === 'string' ? uuid.trim() : '';
     } catch {
       return '';
@@ -13384,7 +13384,7 @@ ${panes}
       // mirroring the MCP create path. The page door then sets `author`
       // from the WikiContext user (immutable across edits — decision A).
       const ncm = pageManager.convertPageToNcm(matter.stringify(markdown, metadata));
-      const ncmDoc = matter(ncm.content);
+      const ncmDoc = matter(ncm.content, {});
       const ncmWarnings = ncm.warnings.map(w => `${w.kind}: ${w.detail}`);
 
       // Save-time validation (#596), the same gate the editor's savePage
@@ -13451,7 +13451,7 @@ ${panes}
         { pageName, uuid: ncmDoc.data.uuid as string | undefined },
         currentUser
       );
-      const finalDoc = fn.warnings.length > 0 ? matter(fn.content) : ncmDoc;
+      const finalDoc = fn.warnings.length > 0 ? matter(fn.content, {}) : ncmDoc;
       ncmWarnings.push(...fn.warnings);
 
       // #1462: the door brings the shared indexes in step.
@@ -16507,7 +16507,7 @@ ${panes}
         let slug = '';
         let lastModified = '';
         try {
-          const { data } = matter(sourceContent);
+          const { data } = matter(sourceContent, {});
           title = (data.title as string) || uuid;
           slug = (data.slug as string) || '';
           lastModified = (data.lastModified as string) || '';
@@ -16661,7 +16661,7 @@ ${panes}
             let slug = '';
             let lastModified = '';
             try {
-              const { data } = matter(sourceContent);
+              const { data } = matter(sourceContent, {});
               title = (data.title as string) || file;
               slug = (data.slug as string) || '';
               lastModified = (data.lastModified as string) || '';
@@ -16776,7 +16776,7 @@ ${panes}
       const sourceTitles = new Map<string, string>();
       for (const file of mdFiles) {
         try {
-          const parsed = matter(await fse.readFile(path.join(requiredDirResolved, file), 'utf8'));
+          const parsed = matter(await fse.readFile(path.join(requiredDirResolved, file), 'utf8'), {});
           sourceTitles.set(`required-pages:${path.basename(file, '.md').toLowerCase()}`, String(parsed.data.title ?? file));
         } catch { /* a source we cannot read has no title to show */ }
       }
@@ -17119,7 +17119,7 @@ ${panes}
 
         if (oldPath) {
           const liveContent: string = await fse.readFile(oldPath, 'utf8');
-          const parsed = matter(liveContent) as { data: Record<string, unknown>; content: string };
+          const parsed = matter(liveContent, {}) as { data: Record<string, unknown>; content: string };
           // Update the UUID in frontmatter to the canonical source UUID
           parsed.data.uuid = sourceUuid;
           const updatedContent: string = matter.stringify(parsed.content, parsed.data);
@@ -17198,7 +17198,7 @@ ${panes}
         const sourcePath = path.join(requiredDirResolved, fileName);
         if (await fse.pathExists(livePath)) {
           const raw: string = await fse.readFile(livePath, 'utf8');
-          const parsed = matter(raw) as { data: Record<string, unknown>; content: string };
+          const parsed = matter(raw, {}) as { data: Record<string, unknown>; content: string };
           delete parsed.data['user-modified'];
           // #1395: the stamp describes this instance's live copy, not the source.
           delete parsed.data[REQUIRED_SOURCE_HASH_KEY];
@@ -17373,8 +17373,8 @@ ${panes}
       let titleA = uuid;
       let titleB = destUuid;
       try {
-        titleA = (matter(contentA).data.title as string) || uuid;
-        titleB = contentB ? (matter(contentB).data.title as string) || destUuid : destUuid;
+        titleA = (matter(contentA, {}).data.title as string) || uuid;
+        titleB = contentB ? (matter(contentB, {}).data.title as string) || destUuid : destUuid;
       } catch {
         // use defaults
       }
@@ -18820,7 +18820,7 @@ ${panes}
       if (fn.content === original) {
         return res.json({ success: true, page: pageName, changed: false, warnings });
       }
-      const split = matter(fn.content);
+      const split = matter(fn.content, {});
       // #1127: through the door WITH the user — savePage would audit this
       // write as 'system', and the person who converted is exactly what the
       // record is for.
