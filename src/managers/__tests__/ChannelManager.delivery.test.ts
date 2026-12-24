@@ -30,8 +30,9 @@ describe('ChannelManager delivery choice (#1969)', () => {
   const build = async (): Promise<ChannelManager> => {
     const managers: Record<string, unknown> = {
       ConfigurationManager: { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.channels.storagedir' ? dir : d) },
-      UserManager: { getUser: (u: string) => Promise.resolve({ username: u, createdAt: '2026-01-01T00:00:00.000Z' }) },
-      AuthManager: { channelAddress: () => null, accountEmailLink: (u: string) => Promise.resolve(accountEmail[u] ?? null), listCredentials: () => Promise.resolve([]) },
+      UserManager: { getUser: (u: string) => Promise.resolve({ username: u, createdAt: '2026-01-01T00:00:00.000Z', email: accountEmail[u] }) },
+      // Sign-in by magic link is off on this site: accountEmailLink answers null for everyone (#1969 review).
+      AuthManager: { channelAddress: () => null, accountEmailLink: () => Promise.resolve(null), listCredentials: () => Promise.resolve([]) },
       IdentityManager: {
         getByIdentifier: (ctx: { username: string; roles: string[] }, identifier: string) => {
           if (ctx.username !== identifier && !ctx.roles.includes('admin')) return Promise.reject(new Error('refused: identity-read'));
@@ -87,10 +88,27 @@ describe('ChannelManager delivery choice (#1969)', () => {
       expect(audited.some((e) => e.eventType === 'channel-refuse')).toBe(true);
     });
 
-    test('an email on the account counts as on file', async () => {
+    test('an email on the account counts as on file, even when magic-link sign-in is off', async () => {
       accountEmail.bob = 'bob@example.org';
       await cm.setDelivery(as('bob'), 'bob', ['email']);
       expect(people.bob.delivery).toEqual(['email']);
+    });
+
+    test('an account email with stray spaces is trimmed, and a blank one is no email', async () => {
+      accountEmail.bob = '  bob@example.org ';
+      expect((await cm.resolveDelivery(as('bob'), 'bob')).email).toBe('bob@example.org');
+      accountEmail.bob = '   ';
+      expect((await cm.resolveDelivery(as('bob'), 'bob')).email).toBeNull();
+    });
+
+    test('a record deleted while it is saved is refused, not reported as saved', async () => {
+      const gone = people.ann;
+      const update = (cm as unknown as { identities(): { update: (...a: unknown[]) => Promise<unknown> } }).identities();
+      vi.spyOn(update, 'update').mockResolvedValue(null);
+      await expect(cm.setDelivery(as('ann'), 'ann', ['email'])).rejects.toThrow(/no such person/i);
+      expect(gone.delivery).toBeUndefined();
+      expect(audited.some((e) => e.eventType === 'channel-refuse')).toBe(true);
+      expect(audited.some((e) => e.eventType === 'channel-preference')).toBe(false);
     });
 
     test('postal mail is refused when neither the home nor the mailing address is on file', async () => {
