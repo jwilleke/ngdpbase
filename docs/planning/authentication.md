@@ -64,7 +64,7 @@ Authentication work that has an issue but no code yet, as of 2026-10-04. Status 
 - __Private stores and sign-in__: strong sign-ins unlock private stores, with PRF passkeys and an opt-in server-held key for AAL2 ([#1594](https://github.com/jwilleke/ngdpbase/issues/1594))
 - __External identity providers__: sign in with any OIDC provider the admin configures, with Google, Apple and Microsoft as presets ([#1743](https://github.com/jwilleke/ngdpbase/issues/1743)); decisions in [External identity providers](#external-identity-providers-decided-2026-10-10)
 - __OpenID Connect__: an opt-in `groups` scope from `/oidc`, and one group-to-role mapping for incoming providers ([#1588](https://github.com/jwilleke/ngdpbase/issues/1588))
-- __OpenID Connect, follow-ups__: an app's request for a fresh sign-in goes to the step-up confirm page instead of an error ([#1605](https://github.com/jwilleke/ngdpbase/issues/1605)); permission scopes shown by their description on the consent page ([#1604](https://github.com/jwilleke/ngdpbase/issues/1604))
+- __OpenID Connect, follow-ups__: permission scopes shown by their description on the consent page ([#1604](https://github.com/jwilleke/ngdpbase/issues/1604))
 - __Consent__: consent for everything gathered, at three levels — `terms` (accepted per version at sign-up: the account, the session, sign-in security records), `explicit` (opt-in per purpose, withdrawable: known devices, communication channels), `per-use` (each app or share) — recorded like FHIR `Consent` / ISO/IEC TS 27560 ([#1603](https://github.com/jwilleke/ngdpbase/issues/1603)). Known devices wait for it
 - __Sessions__: the posture note when the idle timeout is at or above the session `max-age` ([#1546](https://github.com/jwilleke/ngdpbase/issues/1546))
 

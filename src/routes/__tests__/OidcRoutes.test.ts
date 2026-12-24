@@ -573,11 +573,13 @@ describe('OIDC sign-in bridge (#1572)', () => {
       const { res, verifier } = await authorize(agent, { prompt: 'login consent' });
       const interaction = interactionOf(res);
       const bridge = await agent.get(interaction);
-      const next = new URL(bridge.headers.location as string, BASE).searchParams.get('next') as string;
+      const next = new URL(bridge.headers.location as string, BASE).searchParams.get('next');
       expect(next).toBe(`${interaction}?stepup=1`);
       const before = Math.floor(Date.now() / 1000);
       signIn('jim', new Date()); // what /auth/reauth does: the sign-in time moves
-      const back = await follow(agent, await agent.get(next));
+      const consent = await follow(agent, await agent.get(next));
+      const { uid } = JSON.parse(consent.text) as { uid: string };
+      const back = await follow(agent, await agent.post(`/oidc/interaction/${uid}/allow`));
       const code = codeFrom(back).searchParams.get('code');
       expect(code).toBeTruthy();
       const token = await agent.post('/oidc/token').type('form')
