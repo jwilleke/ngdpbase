@@ -37,7 +37,6 @@ BasicAttachmentProvider implements filesystem-based attachment storage with SHA-
 'ngdpbase.attachment.metadatafile'               // Metadata file (default: ./data/attachments/attachment-metadata.json)
 'ngdpbase.attachment.maxsize'                    // Max file size bytes (default: 10485760 = 10MB)
 'ngdpbase.attachment.allowedtypes'               // MIME types (default: 'image/*,text/*,application/pdf')
-'ngdpbase.attachment.provider.basic.hashcontent' // Enable content hashing (default: true)
 'ngdpbase.attachment.provider.basic.hashmethod'  // Hash algorithm (default: 'sha256')
 ```
 

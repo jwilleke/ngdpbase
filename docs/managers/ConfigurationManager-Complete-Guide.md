@@ -286,7 +286,6 @@ __Data and service providers:__
   "ngdpbase.pageProvider": "FileSystemProvider",
   "ngdpbase.attachment.provider": "BasicAttachmentProvider",
   "ngdpbase.searchProvider": "LuceneSearchProvider",
-  "ngdpbase.diff-provider": "TraditionalDiffProvider",
   "ngdpbase.userdatabase": "JSONUserDatabase",
   "ngdpbase.groupdatabase": "JSONGroupDatabase"
 }
@@ -301,9 +300,7 @@ __Feature toggles and settings:__
   "ngdpbase.rss.generate": true,
   "ngdpbase.rss.file-name": "rss.xml",
   "ngdpbase.rss.interval": 3600,
-  "ngdpbase.translatorReader.allowHTML": false,
-  "ngdpbase.plugin.searchresult.showScore": true,
-  "ngdpbase.plugin.versioning.use": true
+  "ngdpbase.translatorReader.allowHTML": false
 }
 ```
 
