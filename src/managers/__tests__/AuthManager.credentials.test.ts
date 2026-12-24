@@ -12,6 +12,17 @@ import path from 'node:path';
 import { Secret, TOTP } from 'otpauth';
 import AuthManager from '../AuthManager';
 import { CREDENTIALS_KEY_ENV } from '../../providers/BaseCredentialsProvider';
+import { randomBytes } from 'node:crypto';
+import {
+  TEST_PRIVATE_STORE_KDF,
+  createUserKeys,
+  newPasskeyPrfSalt,
+  passkeyCanUnlock,
+  unwrapKekWithPasskey,
+  wrapKekForPasskey,
+  type UserKeyEnvelope
+} from '../../utils/privateStoreCrypto';
+import { privateUserKeysPath } from '../../utils/privateStorePath';
 
 const KEY = 'test-credentials-key-not-a-secret';
 const subject = (username: string, isAuthenticated = true) => ({ username, roles: ['reader'], isAuthenticated }) as never;
@@ -20,6 +31,7 @@ const PASSKEY = { kind: 'passkey' as const, subject: 'cred-1', secret: 'public-k
 describe('AuthManager credentials (#1524)', () => {
   let dir: string;
   let file: string;
+  let pagesDirectory: string;
   const savedKey = process.env[CREDENTIALS_KEY_ENV];
   let audit: Array<Record<string, unknown>>;
   let notices: Array<Record<string, unknown>>;
@@ -30,7 +42,11 @@ describe('AuthManager credentials (#1524)', () => {
       ConfigurationManager: {
         getProperty: (_k: string, d: unknown) => d,
         getCustomProperty: () => undefined,
-        getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.auth.credentials.file' ? file : d),
+        getResolvedDataPath: (k: string, d: string) => {
+          if (k === 'ngdpbase.auth.credentials.file') return file;
+          if (k === 'ngdpbase.page.provider.filesystem.storagedir') return pagesDirectory;
+          return d;
+        },
         isBaseUrlExplicit: () => true,
         getBaseURL: () => 'https://wiki.example.com'
       },
@@ -59,6 +75,7 @@ describe('AuthManager credentials (#1524)', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdpbase-1524-am-'));
     file = path.join(dir, 'users', 'credentials.json');
+    pagesDirectory = path.join(dir, 'pages');
     process.env[CREDENTIALS_KEY_ENV] = KEY;
     audit = [];
     notices = [];
@@ -126,6 +143,127 @@ describe('AuthManager credentials (#1524)', () => {
     const id = await am.addCredential(subject('molly'), 'molly', PASSKEY);
     expect(await am.removeCredential(subject('molly'), 'molly', id)).toBe(true);
     expect(audit).toContainEqual(expect.objectContaining({ action: 'credential-remove' }));
+  });
+
+  describe('removing a passkey removes its vault key copy (#1702)', () => {
+    /** An envelope on disk holding a copy for `subject` and one for `other`. */
+    const withCopies = async (username: string, ids: string[]) => {
+      const created = await createUserKeys('pw', { kdf: TEST_PRIVATE_STORE_KDF });
+      let envelope = created.envelope;
+      const outputs = new Map<string, Buffer>();
+      for (const id of ids) {
+        const prfOutput = randomBytes(32);
+        outputs.set(id, Buffer.from(prfOutput));
+        envelope = wrapKekForPasskey(envelope, created.kek, { credentialId: id, prfSalt: newPasskeyPrfSalt(), prfOutput });
+      }
+      const keysFile = privateUserKeysPath(pagesDirectory, username);
+      fs.mkdirSync(path.dirname(keysFile), { recursive: true });
+      fs.writeFileSync(keysFile, JSON.stringify(envelope));
+      return { keysFile, kek: created.kek, outputs };
+    };
+    const readEnvelope = (keysFile: string) => JSON.parse(fs.readFileSync(keysFile, 'utf8')) as UserKeyEnvelope;
+
+    test('the copy goes with the row, the other passkey keeps its copy', async () => {
+      const am = await started();
+      const gone = await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credGone' });
+      await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credStays' });
+      const { keysFile, kek, outputs } = await withCopies('molly', ['credGone', 'credStays']);
+
+      expect(await am.removeCredential(subject('molly'), 'molly', gone)).toBe(true);
+
+      const after = readEnvelope(keysFile);
+      expect(passkeyCanUnlock(after, 'credGone')).toBe(false);
+      expect(Buffer.compare(unwrapKekWithPasskey(after, 'credStays', outputs.get('credStays')!), kek)).toBe(0);
+      expect((await am.listCredentials(subject('molly'), 'molly')).map((c) => c.id)).not.toContain(gone);
+    });
+
+    test('a removal the last-way-in rule refuses leaves the copy and the row', async () => {
+      const am = await started({ sam: ['account-security'] });
+      const only = await am.addCredential(subject('sam'), 'sam', { ...PASSKEY, subject: 'samKey' });
+      const { keysFile } = await withCopies('sam', ['samKey']);
+      const before = fs.readFileSync(keysFile, 'utf8');
+
+      await expect(am.removeCredential(subject('sam'), 'sam', only)).rejects.toThrow(/last way into the account/);
+
+      expect(fs.readFileSync(keysFile, 'utf8')).toBe(before);
+      expect(await am.listCredentials(subject('sam'), 'sam')).toHaveLength(1);
+    });
+
+    test('someone without permission removes neither the row nor the copy', async () => {
+      const am = await started();
+      const id = await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credA' });
+      const { keysFile } = await withCopies('molly', ['credA']);
+      const before = fs.readFileSync(keysFile, 'utf8');
+
+      await expect(am.removeCredential(subject('bob'), 'molly', id)).rejects.toThrow(/Permission denied/);
+
+      expect(fs.readFileSync(keysFile, 'utf8')).toBe(before);
+    });
+
+    test('a passkey with no vault keys, or no copy, is still removed and no envelope is written', async () => {
+      const am = await started();
+      const noKeys = await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credA' });
+      expect(await am.removeCredential(subject('molly'), 'molly', noKeys)).toBe(true);
+      expect(fs.existsSync(privateUserKeysPath(pagesDirectory, 'molly'))).toBe(false);
+
+      const noCopy = await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credB' });
+      const { keysFile } = await withCopies('molly', ['credOther']);
+      const before = fs.readFileSync(keysFile, 'utf8');
+      expect(await am.removeCredential(subject('molly'), 'molly', noCopy)).toBe(true);
+      expect(fs.readFileSync(keysFile, 'utf8')).toBe(before);
+    });
+
+    test('an email row never touches the envelope', async () => {
+      const am = await started();
+      const email = await am.addCredential(subject('molly'), 'molly', { kind: 'email', subject: 'molly@example.com', secret: '', label: 'Email' });
+      const { keysFile } = await withCopies('molly', ['credA']);
+      const before = fs.readFileSync(keysFile, 'utf8');
+
+      expect(await am.removeCredential(subject('molly'), 'molly', email)).toBe(true);
+
+      expect(fs.readFileSync(keysFile, 'utf8')).toBe(before);
+    });
+
+    test('an envelope that cannot be written fails closed: the row stays and the error says what to do', async () => {
+      const am = await started();
+      const id = await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credA' });
+      const { keysFile } = await withCopies('molly', ['credA']);
+      const before = fs.readFileSync(keysFile, 'utf8');
+      const keysDir = path.dirname(keysFile);
+      fs.chmodSync(keysDir, 0o555);
+      try {
+        await expect(am.removeCredential(subject('molly'), 'molly', id)).rejects.toThrow(/passkey was not removed.*try again/i);
+      } finally {
+        fs.chmodSync(keysDir, 0o755);
+      }
+
+      expect(fs.readFileSync(keysFile, 'utf8')).toBe(before);
+      expect((await am.listCredentials(subject('molly'), 'molly')).map((c) => c.id)).toContain(id);
+      expect(audit).not.toContainEqual(expect.objectContaining({ action: 'credential-remove' }));
+    });
+
+    test('an envelope that cannot be read (not a missing file) throws and the row stays', async () => {
+      const am = await started();
+      const id = await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credA' });
+      const keysFile = privateUserKeysPath(pagesDirectory, 'molly');
+      fs.mkdirSync(path.dirname(keysFile), { recursive: true });
+      fs.writeFileSync(keysFile, '{ not json');
+
+      await expect(am.removeCredential(subject('molly'), 'molly', id)).rejects.toThrow(/passkey was not removed/i);
+
+      expect(fs.readFileSync(keysFile, 'utf8')).toBe('{ not json');
+      expect((await am.listCredentials(subject('molly'), 'molly')).map((c) => c.id)).toContain(id);
+    });
+
+    test('without a configured pages directory the passkey is still removed', async () => {
+      const am = await started();
+      const id = await am.addCredential(subject('molly'), 'molly', { ...PASSKEY, subject: 'credA' });
+      const config = (am as unknown as { engine: { getManager: (n: string) => { getResolvedDataPath: unknown } } }).engine.getManager('ConfigurationManager');
+      const original = config.getResolvedDataPath as (k: string, d: string) => string;
+      config.getResolvedDataPath = (k: string, d: string) => (k === 'ngdpbase.page.provider.filesystem.storagedir' ? undefined : original(k, d));
+
+      expect(await am.removeCredential(subject('molly'), 'molly', id)).toBe(true);
+    });
   });
 
   test('a credential can be renamed by its owner; the name is required and audited', async () => {
