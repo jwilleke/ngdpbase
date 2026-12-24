@@ -47,6 +47,10 @@ const LIVE_DOCS = [
   'docs/managers/UserManager-Complete-Guide.md'
 ];
 
+// The security posture lists what an instance guarantees. Two of the keys sat in it,
+// and docs/security-posture.md named them without the `ngdpbase.` prefix.
+const posture = shipped['ngdpbase.security.posture'] as Record<string, unknown>;
+
 describe('#1190 step 4: the sign-in and permission keys nothing reads are gone', () => {
   test.each(REMOVED)('%s is neither declared nor on the unread list', (key) => {
     expect(shipped).not.toHaveProperty(key);
@@ -56,6 +60,17 @@ describe('#1190 step 4: the sign-in and permission keys nothing reads are gone',
   test.each(LIVE_DOCS)('%s describes none of them as a setting', (file) => {
     const text = read(file);
     for (const key of REMOVED) expect(text, `${file} still names ${key}`).not.toContain(key);
+  });
+
+  test.each(REMOVED)('%s is not in the security posture view or its guide', (key) => {
+    expect(posture).not.toHaveProperty(key);
+    expect(read('docs/security-posture.md')).not.toContain(`\`${key.replace(/^ngdpbase\./, '')}\``);
+  });
+
+  test('the posture still lists the sign-in settings that act', () => {
+    for (const key of ['ngdpbase.auth.oidc.auto-provision', 'ngdpbase.auth.magic-link.auto-provision', 'ngdpbase.application.registration']) {
+      expect(posture, key).toHaveProperty(key);
+    }
   });
 
   test('no entry left on the unread list is waiting for the reviewer of sign-in settings', () => {
