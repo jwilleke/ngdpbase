@@ -17,6 +17,19 @@ if (fs.existsSync(envFile)) {
   }
 }
 
+// #3038: FAST_STORAGE is required, with no ./data fallback. The legacy
+// INSTANCE_DATA_FOLDER does not satisfy it. SLOW_STORAGE defaults to FAST_STORAGE
+// (the server logs one warning when it does).
+const fastStorage = (process.env.FAST_STORAGE || '').trim() ? process.env.FAST_STORAGE : '';
+if (!fastStorage) {
+  throw new Error(
+    'FAST_STORAGE is not set. It is required: ngdpbase no longer falls back to ./data. ' +
+    'Set FAST_STORAGE in the environment or in .env to your instance data folder, for example FAST_STORAGE=/srv/ngdpbase/data (#3038).' +
+    (process.env.INSTANCE_DATA_FOLDER ? ' INSTANCE_DATA_FOLDER is set: it is a legacy alias and no longer satisfies it. Rename it to FAST_STORAGE.' : '')
+  );
+}
+const slowStorage = (process.env.SLOW_STORAGE || '').trim() ? process.env.SLOW_STORAGE : fastStorage;
+
 // Derive PM2 app name from config files (mirrors server.sh priority):
 //   1. ${FAST_STORAGE}/config/app-custom-config.json  ngdpbase.application-name
 //   2. ./config/app-default-config.json               ngdpbase.application-name
@@ -24,10 +37,10 @@ if (fs.existsSync(envFile)) {
 //   4. Directory basename
 function readAppName() {
   // Resolve FAST_STORAGE relative to __dirname if it's a relative path
-  const rawFast = process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || 'data';
-  const fastStorage = path.isAbsolute(rawFast) ? rawFast : path.join(__dirname, rawFast);
+  const rawFast = fastStorage;
+  const fastDir = path.isAbsolute(rawFast) ? rawFast : path.join(__dirname, rawFast);
   const candidates = [
-    path.join(fastStorage, 'config', 'app-custom-config.json'),
+    path.join(fastDir, 'config', 'app-custom-config.json'),
     path.join(__dirname, 'config', 'app-default-config.json'),
   ];
   for (const cfgPath of candidates) {
@@ -55,26 +68,26 @@ module.exports = {
     env: {
       NODE_ENV: 'production',
       PORT: process.env.PORT || '3000',
-      FAST_STORAGE: process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data',
-      SLOW_STORAGE: process.env.SLOW_STORAGE || process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data'
+      FAST_STORAGE: fastStorage,
+      SLOW_STORAGE: slowStorage
     },
     env_development: {
       NODE_ENV: 'development',
       PORT: process.env.PORT || '3000',
-      FAST_STORAGE: process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data',
-      SLOW_STORAGE: process.env.SLOW_STORAGE || process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data'
+      FAST_STORAGE: fastStorage,
+      SLOW_STORAGE: slowStorage
     },
     env_production: {
       NODE_ENV: 'production',
       PORT: process.env.PORT || '3000',
-      FAST_STORAGE: process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data',
-      SLOW_STORAGE: process.env.SLOW_STORAGE || process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data'
+      FAST_STORAGE: fastStorage,
+      SLOW_STORAGE: slowStorage
     },
 
-    // Logging - use FAST_STORAGE (operational data dir), falling back to legacy INSTANCE_DATA_FOLDER
-    out_file: path.join(process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data', 'logs/pm2-out.log'),
-    error_file: path.join(process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data', 'logs/pm2-error.log'),
-    log_file: path.join(process.env.FAST_STORAGE || process.env.INSTANCE_DATA_FOLDER || './data', 'logs/pm2-combined.log'),
+    // Logging - use FAST_STORAGE (operational data dir)
+    out_file: path.join(fastStorage, 'logs/pm2-out.log'),
+    error_file: path.join(fastStorage, 'logs/pm2-error.log'),
+    log_file: path.join(fastStorage, 'logs/pm2-combined.log'),
 
     // Log rotation
     log_date_format: 'YYYY-MM-DD HH:mm:ss Z',

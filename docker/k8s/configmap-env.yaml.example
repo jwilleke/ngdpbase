@@ -40,14 +40,13 @@ data:
   PUID: "1000"
   PGID: "1000"
 
-  # Where the app stores operational data inside the container.
-  # Must match the volumeMount in deployment.yaml.
-  INSTANCE_DATA_FOLDER: "/app/data"
+  # Where the app stores operational data inside the container. Required: the app
+  # refuses to start without it (#3038). Must match the volumeMount in deployment.yaml.
+  # INSTANCE_DATA_FOLDER is the legacy name and no longer satisfies it: rename it.
+  FAST_STORAGE: "/app/data"
 
-  # Optional: split fast (operational: sessions, config, search-index) from slow
-  # (bulk: pages, attachments) storage. When both are set, app prefers FAST_STORAGE
-  # for operational paths. Leave commented to use INSTANCE_DATA_FOLDER for both.
-  # FAST_STORAGE: "/app/data"
+  # Optional: split bulk (pages, attachments, backups) from fast storage. Unset, it
+  # defaults to FAST_STORAGE and the app logs one warning at start.
   # SLOW_STORAGE: "/app/data"
 
   # Custom config filename inside FAST_STORAGE/config/. Default: app-custom-config.json.

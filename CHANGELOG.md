@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- __#3038 (breaking)__: `FAST_STORAGE` is required at every start. Unset, empty, or with only `INSTANCE_DATA_FOLDER` set, the server and its scripts exit with status 1 and a message naming the variable; there is no `./data` fallback and no git-checkout test. `INSTANCE_DATA_FOLDER` is a legacy alias that defaults to `FAST_STORAGE`. An unset `SLOW_STORAGE` becomes `FAST_STORAGE` with one warning at start. The Docker image sets `FAST_STORAGE=/app/data` and no longer sets `INSTANCE_DATA_FOLDER`; the compose files and Kubernetes ConfigMap example set `FAST_STORAGE`.
+  - __Upgrading__: set `FAST_STORAGE` (rename `INSTANCE_DATA_FOLDER`, same value) in the environment, `.env`, compose file or ConfigMap, then set `SLOW_STORAGE` if bulk data is on another disk. Docker installs that mount data at `/app/data` need no change. The steps are in [docker/DOCKER.md](docker/DOCKER.md#upgrading-to-the-release-that-requires-fast_storage-3038).
+
 ### Planned
 
 - Future enhancements

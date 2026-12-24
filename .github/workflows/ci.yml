@@ -455,6 +455,9 @@ jobs:
           # #631/#1953: the engine refuses to initialise without a system
           # principal, before any manager writes. Same name as the E2E job.
           NGDPBASE_SYSTEM_USER: ci-system
+          # #3038: FAST_STORAGE is required, with no ./data fallback. The `data`
+          # folder is made by "Create required directories" above.
+          FAST_STORAGE: ./data
         run: |
           echo "Testing WikiEngine initialization..."
           # Project is ESM (type: module). Use dynamic import on the BUILT
@@ -521,7 +524,7 @@ jobs:
       - name: Setup E2E test environment
         if: needs.filter.outputs.docs_only != 'true'
         env:
-          # #1562: the boot refuses a checkout with FAST_STORAGE unset; CI's throwaway
+          # #1562/#3038: the boot refuses FAST_STORAGE unset; CI's throwaway
           # instance is deliberately the checkout's ./data.
           FAST_STORAGE: ./data
         run: |

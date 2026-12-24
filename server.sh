@@ -34,7 +34,7 @@ fi
 
 # Source per-instance .env from FAST_STORAGE if present.
 # FAST_STORAGE is the operational data directory (sessions, logs, users, config).
-# Falls back to legacy INSTANCE_DATA_FOLDER, then ./data.
+# Falls back to legacy INSTANCE_DATA_FOLDER, then ./data, to find the file; `start` then refuses (#3038).
 _FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-./data}}"
 if [ -f "$_FAST/.env" ]; then
   # PUID/PGID in data/.env are the app's to read (it warns and carries on when only that
@@ -237,8 +237,23 @@ else
   ENV_NAME="${NODE_ENV:-production}"
 fi
 
+# #3038: FAST_STORAGE is required to start, with no ./data fallback. The app refuses
+# too; refusing here keeps PM2 from restarting a server that exits at once.
+# INSTANCE_DATA_FOLDER, the legacy name, does not satisfy it.
+_require_fast_storage() {
+  if [ -n "${FAST_STORAGE//[[:space:]]/}" ]; then return 0; fi
+  echo "❌ Refusing to start: FAST_STORAGE is not set. It is required: ngdpbase no longer falls back to ./data." >&2
+  echo "   Set FAST_STORAGE in the environment or in $SCRIPT_DIR/.env to your instance data folder, for example FAST_STORAGE=/srv/ngdpbase/data (#3038)." >&2
+  if [ -n "${INSTANCE_DATA_FOLDER//[[:space:]]/}" ]; then
+    echo "   INSTANCE_DATA_FOLDER is set: it is a legacy alias and no longer satisfies FAST_STORAGE. Rename INSTANCE_DATA_FOLDER to FAST_STORAGE (same value)." >&2
+  fi
+  exit 1
+}
+
 case "${1:-}" in
   start)
+    _require_fast_storage
+
     # STEP 0: Check if dist/ is stale and offer to build
     check_build_needed "starting"
 

@@ -184,7 +184,11 @@ EXPOSE 3000
 
 # Environment variables
 ENV NODE_ENV=production
-ENV INSTANCE_DATA_FOLDER=/app/data
+# #3038: FAST_STORAGE is required at startup and has no fallback. Baked here, like
+# NGDPBASE_SYSTEM_USER below, so images built FROM this one boot; a deployment
+# overrides it with -e / env:. INSTANCE_DATA_FOLDER is not set: it defaults to
+# FAST_STORAGE, so an override of FAST_STORAGE cannot leave a stale alias behind.
+ENV FAST_STORAGE=/app/data
 ENV HEADLESS_INSTALL=true
 # #631: the system principal — the name the server acts under at boot and
 # from timers. The app refuses to boot without one (ngdpbase.system.principal
@@ -267,10 +271,10 @@ LABEL org.opencontainers.image.description="ngdpbase with npm retained — for d
 #
 # ConfigurationManager loads (two-tier merge):
 # 1. config/app-default-config.json (required - in image, read-only)
-# 2. INSTANCE_DATA_FOLDER/config/{INSTANCE_CONFIG_FILE} (default: app-custom-config.json)
+# 2. FAST_STORAGE/config/{INSTANCE_CONFIG_FILE} (default: app-custom-config.json)
 #
 # ENVIRONMENT VARIABLES:
-# - INSTANCE_DATA_FOLDER: Base path for instance data (default: /app/data)
+# - FAST_STORAGE: Base path for instance data (required; baked as /app/data, #3038)
 # - INSTANCE_CONFIG_FILE: Config filename to load (default: app-custom-config.json)
 #
 # DEPLOYMENT OPTIONS:

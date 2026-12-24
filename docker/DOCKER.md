@@ -105,6 +105,15 @@ docker-compose pull
 docker-compose up -d
 ```
 
+#### Upgrading to the release that requires `FAST_STORAGE` (#3038)
+
+`FAST_STORAGE` is now required at every start. The image sets `FAST_STORAGE=/app/data` and no longer sets `INSTANCE_DATA_FOLDER`, so an install that mounts its data at `/app/data` needs no change. Check these:
+
+- You set `INSTANCE_DATA_FOLDER` to a path other than `/app/data` (an `-e` flag, a compose `environment:` entry, a Kubernetes ConfigMap or `.env`): rename it to `FAST_STORAGE`, same value. The image's `FAST_STORAGE=/app/data` wins over a leftover `INSTANCE_DATA_FOLDER`, and the server logs a warning when the two differ.
+- Your `docker-compose.yml` or manifests came from an earlier copy of this repository: replace `INSTANCE_DATA_FOLDER=${INSTANCE_DATA_FOLDER:-./data}` with `FAST_STORAGE=${FAST_STORAGE:-/app/data}`.
+- You build an image `FROM` this one, or run the code outside Docker: set `FAST_STORAGE` in the environment or `.env`. Unset, empty, or only `INSTANCE_DATA_FOLDER` set, the server exits with status 1 and a message naming the variable.
+- `SLOW_STORAGE` unset now logs one warning at start and uses `FAST_STORAGE`. Set it to silence it.
+
 ## Quick Start
 
 ### Using Setup Script (Easiest)
@@ -258,20 +267,20 @@ docker run -d \
 | `NGDPBASE_SESSION_SECRET` | Session cookie signing key | generated into `<data volume>/.env` on first boot if unset (#1194) |
 | `NGDPBASE_HOST` | Server bind address | `localhost` |
 | `NGDPBASE_PORT` | Server port | `3000` |
-| `INSTANCE_DATA_FOLDER` | Data directory path | `./data` |
+| `FAST_STORAGE` | Data directory path. Required (#3038); the image sets `/app/data` | `/app/data` |
 
 ## Configuration Overview
 
 ngdpbase uses the __ConfigurationManager__ which implements a two-tier configuration system:
 
 1. `config/app-default-config.json` - Base defaults (read-only, in Docker image)
-2. `INSTANCE_DATA_FOLDER/config/{INSTANCE_CONFIG_FILE}` - Instance overrides (default: `app-custom-config.json`)
+2. `FAST_STORAGE/config/{INSTANCE_CONFIG_FILE}` - Instance overrides (default: `app-custom-config.json`)
 
 Instance configuration files are stored in `data/config/` and are created automatically during the installation wizard, or can be mounted manually.
 
 Environment variables:
 
-- `INSTANCE_DATA_FOLDER` - Base path for instance data (default: `/app/data`)
+- `FAST_STORAGE` - Base path for instance data (required; the image sets `/app/data`). `INSTANCE_DATA_FOLDER` is the legacy alias: it defaults to `FAST_STORAGE`, and no longer satisfies it
 - `INSTANCE_CONFIG_FILE` - Config filename to load (default: `app-custom-config.json`)
 
 ## Building the Image
@@ -681,7 +690,8 @@ Environment variables have the __highest priority__ in the configuration system,
 | Environment Variable | Description | Default |
 | --- | --- | --- |
 | `NODE_ENV` | Environment (`production`, `development`, `test`) | `production` |
-| `INSTANCE_DATA_FOLDER` | Base path for instance data | `/app/data` |
+| `FAST_STORAGE` | Base path for instance data. Required | `/app/data` |
+| `SLOW_STORAGE` | Bulk data (pages, attachments, backups). Unset: `FAST_STORAGE`, with one warning at start | `FAST_STORAGE` |
 | `INSTANCE_CONFIG_FILE` | Config filename to load | `app-custom-config.json` |
 | `HEADLESS_INSTALL` | Skip interactive wizard | `true` |
 
