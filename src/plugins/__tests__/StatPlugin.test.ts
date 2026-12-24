@@ -71,6 +71,12 @@ describe('StatPlugin', () => {
       expect(await run(build().context, { tag: 'nothing-has-this', label: 'None' })).toContain('>0<');
     });
 
+    test('where on a withheld field is an error and shows no number', async () => {
+      const html = await run(build().context, { where: 'acl=secret-acl-text', label: 'x' });
+      expect(html).toContain('cannot be used');
+      expect(html).not.toMatch(/>\d+</);
+    });
+
     test('a bad where is an error that says how to write it, and shows no number', async () => {
       const html = await run(build().context, { where: 'status', label: 'x' });
       expect(html).toContain('key=value');

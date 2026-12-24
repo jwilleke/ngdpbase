@@ -157,6 +157,19 @@ describe('DataTablePlugin', () => {
       expect(html).not.toContain('<table');
     });
 
+    test('where on a withheld field is refused, so it is no oracle for the field', async () => {
+      const html = await run(build().context, { where: 'acl=secret-acl-text' });
+      expect(html).toContain('cannot be used');
+      expect(html).not.toContain('Gamma');
+      expect(html).not.toContain('<table');
+    });
+
+    test('a tags column shows the tags field too, as the tag filter matches it', async () => {
+      const wiki = { ...WIKI, Tagged: { title: 'Tagged', tags: ['alpha', 'beta'], 'user-keywords': ['ops'] } };
+      const html = await run(build({ wiki }).context, { tag: 'beta', columns: 'title,tags' });
+      expect(rows(html)[0]?.[1]).toBe('ops, alpha, beta');
+    });
+
     test('a value is escaped', async () => {
       const wiki = { ...WIKI, Evil: { title: 'Evil', 'user-keywords': ['bad'], note: '<img src=x onerror=alert(1)>' } };
       const html = await run(build({ wiki }).context, { tag: 'bad', columns: 'title,note' });

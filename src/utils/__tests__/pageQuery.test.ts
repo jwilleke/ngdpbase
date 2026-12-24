@@ -3,7 +3,7 @@
  * and [{DataTable}]. Every query starts from what the viewer may open
  * (PageManager.listPagesFor, the door IndexPlugin uses) and filters that.
  */
-import { hasPageQuery, queryPages, sortPages } from '../pageQuery';
+import { hasPageQuery, isWithheldField, queryPages, sortPages } from '../pageQuery';
 import { build, VIEWER } from '../../test-support/pageDataContext';
 import { TEST_FORMATTERS } from '../../test-support/plugins';
 
@@ -116,6 +116,45 @@ describe('queryPages: where', () => {
   });
 });
 
+describe('queryPages: where never reads a withheld field', () => {
+  test.each(['acl', 'audience', 'secret', 'password', 'api-token', 'ACL'])('where=%s=... is refused, not matched', async (key) => {
+    const { context, calls } = build();
+    const result = await queryPages(context, { where: `${key}=secret-acl-text` });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain('cannot be used');
+      expect(result.error).toContain('access rules or secrets');
+    }
+    expect(calls.metadataFor).toEqual([]);
+  });
+
+  test('a withheld clause among good ones refuses the whole query, so no page counts leak', async () => {
+    const { context } = build();
+    const result = await queryPages(context, { where: 'status=open, acl=secret-acl-text' });
+    expect(result.ok).toBe(false);
+  });
+
+  test('the key in the error is escaped', async () => {
+    const { context } = build();
+    const result = await queryPages(context, { where: 'secret<img src=x onerror=alert(1)>=1' });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).not.toContain('<img');
+      expect(result.error).toContain('&lt;img');
+    }
+  });
+
+  test('isWithheldField is true for access and secret names, false for ordinary ones', () => {
+    expect(['acl', 'Audience', 'client-secret', 'accessLevel'].every(isWithheldField)).toBe(true);
+    expect(['status', 'owner', 'title', 'tags'].some(isWithheldField)).toBe(false);
+  });
+
+  test('a key that is on the object prototype matches nothing, not every page', async () => {
+    expect(await names({ where: 'toString=x' })).toEqual([]);
+    expect(await names({ where: 'constructor=x' })).toEqual([]);
+  });
+});
+
 describe('queryPages: failures', () => {
   test('without a PageManager it says so and what to do', async () => {
     const { context } = build({ noPageManager: true });
@@ -161,6 +200,15 @@ describe('sortPages', () => {
 
   test('created-desc sorts on the creation time', async () => {
     expect(sortPages(TEST_FORMATTERS, await pages(), 'created-desc').map((p) => p.name)).toEqual(['Gamma', 'Beta', 'Alpha']);
+  });
+
+  test('desc keeps pages with equal or missing times in A to Z order', async () => {
+    const { context } = build({ wiki: { Zed: { title: 'Zed' }, Amy: { title: 'Amy' }, Mia: { title: 'Mia', lastModified: '2026-01-01T00:00:00.000Z' } } });
+    const result = await queryPages(context, {}, { withMetadata: true });
+    if (!result.ok) throw new Error(result.error);
+    expect(sortPages(TEST_FORMATTERS, result.pages, 'modified-desc').map((p) => p.name)).toEqual(['Mia', 'Amy', 'Zed']);
+    expect(sortPages(TEST_FORMATTERS, result.pages, 'modified-asc').map((p) => p.name)).toEqual(['Amy', 'Zed', 'Mia']);
+    expect(sortPages(TEST_FORMATTERS, result.pages, 'created-desc').map((p) => p.name)).toEqual(['Amy', 'Mia', 'Zed']);
   });
 
   test('an unknown sort falls back to title', async () => {

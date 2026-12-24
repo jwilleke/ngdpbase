@@ -123,6 +123,12 @@ describe('ListPlugin', () => {
       expect(items(html)).toEqual([]);
     });
 
+    test('where on a withheld field is an error and lists no page', async () => {
+      const html = await run(build().context, { where: 'acl=secret-acl-text' });
+      expect(html).toContain('cannot be used');
+      expect(html).not.toContain('Gamma');
+    });
+
     test('a bad where is an error that says how to write it', async () => {
       expect(await run(build().context, { where: 'status' })).toContain('key=value');
     });
