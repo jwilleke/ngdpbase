@@ -8,6 +8,7 @@
 import MarkupParser from '../MarkupParser';
 import PluginManager from '../../managers/PluginManager';
 import TabsPlugin from '../../plugins/TabsPlugin';
+import WidgetPlugin from '../../plugins/WidgetPlugin';
 import RegionCache from '../../cache/RegionCache';
 import NodeCacheAdapter from '../../cache/NodeCacheAdapter';
 
@@ -67,6 +68,7 @@ describe('MarkupParser body plugins (#2786)', () => {
       execute: () => { throw new Error('boom detail'); }
     });
     await plugins.registerPlugin('Tabs', TabsPlugin as never);
+    await plugins.registerPlugin('Widget', WidgetPlugin as never);
 
     parser = new MarkupParser(engine);
     managers.MarkupParser = parser;
@@ -214,6 +216,48 @@ describe('MarkupParser body plugins (#2786)', () => {
       expect(html).toContain('class="probe"');
       expect(html).toContain('HELLO-OUT');
       expect(html).toContain(' b ');
+    });
+  });
+
+  describe('a fenced block after a quote inside a body (#3001)', () => {
+    // Step 0.3 writes a fence that follows a quote as `~~~`, placeholder, `~~~` so the quote ends;
+    // Step 0.4 restores the fence into the body and must take those wrapper lines off again.
+    test('the body holds the fence as it was written, with no synthetic ~~~ lines', async () => {
+      await render('[{Probe}]\n> quoted\n```\ncode here\n```\n[{/Probe}]');
+      expect(probeBodies).toHaveLength(1);
+      expect(probeBodies[0]).toBe('\n> quoted\n```\ncode here\n```\n');
+    });
+
+    test('a ~~~ fence the author wrote after a quote is kept as written', async () => {
+      await render('[{Probe}]\n> quoted\n~~~\ncode here\n~~~\n[{/Probe}]');
+      expect(probeBodies[0]).toBe('\n> quoted\n~~~\ncode here\n~~~\n');
+    });
+  });
+
+  describe('Widget frame (#3001)', () => {
+    test("[{Widget title='T'}][{Hello}][{/Widget}] renders one card with the title and the inner output", async () => {
+      const html = await render("[{Widget title='T'}][{Hello}][{/Widget}]");
+      expect(html.match(/class="card /g)).toHaveLength(1);
+      expect(html).toContain('<h6 class="mb-0 fw-bold">T</h6>');
+      expect(html).toContain('<b>HELLO-OUT</b>');
+      expect(html).not.toContain('{/Widget}');
+    });
+
+    test('a throwing inner plugin shows could not be read inside the card and leaves the rest of the page intact', async () => {
+      const html = await render("before [{Hello}]\n\n[{Widget title='T'}]a [{Boom}] b [{Hello}][{/Widget}]\n\nafter");
+      expect(html).toContain('before <b>HELLO-OUT</b>');
+      expect(html).toContain('could not be read');
+      expect(html).not.toContain('boom detail');
+      expect(html).not.toContain("Plugin 'Boom'");
+      expect(html).toMatch(/<div class="mt-3">a [^]*could not be read[^]* b <b>HELLO-OUT<\/b>[^]*<\/div>/);
+      expect(html).toContain('after');
+    });
+
+    test('a Widget inside a Widget frames both', async () => {
+      const html = await render("[{Widget title='outer'}][{Widget title='inner'}][{Hello}][{/Widget}][{/Widget}]");
+      expect(html.match(/class="card /g)).toHaveLength(2);
+      expect(html).toContain('>outer</h6>');
+      expect(html).toContain('>inner</h6>');
     });
   });
 
