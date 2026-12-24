@@ -1,0 +1,13 @@
+<%# #1878 — the site name, icon or address still holds the value the site shipped with. A warning only: nothing
+    is refused. `gaps` comes from utils/defaultSiteIdentity; optional `id` (default default-site-identity) keeps ids unique when it is drawn twice on one page; `lead` is the line above the list. Draws nothing when
+    `gaps` is empty. Escaped throughout: the label, text and link come from code, but a view should not trust that. %>
+<% if (Array.isArray(gaps) && gaps.length > 0) { %>
+<div class="alert alert-warning" role="alert" id="<%= typeof id !== 'undefined' && id ? id : 'default-site-identity' %>">
+    <i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i> <%= lead %>
+    <ul class="mb-0 mt-1 small">
+        <% gaps.forEach(function (g) { %>
+        <li data-identity="<%= g.key %>"><a href="<%= g.href %>" class="alert-link"><%= g.label %></a>: <%= g.text %></li>
+        <% }); %>
+    </ul>
+</div>
+<% } %>
