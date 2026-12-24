@@ -13,6 +13,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.63.0] - 2026-12-24
+
+### Added
+
+- __#1557 (#3051)__: a __Notifications__ page at `/my/notifications` where a person sees and dismisses their own notices, a bell with the open count and a one-line banner in the header of every signed-in page.
+- __#1878 (#3049)__: the admin dashboard warns when the site name, favicon or base URL is still the shipped default, and both restore cards warn while the name is the default.
+- __#1700 (#3050)__: a passkey sign-in with no vault copy logs one line, `no vault copy for <username>`.
+- __#1605 (#3048)__: an app that asks `/oidc` for a fresh sign-in (`prompt=login` or an expired `max_age`) is sent to step-up and continues its sign-in afterwards.
+- __#2799 (#3036)__: request statuses with one transition table, an append-only schema.org `Action` history, FHIR `RequestPriority` and the approved lifecycle.
+- __#1969 (#3045, #3046)__: a per-person delivery choice, email or postal mail, and `ChannelManager` methods that ask the configured role to post a letter and tell it who cannot be reached. Nothing calls them yet.
+- __#2089 (#3007)__: the shared `views/_page-heading.ejs` partial for core and add-on views; 13 core admin views use it.
+
+### Changed
+
+- __#3039__: the bootstrap developer guide matches the code and the #3038 storage rules.
+
 ## [5.62.0] - 2026-12-24
 
 ### Added
