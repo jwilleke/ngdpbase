@@ -40,6 +40,19 @@ interface Clause { key: string; value: string }
 /** How many pages' metadata are read at once. */
 const READ_BATCH = 50;
 
+/** Fields that hold who may read a page or a secret: no column shows them and no `where` reads them. */
+const WITHHELD = /acl|audience|password|secret|token|credential|permission|access|allow|deny|encrypt|signature/i;
+
+/** True for a frontmatter field name that holds access rules or secrets. */
+export function isWithheldField(key: string): boolean {
+  return WITHHELD.test(key);
+}
+
+/** The frontmatter field `key` as the page itself holds it; never one inherited from Object.prototype. */
+export function ownField(meta: Meta | null | undefined, key: string): unknown {
+  return meta && Object.hasOwn(meta, key) ? meta[key] : undefined;
+}
+
 const SORT_KEYS = ['title', 'modified', 'created'];
 
 const isScalar = (value: unknown): value is string | number | boolean =>
@@ -64,6 +77,9 @@ function parseWhere(f: PluginFormatters, where: string): { clauses: Clause[] } |
     if (!key) {
       return { error: `Invalid "where" parameter: '${f.escapeHtml(raw)}' is not key=value. Write where='status=open' or where='status=open, author=jim'.` };
     }
+    if (isWithheldField(key)) {
+      return { error: `The "where" field "${f.escapeHtml(key)}" cannot be used: it holds access rules or secrets. Name a different frontmatter field in where.` };
+    }
     clauses.push({ key, value: raw.slice(at + 1).trim().toLowerCase() });
   }
   return { clauses };
@@ -84,7 +100,7 @@ function matches(meta: Meta, tags: string[], categories: string[], clauses: Clau
     const have = [meta['category'], meta['system-category']].flatMap(valuesOf);
     if (!categories.some((c) => have.includes(c))) return false;
   }
-  return clauses.every((c) => valuesOf(meta[c.key]).includes(c.value));
+  return clauses.every((c) => valuesOf(ownField(meta, c.key)).includes(c.value));
 }
 
 /**
@@ -132,7 +148,7 @@ export async function queryPages(
 }
 
 const timeOf = (page: MatchedPage, key: 'lastModified' | 'created'): number => {
-  const time = Date.parse(text(page.metadata?.[key]));
+  const time = Date.parse(text(ownField(page.metadata, key)));
   return Number.isNaN(time) ? 0 : time;
 };
 
@@ -146,6 +162,6 @@ export function sortPages(f: PluginFormatters, pages: MatchedPage[], sort: strin
   const compare = key === 'modified' ? (a: MatchedPage, b: MatchedPage) => timeOf(a, 'lastModified') - timeOf(b, 'lastModified')
     : key === 'created' ? (a: MatchedPage, b: MatchedPage) => timeOf(a, 'created') - timeOf(b, 'created')
       : byTitle;
-  const sorted = [...pages].sort((a, b) => compare(a, b) || byTitle(a, b));
-  return order === 'desc' ? sorted.reverse() : sorted;
+  const direction = order === 'desc' ? -1 : 1;
+  return [...pages].sort((a, b) => compare(a, b) * direction || byTitle(a, b));
 }

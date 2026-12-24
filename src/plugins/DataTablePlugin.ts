@@ -1,5 +1,5 @@
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
-import { hasPageQuery, queryPages, sortPages, type MatchedPage } from '../utils/pageQuery.js';
+import { hasPageQuery, isWithheldField, ownField, queryPages, sortPages, type MatchedPage } from '../utils/pageQuery.js';
 import {
   bodyLines, isTableRule, splitCells, renderInline, errorLine, emptyLine, parseLimit, LIMIT_ERROR, limitNote
 } from '../utils/inlineRows.js';
@@ -28,9 +28,6 @@ import { pageUrl } from '../utils/pageUrl.js';
 const DEFAULT_LIMIT = 50;
 const DEFAULT_COLUMNS = 'title,modified';
 
-/** Fields that hold who may read a page or a secret: a column never shows them. */
-const WITHHELD = /acl|audience|password|secret|token|credential|permission|access|allow|deny|encrypt|signature/i;
-
 const BUILT_IN: Record<string, string> = {
   title: 'Title', modified: 'Modified', created: 'Created', author: 'Author', category: 'Category', tags: 'Tags'
 };
@@ -44,7 +41,7 @@ function parseColumns(spec: string): Column[] | { error: string } {
     const key = (at > 0 ? part.slice(0, at) : part).trim();
     const custom = at > 0 ? part.slice(at + 1).trim() : '';
     const builtIn = BUILT_IN[key.toLowerCase()];
-    if (!builtIn && WITHHELD.test(key)) {
+    if (!builtIn && isWithheldField(key)) {
       return { error: `The column "${key.replace(/[<>&"']/g, '')}" cannot be shown: it holds access rules or secrets. Name a different frontmatter field in columns.` };
     }
     columns.push({ key: builtIn ? key.toLowerCase() : key, label: custom || builtIn || key });
@@ -68,15 +65,15 @@ function timeText(context: PluginContext, value: unknown): string {
 /** One cell as HTML (escaped). */
 function cellFor(context: PluginContext, page: MatchedPage, column: Column): string {
   const { escapeHtml } = context.formatters;
-  const meta = page.metadata ?? {};
+  const field = (key: string): unknown => ownField(page.metadata, key);
   switch (column.key) {
   case 'title': return `<a href="${pageUrl(page.name)}" class="wikipage">${escapeHtml(page.title)}</a>`;
-  case 'modified': return escapeHtml(timeText(context, meta['lastModified']));
-  case 'created': return escapeHtml(timeText(context, meta['created']));
-  case 'author': return escapeHtml(asText(meta['author']));
-  case 'category': return escapeHtml(asText(meta['category'] ?? meta['system-category']));
-  case 'tags': return escapeHtml([meta['user-keywords'], meta['system-keywords']].map(asText).filter(Boolean).join(', '));
-  default: return escapeHtml(asText(meta[column.key]));
+  case 'modified': return escapeHtml(timeText(context, field('lastModified')));
+  case 'created': return escapeHtml(timeText(context, field('created')));
+  case 'author': return escapeHtml(asText(field('author')));
+  case 'category': return escapeHtml(asText(field('category') ?? field('system-category')));
+  case 'tags': return escapeHtml([field('user-keywords'), field('system-keywords'), field('tags')].map(asText).filter(Boolean).join(', '));
+  default: return escapeHtml(asText(field(column.key)));
   }
 }
 
@@ -120,7 +117,7 @@ const DataTablePlugin: SimplePlugin = {
 
     const sorted = sortPages(context.formatters, result.pages, params['sort'] === undefined ? undefined : String(params['sort']));
     const shown = sorted.slice(0, limit);
-    const timeColumn = (key: 'lastModified' | 'created') => (_row: string[], index: number): string => asText(shown[index]?.metadata?.[key]);
+    const timeColumn = (key: 'lastModified' | 'created') => (_row: string[], index: number): string => asText(ownField(shown[index]?.metadata, key));
     const cellDataSort: Record<number, (row: string[], rowIndex: number) => string> = {};
     columns.forEach((c, i) => {
       if (c.key === 'modified') cellDataSort[i] = timeColumn('lastModified');
