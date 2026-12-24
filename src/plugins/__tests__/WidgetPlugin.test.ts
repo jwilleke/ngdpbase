@@ -28,7 +28,7 @@ const run = async (
   const context = {
     pageName: 'P',
     linkGraph: {},
-    formatters: {},
+    formatters: { escapeHtml: (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') },
     bodyContent: body,
     ...(renderBody ? { renderBody } : {})
   } as unknown as PluginContext;

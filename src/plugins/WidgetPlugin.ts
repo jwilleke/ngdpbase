@@ -1,7 +1,6 @@
 import path from 'node:path';
 import ejs from 'ejs';
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
-import { escapeHtml } from '../utils/pluginFormatters.js';
 import logger from '../utils/logger.js';
 
 /**
@@ -59,7 +58,7 @@ const WidgetPlugin: SimplePlugin = {
     try {
       inner = typeof context.renderBody === 'function'
         ? containErrors(await context.renderBody(body))
-        : escapeHtml(body);
+        : context.formatters.escapeHtml(body);
     } catch (err) {
       logger.warn(`WidgetPlugin: the body of a Widget on '${context.pageName}' failed to render: ${(err as Error).message}`);
       inner = COULD_NOT_BE_READ;
