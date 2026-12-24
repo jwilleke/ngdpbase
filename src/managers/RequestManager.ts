@@ -1,37 +1,29 @@
 /**
- * RequestManager — the one core way to review requests (#2072).
+ * RequestManager — the one core way to review and track requests (#2072, #2799).
  *
  * An add-on (or a form set to need review) files a request through this door,
  * naming the permission whose holders may decide it and the handler that
  * carries it out. The holders are notified, see their open requests on one
- * screen (`/reviews`), and approve or reject. On approval this manager calls
- * the filing add-on's handler with the decider's context; the request is
- * approved only when the handler says it is done (complete-or-not): a handler
- * that fails leaves it open, with the reason recorded and shown.
+ * screen (`/reviews`), and approve or reject.
  *
- * It owns one thing, the requests, and asks for everything else:
+ * Lifecycle (#2799, slice 2 of #2227):
+ * - Canonical statuses: `new`, `assigned`, `in-progress`, `waiting-on-requester`,
+ *   `resolved`, `closed`, `approved`, `rejected`, `withdrawn`. Allowed steps live
+ *   in one table in `requestTransitions.ts`. Legacy `open` maps to `new`.
+ * - `escalated` is a flag and history event (`InformAction`), never a status.
+ * - Every step appends a `schema.org` `Action` row to `review_request_history`.
+ * - Priority uses HL7 FHIR RequestPriority (`routine`, `urgent`, `asap`, `stat`),
+ *   defaulting to `routine`.
+ * - `approved` means the decision is made, not that the work is done: it stays
+ *   open until the handler confirms execution and transitions to `closed`. A
+ *   handler failure leaves the request open in `approved` with the reason
+ *   recorded on the request and in history so it stays visible and retryable.
  *
- * - __Who decides__ is the PDP's: a request names a permission, never a role,
- *   and every list and decision asks the PDP with the caller's context.
- * - __Who to tell__ is `PolicyDecisionPoint.usersHolding(permission)`; nobody
- *   holding it is logged only (an empty target list means every user).
- * - __The work__ is the add-on's handler, registered under the add-on's own
- *   prefix through `host.registerReviewHandler`.
- *
- * Requests are kept in core's application database (`review_requests`), and
- * only while it is encrypted: a request's summary and details can be personal
- * (a new owner's name and email), and the storage guide keeps anything
- * personal in an encrypted database only. Without one the door is closed and
- * says why, and this manager writes no request anywhere else. What leaves it
- * is names only: the notice to deciders names the request's kind, the audit
- * records and the log carry its id, kind and handler. What the filing add-on
- * keeps itself is its own: the forms add-on keeps each "needs review"
- * submission as plain JSON in its data folder (storage guide, Known gaps).
- *
- * The handler runs in the decider's request, awaited, not as a background job:
- * the reviewer is told at once whether the work was done, and a failure is
- * theirs to see and retry. A handler does I/O (create an account, send an
- * invitation), never CPU-heavy work, so the request is not stalled.
+ * Requests and their history are kept in core's application database
+ * (`review_requests`, `review_request_history`), and only while it is
+ * encrypted: a request's summary, details and history notes can be personal.
+ * What leaves it is names only: the notice to deciders names the request's
+ * kind, the audit records and the log carry its id, kind and handler.
  */
 import { randomUUID } from 'node:crypto';
 import BaseManager from './BaseManager.js';
@@ -46,10 +38,69 @@ import { isGrantable } from '../utils/permissionCatalog.js';
 import { KeyedSerial } from '../utils/keyedSerial.js';
 import type { Decision } from '../types/Policy.js';
 import type {
-  ReviewDecision, ReviewHandler, ReviewHandlerResult, ReviewRequest, ReviewRequestInput, ReviewStatus
+  RequestActionStatus,
+  RequestActionType,
+  RequestHistoryEntry,
+  RequestPriority,
+  RequestStatus,
+  RequestTransitionOptions,
+  ReviewDecision,
+  ReviewHandler,
+  ReviewHandlerResult,
+  ReviewRequest,
+  ReviewRequestInput,
+  ReviewStatus
 } from '../types/Request.js';
+import {
+  ALLOWED_TRANSITIONS,
+  DEFAULT_REQUEST_PRIORITY,
+  OPEN_REQUEST_STATUSES,
+  REQUEST_ACTION_TYPES,
+  REQUEST_PRIORITIES,
+  REQUEST_PRIORITY_SYSTEM,
+  REQUEST_STATUSES,
+  TERMINAL_REQUEST_STATUSES,
+  actionTypeForTransition,
+  canTransition,
+  isOpenStatus,
+  isRequestPriority,
+  isRequestStatus,
+  isTerminalStatus,
+  normalizeStatus
+} from './requestTransitions.js';
 
-export type { ReviewDecision, ReviewHandler, ReviewHandlerResult, ReviewRequest, ReviewRequestInput, ReviewStatus };
+export type {
+  RequestActionStatus,
+  RequestActionType,
+  RequestHistoryEntry,
+  RequestPriority,
+  RequestStatus,
+  RequestTransitionOptions,
+  ReviewDecision,
+  ReviewHandler,
+  ReviewHandlerResult,
+  ReviewRequest,
+  ReviewRequestInput,
+  ReviewStatus
+};
+
+export {
+  ALLOWED_TRANSITIONS,
+  DEFAULT_REQUEST_PRIORITY,
+  OPEN_REQUEST_STATUSES,
+  REQUEST_ACTION_TYPES,
+  REQUEST_PRIORITIES,
+  REQUEST_PRIORITY_SYSTEM,
+  REQUEST_STATUSES,
+  TERMINAL_REQUEST_STATUSES,
+  actionTypeForTransition,
+  canTransition,
+  isOpenStatus,
+  isRequestPriority,
+  isRequestStatus,
+  isTerminalStatus,
+  normalizeStatus
+};
 
 /** Defaults for the `ngdpbase.reviews.*` keys, stated once (the shipped config carries the same). */
 const DEFAULT_RETENTION_DAYS = 365;
@@ -63,6 +114,9 @@ const PREFIXED_ID = /^([a-z0-9][a-z0-9-]*)\.([a-z0-9][a-z0-9.-]*)$/;
 const SUBJECT_MAX = 200;
 const SUMMARY_MAX = 500;
 const NOTE_MAX = 2000;
+
+const NOTE_ACTION_TYPES: ReadonlySet<string> = new Set(['CommentAction', 'AssignAction', 'TransferAction']);
+const ALL_ACTION_TYPES: ReadonlySet<string> = new Set(REQUEST_ACTION_TYPES);
 
 /** The door said no: the caller may not decide (or see) this request. `decision` is the PDP's answer. */
 /**
@@ -93,7 +147,7 @@ export class ReviewsUnavailableError extends Error {
   override readonly name = 'ReviewsUnavailableError';
 }
 
-/** A request that is not open any more (decided already, or by someone else just now). */
+/** A request that is not open any more (closed, rejected or withdrawn, or does not exist). */
 export class ReviewNotOpenError extends Error {
   override readonly name = 'ReviewNotOpenError';
 }
@@ -103,7 +157,15 @@ export class ReviewInputError extends Error {
   override readonly name = 'ReviewInputError';
 }
 
-/** The handler did not carry out an approved request; it stays open with `reason`. */
+/** A status transition that is not permitted by ALLOWED_TRANSITIONS (#2799). */
+export class ReviewTransitionError extends Error {
+  override readonly name = 'ReviewTransitionError';
+  constructor(public readonly from: RequestStatus, public readonly to: RequestStatus) {
+    super(`Cannot move request from '${from}' to '${to}'`);
+  }
+}
+
+/** The handler did not carry out an approved request; it stays open in `approved` with `reason`. */
 export class ReviewHandlerFailedError extends Error {
   override readonly name = 'ReviewHandlerFailedError';
   constructor(public readonly request: ReviewRequest, public readonly reason: string) {
@@ -142,12 +204,40 @@ interface Notifier {
 }
 
 interface Row {
-  id: string; kind: string; handler_id: string; decide_permission: string; subject: string; summary: string;
-  details: string; status: ReviewStatus; filed_at: string; filed_by: string; decided_at: string | null;
-  decided_by: string | null; note: string | null; outcome: string | null; failed_at: string | null; failure: string | null;
+  id: string;
+  kind: string;
+  handler_id: string;
+  decide_permission: string;
+  subject: string;
+  summary: string;
+  details: string;
+  status: string;
+  priority?: string | null;
+  escalated?: number | null;
+  filed_at: string;
+  filed_by: string;
+  decided_at: string | null;
+  decided_by: string | null;
+  note: string | null;
+  outcome: string | null;
+  failed_at: string | null;
+  failure: string | null;
+}
+
+interface HistoryRow {
+  id: string;
+  request_id: string;
+  action_type: RequestActionType;
+  action_status: RequestActionStatus;
+  from_status: string | null;
+  to_status: string | null;
+  actor: string;
+  at: string;
+  note: string | null;
 }
 
 function fromRow(row: Row): ReviewRequest {
+  const priority = isRequestPriority(row.priority) ? row.priority : DEFAULT_REQUEST_PRIORITY;
   return {
     id: row.id,
     kind: row.kind,
@@ -156,7 +246,9 @@ function fromRow(row: Row): ReviewRequest {
     details: JSON.parse(row.details) as ReviewRequest['details'],
     decidePermission: row.decide_permission,
     handlerId: row.handler_id,
-    status: row.status,
+    status: normalizeStatus(row.status),
+    priority,
+    escalated: Boolean(row.escalated),
     filedAt: row.filed_at,
     filedBy: row.filed_by,
     decidedAt: row.decided_at,
@@ -168,27 +260,49 @@ function fromRow(row: Row): ReviewRequest {
   };
 }
 
+function fromHistoryRow(row: HistoryRow): RequestHistoryEntry {
+  return {
+    id: row.id,
+    requestId: row.request_id,
+    actionType: row.action_type,
+    actionStatus: row.action_status,
+    fromStatus: row.from_status ? normalizeStatus(row.from_status) : null,
+    toStatus: row.to_status ? normalizeStatus(row.to_status) : null,
+    actor: row.actor,
+    at: row.at,
+    note: row.note
+  };
+}
+
 /** A short, single-line text, or the reason it is not one. */
 function label(value: unknown, field: string, max: number): string {
   if (typeof value !== 'string' || value.trim() === '') throw new ReviewInputError(`A request needs a ${field}`);
   return value.trim().replace(/\s+/g, ' ').slice(0, max);
 }
 
+function cleanOptionalNote(note: unknown): string | null {
+  return typeof note === 'string' && note.trim() ? note.trim().slice(0, NOTE_MAX) : null;
+}
+
+function actorName(ctx: ActorContext): string {
+  const who = actorOf(ctx);
+  return who.user && who.user.toLowerCase() !== 'anonymous' ? who.user : 'anonymous';
+}
+
 function messageOf(err: unknown): string {
-  const text = err instanceof Error ? err.message : String(err);
-  return text.trim() || 'The add-on gave no reason';
+  if (err instanceof Error && err.message.trim()) return err.message.trim();
+  if (typeof err === 'string' && err.trim()) return err.trim();
+  return 'The handler failed';
 }
 
 class RequestManager extends BaseManager {
   readonly description = 'Requests for review: filed by add-ons, decided by the holders of a permission, carried out by the add-on (#2072)';
 
   private db: Handle | null = null;
-  /** Why the door is closed, in plain words for an administrator; null while it is open. */
-  private unavailable: string | null = 'RequestManager has not started';
-  /** Handler id → its add-on and the function. */
   private readonly handlers = new Map<string, { owner: string; run: ReviewHandler }>();
-  /** One decision at a time per request, so two reviewers cannot both run its handler (#2015). */
   private readonly serial = new KeyedSerial();
+  /** Non-null when requests cannot be kept on this site; shown on the admin dashboard and thrown by every door call. */
+  private unavailable: string | null = 'RequestManager has not started';
 
   constructor(engine: WikiEngine) {
     super(engine);
@@ -218,19 +332,15 @@ class RequestManager extends BaseManager {
     logger.info(`📝 RequestManager initialized (application database${removed > 0 ? `; ${removed} decided request(s) past retention removed` : ''})`);
   }
 
-  /** Why requests cannot be filed or decided on this site, or null when they can. */
+  /** Null when reviews are on; otherwise the plain-English reason they are off (for the admin dashboard and /reviews). */
   getUnavailableReason(): string | null {
     return this.unavailable;
   }
 
-  // ── Handlers ───────────────────────────────────────────────────────────
-
   /**
-   * Register the handler that carries out an approved request (#2072). Core
-   * calls this for an add-on through `host.registerReviewHandler`, which binds
-   * `owner` to the add-on's slug: the id must be `<owner>.<name>`, so one
-   * add-on can never register, or replace, another's. Registering the same id
-   * again (a restart of the add-on) replaces it.
+   * Register the handler that carries out an approved request. `owner` is the
+   * add-on's slug (bound by `addonHost`); `handlerId` must start with
+   * `<owner>.`, so one add-on cannot register or replace another's handler.
    */
   registerHandler(owner: string, handlerId: string, run: ReviewHandler): void {
     const match = PREFIXED_ID.exec(String(handlerId));
@@ -242,12 +352,12 @@ class RequestManager extends BaseManager {
     logger.info(`[RequestManager] handler registered: ${handlerId}`);
   }
 
-  /** Forget an add-on's handlers (it was turned off): its open requests then fail to approve, saying so. */
+  /** Drop every handler belonging to `owner` (called when an add-on unloads). */
   unregisterHandlers(owner: string): void {
-    for (const [id, h] of this.handlers) if (h.owner === owner) this.handlers.delete(id);
+    for (const [id, entry] of this.handlers) {
+      if (entry.owner === owner) this.handlers.delete(id);
+    }
   }
-
-  // ── The door ───────────────────────────────────────────────────────────
 
   /**
    * File a request. `ctx` is whoever the request is filed for (a public
@@ -256,8 +366,8 @@ class RequestManager extends BaseManager {
    * registered. Holders of `decidePermission` are told, without waiting.
    *
    * @throws ReviewInputError when the request is malformed: a kind or handler
-   *   outside the handler's add-on, an unknown or ungrantable permission, no
-   *   subject or summary, or details too large
+   *   outside the handler's add-on, an unknown or ungrantable permission, an
+   *   unknown priority, no subject or summary, or details too large
    * @throws ReviewsUnavailableError when requests cannot be kept here
    */
   async fileRequest(ctx: ActorContext, input: ReviewRequestInput): Promise<ReviewRequest> {
@@ -274,6 +384,10 @@ class RequestManager extends BaseManager {
     if (!permission || !Object.prototype.hasOwnProperty.call(definitions, permission) || !isGrantable(definitions[permission])) {
       throw new ReviewInputError(`'${permission}' is not a permission this site grants, so nobody could decide the request`);
     }
+    const priority = input.priority === undefined ? DEFAULT_REQUEST_PRIORITY : input.priority;
+    if (!isRequestPriority(priority)) {
+      throw new ReviewInputError(`A request's priority must be one of ${REQUEST_PRIORITIES.join(', ')} (${REQUEST_PRIORITY_SYSTEM}), not '${String(priority)}'`);
+    }
     const details = input.details ?? {};
     if (typeof details !== 'object' || Array.isArray(details)) throw new ReviewInputError('A request\'s details are label and value pairs');
     const detailsJson = JSON.stringify(details);
@@ -282,7 +396,6 @@ class RequestManager extends BaseManager {
       throw new ReviewInputError(`A request's details are larger than ${maxBytes} bytes (ngdpbase.reviews.details-max-bytes)`);
     }
 
-    const who = actorOf(ctx);
     const request: ReviewRequest = {
       id: randomUUID(),
       kind: input.kind,
@@ -291,16 +404,29 @@ class RequestManager extends BaseManager {
       details: JSON.parse(detailsJson) as ReviewRequest['details'],
       decidePermission: permission,
       handlerId: input.handlerId,
-      status: 'open',
+      status: 'new',
+      priority,
+      escalated: false,
       filedAt: new Date().toISOString(),
       // The anonymous subject is spelt 'Anonymous' (#1436): one spelling here, for the screen.
-      filedBy: who.user && who.user.toLowerCase() !== 'anonymous' ? who.user : 'anonymous',
+      filedBy: actorName(ctx),
       decidedAt: null, decidedBy: null, note: null, outcome: null, failedAt: null, failure: null
     };
     this.removeExpired();
-    db.prepare(`INSERT INTO review_requests (id, kind, handler_id, decide_permission, subject, summary, details, status, filed_at, filed_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
-      .run(request.id, request.kind, request.handlerId, permission, request.subject, request.summary, detailsJson, request.filedAt, request.filedBy);
+    db.prepare(`INSERT INTO review_requests
+      (id, kind, handler_id, decide_permission, subject, summary, details, status, priority, escalated, filed_at, filed_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?)`)
+      .run(request.id, request.kind, request.handlerId, permission, request.subject, request.summary, detailsJson, request.priority, request.filedAt, request.filedBy);
+    this.appendHistory(db, {
+      requestId: request.id,
+      actionType: 'CreateAction',
+      actionStatus: 'CompletedActionStatus',
+      fromStatus: null,
+      toStatus: 'new',
+      actor: request.filedBy,
+      at: request.filedAt,
+      note: null
+    });
     await this.record(AUDIT_EVENT.REVIEW_FILED, ctx, request, 'review-file');
     void this.notifyDeciders(request);
     return request;
@@ -308,13 +434,16 @@ class RequestManager extends BaseManager {
 
   /**
    * The open requests `ctx` may decide, oldest first: each asked of the PDP
-   * by its permission, with the caller's context, never a role. At most
-   * `ngdpbase.reviews.list-limit` of them.
+   * by its permission, with the caller's context, never a role. Includes
+   * `approved` requests whose execution has not yet confirmed `closed`.
+   * At most `ngdpbase.reviews.list-limit` of them.
    */
   async listOpen(ctx: ActorContext): Promise<ReviewRequest[]> {
     if (!ctx) return [];
     const db = this.open();
-    const rows = db.prepare("SELECT * FROM review_requests WHERE status = 'open' ORDER BY filed_at ASC, id ASC").all() as Row[];
+    const rows = db.prepare(
+      "SELECT * FROM review_requests WHERE status NOT IN ('closed', 'rejected', 'withdrawn') ORDER BY filed_at ASC, id ASC"
+    ).all() as Row[];
     const pdp = this.decider();
     if (!pdp) return [];
     const mayDecide = new Map<string, boolean>();
@@ -333,73 +462,335 @@ class RequestManager extends BaseManager {
   }
 
   /**
-   * One request, when `ctx` may decide it (open or decided); null when there
-   * is no such request.
+   * One request with its append-only history, when `ctx` may decide it
+   * (open or terminal); null when there is no such request.
    *
    * @throws ReviewRefusedError when the caller does not hold its permission
    */
   async get(ctx: ActorContext, id: string): Promise<ReviewRequest | null> {
-    const row = this.open().prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+    const db = this.open();
+    const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
     if (!row) return null;
     await this.requireDecider(ctx, row.decide_permission);
-    return fromRow(row);
+    const request = fromRow(row);
+    request.history = this.readHistory(db, request.id);
+    return request;
+  }
+
+  /**
+   * Append-only schema.org `Action` history rows for one request, oldest first.
+   * Returns `[]` when there is no such request.
+   *
+   * @throws ReviewRefusedError when the caller does not hold its permission
+   */
+  async getHistory(ctx: ActorContext, id: string): Promise<RequestHistoryEntry[]> {
+    const db = this.open();
+    const row = db.prepare('SELECT decide_permission FROM review_requests WHERE id = ?').get(String(id)) as { decide_permission: string } | undefined;
+    if (!row) return [];
+    await this.requireDecider(ctx, row.decide_permission);
+    return this.readHistory(db, String(id));
+  }
+
+  /**
+   * Move an open request along an allowed edge in `ALLOWED_TRANSITIONS` and
+   * append a schema.org `Action` history row (#2799).
+   *
+   * @throws ReviewRefusedError when `ctx` may not decide it
+   * @throws ReviewNotOpenError when it does not exist or is already terminal
+   * @throws ReviewTransitionError when the edge is not in `ALLOWED_TRANSITIONS`
+   * @throws ReviewInputError when `toStatus` or `options.actionType` is unknown
+   */
+  async transitionStatus(
+    ctx: ActorContext,
+    id: string,
+    toStatus: RequestStatus,
+    options: RequestTransitionOptions = {}
+  ): Promise<ReviewRequest> {
+    if (!isRequestStatus(toStatus)) {
+      throw new ReviewInputError(`Unknown request status '${String(toStatus)}'`);
+    }
+    if (options.actionType !== undefined && !ALL_ACTION_TYPES.has(options.actionType)) {
+      throw new ReviewInputError(`Unknown request actionType '${String(options.actionType)}'`);
+    }
+    const db = this.open();
+    const cleanNote = cleanOptionalNote(options.note);
+    return this.serial.run(String(id), async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      await this.requireDecider(ctx, row.decide_permission);
+      const from = normalizeStatus(row.status);
+      if (isTerminalStatus(from)) throw new ReviewNotOpenError(`This request was ${from} already`);
+      if (!canTransition(from, toStatus)) throw new ReviewTransitionError(from, toStatus);
+      // Locked rule (#2799): only decide approves, and only a confirmed handler closes an approved request.
+      if (toStatus === 'approved' || (from === 'approved' && toStatus === 'closed')) throw new ReviewTransitionError(from, toStatus);
+
+      const now = new Date().toISOString();
+      const actor = actorName(ctx);
+      const actionType = options.actionType ?? actionTypeForTransition(toStatus, from);
+      const setDecisionFields = isTerminalStatus(toStatus);
+      const decidedAt = setDecisionFields ? (row.decided_at ?? now) : row.decided_at;
+      const decidedBy = setDecisionFields ? (row.decided_by ?? actor) : row.decided_by;
+      const nextNote = cleanNote ?? row.note;
+
+      db.prepare('UPDATE review_requests SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE id = ?')
+        .run(toStatus, decidedAt, decidedBy, nextNote, row.id);
+      this.appendHistory(db, {
+        requestId: row.id,
+        actionType,
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: from,
+        toStatus,
+        actor,
+        at: now,
+        note: cleanNote
+      });
+      const updated = fromRow({
+        ...row,
+        status: toStatus,
+        decided_at: decidedAt,
+        decided_by: decidedBy,
+        note: nextNote
+      });
+      return updated;
+    });
+  }
+
+  /**
+   * Append a note, assignment or forward step to an open request's history
+   * without changing its status (#2799). Notes stay in the encrypted database.
+   *
+   * @throws ReviewRefusedError when `ctx` may not decide it
+   * @throws ReviewNotOpenError when it does not exist or is already terminal
+   * @throws ReviewInputError when `note` is empty or `actionType` is unsupported
+   */
+  async addNote(
+    ctx: ActorContext,
+    id: string,
+    note: string,
+    actionType: 'CommentAction' | 'AssignAction' | 'TransferAction' = 'CommentAction'
+  ): Promise<RequestHistoryEntry> {
+    if (!NOTE_ACTION_TYPES.has(actionType)) {
+      throw new ReviewInputError(`A note actionType must be CommentAction, AssignAction or TransferAction, not '${String(actionType)}'`);
+    }
+    const cleanNote = cleanOptionalNote(note);
+    if (!cleanNote) throw new ReviewInputError('A request note cannot be empty');
+    const db = this.open();
+    return this.serial.run(String(id), async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      await this.requireDecider(ctx, row.decide_permission);
+      const current = normalizeStatus(row.status);
+      if (isTerminalStatus(current)) throw new ReviewNotOpenError(`This request was ${current} already`);
+      return this.appendHistory(db, {
+        requestId: row.id,
+        actionType,
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: current,
+        toStatus: current,
+        actor: actorName(ctx),
+        at: new Date().toISOString(),
+        note: cleanNote
+      });
+    });
+  }
+
+  /**
+   * Mark an open request as escalated and append an `InformAction` history
+   * row without changing its status (#2799).
+   *
+   * @throws ReviewRefusedError when `ctx` may not decide it
+   * @throws ReviewNotOpenError when it does not exist or is already terminal
+   */
+  async escalate(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest> {
+    const db = this.open();
+    const cleanNote = cleanOptionalNote(note);
+    return this.serial.run(String(id), async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      await this.requireDecider(ctx, row.decide_permission);
+      const current = normalizeStatus(row.status);
+      if (isTerminalStatus(current)) throw new ReviewNotOpenError(`This request was ${current} already`);
+      db.prepare('UPDATE review_requests SET escalated = 1 WHERE id = ?').run(row.id);
+      this.appendHistory(db, {
+        requestId: row.id,
+        actionType: 'InformAction',
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: current,
+        toStatus: current,
+        actor: actorName(ctx),
+        at: new Date().toISOString(),
+        note: cleanNote
+      });
+      return fromRow({ ...row, escalated: 1 });
+    });
+  }
+
+  /**
+   * Withdraw an open request (moves to terminal `withdrawn` with a
+   * `CancelAction` history row). Allowed for the original signed-in requester
+   * or a holder of `decidePermission` (#2799).
+   *
+   * @throws ReviewRefusedError when `ctx` is neither the requester nor a decider
+   * @throws ReviewNotOpenError when it does not exist or is already terminal
+   * @throws ReviewTransitionError when the current status cannot transition to `withdrawn`
+   */
+  async withdraw(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest> {
+    const db = this.open();
+    const cleanNote = cleanOptionalNote(note);
+    return this.serial.run(String(id), async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      const actor = actorName(ctx);
+      const isRequester = actor !== 'anonymous' && actor === row.filed_by;
+      if (!isRequester) {
+        await this.requireDecider(ctx, row.decide_permission);
+      }
+      const from = normalizeStatus(row.status);
+      if (isTerminalStatus(from)) throw new ReviewNotOpenError(`This request was ${from} already`);
+      if (!canTransition(from, 'withdrawn')) throw new ReviewTransitionError(from, 'withdrawn');
+
+      const now = new Date().toISOString();
+      db.prepare("UPDATE review_requests SET status = 'withdrawn', decided_at = ?, decided_by = ?, note = ? WHERE id = ?")
+        .run(now, actor, cleanNote ?? row.note, row.id);
+      this.appendHistory(db, {
+        requestId: row.id,
+        actionType: 'CancelAction',
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: from,
+        toStatus: 'withdrawn',
+        actor,
+        at: now,
+        note: cleanNote
+      });
+      return fromRow({
+        ...row,
+        status: 'withdrawn',
+        decided_at: now,
+        decided_by: actor,
+        note: cleanNote ?? row.note
+      });
+    });
   }
 
   /**
    * Approve or reject an open request, as `ctx`.
    *
-   * - Reject: the request is marked rejected with the note; no handler runs.
-   * - Approve: the add-on's handler runs with `ctx`. When it returns, the
-   *   request is approved with the handler's summary. When it throws (or is
-   *   not registered), the request stays open with the reason and the time,
-   *   and {@link ReviewHandlerFailedError} is thrown so the reviewer sees it.
+   * - Reject: the request moves to `rejected` with a `RejectAction` history
+   *   row; no handler runs.
+   * - Approve: the decision moves the request to `approved` (`AcceptAction`),
+   *   then the add-on's handler runs with `ctx`.
+   *   - When the handler confirms completion, the request moves to `closed`
+   *     (`ConfirmAction` / `CompletedActionStatus`) with the handler's summary.
+   *   - When the handler throws (or is not registered), the request stays open
+   *     in `approved` with the reason, time, and a failed `ConfirmAction`
+   *     history row, and {@link ReviewHandlerFailedError} is thrown so the
+   *     reviewer sees it and can retry.
    *
    * @throws ReviewRefusedError when `ctx` may not decide it (hand to `enforceDeny`)
-   * @throws ReviewNotOpenError when it is decided already, or does not exist
+   * @throws ReviewNotOpenError when it is terminal already, or does not exist
+   * @throws ReviewTransitionError when the current open status cannot take that decision
    */
   async decide(ctx: ActorContext, id: string, decision: ReviewDecision, note?: string): Promise<ReviewRequest> {
     if (decision !== 'approve' && decision !== 'reject') throw new ReviewInputError(`A decision is 'approve' or 'reject', not '${String(decision)}'`);
     const db = this.open();
-    const cleanNote = typeof note === 'string' && note.trim() ? note.trim().slice(0, NOTE_MAX) : null;
+    const cleanNote = cleanOptionalNote(note);
     return this.serial.run(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
       requireLiveAal2(ctx, row.decide_permission);
       await this.requireDecider(ctx, row.decide_permission);
-      if (row.status !== 'open') throw new ReviewNotOpenError(`This request was ${row.status} already`);
+      const from = normalizeStatus(row.status);
+      if (isTerminalStatus(from)) throw new ReviewNotOpenError(`This request was ${from} already`);
       const request = fromRow(row);
       const decidedBy = actorOf(ctx).user;
       const now = new Date().toISOString();
 
       if (decision === 'reject') {
-        db.prepare("UPDATE review_requests SET status = 'rejected', decided_at = ?, decided_by = ?, note = ? WHERE id = ? AND status = 'open'")
+        if (!canTransition(from, 'rejected')) throw new ReviewTransitionError(from, 'rejected');
+        db.prepare("UPDATE review_requests SET status = 'rejected', decided_at = ?, decided_by = ?, note = ? WHERE id = ?")
           .run(now, decidedBy, cleanNote, request.id);
-        const rejected = { ...request, status: 'rejected' as const, decidedAt: now, decidedBy, note: cleanNote };
+        this.appendHistory(db, {
+          requestId: request.id,
+          actionType: 'RejectAction',
+          actionStatus: 'CompletedActionStatus',
+          fromStatus: from,
+          toStatus: 'rejected',
+          actor: decidedBy,
+          at: now,
+          note: cleanNote
+        });
+        const rejected: ReviewRequest = { ...request, status: 'rejected', decidedAt: now, decidedBy, note: cleanNote };
         await this.record(AUDIT_EVENT.REVIEW_REJECTED, ctx, rejected, 'review-reject');
         return rejected;
       }
 
+      // Locked lifecycle (#2799): record the approval decision first; `approved`
+      // stays open until execution confirms `closed`.
+      let approvedRequest = request;
+      if (from !== 'approved') {
+        if (!canTransition(from, 'approved')) throw new ReviewTransitionError(from, 'approved');
+        db.prepare("UPDATE review_requests SET status = 'approved', decided_at = ?, decided_by = ?, note = ? WHERE id = ?")
+          .run(now, decidedBy, cleanNote, request.id);
+        this.appendHistory(db, {
+          requestId: request.id,
+          actionType: 'AcceptAction',
+          actionStatus: 'CompletedActionStatus',
+          fromStatus: from,
+          toStatus: 'approved',
+          actor: decidedBy,
+          at: now,
+          note: cleanNote
+        });
+        approvedRequest = { ...request, status: 'approved', decidedAt: now, decidedBy, note: cleanNote };
+      } else if (cleanNote !== null) {
+        db.prepare('UPDATE review_requests SET note = ? WHERE id = ?').run(cleanNote, request.id);
+        approvedRequest = { ...request, note: cleanNote };
+      }
+
       let result: ReviewHandlerResult;
       try {
-        const handler = this.handlers.get(request.handlerId);
+        const handler = this.handlers.get(approvedRequest.handlerId);
         if (!handler) throw new Error('The add-on that carries out this request is not running on this site; turn it on and approve again');
-        result = await handler.run(request, ctx);
+        result = await handler.run(approvedRequest, ctx);
       } catch (err) {
         const reason = messageOf(err).slice(0, SUMMARY_MAX);
-        db.prepare("UPDATE review_requests SET failed_at = ?, failure = ? WHERE id = ? AND status = 'open'").run(now, reason, request.id);
-        const failed = { ...request, failedAt: now, failure: reason };
+        const failAt = new Date().toISOString();
+        db.prepare("UPDATE review_requests SET failed_at = ?, failure = ? WHERE id = ? AND status = 'approved'").run(failAt, reason, approvedRequest.id);
+        this.appendHistory(db, {
+          requestId: approvedRequest.id,
+          actionType: 'ConfirmAction',
+          actionStatus: 'FailedActionStatus',
+          fromStatus: 'approved',
+          toStatus: 'approved',
+          actor: decidedBy,
+          at: failAt,
+          note: reason
+        });
+        const failed: ReviewRequest = { ...approvedRequest, status: 'approved', failedAt: failAt, failure: reason };
         // Ids and names only: the reason is the add-on's own words and may name someone; it is on the request (#2072).
-        logger.error(`[RequestManager] request ${request.id} (${request.kind}) was approved, but its handler ${request.handlerId} failed; it stays open`);
+        logger.error(`[RequestManager] request ${approvedRequest.id} (${approvedRequest.kind}) was approved, but its handler ${approvedRequest.handlerId} failed; it stays open in approved`);
         // The reason is the add-on's own words and may name someone: kept on the request, not in the audit.
         await this.record(AUDIT_EVENT.REVIEW_FAILED, ctx, failed, 'review-approve', 'failure');
         throw new ReviewHandlerFailedError(failed, reason);
       }
+
       const outcome = typeof result?.summary === 'string' && result.summary.trim() ? result.summary.trim().slice(0, SUMMARY_MAX) : 'Done';
-      db.prepare(`UPDATE review_requests SET status = 'approved', decided_at = ?, decided_by = ?, note = ?, outcome = ?, failed_at = NULL, failure = NULL
-        WHERE id = ? AND status = 'open'`).run(now, decidedBy, cleanNote, outcome, request.id);
-      const approved = { ...request, status: 'approved' as const, decidedAt: now, decidedBy, note: cleanNote, outcome, failedAt: null, failure: null };
-      await this.record(AUDIT_EVENT.REVIEW_APPROVED, ctx, approved, 'review-approve');
-      return approved;
+      const closedAt = new Date().toISOString();
+      db.prepare(`UPDATE review_requests SET status = 'closed', outcome = ?, failed_at = NULL, failure = NULL
+        WHERE id = ? AND status = 'approved'`).run(outcome, approvedRequest.id);
+      this.appendHistory(db, {
+        requestId: approvedRequest.id,
+        actionType: 'ConfirmAction',
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: 'approved',
+        toStatus: 'closed',
+        actor: decidedBy,
+        at: closedAt,
+        note: outcome
+      });
+      const closed: ReviewRequest = { ...approvedRequest, status: 'closed', outcome, failedAt: null, failure: null };
+      await this.record(AUDIT_EVENT.REVIEW_APPROVED, ctx, closed, 'review-approve');
+      return closed;
     });
   }
 
@@ -432,13 +823,42 @@ class RequestManager extends BaseManager {
     if (!decision.permit) throw new ReviewRefusedError(permission, decision);
   }
 
-  /** Remove decided requests older than `ngdpbase.reviews.retention-days` (0 keeps them). One indexed delete. */
+  private appendHistory(
+    db: Handle,
+    entry: Omit<RequestHistoryEntry, 'id'>
+  ): RequestHistoryEntry {
+    const full: RequestHistoryEntry = { id: randomUUID(), ...entry };
+    db.prepare(`INSERT INTO review_request_history
+      (id, request_id, action_type, action_status, from_status, to_status, actor, at, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(full.id, full.requestId, full.actionType, full.actionStatus, full.fromStatus, full.toStatus, full.actor, full.at, full.note);
+    return full;
+  }
+
+  private readHistory(db: Handle, requestId: string): RequestHistoryEntry[] {
+    const rows = db.prepare(
+      'SELECT * FROM review_request_history WHERE request_id = ? ORDER BY at ASC, rowid ASC'
+    ).all(requestId) as HistoryRow[];
+    return rows.map(fromHistoryRow);
+  }
+
+  /** Remove terminal requests older than `ngdpbase.reviews.retention-days` (0 keeps them). Open requests (including `approved` awaiting execution) are kept. */
   private removeExpired(): number {
     if (!this.db) return 0;
     const days = this.number('ngdpbase.reviews.retention-days', DEFAULT_RETENTION_DAYS);
     if (days === 0) return 0;
     const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
-    return this.db.prepare("DELETE FROM review_requests WHERE status != 'open' AND decided_at < ?").run(cutoff).changes;
+    const expired = this.db.prepare(
+      "SELECT id FROM review_requests WHERE status IN ('closed', 'rejected', 'withdrawn') AND decided_at < ?"
+    ).all(cutoff) as Array<{ id: string }>;
+    if (expired.length === 0) return 0;
+    const delHist = this.db.prepare('DELETE FROM review_request_history WHERE request_id = ?');
+    const delReq = this.db.prepare('DELETE FROM review_requests WHERE id = ?');
+    for (const { id } of expired) {
+      delHist.run(id);
+      delReq.run(id);
+    }
+    return expired.length;
   }
 
   /** Tell the holders of the request's permission. Never throws: a notice that cannot be sent is logged. */
