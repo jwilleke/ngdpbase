@@ -249,7 +249,7 @@ describe('MarkupParser body plugins (#2786)', () => {
       expect(html).toContain('could not be read');
       expect(html).not.toContain('boom detail');
       expect(html).not.toContain("Plugin 'Boom'");
-      expect(html).toMatch(/<div class="mt-3">a [^]*could not be read[^]* b <b>HELLO-OUT<\/b>[^]*<\/div>/);
+      expect(html).toMatch(/<div class="mt-3">\s*a [^]*could not be read[^]* b <b>HELLO-OUT<\/b>[^]*<\/div>/);
       expect(html).toContain('after');
     });
 
