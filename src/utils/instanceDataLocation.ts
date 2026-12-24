@@ -67,7 +67,7 @@ export function applyStorageDefaults(env: Env): { deprecationWarning: string | n
       `[startup] INSTANCE_DATA_FOLDER is deprecated: using it as FAST_STORAGE (${folder}). ` +
       'Rename INSTANCE_DATA_FOLDER to FAST_STORAGE (same value) to silence this (#3038)';
   }
-  const fast = env.FAST_STORAGE as string;
+  const fast = env.FAST_STORAGE;
 
   let mismatchWarning: string | null = null;
   if (!isSet(env.INSTANCE_DATA_FOLDER)) env.INSTANCE_DATA_FOLDER = fast;

@@ -13,7 +13,8 @@ services:
 
     # Environment variables
     # FAST_STORAGE: Base path for all instance data (pages, users, logs, etc.). Required (#3038);
-    #   /app/data is the volume mounted below. INSTANCE_DATA_FOLDER is the legacy name: rename it.
+    #   /app/data is the volume mounted below. INSTANCE_DATA_FOLDER is the legacy name:
+    #   accepted alone with a deprecation warning, but FAST_STORAGE here wins over it. Rename it.
     # INSTANCE_CONFIG_FILE: Config filename to load from FAST_STORAGE/config/
     # EXTERNAL_PORT: Not used with Traefik (accessed via domain, set to 443 for HTTPS)
     # NGDPBASE_DOMAIN: Automatically set baseURL and hostname from .env

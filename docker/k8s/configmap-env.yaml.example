@@ -42,7 +42,8 @@ data:
 
   # Where the app stores operational data inside the container. Required: the app
   # refuses to start without it (#3038). Must match the volumeMount in deployment.yaml.
-  # INSTANCE_DATA_FOLDER is the legacy name and no longer satisfies it: rename it.
+  # INSTANCE_DATA_FOLDER is the legacy name: accepted alone, with a deprecation warning,
+  # when FAST_STORAGE is not set. Rename it to FAST_STORAGE (same value).
   FAST_STORAGE: "/app/data"
 
   # Optional: split bulk (pages, attachments, backups) from fast storage. Unset, it

@@ -107,11 +107,11 @@ docker-compose up -d
 
 #### Upgrading to the release that requires `FAST_STORAGE` (#3038)
 
-`FAST_STORAGE` is now required at every start. The image sets `FAST_STORAGE=/app/data` and no longer sets `INSTANCE_DATA_FOLDER`, so an install that mounts its data at `/app/data` needs no change. Check these:
+A data folder is now required at every start: `FAST_STORAGE`, or the legacy `INSTANCE_DATA_FOLDER` alone, which is accepted with one deprecation warning. The image sets `FAST_STORAGE=/app/data` and no longer sets `INSTANCE_DATA_FOLDER`, so an install that mounts its data at `/app/data` needs no change. Check these:
 
-- You set `INSTANCE_DATA_FOLDER` to a path other than `/app/data` (an `-e` flag, a compose `environment:` entry, a Kubernetes ConfigMap or `.env`): rename it to `FAST_STORAGE`, same value. The image's `FAST_STORAGE=/app/data` wins over a leftover `INSTANCE_DATA_FOLDER`, and the server logs a warning when the two differ.
+- You set `INSTANCE_DATA_FOLDER` to a path other than `/app/data` (an `-e` flag, a compose `environment:` entry, a Kubernetes ConfigMap or `.env`): rename it to `FAST_STORAGE`, same value. Until you do, the image's `FAST_STORAGE=/app/data` wins over a leftover `INSTANCE_DATA_FOLDER`, and the server logs a warning when the two differ.
 - Your `docker-compose.yml` or manifests came from an earlier copy of this repository: replace `INSTANCE_DATA_FOLDER=${INSTANCE_DATA_FOLDER:-./data}` with `FAST_STORAGE=${FAST_STORAGE:-/app/data}`.
-- You build an image `FROM` this one, or run the code outside Docker: set `FAST_STORAGE` in the environment or `.env`. Unset, empty, or only `INSTANCE_DATA_FOLDER` set, the server exits with status 1 and a message naming the variable.
+- You build an image `FROM` this one, or run the code outside Docker: set `FAST_STORAGE` in the environment or `.env`. With both `FAST_STORAGE` and `INSTANCE_DATA_FOLDER` unset or empty, the server exits with status 1 and a message naming the variable. With only `INSTANCE_DATA_FOLDER` set, it starts and logs one deprecation warning.
 - `SLOW_STORAGE` unset now logs one warning at start and uses `FAST_STORAGE`. Set it to silence it.
 
 ## Quick Start
@@ -280,7 +280,7 @@ Instance configuration files are stored in `data/config/` and are created automa
 
 Environment variables:
 
-- `FAST_STORAGE` - Base path for instance data (required; the image sets `/app/data`). `INSTANCE_DATA_FOLDER` is the legacy alias: it defaults to `FAST_STORAGE`, and no longer satisfies it
+- `FAST_STORAGE` - Base path for instance data (required; the image sets `/app/data`). `INSTANCE_DATA_FOLDER` is the legacy alias: set alone it is accepted as `FAST_STORAGE` with a deprecation warning, and otherwise it defaults to `FAST_STORAGE`
 - `INSTANCE_CONFIG_FILE` - Config filename to load (default: `app-custom-config.json`)
 
 ## Building the Image

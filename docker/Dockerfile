@@ -184,10 +184,13 @@ EXPOSE 3000
 
 # Environment variables
 ENV NODE_ENV=production
-# #3038: FAST_STORAGE is required at startup and has no fallback. Baked here, like
-# NGDPBASE_SYSTEM_USER below, so images built FROM this one boot; a deployment
-# overrides it with -e / env:. INSTANCE_DATA_FOLDER is not set: it defaults to
-# FAST_STORAGE, so an override of FAST_STORAGE cannot leave a stale alias behind.
+# #3038: a data folder is required at startup and has no fallback. FAST_STORAGE is
+# baked here, like NGDPBASE_SYSTEM_USER below, so images built FROM this one boot; a
+# deployment overrides it with -e / env:. INSTANCE_DATA_FOLDER is not set: the legacy
+# name is accepted alone (with a deprecation warning) outside this image, and here it
+# defaults to FAST_STORAGE, so an override of FAST_STORAGE cannot leave a stale alias
+# behind. A leftover INSTANCE_DATA_FOLDER that differs from the baked FAST_STORAGE
+# makes the server log a warning, and FAST_STORAGE is used.
 ENV FAST_STORAGE=/app/data
 ENV HEADLESS_INSTALL=true
 # #631: the system principal — the name the server acts under at boot and
