@@ -92,6 +92,14 @@ interface IdentityStore {
   update(ctx: ActorContext, id: string, patch: { delivery: DeliveryMethod[] }): Promise<Person | null>;
 }
 
+/** The document a request or notice is about: its title and a link to it. */
+export interface DeliveryDocument { title: string; link: string }
+
+/** NotificationManager's way to tell the holders of a role (#1969). */
+interface RoleNotifier {
+  notifyRoleHolders(roleName: string, input: { title?: string; message?: string; level?: 'info' | 'warning' | 'error' | 'success' }): Promise<string | null>;
+}
+
 /** Where a document for one person goes (#1969). */
 export interface DeliveryResolution {
   /** The methods to use now. Empty when there is nothing to deliver to. */
@@ -146,6 +154,16 @@ const SCOPE_OF: Record<Purpose, ConsentScope> = {
   'signin-link': CHANNEL_SIGNIN_LINK_CONSENT_SCOPE,
   notice: CHANNEL_NOTICE_CONSENT_SCOPE
 };
+
+/** A person's name for a notice: their name, else their account name; never a contact id. */
+function personName(person: Pick<Person, 'name' | 'identifier'>): string {
+  return (typeof person.name === 'string' && person.name.trim()) || (person.identifier.startsWith('person:') ? 'a contact' : person.identifier);
+}
+
+/** A postal address on one line. */
+function addressLine(a: PostalAddress): string {
+  return [a.streetAddress, a.addressLocality, [a.addressRegion, a.postalCode].filter(Boolean).join(' '), a.addressCountry].filter((x) => typeof x === 'string' && x.trim() !== '').join(', ');
+}
 
 /** The delivery methods on an identity record, in the order they are kept; anything else in the list is ignored. */
 function deliveryOf(person: Pick<Person, 'delivery'> | null | undefined): DeliveryMethod[] {
@@ -911,6 +929,63 @@ class ChannelManager extends BaseManager {
     if (usable.length > 0) return { ...base, methods: usable, source: 'chosen', missing };
     const other = DELIVERY_METHODS.filter(have).slice(0, 1);
     return { ...base, methods: other, source: other.length ? 'fallback' : 'none', missing };
+  }
+
+  /** The role told to post a letter, or about a person who cannot be reached: `ngdpbase.communication.postal-mail.role`, `admin` when unset or blank (#1969). */
+  private postalMailRole(): string {
+    return String(this.setting('ngdpbase.communication.postal-mail.role', 'admin') ?? '').trim() || 'admin';
+  }
+
+  /**
+   * Ask the people who handle postal mail to post `doc` to `identifier`
+   * (#1969). The site posts no letters: one notice goes to the holders of
+   * {@link postalMailRole} with who to send it to, at which postal address,
+   * and a link to the document. It names no email address. A request does not
+   * give its reader access to the document; they need permission for it.
+   *
+   * With no postal address on file nothing can be posted, so the same role is
+   * told the person cannot be reached ({@link reportDeliveryGap}'s notice) and
+   * `no-address` is returned. `nobody` when there was no one to tell.
+   */
+  async requestPostalMail(ctx: ActorContext, identifier: string, doc: DeliveryDocument): Promise<'requested' | 'no-address' | 'nobody'> {
+    const person = await this.identities()?.getByIdentifier(ctx, identifier);
+    const postal = person ? postalAddressOf(person) : null;
+    if (!person || !postal) {
+      if (person) await this.tellPostalRole('warning', `Cannot reach ${personName(person)}: no postal address`, `${personName(person)} has no postal address on file, so "${doc.title}" cannot be posted. Add one on their record. Document: ${doc.link}`);
+      return 'no-address';
+    }
+    const sent = await this.tellPostalRole('info', `Post a letter to ${personName(person)}: ${doc.title}`, `Please post "${doc.title}" to ${personName(person)}, ${addressLine(postal)}. Document: ${doc.link}`);
+    return sent ? 'requested' : 'nobody';
+  }
+
+  /**
+   * {@link resolveDelivery}, and a notice to the holders of the configured
+   * role (#1969) whenever a person cannot be reached as they chose: no email
+   * and no postal address at all, or a method they saved whose address has
+   * gone missing since, even when the other method still works. Nobody is
+   * skipped silently. The notice names the person, what is missing and the
+   * document; it carries no address. Returns what {@link resolveDelivery} says.
+   */
+  async reportDeliveryGap(ctx: ActorContext, identifier: string, doc: DeliveryDocument): Promise<DeliveryResolution> {
+    const resolved = await this.resolveDelivery(ctx, identifier);
+    const person = await this.identities()?.getByIdentifier(ctx, identifier);
+    if (!person || (resolved.methods.length > 0 && resolved.missing.length === 0)) return resolved;
+    const lost = resolved.missing.map((m) => (m === 'email' ? 'email address' : 'postal address'));
+    if (resolved.methods.length === 0) {
+      const what = lost.length ? `The ${lost.join(' and ')} they chose is gone, and they have no other address` : 'They have no email or postal address';
+      await this.tellPostalRole('warning', `Cannot reach ${personName(person)}: ${doc.title}`, `${what}, so "${doc.title}" cannot be delivered to ${personName(person)}. Add an address on their record. Document: ${doc.link}`);
+    } else {
+      await this.tellPostalRole('warning', `Address missing for ${personName(person)}: ${doc.title}`, `${personName(person)} chose delivery by ${lost.join(' and ')}, which is no longer on file. "${doc.title}" goes by ${resolved.methods.map((m) => (m === 'email' ? 'email' : 'postal mail')).join(' and ')} instead. Add the address back on their record. Document: ${doc.link}`);
+    }
+    return resolved;
+  }
+
+  /** One notice to the holders of the configured role; true when someone was told. */
+  private async tellPostalRole(level: 'info' | 'warning', title: string, message: string): Promise<boolean> {
+    const notifier = this.engine.getManager<RoleNotifier>('NotificationManager');
+    const id = await notifier?.notifyRoleHolders(this.postalMailRole(), { level, title, message });
+    if (!id) logger.error(`[ChannelManager] nobody could be told: ${title}`);
+    return Boolean(id);
   }
 
   /** The email and the postal address on file for a person; each null when there is none. */

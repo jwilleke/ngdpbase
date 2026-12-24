@@ -6,6 +6,7 @@ import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from './ConfigurationManager.js';
 import { scheduleContext, systemContext } from '../context/bootActions.js';
 import type IdentityManager from './IdentityManager.js';
+import type RoleManager from './RoleManager.js';
 import { IDENTITY_ID_PREFIX } from '../utils/username.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type EmailManager from './EmailManager.js';
@@ -385,6 +386,30 @@ class NotificationManager extends BaseManager {
       return null;
     }
     return this.createNotification({ ...input, type: 'system', targetUsers: admins });
+  }
+
+  /**
+   * Tell the holders of the role `roleName` (#1969), a role the site names in
+   * its configuration, such as who posts a letter. The holders are found
+   * through RoleManager, from the role records: a role name is not a
+   * permission, so `usersHolding` cannot answer it. A notification with no
+   * targetUsers reaches every user, so with no holder (or no role named) the
+   * administrators are told instead ({@link notifyAdmins}), and with none of
+   * them nothing is created: the log line stands alone.
+   *
+   * @returns the notification id, or null when there was nobody to tell
+   */
+  async notifyRoleHolders(roleName: string, input: AdminNoticeInput): Promise<string | null> {
+    const name = typeof roleName === 'string' ? roleName.trim() : '';
+    const roles = this.engine.getManager<RoleManager>('RoleManager');
+    const holders = name && roles
+      ? await roles.holdersOf(systemContext(this.engine, `tell the holders of the role '${name}' (#1969)`), name)
+      : [];
+    if (holders.length === 0) {
+      this.logger.warn(`Nobody holds the role '${name}'; '${input.title ?? 'System Notification'}' goes to the administrators (#1969)`);
+      return this.notifyAdmins(input);
+    }
+    return this.createNotification({ ...input, type: 'system', targetUsers: holders });
   }
 
   /**

@@ -104,6 +104,15 @@ Sign-in links and the preference ask for step-up because they change where a sig
 - __What a document does.__ `resolveDelivery` returns the methods to use now, the email and postal address to use, and `missing`, the chosen methods whose address is gone. Nothing chosen: email if there is an address, else postal mail. A chosen method whose address went missing falls back to the other method when it can. With no address at all, `methods` is empty and the caller must tell a person; nobody is skipped silently.
 - Text messages are not a delivery method here.
 
+## Posting a letter, and people who cannot be reached
+
+The site posts no letters. `requestPostalMail(ctx, identifier, doc)` and `reportDeliveryGap(ctx, identifier, doc)` (#1969) send a notice to the holders of the role named by `ngdpbase.communication.postal-mail.role` (`admin` by default; a site may name `executive` or any other role). `doc` is `{ title, link }`.
+
+- __Posting a letter.__ `requestPostalMail` tells that role who to post `doc` to, at which postal address, with the link. It names no email address. A request gives its reader no access to the document: whoever holds the role also needs permission to open the link.
+- __Cannot be reached.__ `reportDeliveryGap` runs `resolveDelivery` and tells the same role when the person has neither an email nor a postal address, and when a method they saved has lost its address (even when the other method still works). It returns what `resolveDelivery` says, so the add-on sends by `methods`.
+- __Who holds the role.__ `RoleManager.holdersOf` reads the role records and their members' identity records; a contact with no account is left out. A role name is not a permission, so `PolicyDecisionPoint.usersHolding` is not used for it.
+- __Nobody holds it.__ `NotificationManager.notifyRoleHolders` tells the administrators instead, and with no administrator creates nothing (a notification with no targets reaches every user, and this one holds a name and a postal address). `requestPostalMail` then returns `nobody`.
+
 ## The preference file
 
 `getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused. A save keeps the file's other fields. An account named `cutover`, in any case, has no preference file, because that name is the cutover marker's.
