@@ -38,7 +38,6 @@ The __UserManager__ handles user authentication, authorization, role management,
 │    - ConfigurationManager.getProperty()                 │
 │    - ngdpbase.user.provider.storagedir                   │
 │    - ngdpbase.user.security.passwordsalt                 │
-│    - ngdpbase.user.defaults.timezone                     │
 │    - ngdpbase.roles.definitions (role metadata)          │
 └───────────────────┬─────────────────────────────────────┘
                     │
@@ -77,7 +76,6 @@ __Location:__ `config/app-default-config.json`
 ```json
 {
   "_comment_user_storage": "User authentication and storage configuration (ALL LOWERCASE)",
-  "ngdpbase.user.enabled": true,
   "ngdpbase.user.provider.default": "jsonuserprovider",
   "ngdpbase.user.provider": "jsonuserprovider",
   "ngdpbase.user.provider.storagedir": "./users",
@@ -92,21 +90,14 @@ __Location:__ `config/app-default-config.json`
 {
   "_comment_user_security": "User security settings (ALL LOWERCASE)",
   "ngdpbase.user.security.passwordsalt": "ngdpbase-salt",
-  "ngdpbase.user.security.defaultpassword": "$NGDPBASE_ADMIN_PASSWORD",
-  "ngdpbase.user.security.sessionexpiration": 86400000
+  "ngdpbase.user.security.defaultpassword": "$NGDPBASE_ADMIN_PASSWORD"
 }
 ```
 
 ### Default User Settings
 
-```json
-{
-  "_comment_user_defaults": "Default user settings (ALL LOWERCASE)",
-  "ngdpbase.user.defaults.timezone": "utc",
-  "ngdpbase.user.defaults.locale": "en-us",
-  "ngdpbase.user.defaults.theme": "light"
-}
-```
+A new account takes its timezone from `ngdpbase.default.timezone` and its theme mode from
+`ngdpbase.theme.defaults.mode`. There are no `ngdpbase.user.defaults.*` settings.
 
 ### Role Definitions
 
@@ -622,7 +613,7 @@ const user = await userManager.createUser({
 ### Session Security
 
 - Sessions stored in file system (not in-memory)
-- Configurable expiration (`ngdpbase.user.security.sessionexpiration`)
+- Configurable expiration (`ngdpbase.session.max-age`, and `ngdpbase.session.idle-timeout-minutes` for inactivity)
 - Expired sessions auto-cleaned on load
 - Cryptographically random session IDs (16 bytes)
 
