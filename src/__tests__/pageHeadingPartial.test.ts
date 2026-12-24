@@ -93,6 +93,10 @@ describe('#2089 views/_page-heading.ejs', () => {
     'vbscript:msgbox(1)',
     '//evil.example/x',
     '/\\evil.example/x',
+    '/\t/evil.example/x',
+    '/\n/evil.example',
+    '/admin\r\nx',
+    'https://example.org/a b',
     'admin',
     ''
   ])('back.href %j is not rendered as a link', (href) => {
