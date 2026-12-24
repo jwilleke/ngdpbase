@@ -366,8 +366,8 @@ Enable/disable footnotes in `config/app-default-config.json`:
 
 ```json
 {
-  "_comment_footnotes": "Markdown footnote configuration",
-  "ngdpbase.markdown.footnotes.enabled": true
+  "_comment_footnotes": "Footnote configuration",
+  "ngdpbase.footnotes.enabled": true
 }
 ```
 
@@ -453,9 +453,6 @@ Located in `config/app-default-config.json`:
 {
   "_comment_parser": "Parser configuration",
   "jspwiki.parser.useExtractionPipeline": true,
-
-  "_comment_footnotes": "Markdown footnote configuration",
-  "ngdpbase.markdown.footnotes.enabled": true,
 
   "_comment_markup": "MarkupParser configuration",
   "ngdpbase.markup.enabled": true,
@@ -827,7 +824,6 @@ const configManager = engine.getManager('ConfigurationManager');
 
 // RenderingManager reads these properties
 const useAdvanced = configManager.getProperty('ngdpbase.markup.use-advanced-parser');
-const footnotes = configManager.getProperty('ngdpbase.markdown.footnotes.enabled');
 ```
 
 ---
