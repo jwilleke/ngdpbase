@@ -334,7 +334,12 @@ export function buildAddonHost(
     },
     listOpen: async (ctx) => reviewDoor().listOpen(ctx),
     get: async (ctx, id) => reviewDoor().get(ctx, id),
-    decide: async (ctx, id, decision, note) => reviewDoor().decide(ctx, id, decision, note)
+    getHistory: async (ctx, id) => reviewDoor().getHistory(ctx, id),
+    decide: async (ctx, id, decision, note) => reviewDoor().decide(ctx, id, decision, note),
+    transitionStatus: async (ctx, id, toStatus, options) => reviewDoor().transitionStatus(ctx, id, toStatus, options),
+    addNote: async (ctx, id, note, actionType) => reviewDoor().addNote(ctx, id, note, actionType),
+    escalate: async (ctx, id, note) => reviewDoor().escalate(ctx, id, note),
+    withdraw: async (ctx, id, note) => reviewDoor().withdraw(ctx, id, note)
   };
   Object.freeze(reviews);
 
