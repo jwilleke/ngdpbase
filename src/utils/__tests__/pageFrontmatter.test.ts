@@ -48,7 +48,7 @@ describe('parsePageFrontmatter (#1381)', () => {
     expect(content).toBe('Body\n');
   });
 
-  test('a later plain parse of the same text still sees what YAML said', async () => {
+  test('a plain parse of the same text still sees what YAML said', async () => {
     const raw = page('title: true');
     parsePageFrontmatter(raw);
     const matter = (await import('gray-matter')).default;
@@ -73,7 +73,7 @@ describe('parsePageFrontmatter private as text (#2501)', () => {
     expect(parsePageFrontmatter(page(`private: ${v}`)).data.private).toBe(true);
   });
 
-  test('the gray-matter cache keeps the text', () => {
+  test('the parsed text is copied, not changed in place', () => {
     const raw = page('private: "True"');
     expect(parsePageFrontmatter(raw).data.private).toBe(true);
     expect(parsePageFrontmatter(raw).data.private).toBe(true);
