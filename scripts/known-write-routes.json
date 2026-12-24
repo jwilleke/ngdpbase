@@ -160,6 +160,7 @@
   "POST /login/second-factor/email",
   "POST /login/second-factor/totp",
   "POST /logout",
+  "POST /my/notifications/:id/dismiss",
   "POST /my/shares/:id/extend",
   "POST /my/shares/vault-links",
   "POST /my/takeout",
