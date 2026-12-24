@@ -79,16 +79,40 @@ describe('launchers need FAST_STORAGE (#3038)', () => {
       expect(result.status).toBe(0);
       const loaded = JSON.parse(result.stdout) as Record<string, string>;
       expect(loaded.FAST_STORAGE).toBe('/old');
-      expect(loaded.SLOW_STORAGE).toBe('/old');
+      expect(loaded).not.toHaveProperty('SLOW_STORAGE');
       expect(result.stderr.match(/rename INSTANCE_DATA_FOLDER to FAST_STORAGE/gi)).toHaveLength(1);
     }
   });
 
-  it.each(['ecosystem.config.cjs', 'ecosystem.config.js'])('%s passes FAST_STORAGE through and defaults SLOW_STORAGE to it', (file) => {
-    const result = loadEcosystem(file, { FAST_STORAGE: '/srv/fast' });
+  it.each(['ecosystem.config.cjs', 'ecosystem.config.js'])('%s passes FAST_STORAGE through and leaves SLOW_STORAGE out when it is unset or blank, so the server logs its one warning', (file) => {
+    for (const env of [{ FAST_STORAGE: '/srv/fast' }, { FAST_STORAGE: '/srv/fast', SLOW_STORAGE: '  ' }]) {
+      const result = loadEcosystem(file, env);
+      expect(result.status).toBe(0);
+      const loaded = JSON.parse(result.stdout) as Record<string, string>;
+      expect(loaded.FAST_STORAGE).toBe('/srv/fast');
+      expect(loaded).not.toHaveProperty('SLOW_STORAGE');
+    }
+  });
+
+  it.each(['ecosystem.config.cjs', 'ecosystem.config.js'])('%s forwards SLOW_STORAGE only when it is set', (file) => {
+    const result = loadEcosystem(file, { FAST_STORAGE: '/srv/fast', SLOW_STORAGE: '/srv/slow' });
     expect(result.status).toBe(0);
-    const env = JSON.parse(result.stdout) as Record<string, string>;
-    expect(env.FAST_STORAGE).toBe('/srv/fast');
-    expect(env.SLOW_STORAGE).toBe('/srv/fast');
+    const loaded = JSON.parse(result.stdout) as Record<string, string>;
+    expect(loaded.SLOW_STORAGE).toBe('/srv/slow');
+  });
+
+  it('server.sh does not read ./data/.env when neither FAST_STORAGE nor INSTANCE_DATA_FOLDER is set', () => {
+    fs.mkdirSync(path.join(dir, 'data'));
+    fs.writeFileSync(path.join(dir, 'data', '.env'), 'FAST_STORAGE=/from-data-env\n');
+    const result = serverSh(['env']);
+    expect(result.stdout).not.toContain('/from-data-env');
+  });
+
+  it('server.sh reads <folder>/.env from INSTANCE_DATA_FOLDER when FAST_STORAGE is unset', () => {
+    const folder = path.join(dir, 'legacy');
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, '.env'), 'SLOW_STORAGE=/from-legacy-env\n');
+    const result = serverSh(['env'], { INSTANCE_DATA_FOLDER: folder });
+    expect(result.stdout).toContain('/from-legacy-env');
   });
 });
