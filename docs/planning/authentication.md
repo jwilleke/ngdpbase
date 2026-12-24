@@ -218,7 +218,7 @@ Any other OpenID Connect issuer works without a preset, for example Yahoo, Linke
 __Creating accounts is a setting, per provider and for the whole instance, and the instance always overrides the provider__ (operator, 2026-10-10). `auto-provision` is set for the instance and per provider. Off, an outside sign-in only signs in a person who already has an account here. On, it may create the account, through `UserManager.createUser` like every other sign-up. Decided (operator, 2026-10-10):
 
 - __The instance setting is a ceiling.__ Instance off: no provider creates an account. Instance on: each provider's own setting still decides, so a provider can say no. For example, Google may create accounts while Apple, with its relay addresses, doesn't.
-- __The instance default is off.__ A freshly installed site creates no account from an outside sign-in until an admin allows it, for the instance and then per provider. (Today Google sign-in creates accounts: `ngdpbase.auth.google-oidc.auto-provision` is `true`.)
+- __The instance default is off.__ A freshly installed site creates no account from an outside sign-in until an admin allows it, for the instance and then per provider. (The old Google setting for this was never read and is removed, #1190.)
 
 __Connecting an identity to an account:__
 

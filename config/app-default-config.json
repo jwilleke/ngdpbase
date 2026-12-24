@@ -340,14 +340,12 @@
   "ngdpbase.rss.channel-title": "ngdpbase RSS Feed",
   "ngdpbase.rss.channel-description": "RSS feed for ngdpbase updates",
   "ngdpbase.breadcrumbs.maxpages": 10,
-  "ngdpbase.authorizer": "DefaultAuthorizer",
   "ngdpbase.plugin.searchresult.showScore": true,
   "ngdpbase.plugin.versioning.use": true,
   "_comment_legacy_database_files": "LEGACY: These properties are not used in code - kept for reference only",
   "ngdpbase.jsonpersonsdatabase": ".users/persons.json",
   "ngdpbase.jsonorganizationsdatabase": "users/organizations.json",
   "_comment_user_storage": "User authentication and storage configuration (ALL LOWERCASE)",
-  "ngdpbase.user.enabled": true,
   "ngdpbase.user.provider.default": "jsonuserprovider",
   "ngdpbase.user.provider": "jsonuserprovider",
   "ngdpbase.user.provider.storagedir": "${FAST_STORAGE}/users",
@@ -359,7 +357,6 @@
   "ngdpbase.user.security.defaultpassword": "admin123",
   "_comment_password_min_length": "#1632 — the shortest password registration, a password change and recovery accept. Ships as 6 for a friction-free first run; NIST SP 800-63B suggests 8 or more, and Initial setup (#1627) offers it.",
   "ngdpbase.user.security.password-min-length": 6,
-  "ngdpbase.user.security.sessionexpiration": 86400000,
   "_comment_user_account_roles": "Roles every account is given when UserManager.createUser makes it, on top of the roles its sign-up path or the admin chose (#1539). vault-owner is what lets a person work in their own vaults; without it their vaults are refused to them. Existing accounts are given these roles once, at upgrade. Removing a role from one person afterwards is an admin's call and is not undone.",
   "ngdpbase.user.account-roles": {
     "vault-owner": true
@@ -505,16 +502,11 @@
   "ngdpbase.auth.oidc.providers": {},
   "_comment_auth_oidc_auto_provision": "#1743 — whether an outside sign-in may create an account, for the whole instance. A ceiling: false (the default) means no provider creates accounts, whatever its own auto-provision says; true lets each provider's own auto-provision decide. An account is created only when this, the provider's auto-provision and ngdpbase.application.registration are all true, and only for an email the provider reports verified. It is made like a magic-link account: a username from the email, registration's default roles (the provider gives none), no password. An email that already belongs to an account creates nothing; the person is asked to sign in to that account and confirm connecting the identity instead.",
   "ngdpbase.auth.oidc.auto-provision": false,
-  "_comment_google_oidc": "Google OIDC ('Sign in with Google') — see jwilleke/ngdpbase#447. The old keys, kept so existing installs keep working: when enabled, and ngdpbase.auth.oidc.providers has no google entry, they are read as that entry (preset google; client-id; client-secret, which may be a $NAME reference; callback-url as the address to come back to, else <base-url>/auth/oauth/google/callback). Since #1743 auto-provision, default-roles, hd and deny-redirect are not acted on: Google signs in only identities connected from the profile, and a refused sign-in gets a neutral message. Prefer ngdpbase.auth.oidc.providers for a new setup.",
+  "_comment_google_oidc": "Google OIDC ('Sign in with Google') — see jwilleke/ngdpbase#447. The old keys, kept so existing installs keep working: when enabled, and ngdpbase.auth.oidc.providers has no google entry, they are read as that entry (preset google; client-id; client-secret, which may be a $NAME reference; callback-url as the address to come back to, else <base-url>/auth/oauth/google/callback). Since #1743 auto-provision, default-roles, hd and deny-redirect are not acted on, and their settings are removed (#1190): Google signs in only identities connected from the profile, and a refused sign-in gets a neutral message. Prefer ngdpbase.auth.oidc.providers for a new setup.",
   "ngdpbase.auth.google-oidc.enabled": false,
   "ngdpbase.auth.google-oidc.client-id": "",
   "ngdpbase.auth.google-oidc.client-secret": "",
   "ngdpbase.auth.google-oidc.callback-url": "",
-  "ngdpbase.auth.google-oidc.auto-provision": true,
-  "ngdpbase.auth.google-oidc.default-roles": [
-    "reader"
-  ],
-  "ngdpbase.auth.google-oidc.hd": "",
   "_comment_cloudflare_access": "Cloudflare Access JWT trust (#649) — verifies Cf-Access-Jwt-Assertion header on every request. team-domain + application-aud must be set in app-custom-config.json before enabling. group-map maps CF group names (from JWT identity.groups) to ngdpbase role names; CF groups with no mapping are ignored (user gets default-role only).",
   "ngdpbase.auth.cloudflare-access.enabled": false,
   "ngdpbase.auth.cloudflare-access.team-domain": "",
@@ -529,11 +521,6 @@
   },
   "_comment_password_auth": "Password (local) authentication — set false to hide the password form when Google OIDC is the only desired login method",
   "ngdpbase.auth.password.enabled": true,
-  "_comment_user_external": "Default isExternal for newly provisioned users. false = local account with password. OIDC auto-provision overrides to true.",
-  "ngdpbase.auth.user.default-external": false,
-  "_comment_user_defaults": "Default user settings (ALL LOWERCASE)",
-  "ngdpbase.user.defaults.timezone": "utc",
-  "ngdpbase.user.defaults.locale": "en-us",
   "_comment_theme": "Theme settings — ngdpbase.theme.active is the folder name under themes/; ngdpbase.theme.directory is the instance themes root (also the #443 addon-theme deploy target); ngdpbase.theme.defaults.mode is the default light/dark mode for new users",
   "ngdpbase.theme.active": "default",
   "ngdpbase.theme.directory": "themes",
@@ -541,7 +528,6 @@
   "_comment_display": "Short lines or full width for page text and pictures. \"short\" keeps them about as wide as a book page; \"full\" lets them fill the screen. A signed-in person can choose for themselves in their profile. Left unset in your own config, the active theme decides (theme.json lineLength), else full.",
   "ngdpbase.display.line-length": "full",
   "_comment_directories": "LEGACY: Directory settings - use provider-specific configs instead (e.g., ngdpbase.page.provider.filesystem.storagedir)",
-  "ngdpbase.session.store": "users/sessions.json",
   "ngdpbase.directories.pages": "${SLOW_STORAGE}/pages",
   "ngdpbase.directories.required-pages": "./required-pages",
   "_comment_attachment_provider_basic": "BasicAttachmentProvider settings (ALL LOWERCASE)",
@@ -711,19 +697,11 @@
       "group": "Identity and registration",
       "restart": false
     },
-    "ngdpbase.auth.user.default-external": {
-      "group": "Identity and registration",
-      "restart": false
-    },
     "ngdpbase.auth.magic-link.auto-provision": {
       "group": "Identity and registration",
       "restart": false
     },
     "ngdpbase.auth.magic-link.ttl-minutes": {
-      "group": "Identity and registration",
-      "restart": false
-    },
-    "ngdpbase.auth.google-oidc.auto-provision": {
       "group": "Identity and registration",
       "restart": false
     },
@@ -3053,7 +3031,6 @@
   "_comment_access_policies": "Access control policies - Role-based with specific action permissions. A policy has no priority (#2330): the rule-combining algorithm below is deny-overrides, so any matching deny wins and the order of the policies does not matter. A leftover priority is ignored and reported once at start-up. A condition follows XACML 3.0 in lowercase (docs/access-policies.md): one function named for its XACML function (string-equal, integer-equal, boolean-equal, string-is-in, integer-is-in, integer-greater-than, integer-greater-than-or-equal, integer-less-than, integer-less-than-or-equal, and, or, not) whose value is the array of its arguments, each { attributeid, datatype } or { value, datatype }. datatype is required. The old { attribute, equals } shape is refused on save and reported at start-up. The older plural conditions array is not enforced (#2334): nothing reads it, so it limits no access; it is reported at start-up and on save, not refused. Use condition.",
   "_comment_access_rule_combining_algorithm": "How the matching policies are combined (#2330, XACML 3.0 rule-combining algorithm). Only deny-overrides is accepted: any matching deny wins, and with no deny any matching allow permits; with neither the request is refused. Any other value is refused on save, and at start-up it is reported and the site does not start. The start-up log states it, and Admin → Configuration shows it above the policies.",
   "ngdpbase.access.rule-combining-algorithm": "deny-overrides",
-  "ngdpbase.access.policies.default-policy": "deny",
   "ngdpbase.access.policies.enabled": true,
   "_comment_access_resource_types": "Policy resource types (#1504, docs/access-policies.md): the kinds of thing a policy's resources may name. Declared once here and read through ConfigurationManager. The evaluator holds one matcher per core type (page, system-category, vault, shared-folder). A type an add-on declares is matched by id only when a record of that type is decided (#1823); a page decision does not use it. A type that is not declared never matches.",
   "ngdpbase.access.resource-types": {
