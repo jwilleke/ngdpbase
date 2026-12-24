@@ -40,7 +40,7 @@ import logger from '../../utils/logger';
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
 interface Subj { username: string; isAuthenticated: boolean; roles: string[] }
-const admin = (username = 'ann'): never => ({ username, roles: ['admin'], isAuthenticated: true }) as never;
+const admin = (username = 'ann'): never => ({ username, roles: ['admin'], isAuthenticated: true, signIn: { aal: 2 } }) as never; // #3035
 
 describe('SharedFolderManager (#2124)', () => {
   let dir: string;
@@ -621,7 +621,7 @@ describe('SharedFolderManager (#2124)', () => {
       await made.createFolder(admin(), 'finance');
       // The same folders, decided by the real PDP over the shipped policies.
       const m = await build(await pdpOver(shipped));
-      const ada = { username: 'ada', roles: ['admin', 'vault-owner'], isAuthenticated: true } as never;
+      const ada = { username: 'ada', roles: ['admin', 'vault-owner'], isAuthenticated: true, signIn: { aal: 2 } } as never; // #3035
       expect(await m.foldersReadableBy(ada)).toEqual(['default', 'executive', 'finance']);
       for (const folder of ['default', 'executive', 'finance']) {
         expect(await m.mayInFolder(ada, 'shared-folder-file', folder)).toBe(true);

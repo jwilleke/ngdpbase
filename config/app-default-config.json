@@ -3460,7 +3460,19 @@
       "actions": [
         "shared-folder-read",
         "shared-folder-file"
-      ]
+      ],
+      "condition": {
+        "integer-greater-than-or-equal": [
+          {
+            "attributeid": "subject:aal",
+            "datatype": "integer"
+          },
+          {
+            "value": 2,
+            "datatype": "integer"
+          }
+        ]
+      }
     },
     {
       "id": "shared-folder-executive-read",
