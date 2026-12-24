@@ -120,10 +120,10 @@ describe('bootstrap-env', () => {
 
     /** Run the module and report the exit code it asked for, with what it printed. */
     async function bootExpectingExit(): Promise<{ code: number | undefined; errors: string }> {
-      const exit = vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit:${code}`); }) as never);
+      const exit = vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => { throw new Error(`exit:${code}`); });
       const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       await expect(loadBootstrap()).rejects.toThrow(/^exit:/);
-      return { code: exit.mock.calls[0]?.[0] as number | undefined, errors: errors.mock.calls.map((c) => String(c[0])).join('\n') };
+      return { code: exit.mock.calls[0]?.[0], errors: errors.mock.calls.map((c) => String(c[0])).join('\n') };
     }
 
     test('FAST_STORAGE unset exits 1 with the variable and an example, even outside a git checkout', async () => {
