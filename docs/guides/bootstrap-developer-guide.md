@@ -360,8 +360,8 @@ Three files can carry an environment variable, and they are not interchangeable.
 
 | Kind of value | `.env.example` | `docker/Dockerfile` `ENV` | The deployment's environment |
 |---|---|---|---|
-| Same for every container and not secret — `HEADLESS_INSTALL`, `NGDPBASE_SYSTEM_USER` | yes | __yes__ | only to override |
-| Differs per instance — `NGDPBASE_BASE_URL`, `NGDPBASE_HOSTNAME`, `FAST_STORAGE`, `PORT` | yes | no | yes: `docker/k8s/configmap-env.yaml` (from the shipped `.example`) |
+| Same for every container and not secret — `HEADLESS_INSTALL`, `NGDPBASE_SYSTEM_USER`, `FAST_STORAGE` | yes | __yes__ | only to override |
+| Differs per instance — `NGDPBASE_BASE_URL`, `NGDPBASE_HOSTNAME`, `PORT` | yes | no | yes: `docker/k8s/configmap-env.yaml` (from the shipped `.example`) |
 | Secret — `NGDPBASE_SESSION_SECRET`, `NGDPBASE_ADMIN_PASSWORD`, an SMTP password | yes, as a commented placeholder | __never__ — the image is public on GHCR | yes: `docker/k8s/secrets.yaml` (from the shipped `.example`) |
 
 "The deployment's environment" is whatever the launcher hands the container. The shapes this repo ships and documents: `docker/docker-compose.yml`'s `environment:` block for compose, and for Kubernetes the two flat bags in `docker/k8s/` — `configmap-env.yaml` for non-secrets and `secrets.yaml` for secrets, both injected with `envFrom:` — per [`docker/HEADLESS-DEPLOYMENT-NOTES.md` §10](../../docker/HEADLESS-DEPLOYMENT-NOTES.md). Each is a flat key=value bag, the same shape as `.env`, so a new per-instance variable is one line in the ConfigMap or Secret and a roll of the deployment. An inline `env:` entry on the Deployment is the per-pod override, not the home.
