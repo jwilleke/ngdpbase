@@ -95,9 +95,18 @@ Sign-in links and the preference ask for step-up because they change where a sig
 
 `send(username, addressId, message)` takes a row id, never an address. A missing row, another account's row, or a kind with no channel is refused. Nothing but the verification message reaches an address that has no row.
 
+## How a person wants a document delivered
+
+`getDelivery(ctx, identifier)`, `setDelivery(ctx, identifier, methods)` and `resolveDelivery(ctx, identifier)` (#1969) keep and read one `delivery` list on the person's identity record (`email`, `mail`, both, or none), not in the preference file, so a person with an account and a person without one (`person:<uuid>`) share one code path and one place. `identifier` is the account's username or the contact's `person:<uuid>`.
+
+- **Who sets it.** The person sets their own; an administrator sets anyone's. The permission is IdentityManager's door (`profile-manage` on one's own record, `identity-manage` on another's), so a role that cannot edit the record cannot change the choice. A token, share link or proxy never sets it.
+- **What is saved.** `email` only while an email address is on file (the record's `email`, the account's email, or a verified email row); `mail` only while a postal address is on file, the `mailing` PostalAddress in `contactPoint` first, else the home `address`. An address with no street, or with neither a town nor a postal code, is not one. A save that cannot be met is refused, saying what to add, and writes nothing.
+- **What a document does.** `resolveDelivery` returns the methods to use now, the email and postal address to use, and `missing`, the chosen methods whose address is gone. Nothing chosen: email if there is an address, else postal mail. A chosen method whose address went missing falls back to the other method when it can. With no address at all, `methods` is empty and the caller must tell a person; nobody is skipped silently.
+- Text messages are not a delivery method here.
+
 ## The preference file
 
-`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused. An account named `cutover`, in any case, has no preference file, because that name is the cutover marker's.
+`getSignInChannel(username)` and `setSignInChannel(ctx, addressId)` read and write `${FAST_STORAGE}/channels/<account>.json` (`ngdpbase.channels.storagedir`). The file is 0600 in a 0700 folder, written atomically, and bound to the account's creation time, so a later account of the same name never reads it. Only the person sets their own, and only to one of their own address rows (or null); a token, share link or proxy is refused. A save keeps the file's other fields. An account named `cutover`, in any case, has no preference file, because that name is the cutover marker's.
 
 ## Deleting an account
 
