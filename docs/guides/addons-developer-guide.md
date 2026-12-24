@@ -1661,6 +1661,23 @@ router.post('/thing', (req, res) => {
 
 Decisions, step-up and the step-up audit record all come from core this way. Do not call `PolicyInformationPoint` or `PolicyDecisionPoint` from a route to make your own gate.
 
+### Shared view partials: `_page-heading`
+
+Core's partials are the files in `views/` that start with an underscore. A view of yours includes one by its bare name, with no relative path: `include('_page-heading', { ... })`, as it includes `header` and `footer`. It works from a view in your own `views/` folder because core's `views/` is first in the app's view search path and your folder is added after it ([#2089](https://github.com/jwilleke/ngdpbase/issues/2089)). `../../../views/_page-heading` is not needed and breaks when the add-on is installed elsewhere. `src/__tests__/pageHeadingPartial.test.ts` renders an add-on view this way.
+
+`views/_page-heading.ejs` is the heading every admin page has: the title with its icon on the left, a `btn btn-secondary` "Back to …" link with `fa-arrow-left` on the right. Use it instead of copying the markup, so your pages look as core's do:
+
+```ejs
+<%- include('_page-heading', { icon: 'fas fa-address-book', title: 'Contacts', back: { href: '/admin', label: 'Back to Dashboard' } }) %>
+```
+
+- `icon`: Font Awesome classes for the `<i>`, such as `fas fa-address-book`. Optional.
+- `title`: the heading text.
+- `back`: `{ href, label }`. Optional: leave it out, or pass `back: null`, for a heading with no button. Pass `null` rather than leaving it out when your view has a variable of its own called `back`, `icon` or `title`: an include sees the including view's variables.
+- Every value is escaped; pass text, never HTML.
+- `back.href` is a path on this site (`/admin`, not `//host`) or an `http(s)://` URL. Anything else, a `javascript:` URL included, draws no button, in line with [the CSP contract](#scripts-in-a-view-the-csp-nonce-contract) below.
+- A heading that needs more, such as extra buttons or a badge, is yours to write; the partial takes nothing else.
+
 ### Scripts in a view: the CSP nonce contract
 
 The site is moving to a strict, nonce-based script Content-Security-Policy ([#1489](https://github.com/jwilleke/ngdpbase/issues/1489)). Under it the browser runs an inline script only when it carries the nonce of the response it came in, and never runs an inline event handler or a `javascript:` URL. An add-on view follows the same contract as core's views ([#1706](https://github.com/jwilleke/ngdpbase/issues/1706)):

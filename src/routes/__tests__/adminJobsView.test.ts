@@ -23,7 +23,7 @@ function render(jobs: unknown[], held: string[] = ['admin-system', 'config-manag
   return ejs.render(TEMPLATE, {
     jobs, success: null, error: null, csrfToken: 'tok',
     lockedUnless: (p: string) => (held.includes(p) ? '' : ' disabled aria-disabled="true"')
-  });
+  }, { filename: VIEW });
 }
 
 describe('admin-jobs view (#1718)', () => {

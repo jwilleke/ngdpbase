@@ -319,6 +319,28 @@ class RoleManager extends BaseManager {
   }
 
   /**
+   * The usernames of the accounts that hold `roleName` (#1969): every role
+   * record of that name, its members' identity records, and those that are
+   * accounts (a contact has no username and is left out). Asked of the role
+   * records, never of a permission: a role name is not a permission.
+   * `[]` when nobody holds it, the role is unknown or the identity store is
+   * unavailable. `ctx` is who is asking, decided by IdentityManager's door.
+   */
+  async holdersOf(ctx: ActorContext, roleName: string): Promise<string[]> {
+    const identityManager = this.engine.getManager<IdentityManager>('IdentityManager');
+    if (!identityManager) return [];
+    const holders = new Set<string>();
+    for (const role of await this.list()) {
+      if (role.namedPosition !== roleName) continue;
+      for (const member of role.member ?? []) {
+        const person = await identityManager.getById(ctx, member['@id']);
+        if (person && !IdentityManager.isAccountless(person)) holders.add(person.identifier);
+      }
+    }
+    return [...holders];
+  }
+
+  /**
    * The `required-aal` levels the OPERATOR set in their own config (#448,
    * #1523), as opposed to the shipped defaults. An operator's level that no
    * factor can reach refuses the boot; a shipped default that cannot be reached
