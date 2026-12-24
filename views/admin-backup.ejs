@@ -410,6 +410,7 @@
     <!-- ================================================================ -->
     <%- card('start', 'site-restore-card', 'fa-undo', 'Restore the whole site', siteCard) %>
             <p>Puts the site back as it was in a backup stored on this server.</p>
+            <%- include('_default-site-identity', { id: 'site-restore-default-name', gaps: typeof nameGaps !== 'undefined' && nameGaps ? nameGaps : [], lead: 'The site name is still the one the site shipped with, and you type it to confirm a restore. Give this site its own name so it can be told from another.' }) %>
             <div class="row">
                 <div class="col-md-6">
                     <h6>What it puts back</h6>
@@ -506,6 +507,7 @@
     <%- card('start', 'restore-card', 'fa-database', 'Restore the databases only', dbCard) %>
             <p class="fw-bold" id="restore-scope">Restores the databases only. Pages, users and settings are not changed.</p>
             <p>Puts the site's databases back as they were in a backup stored on this server. The whole-site restore above includes them; use this to put back the databases alone.</p>
+            <%- include('_default-site-identity', { id: 'restore-default-name', gaps: typeof nameGaps !== 'undefined' && nameGaps ? nameGaps : [], lead: 'The site name is still the one the site shipped with, and you type it to confirm a restore. Give this site its own name so it can be told from another.' }) %>
             <ul>
                 <li>A fresh backup of the current data is taken first.</li>
                 <li>The backup's databases are then prepared beside the current ones. Nothing changes until the site is <strong>restarted</strong>, which you do yourself: the site never restarts on its own.</li>

@@ -103,6 +103,10 @@
                     <i class="fas fa-adjust"></i>
                 </button>
                 <% if (typeof currentUser !== 'undefined' && currentUser && currentUser.isAuthenticated) { %>
+                <%# #1557: the person's open notices; the number is how many. %>
+                <a class="btn btn-outline-secondary btn-sm position-relative" href="/my/notifications" title="Notifications" aria-label="Notifications<%= typeof notificationCount === 'number' && notificationCount > 0 ? ', ' + notificationCount + ' open' : '' %>" data-notification-count="<%= typeof notificationCount === 'number' ? notificationCount : 0 %>">
+                    <i class="fas fa-bell"></i><% if (typeof notificationCount === 'number' && notificationCount > 0) { %><span class="badge bg-danger ms-1"><%= notificationCount %></span><% } %>
+                </a>
                 <div class="dropdown">
                     <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="<%= currentUser.displayName || currentUser.username %>">
                         <i class="fas fa-user"></i>
@@ -157,6 +161,10 @@
                     <i class="fas fa-adjust"></i>
                 </button>
                 <% if (typeof currentUser !== 'undefined' && currentUser && currentUser.isAuthenticated) { %>
+                <%# #1557: the person's open notices; the number is how many. %>
+                <a class="btn btn-outline-secondary position-relative me-1" href="/my/notifications" title="Notifications" aria-label="Notifications<%= typeof notificationCount === 'number' && notificationCount > 0 ? ', ' + notificationCount + ' open' : '' %>" data-notification-count="<%= typeof notificationCount === 'number' ? notificationCount : 0 %>">
+                    <i class="fas fa-bell"></i><% if (typeof notificationCount === 'number' && notificationCount > 0) { %><span class="badge bg-danger ms-1"><%= notificationCount %></span><% } %>
+                </a>
                     <div class="dropdown d-inline">
                         <button class="btn btn-outline-secondary dropdown-toggle" type="button" id="userDropdown" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                             <i class="fas fa-user"></i> <%= currentUser.displayName || currentUser.username %>
@@ -765,6 +773,16 @@
                     <div class="flex-grow-1">Your private store is locked, so your private pages are hidden.</div>
                     <a class="btn btn-sm btn-warning ms-3"
                        href="/private-store/unlock?next=<%= encodeURIComponent(currentUrl || '/') %>">Unlock</a>
+                </div>
+<% } %>
+
+<%# #1557: open notices for the signed-in person, on every page but the list itself. Links to it; a notice goes away when dismissed there. %>
+<% if (typeof notificationCount === 'number' && notificationCount > 0
+      && !(typeof currentUrl === 'string' && currentUrl.startsWith('/my/notifications'))) { %>
+                <div class="alert alert-info d-flex align-items-center mt-3" role="status" data-notification-banner>
+                    <i class="fas fa-bell me-2" aria-hidden="true"></i>
+                    <div class="flex-grow-1">You have <%= notificationCount %> open notification<%= notificationCount === 1 ? '' : 's' %>.</div>
+                    <a class="btn btn-sm btn-info ms-3" href="/my/notifications">View</a>
                 </div>
 <% } %>
 

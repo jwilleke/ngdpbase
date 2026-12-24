@@ -546,11 +546,57 @@ describe('OIDC sign-in bridge (#1572)', () => {
     expect(audited).toContainEqual(expect.objectContaining({ eventType: 'oidctoken-reuse', severity: 'high', result: 'failure' }));
   });
 
-  test('prompt=login against an older sign-in is refused with login_required, not looped', async () => {
-    signIn('jim', new Date(Date.now() - 3600_000));
-    const agent = request.agent(app);
-    const back = await follow(agent, (await authorize(agent, { prompt: 'login consent' })).res);
-    expect(codeFrom(back).searchParams.get('error')).toBe('login_required');
+  describe('#1605: a request for a fresh sign-in goes to the step-up confirm page', () => {
+    const interactionOf = (res: request.Response): string => new URL(res.headers.location as string, BASE).pathname;
+
+    test('prompt=login against an older sign-in goes to /auth/reauth and back to the same request', async () => {
+      signIn('jim', new Date(Date.now() - 3600_000));
+      const agent = request.agent(app);
+      const { res } = await authorize(agent, { prompt: 'login consent' });
+      const interaction = interactionOf(res);
+      const bridge = await agent.get(interaction);
+      expect(bridge.status).toBe(302);
+      expect(bridge.headers.location).toBe(`/auth/reauth?next=${encodeURIComponent(`${interaction}?stepup=1`)}`);
+    });
+
+    test('max_age the session is older than goes to /auth/reauth too', async () => {
+      signIn('jim', new Date(Date.now() - 3600_000));
+      const agent = request.agent(app);
+      const { res } = await authorize(agent, { max_age: '60' });
+      const bridge = await agent.get(interactionOf(res));
+      expect(bridge.headers.location).toMatch(/^\/auth\/reauth\?next=/);
+    });
+
+    test('after re-authenticating, the same request finishes with a code whose auth_time is new', async () => {
+      signIn('jim', new Date(Date.now() - 3600_000));
+      const agent = request.agent(app);
+      const { res, verifier } = await authorize(agent, { prompt: 'login consent' });
+      const interaction = interactionOf(res);
+      const bridge = await agent.get(interaction);
+      const next = new URL(bridge.headers.location as string, BASE).searchParams.get('next');
+      expect(next).toBe(`${interaction}?stepup=1`);
+      const before = Math.floor(Date.now() / 1000);
+      signIn('jim', new Date()); // what /auth/reauth does: the sign-in time moves
+      const consent = await follow(agent, await agent.get(next));
+      const { uid } = JSON.parse(consent.text) as { uid: string };
+      const back = await follow(agent, await agent.post(`/oidc/interaction/${uid}/allow`));
+      const code = codeFrom(back).searchParams.get('code');
+      expect(code).toBeTruthy();
+      const token = await agent.post('/oidc/token').type('form')
+        .send({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: 'app', code_verifier: verifier });
+      expect(token.status).toBe(200);
+      const idToken = decodeJwt((token.body as { id_token: string }).id_token);
+      expect(idToken.auth_time).toBeGreaterThanOrEqual(before);
+    });
+
+    test('Cancel, which comes back with the sign-in still old, returns login_required and does not loop', async () => {
+      signIn('jim', new Date(Date.now() - 3600_000));
+      const agent = request.agent(app);
+      const { res } = await authorize(agent, { prompt: 'login consent' });
+      const interaction = interactionOf(res);
+      const back = await follow(agent, await agent.get(`${interaction}?stepup=1`));
+      expect(codeFrom(back).searchParams.get('error')).toBe('login_required');
+    });
   });
 
   test('consent is only for the person the request was signed in as', async () => {

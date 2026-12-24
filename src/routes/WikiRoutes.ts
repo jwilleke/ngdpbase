@@ -86,6 +86,7 @@ import type SharedFolderManager from '../managers/SharedFolderManager.js';
 import { PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, PASSKEYS_CANNOT_WORK, PASSKEYS_OFF_BUTTON, PASSKEYS_OFF_HINT, PASSKEY_SETTING } from '../utils/passkeyAddressWording.js';
 import type PolicyEvaluator from '../managers/PolicyEvaluator.js';
 import { DENY_CHECKED_ACTION, NARROWED_WRITES_KEY } from '../utils/pageWritePolicies.js';
+import { defaultSiteIdentity, type SiteIdentityGap } from '../utils/defaultSiteIdentity.js';
 import type UpgradeCheckManager from '../managers/UpgradeCheckManager.js';
 import type { OpenUpgradeItem } from '../managers/UpgradeCheckManager.js';
 import { UPGRADE_INTRO, UPGRADE_LIST_HEADING, UPGRADE_READ_ONLY, upgradeEmpty, upgradeHeading, upgradeListLead, upgradeNotice, upgradeResult, type UpgradeResultKey } from '../upgradeChecks/wording.js';
@@ -224,7 +225,7 @@ import type CatalogManager from '../managers/CatalogManager.js';
 import type RoleManager from '../managers/RoleManager.js';
 import type IdentityManager from '../managers/IdentityManager.js';
 import { ContactRefusedError } from '../utils/contactAccess.js';
-import { ReviewHandlerFailedError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
+import { isOpenStatus, ReviewHandlerFailedError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
 import type RequestManager from '../managers/RequestManager.js';
 import type { ReviewRequest } from '../types/Request.js';
 
@@ -1280,6 +1281,7 @@ class WikiRoutes {
 
     const templateData: {
       privateStoreLocked: boolean;
+      notificationCount: number;
       currentUser: UserContext | null;
       user: UserContext | null;
       userContext: UserContext | null;
@@ -1322,6 +1324,8 @@ class WikiRoutes {
       // and the editor's Browse Assets modal alike.
       assetPickerSources: this.getPickerAssetSources(),
       privateStoreLocked,
+      // #1557: the header's bell and banner.
+      notificationCount: permissionContext ? await this.openNotificationCount(req) : 0,
       currentUser: userContext,
       user: userContext,       // alias
       userContext: userContext, // used by page-history.ejs and other templates
@@ -7875,7 +7879,10 @@ ${panes}
     try {
       const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
       const prfSalt = pagesDirectory ? await passkeyPrfSaltOf(pagesDirectory, username, credentialId) : null;
-      if (!prfSalt) return null;
+      if (!prfSalt) {
+        logger.info(`[passkey] no vault copy for ${username} (credential ${credentialId.slice(0, 8)}...); the vault stays locked after the passkey sign-in (#1700)`);
+        return null;
+      }
       const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string; rpId?: string };
       req.session.passkeyUnlockPending = { challenge: options.challenge, credentialId, expires: Date.now() + 5 * 60_000 };
       return {
@@ -14107,7 +14114,9 @@ ${panes}
         // #2301: one notice linking to "After updating" while it has items.
         upgradeItems: currentUser ? await this.upgradeItemsFor(currentUser) : [],
         upgradeVersion: this.upgradeVersion(),
-        upgradeNotice
+        upgradeNotice,
+        // #1878: which of the site name, icon and address still hold the shipped value.
+        defaultIdentityGaps: this.defaultIdentityGaps()
       };
 
       res.render('admin-dashboard', templateData);
@@ -14732,6 +14741,8 @@ ${panes}
         backupHealth,
         formatBytes,
         siteName: this.siteName(),
+        // #1878: the restore cards warn while the name an admin types to confirm is still the shipped one.
+        nameGaps: this.defaultIdentityGaps().filter((g) => g.key === 'name'),
         success: req.query.success as string | undefined,
         error: req.query.error as string | undefined,
         title: 'Backup Management'
@@ -15115,6 +15126,17 @@ ${panes}
         ? 'The backup was made and kept in the backup folder, but the download could not be started. Download it from the list of backups on this page.'
         : `${adminMessage(err, 'The backup could not be made. Try again. If it keeps failing, the backup status on this page says what is wrong.')} No backup was made. Your earlier backups and the backup folder are unchanged.`;
       return res.redirect('/admin/backup?error=' + encodeURIComponent(said));
+    }
+  }
+
+  /** The site name, icon and address that still hold the shipped value (#1878). Best-effort: a failure leaves the warning out, not the page. */
+  private defaultIdentityGaps(): SiteIdentityGap[] {
+    try {
+      const config = this.engine.getManager('ConfigurationManager');
+      return config ? defaultSiteIdentity(config) : [];
+    } catch (err) {
+      logger.warn('[identity] The default-settings check could not be read:', err);
+      return [];
     }
   }
 
@@ -19538,9 +19560,9 @@ ${panes}
       return none; // not theirs to read: nothing is said about it
     }
     if (!request) return none;
-    if (code === 'approved' && request.status === 'approved') return { success: `Approved: ${request.subject}. ${request.outcome ?? ''}`.trim(), error: '' };
+    if (code === 'approved' && (request.status === 'closed' || request.status === 'approved')) return { success: `Approved: ${request.subject}. ${request.outcome ?? ''}`.trim(), error: '' };
     if (code === 'rejected' && request.status === 'rejected') return { success: `Rejected: ${request.subject}.`, error: '' };
-    if (code === 'failed' && request.status === 'open' && request.failure) return { success: '', error: `Not carried out, so "${request.subject}" is still open: ${request.failure}` };
+    if (code === 'failed' && isOpenStatus(request.status) && request.failure) return { success: '', error: `Not carried out, so "${request.subject}" is still open: ${request.failure}` };
     return none;
   }
 
@@ -19567,7 +19589,7 @@ ${panes}
     if (!reviews) { back('unavailable'); return; }
     try {
       const decided = await reviews.decide(wikiContext.userContext, id, decision, typeof body.note === 'string' ? body.note : undefined);
-      back(decided.status === 'approved' ? 'approved' : 'rejected', true);
+      back(decided.status === 'closed' || decided.status === 'approved' ? 'approved' : 'rejected', true);
     } catch (err: unknown) {
       if (err instanceof ReviewRefusedError) {
         if (await wikiContext.holdsPermission(err.permission)) {
@@ -20645,6 +20667,9 @@ ${panes}
     // Share management routes (#854) — admin/editor (epic #842 slice 3)
     // Slice 3 of #2247: the user's own links, both kinds, in one list.
     app.get('/my/shares', (req: Request, res: Response) => void this.mySharesPage(req, res));
+    // #1557: a person's own notices, and dismissing one.
+    app.get('/my/notifications', (req: Request, res: Response) => void this.myNotificationsPage(req, res));
+    app.post('/my/notifications/:id/dismiss', (req: Request, res: Response) => void this.myNotificationDismiss(req, res));
     app.get('/shares', (req: Request, res: Response) => void this.sharesList(req, res));
     app.post('/shares/create', (req: Request, res: Response) => void this.sharesCreate(req, res));
     app.post('/shares/:id/revoke', (req: Request, res: Response) => void this.sharesRevoke(req, res));
@@ -24235,6 +24260,80 @@ ${description}
    */
   private async postedFromAllUsers(wikiContext: WikiContext, req: Request): Promise<boolean> {
     return (req.body as { view?: unknown } | undefined)?.view === 'all' && (await wikiContext.hasPermission('share-manage-all'));
+  }
+
+  /**
+   * How many open notices the signed-in person has, for the header's bell and
+   * banner (#1557). One filter over the in-memory list. The caller asks only
+   * for a signed-in person (see `getCommonTemplateData`). 0 when the lookup
+   * fails: the page it decorates must render.
+   */
+  async openNotificationCount(req: Request): Promise<number> {
+    try {
+      const subject = req.userContext;
+      if (!subject?.username) return 0;
+      const notificationManager = this.engine.getManager('NotificationManager');
+      return (await notificationManager?.getUserNotifications(subject))?.length ?? 0;
+    } catch (err) {
+      logger.warn('[notifications] could not count the open notices for the header:', err);
+      return 0;
+    }
+  }
+
+  /**
+   * GET /my/notifications: the signed-in person's own open notices, newest
+   * first, each with a Dismiss button (#1557). The list is asked for the
+   * request's own subject, never a name from the request, so a person sees
+   * only notices addressed to them or to everyone. `profile-manage` is held by
+   * every signed-in role and never by anonymous, and refuse() sends a
+   * signed-out visitor to sign in.
+   */
+  async myNotificationsPage(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+      const subject = wikiContext.userContext;
+      if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
+      res.setHeader('Cache-Control', 'private, no-store');
+      const open = (await this.engine.getManager('NotificationManager').getUserNotifications(subject))
+        .slice()
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const commonData = await this.getCommonTemplateData(req);
+      return res.render('my-notifications', {
+        ...commonData,
+        title: 'Notifications',
+        items: open,
+        notice: typeof req.query.notice === 'string' ? req.query.notice : '',
+        csrfToken: req.session?.csrfToken || ''
+      });
+    } catch (err) {
+      logger.error('Error rendering My Notifications:', err);
+      return res.status(500).send('Error loading notifications');
+    }
+  }
+
+  /**
+   * POST /my/notifications/:id/dismiss: dismiss one notice for the caller only
+   * (#1557). A notice that is not in the caller's own open list is not touched,
+   * so the route cannot be used to probe or change another person's notices.
+   */
+  async myNotificationDismiss(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+      const subject = wikiContext.userContext;
+      if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
+      const notificationManager = this.engine.getManager('NotificationManager');
+      const id = req.params.id;
+      const mine = (await notificationManager.getUserNotifications(subject)).some((n) => n.id === id);
+      if (!mine || !(await notificationManager.dismissNotification(id, subject))) {
+        return res.redirect('/my/notifications?notice=not-found');
+      }
+      return res.redirect('/my/notifications?notice=dismissed');
+    } catch (err) {
+      logger.error('Error dismissing a notification:', err);
+      return res.redirect('/my/notifications?notice=error');
+    }
   }
 
   /**
