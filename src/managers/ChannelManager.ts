@@ -674,10 +674,13 @@ class ChannelManager extends BaseManager {
     return true;
   }
 
-  /** The delivery part of the section: the saved choice and the address each method would use; null when the identity record cannot be read. */
-  private async deliverySection(ctx: ActorContext): Promise<ChannelSection['delivery']> {
+  /**
+   * The saved delivery choice of `identifier` and the address each method would use, for the person's own page or an
+   * administrator's view of theirs. Null when the identity record cannot be read for `ctx` (IdentityManager's door).
+   */
+  async deliveryFor(ctx: ActorContext, identifier: string): Promise<ChannelSection['delivery']> {
     try {
-      const person = await this.identities()?.getByIdentifier(ctx, ctx.username);
+      const person = await this.identities()?.getByIdentifier(ctx, identifier);
       if (!person) return null;
       const { email, postalAddress } = await this.addressesOf(ctx, person);
       return { chosen: deliveryOf(person), email, postalAddress: postalAddress ? addressLine(postalAddress) : null };
@@ -717,7 +720,7 @@ class ChannelManager extends BaseManager {
       signInConsent: await wording(CHANNEL_SIGNIN_LINK_CONSENT_SCOPE),
       noticeConsent: await wording(CHANNEL_NOTICE_CONSENT_SCOPE),
       signInChannel: await this.getSignInChannel(username),
-      delivery: await this.deliverySection(ctx)
+      delivery: await this.deliveryFor(ctx, ctx.username)
     };
   }
 

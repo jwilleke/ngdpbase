@@ -104,6 +104,10 @@ Sign-in links and the preference ask for step-up because they change where a sig
 - __What a document does.__ `resolveDelivery` returns the methods to use now, the email and postal address to use, and `missing`, the chosen methods whose address is gone. Nothing chosen: email if there is an address, else postal mail. A chosen method whose address went missing falls back to the other method when it can. With no address at all, `methods` is empty and the caller must tell a person; nobody is skipped silently.
 - Text messages are not a delivery method here.
 
+### Where the choice is made
+
+A person chooses on `/profile`, under "How we reach you", in "Send me documents by": a box for email and a box for postal mail. A method with no address on file is greyed out and says what to add; a saved method whose address has since gone stays ticked so the person can see and clear it. An administrator with `identity-manage` makes the same choice for another person on that person's edit page (`/admin/users/<name>/edit`, "How documents are delivered"). Both save through `setDelivery`, so the same refusals apply and the choice is stored once, on the person.
+
 ## Posting a letter, and people who cannot be reached
 
 The site posts no letters. `requestPostalMail(ctx, identifier, doc)` and `reportDeliveryGap(ctx, identifier, doc)` (#1969) send a notice to the holders of the role named by `ngdpbase.communication.postal-mail.role` (`admin` by default; a site may name `executive` or any other role). `doc` is `{ title, link }`.

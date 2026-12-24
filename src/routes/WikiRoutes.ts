@@ -8487,6 +8487,27 @@ ${panes}
     }
   }
 
+  /**
+   * POST /admin/users/:username/delivery — an administrator chooses how documents are delivered to another person (#1969).
+   * Needs `identity-manage`, the same door ChannelManager's write goes through; returns to that person's edit page.
+   */
+  async adminSetDelivery(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'identity-manage', req, res, 'page'))) return;
+    const username = req.params.username;
+    const back = `/admin/users/${encodeURIComponent(username)}/edit`;
+    const raw = (req.body as { method?: unknown }).method;
+    const methods = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter((m): m is string => typeof m === 'string');
+    const channels = this.engine.getManager<ChannelManager>('ChannelManager');
+    try {
+      if (!channels) throw new Error('That choice is not available on this site right now.');
+      await channels.setDelivery(wikiContext.userContext, username, methods as DeliveryMethod[]);
+      res.redirect(`${back}?success=${encodeURIComponent(`Saved. That is how documents are delivered to ${username}.`)}#delivery`);
+    } catch (err) {
+      res.redirect(`${back}?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#delivery`);
+    }
+  }
+
   async processLogin(req: Request, res: Response) {
     try {
       const { username, password } = req.body;
@@ -14411,6 +14432,8 @@ ${panes}
         // #1762 slice 7: give or stop access for this person; undefined hides it.
         proxyAccess: await this.proxyAccessCard(req, currentUser, username, true),
         // The answer to the last give or revoke on this page (its redirect's query), shown in that card.
+        // #1969: how documents are delivered to this person; null hides the card.
+        delivery: await this.engine.getManager<ChannelManager>('ChannelManager')?.deliveryFor(wikiContext.userContext, username) ?? null,
         proxyAccessNotice: {
           error: typeof req.query.error === 'string' ? req.query.error : null,
           success: typeof req.query.success === 'string' ? req.query.success : null
@@ -20087,6 +20110,7 @@ ${panes}
     app.post('/profile/channels/consent', (req: Request, res: Response) => { void this.channelSetConsent(req, res); });
     app.post('/profile/channels/prefer', (req: Request, res: Response) => { void this.channelSetPreferred(req, res); });
     app.post('/profile/channels/delivery', (req: Request, res: Response) => { void this.channelSetDelivery(req, res); });
+    app.post('/admin/users/:username/delivery', (req: Request, res: Response) => { void this.adminSetDelivery(req, res); });
     app.get('/auth/reauth', (req: Request, res: Response) => { void this.reauthPage(req, res); });
     app.post('/auth/reauth', (req: Request, res: Response) => { void this.reauthWithPassword(req, res); });
     app.post('/auth/reauth/totp', (req: Request, res: Response) => { void this.reauthWithTotp(req, res); }); // #421 slice 2c
