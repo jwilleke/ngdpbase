@@ -31,7 +31,7 @@ Workflow:
 | Category | Count (src/) | Documented | Description |
 | ---------- | --- | --- | ------------- |
 | [Managers](#managers) | 47 | 52 | Core system managers |
-| [Plugins](#plugins) | 33 | 38 | JSPWiki-style content plugins |
+| [Plugins](#plugins) | 34 | 39 | JSPWiki-style content plugins |
 | [Providers](#providers) | 47 | 52 | Storage and service providers |
 | [Architecture](#architecture) | n/a | 15+ | System design and patterns |
 | [Testing](#testing) | n/a | 3 | Testing guides and strategies |
@@ -150,6 +150,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | UptimePlugin | ✅ [doc](plugins/UptimePlugin.md) | Shows the server uptime in human-readable format |
 | UserLookupPlugin | ✅ [doc](plugins/UserLookupPlugin.md) | Searches users via the asset-search API and renders results as a sortable table (PII gated server-side) |
 | VariablesPlugin | ✅ [doc](plugins/VariablesPlugin.md) | Displays the system + contextual variables available in the current render (admin/debugging aid) |
+| WidgetPlugin | ✅ [doc](plugins/WidgetPlugin.md) | Frames a body as one card with a title, icon, hint and badge, as [{Widget title="..."}]body[{/Widget}] |
 <!-- AUTO:plugins-table END -->
 
 Note: end-user documentation pages for plugins live in `required-pages/` with `system-category: documentation`, not in `docs/`. The CalendarPlugin docs at `docs/plugins/CalendarPlugin.md` describe an addon plugin; see addon documentation in `addons/calendar/`.
@@ -355,7 +356,7 @@ Honest accounting of doc coverage. Targets are pragmatic — abstract base class
 <!-- AUTO:doc-status BEGIN -->
 __Managers:__ 47/47 with quick-reference docs (100%); 17 with Complete Guides.
 
-__Plugins:__ 33/33 with quick-reference docs (100%).
+__Plugins:__ 34/34 with quick-reference docs (100%).
 
 __Providers:__ 47/47 with quick-reference docs (100%); 5 with Complete Guides.
 <!-- AUTO:doc-status END -->

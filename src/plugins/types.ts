@@ -40,6 +40,14 @@ export interface PluginContext {
   dependsOn?: (topic: string) => void;
   /** #1751: this render's output changes on its own; do not cache the page. */
   markVolatile?: () => void;
+  /** #2786: raw text between `[{Name}]` and `[{/Name}]` for a body plugin; null for a plain call. */
+  bodyContent?: string | null;
+  /**
+   * #2786: renders markup to HTML as the page is rendered (same page, same viewer, same cache
+   * dependencies, so a volatile call inside it keeps the page out of the cache). A body plugin
+   * calls it on its `bodyContent`.
+   */
+  renderBody?: (markup: string) => Promise<string>;
   [key: string]: unknown;
 }
 
