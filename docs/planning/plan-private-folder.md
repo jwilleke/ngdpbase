@@ -426,7 +426,7 @@ abstract class BaseMediaProvider {
   ```
 
 - __Thumbnail generation__: lazy, on first request; stored in `${FAST_STORAGE}/media/thumbs/{sha256}.jpg`, __never__ in source tree
-- __Read-only__: `ngdpbase.media.readonly: true` — refuse to write to source media folders
+- __Read-only__: the provider never writes to source media folders; this is fixed in code, not a setting
 
 ### 3.6 — Metadata extraction strategy (MWG priority model)
 
@@ -490,7 +490,6 @@ if (item.linkedPageName && wikiContext) {
 "ngdpbase.media.folders": [],
 "ngdpbase.media.maxdepth": 5,
 "ngdpbase.media.scaninterval": 3600000,
-"ngdpbase.media.readonly": true,
 "ngdpbase.media.index.file": "${FAST_STORAGE}/media-index.json",
 "ngdpbase.media.thumbnail.dir": "${FAST_STORAGE}/media/thumbs",
 "ngdpbase.media.thumbnail.sizes": "300x300,150x150",

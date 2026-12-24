@@ -45,9 +45,7 @@ config/app-default-config.json - Added backup configuration properties
   "_comment_backup": "Backup and restore configuration for BackupManager",
   "ngdpbase.backup.directory": "./backups",
   "ngdpbase.backup.max-backups": 10,
-  "ngdpbase.backup.compress": true,
-  "ngdpbase.backup.auto-backup": false,
-  "ngdpbase.backup.auto-backup-interval": 86400000
+  "ngdpbase.backup.auto-backup": false
 ```
 
 ## BackupManger TODOs
