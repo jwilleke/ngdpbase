@@ -42,6 +42,15 @@ const LIVE_DOCS = [
   'docs/planning/plan-private-folder.md'
 ];
 
+// Whole key only: `backup.compress` is a prefix of the unrelated `backup.compression`.
+function namesKey(text: string, key: string): boolean {
+  for (let at = text.indexOf(key); at !== -1; at = text.indexOf(key, at + 1)) {
+    const next = text.charAt(at + key.length);
+    if (!/[\w-]/.test(next)) return true;
+  }
+  return false;
+}
+
 describe('#1190 step 5: the SMS and storage keys nothing reads are gone', () => {
   test.each(REMOVED)('%s is neither declared nor on the unread list', (key) => {
     expect(shipped).not.toHaveProperty(key);
@@ -50,11 +59,7 @@ describe('#1190 step 5: the SMS and storage keys nothing reads are gone', () => 
 
   test.each(LIVE_DOCS)('%s names none of them', (file) => {
     const text = read(file);
-    for (const key of REMOVED) {
-      // Whole key only: `backup.compress` is a prefix of the unrelated `backup.compression`.
-      const whole = new RegExp(`${key.replace(/[.-]/g, '\\$&')}(?![\\w-])`);
-      expect(text, `${file} still names ${key}`).not.toMatch(whole);
-    }
+    for (const key of REMOVED) expect(namesKey(text, key), `${file} still names ${key}`).toBe(false);
   });
 
   test.each(KEPT_SMS)('%s has a reader and stays declared, off the unread list', (key) => {
