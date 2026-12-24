@@ -41,6 +41,12 @@
         attentionManagers: typeof attentionManagers !== 'undefined' && attentionManagers ? attentionManagers : []
     }) %>
 
+    <%# #1878 — the site name, icon or address still holds the shipped value. A warning, never a refusal. %>
+    <%- include('_default-site-identity', {
+        gaps: typeof defaultIdentityGaps !== 'undefined' && defaultIdentityGaps ? defaultIdentityGaps : [],
+        lead: 'This site still uses settings it shipped with. Give each site its own so it can be told apart.'
+    }) %>
+
     <%# #2301 — one notice while the last update left something to decide; the page lists it. %>
     <% const afterUpdating = (typeof upgradeItems !== 'undefined' && upgradeItems) ? upgradeNotice(upgradeItems, upgradeVersion, typeof can === 'function' && can('config-manage')) : null; %>
     <% if (afterUpdating) { %>

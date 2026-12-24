@@ -26,9 +26,9 @@
  * both people (`OidcManager.proxyApprovalRefusal`). The step-up is the
  * person acting's own. The approval records who approved it.
  *
- * Not yet, and refused rather than faked: a fresh sign-in on demand from an
- * app (`prompt=login`, an expired `max_age`) for a session older than the
- * request.
+ * A fresh sign-in on demand from an app (`prompt=login`, an expired `max_age`)
+ * for a session older than the request goes to /auth/reauth and comes back to
+ * the same pending request (#1605); cancelling answers `login_required`.
  */
 import type { Express, NextFunction, Request, Response } from 'express';
 import { OIDC_INTERACTION_PREFIX, OIDC_MOUNT, type OidcManager } from '../managers/OidcManager.js';
@@ -60,6 +60,9 @@ export interface OidcRoutesDeps {
 /** What approving a device asks: the permission step-up guards (decided 2026-10-02, renamed 2026-10-04). */
 export const DEVICE_APPROVAL_PERMISSION = 'account-security';
 
+/** #1605: on the bridge's return address after a step-up detour, so a still-stale session is refused and not sent again. */
+const STEP_UP_MARKER = '1';
+
 /**
  * Why the pending request needs a sign-in fresher than this session's, or null.
  * A sign-in made after the request began is fresh by definition: that is the
@@ -68,10 +71,10 @@ export const DEVICE_APPROVAL_PERMISSION = 'account-security';
 export function freshSignInNeeded(params: Record<string, unknown>, authTime: number, startedAt: number, now: number): string | null {
   if (authTime >= startedAt) return null;
   const prompt = typeof params.prompt === 'string' ? params.prompt.split(' ') : [];
-  if (prompt.includes('login')) return 'The app asked you to sign in again; re-authentication is not available yet';
+  if (prompt.includes('login')) return 'The app asked for a fresh sign-in; sign in again';
   const maxAge = Number(params.max_age);
   if (params.max_age !== undefined && Number.isFinite(maxAge) && now - authTime > maxAge) {
-    return 'The app needs a more recent sign-in than this session; re-authentication is not available yet';
+    return 'The app needs a more recent sign-in than this session; sign in again';
   }
   return null;
 }
@@ -163,7 +166,15 @@ export function registerOidcRoutes(app: Express, deps: OidcRoutesDeps): void {
         const { params, startedAt } = await oidc.pendingRequest(req, res);
         const stale = freshSignInNeeded(params, authTime, startedAt, Math.floor(Date.now() / 1000));
         if (stale) {
-          await helpers.fail(req, res, 'login_required', stale);
+          // #1605: step-up gives the fresh factor, and its confirmation returns to this request. The marker says
+          // the person was already sent once: a sign-in still old on the way back (Cancel, or a confirmation that
+          // did not move it) is refused, never sent round again.
+          if (req.query.stepup === STEP_UP_MARKER) {
+            await helpers.fail(req, res, 'login_required', stale);
+            return;
+          }
+          const back = `${OIDC_MOUNT}${OIDC_INTERACTION_PREFIX}${req.params.uid}?stepup=${STEP_UP_MARKER}`;
+          res.redirect(`/auth/reauth?next=${encodeURIComponent(back)}`);
           return;
         }
         await helpers.finishLogin(req, res, { accountId: username, amr: signIn.amr, acr: signIn.acr, authTime });

@@ -160,6 +160,29 @@ describe('passkey sign-in verify offers the vault unlock only after the sign-in 
     expect(s.isAuthenticated).toBe(true);
   });
 
+  test('a passkey with no vault copy: one info line names the person and a short credential prefix, no more', async () => {
+    await molly(false);
+    const { r } = routes();
+    const s = session();
+    await r.passkeyAuthenticateOptions(req(s), res());
+    await r.passkeyAuthenticateVerify(req(s, { response: { id: CRED }, redirect: '/view/Home' }), res());
+    const lines = (logger.info as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(c => String(c[0])).filter(l => l.includes('no vault copy'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('molly');
+    expect(lines[0]).toContain(CRED.slice(0, 8));
+    expect(lines[0]).not.toContain(CRED);
+    expect(lines[0]).toContain('#1700');
+  });
+
+  test('a passkey with a vault copy logs no no-vault-copy line', async () => {
+    await molly();
+    const { r } = routes();
+    const s = session();
+    await r.passkeyAuthenticateOptions(req(s), res());
+    await r.passkeyAuthenticateVerify(req(s, { response: { id: CRED }, redirect: '/view/Home' }), res());
+    expect(logged()).not.toContain('no vault copy');
+  });
+
   test('a sign-in that fails offers nothing and looks nothing up', async () => {
     await molly();
     const { r } = routes(async () => ({ success: false }));
