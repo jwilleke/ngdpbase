@@ -51,29 +51,36 @@ import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
 import { applyInstanceEnvAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
-import { instanceDataLocationRefusal, applyStorageDefaults } from './utils/instanceDataLocation.js';
+import { instanceDataLocationRefusal, applyStorageDefaults, resolveInstanceDataFolder, STORAGE_ENV_NAMES, isSet } from './utils/instanceDataLocation.js';
 
 const rootEnvPath = path.join(process.cwd(), '.env');
+
+// #3038: a blank storage variable is unset. dotenv never overrides a variable that
+// exists, so a blank one would hide the value in a `.env` file: drop it first.
+for (const name of STORAGE_ENV_NAMES) if (!isSet(process.env[name])) delete process.env[name];
 
 /** The variables set before any `.env` was read (#1876): a restored `.env` never overrides them. */
 const ambientEnvNames = new Set(Object.keys(process.env));
 
 /**
- * Where the per-instance .env lives, or undefined when FAST_STORAGE is not set
- * anywhere (#3038: no `./data` fallback, and the legacy INSTANCE_DATA_FOLDER does
- * not stand in). FAST_STORAGE may be set ambiently or declared in the root .env,
- * so peek at that file without applying it.
+ * Where the per-instance .env lives, or undefined when neither FAST_STORAGE nor the
+ * legacy INSTANCE_DATA_FOLDER is set anywhere (#3038: no `./data` fallback). Either
+ * may be set ambiently or declared in the root .env, so peek at that file without
+ * applying it.
  */
 function resolveInstanceDataDir(): string | undefined {
-  if (process.env.FAST_STORAGE?.trim()) return process.env.FAST_STORAGE;
-  // A blank ambient value is "set" as far as dotenv goes, so the root file cannot fill it.
-  if (process.env.FAST_STORAGE !== undefined) return undefined;
-
+  // FAST_STORAGE from either source beats INSTANCE_DATA_FOLDER from either, as in the final environment.
+  const ambient = process.env;
+  let file: Record<string, string> = {};
   try {
-    return dotenv.parse(fs.readFileSync(rootEnvPath)).FAST_STORAGE?.trim() || undefined;
+    file = dotenv.parse(fs.readFileSync(rootEnvPath));
   } catch {
-    return undefined;
+    // no root .env
   }
+  return resolveInstanceDataFolder({
+    FAST_STORAGE: isSet(ambient.FAST_STORAGE) ? ambient.FAST_STORAGE : file.FAST_STORAGE,
+    INSTANCE_DATA_FOLDER: isSet(ambient.INSTANCE_DATA_FOLDER) ? ambient.INSTANCE_DATA_FOLDER : file.INSTANCE_DATA_FOLDER
+  });
 }
 
 // Per-instance first so it beats the root file; neither overrides the
@@ -89,10 +96,12 @@ if (instanceDirAtStart) {
 dotenv.config({ path: rootEnvPath, quiet: true });
 
 /**
- * #3038 (Jim's rules on #1190): FAST_STORAGE is required, always. Refuse before
- * anything below re-owns a folder or writes a `.env` secret. Then the defaults:
- * INSTANCE_DATA_FOLDER (legacy alias) and SLOW_STORAGE both become FAST_STORAGE
- * when unset, SLOW_STORAGE with one warning.
+ * #3038 (Jim's rules on #1190): a data folder is required, always: refuse when
+ * FAST_STORAGE and INSTANCE_DATA_FOLDER are both unset or blank, before anything
+ * below re-owns a folder or writes a `.env` secret. Then the defaults:
+ * INSTANCE_DATA_FOLDER alone becomes FAST_STORAGE (one deprecation warning), and
+ * INSTANCE_DATA_FOLDER and SLOW_STORAGE become FAST_STORAGE when unset, SLOW_STORAGE
+ * with one warning.
  */
 {
   const refusal = instanceDataLocationRefusal(process.env);
@@ -100,14 +109,15 @@ dotenv.config({ path: rootEnvPath, quiet: true });
     console.error('🔥🔥🔥 FATAL: ' + refusal);
     process.exit(1);
   }
-  const { warning, legacyWarning } = applyStorageDefaults(process.env);
-  if (legacyWarning) console.warn(legacyWarning);
+  const { deprecationWarning, mismatchWarning, warning } = applyStorageDefaults(process.env);
+  if (deprecationWarning) console.warn(deprecationWarning);
+  if (mismatchWarning) console.warn(mismatchWarning);
   if (warning) console.warn(warning);
 }
 
 /** The instance data folder. Safe to call below the refusal: FAST_STORAGE is set there. */
 function instanceDataDir(): string {
-  return resolveInstanceDataDir() ?? (process.env.FAST_STORAGE as string);
+  return process.env.FAST_STORAGE as string;
 }
 
 /**

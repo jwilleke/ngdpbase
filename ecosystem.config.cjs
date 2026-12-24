@@ -10,23 +10,31 @@ const envFile = path.join(__dirname, '.env');
 if (fs.existsSync(envFile)) {
   for (const line of fs.readFileSync(envFile, 'utf8').split('\n')) {
     const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (m && !(m[1] in process.env)) {
+    // A blank storage variable counts as unset, so the file can fill it (#3038).
+    const blankStorage = ['FAST_STORAGE', 'SLOW_STORAGE', 'INSTANCE_DATA_FOLDER'].includes(m && m[1]) && !(process.env[m[1]] || '').trim();
+    if (m && (!(m[1] in process.env) || blankStorage)) {
       // Strip surrounding quotes if present
       process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
     }
   }
 }
 
-// #3038: FAST_STORAGE is required, with no ./data fallback. The legacy
-// INSTANCE_DATA_FOLDER does not satisfy it. SLOW_STORAGE defaults to FAST_STORAGE
-// (the server logs one warning when it does).
-const fastStorage = (process.env.FAST_STORAGE || '').trim() ? process.env.FAST_STORAGE : '';
+// #3038: a data folder is required, with no ./data fallback: FAST_STORAGE, or the
+// legacy INSTANCE_DATA_FOLDER alone (accepted with one deprecation warning; both
+// unset or blank is refused). SLOW_STORAGE defaults to FAST_STORAGE (the server logs
+// one warning when it does).
+const fastSet = (process.env.FAST_STORAGE || '').trim() !== '';
+const legacySet = (process.env.INSTANCE_DATA_FOLDER || '').trim() !== '';
+const fastStorage = fastSet ? process.env.FAST_STORAGE : legacySet ? process.env.INSTANCE_DATA_FOLDER : '';
 if (!fastStorage) {
   throw new Error(
     'FAST_STORAGE is not set. It is required: ngdpbase no longer falls back to ./data. ' +
-    'Set FAST_STORAGE in the environment or in .env to your instance data folder, for example FAST_STORAGE=/srv/ngdpbase/data (#3038).' +
-    (process.env.INSTANCE_DATA_FOLDER ? ' INSTANCE_DATA_FOLDER is set: it is a legacy alias and no longer satisfies it. Rename it to FAST_STORAGE.' : '')
+    'Set FAST_STORAGE in the environment or in .env to your instance data folder, for example FAST_STORAGE=/srv/ngdpbase/data. ' +
+    'The older name INSTANCE_DATA_FOLDER is also accepted, with a deprecation warning, when FAST_STORAGE is not set (#3038).'
   );
+}
+if (!fastSet) {
+  console.warn(`[startup] INSTANCE_DATA_FOLDER is deprecated: using it as FAST_STORAGE (${fastStorage}). Rename INSTANCE_DATA_FOLDER to FAST_STORAGE (same value) to silence this (#3038)`);
 }
 const slowStorage = (process.env.SLOW_STORAGE || '').trim() ? process.env.SLOW_STORAGE : fastStorage;
 
