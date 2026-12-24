@@ -117,7 +117,7 @@ type AddEntries = Map<string, { label: string | null; how: string | null }>;
 
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
 
-interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string }
+interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string; [field: string]: unknown }
 
 const SCOPE_OF: Record<Purpose, ConsentScope> = {
   'signin-link': CHANNEL_SIGNIN_LINK_CONSENT_SCOPE,
@@ -755,6 +755,16 @@ class ChannelManager extends BaseManager {
     return typeof saved.signInChannel === 'string' ? saved.signInChannel : null;
   }
 
+  /** The file's fields when it is this account's, else none: a file from an earlier account of the same name is dropped. */
+  private async readPreferenceFile(file: string, account: string | null): Promise<Partial<PreferenceFile>> {
+    try {
+      const saved = JSON.parse(await fs.promises.readFile(file, 'utf8')) as PreferenceFile;
+      return saved && typeof saved === 'object' && saved.account === account ? saved : {};
+    } catch {
+      return {};
+    }
+  }
+
   /** The row exists, is the person's, and is on for sign-in links. */
   private async signInUsable(username: string, rowId: string): Promise<boolean> {
     const found = this.addressStore()?.channelAddress(rowId) ?? null;
@@ -783,7 +793,9 @@ class ChannelManager extends BaseManager {
     }
     const file = this.preferencePath(username);
     if (!file) throw new Error('This preference cannot be saved on this site.');
-    const body: PreferenceFile = { account: await this.accountCreated(username), signInChannel: addressId, updatedAt: new Date().toISOString() };
+    const account = await this.accountCreated(username);
+    // Keep the file's other fields (#1969): a save of one preference never wipes another.
+    const body: PreferenceFile = { ...(await this.readPreferenceFile(file, account)), account, signInChannel: addressId, updatedAt: new Date().toISOString() };
     await this.audit(ctx, AUDIT_EVENT.CHANNEL_PREFERENCE, 'success', { address: addressId });
     await this.writeOwnerOnly(file, body);
     logger.info(`[ChannelManager] ${username} set their sign-in channel`);
