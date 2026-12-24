@@ -20,8 +20,8 @@ if (fs.existsSync(envFile)) {
 
 // #3038: a data folder is required, with no ./data fallback: FAST_STORAGE, or the
 // legacy INSTANCE_DATA_FOLDER alone (accepted with one deprecation warning; both
-// unset or blank is refused). SLOW_STORAGE defaults to FAST_STORAGE (the server logs
-// one warning when it does).
+// unset or blank is refused). SLOW_STORAGE is forwarded only when it is set: left out,
+// the server defaults it to FAST_STORAGE and logs its one warning.
 const fastSet = (process.env.FAST_STORAGE || '').trim() !== '';
 const legacySet = (process.env.INSTANCE_DATA_FOLDER || '').trim() !== '';
 const fastStorage = fastSet ? process.env.FAST_STORAGE : legacySet ? process.env.INSTANCE_DATA_FOLDER : '';
@@ -35,7 +35,8 @@ if (!fastStorage) {
 if (!fastSet) {
   console.warn(`[startup] INSTANCE_DATA_FOLDER is deprecated: using it as FAST_STORAGE (${fastStorage}). Rename INSTANCE_DATA_FOLDER to FAST_STORAGE (same value) to silence this (#3038)`);
 }
-const slowStorage = (process.env.SLOW_STORAGE || '').trim() ? process.env.SLOW_STORAGE : fastStorage;
+// A value PM2 injected would hide the server's "SLOW_STORAGE is not set" warning (#3038).
+const slowStorageEnv = (process.env.SLOW_STORAGE || '').trim() ? { SLOW_STORAGE: process.env.SLOW_STORAGE } : {};
 
 // Derive PM2 app name from config files (mirrors server.sh priority):
 //   1. ${FAST_STORAGE}/config/app-custom-config.json  ngdpbase.application-name
@@ -76,19 +77,19 @@ module.exports = {
       NODE_ENV: 'production',
       PORT: process.env.PORT || '3000',
       FAST_STORAGE: fastStorage,
-      SLOW_STORAGE: slowStorage
+      ...slowStorageEnv
     },
     env_development: {
       NODE_ENV: 'development',
       PORT: process.env.PORT || '3000',
       FAST_STORAGE: fastStorage,
-      SLOW_STORAGE: slowStorage
+      ...slowStorageEnv
     },
     env_production: {
       NODE_ENV: 'production',
       PORT: process.env.PORT || '3000',
       FAST_STORAGE: fastStorage,
-      SLOW_STORAGE: slowStorage
+      ...slowStorageEnv
     },
 
     // Logging - use FAST_STORAGE (operational data dir)

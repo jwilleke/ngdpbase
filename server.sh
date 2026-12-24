@@ -34,9 +34,10 @@ fi
 
 # Source per-instance .env from FAST_STORAGE if present.
 # FAST_STORAGE is the operational data directory (sessions, logs, users, config).
-# Falls back to legacy INSTANCE_DATA_FOLDER, then ./data, to find the file; `start` then refuses when neither is set (#3038).
-_FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-./data}}"
-if [ -f "$_FAST/.env" ]; then
+# FAST_STORAGE, else the legacy INSTANCE_DATA_FOLDER, finds the file. With neither set there is no
+# folder to read (`start` refuses, #3038), so ./data/.env is not read.
+_FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-}}"
+if [ -n "$_FAST" ] && [ -f "$_FAST/.env" ]; then
   # PUID/PGID in data/.env are the app's to read (it warns and carries on when only that
   # file sets them, #2693). Exporting them here would make them look ambient and the
   # mismatch fatal (#1693), so the values from the shell and root .env are put back.
