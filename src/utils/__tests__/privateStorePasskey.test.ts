@@ -12,6 +12,7 @@ import {
   newPasskeyPrfSalt,
   passkeyCanUnlock,
   passkeyPrfSaltFor,
+  removePasskeyWrap,
   rewrapPassword,
   unwrapKekWithMnemonic,
   unwrapKekWithPasskey,
@@ -184,5 +185,75 @@ describe('passkey PRF wrap (#1700)', () => {
 
     expect(Buffer.from(a, 'base64')).toHaveLength(32);
     expect(a).not.toBe(b);
+  });
+});
+
+describe('removePasskeyWrap (#1702)', () => {
+  async function twoPasskeys() {
+    const first = await enrolled(credA);
+    const prfB = randomBytes(32);
+    const envelope = wrapKekForPasskey(first.envelope, first.kek, { credentialId: credB, prfSalt: newPasskeyPrfSalt(), prfOutput: prfB });
+    return { ...first, envelope, prfB };
+  }
+
+  test('the removed passkey no longer unlocks and its entry is gone', async () => {
+    const { envelope, prfOutput } = await twoPasskeys();
+    const next = removePasskeyWrap(envelope, credA);
+
+    expect(passkeyCanUnlock(next, credA)).toBe(false);
+    expect(passkeyPrfSaltFor(next, credA)).toBeNull();
+    expect(Object.hasOwn(next.passkeyWraps ?? {}, credA)).toBe(false);
+    expect(() => unwrapKekWithPasskey(next, credA, prfOutput)).toThrow(/no copy/i);
+  });
+
+  test('the other passkey, the password and recovery wraps and every other field are untouched', async () => {
+    const { envelope, kek, prfB, mnemonic } = await twoPasskeys();
+    const next = removePasskeyWrap(envelope, credA);
+
+    expect(JSON.stringify(next.passkeyWraps![credB])).toBe(JSON.stringify(envelope.passkeyWraps![credB]));
+    expect(Buffer.compare(unwrapKekWithPasskey(next, credB, prfB), kek)).toBe(0);
+    expect(Buffer.compare(unwrapKekWithMnemonic(next, mnemonic), kek)).toBe(0);
+    const { passkeyWraps: _before, ...restBefore } = envelope;
+    const { passkeyWraps: _after, ...restAfter } = next;
+    expect(JSON.stringify(restAfter)).toBe(JSON.stringify(restBefore));
+  });
+
+  test('the input envelope is not mutated', async () => {
+    const { envelope } = await twoPasskeys();
+    const before = JSON.stringify(envelope);
+
+    removePasskeyWrap(envelope, credA);
+
+    expect(JSON.stringify(envelope)).toBe(before);
+  });
+
+  test('removing the last passkey drops passkeyWraps altogether', async () => {
+    const { envelope } = await enrolled(credA);
+    const next = removePasskeyWrap(envelope, credA);
+
+    expect(Object.hasOwn(next, 'passkeyWraps')).toBe(false);
+  });
+
+  test('an unknown credential id, and an envelope with no passkeys, change nothing', async () => {
+    const { envelope } = await twoPasskeys();
+    const plain = (await createUserKeys('pw', { kdf })).envelope;
+
+    expect(JSON.stringify(removePasskeyWrap(envelope, 'unknownCredentialId'))).toBe(JSON.stringify(envelope));
+    expect(JSON.stringify(removePasskeyWrap(plain, credA))).toBe(JSON.stringify(plain));
+  });
+
+  test('inherited names such as __proto__ and toString remove nothing', async () => {
+    const { envelope } = await twoPasskeys();
+
+    for (const name of ['__proto__', 'toString', 'constructor', 'hasOwnProperty']) {
+      expect(JSON.stringify(removePasskeyWrap(envelope, name))).toBe(JSON.stringify(envelope));
+    }
+  });
+
+  test('a credential id of __proto__ that was enrolled as an own entry is removed as one', async () => {
+    const created = await createUserKeys('pw', { kdf });
+    const withProto = wrapKekForPasskey(created.envelope, created.kek, { credentialId: '__proto__', prfSalt: newPasskeyPrfSalt(), prfOutput: randomBytes(32) });
+
+    expect(passkeyCanUnlock(removePasskeyWrap(withProto, '__proto__'), '__proto__')).toBe(false);
   });
 });

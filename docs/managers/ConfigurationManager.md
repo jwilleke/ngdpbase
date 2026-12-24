@@ -20,7 +20,7 @@ ConfigurationManager provides JSPWiki-compatible configuration management with a
 ## Key Features
 
 - __Two-Tier Configuration__ - Default (read-only) + custom overrides
-- __Instance Data Separation__ - Config location controlled by `INSTANCE_DATA_FOLDER`
+- __Instance Data Separation__ - Config location controlled by `FAST_STORAGE` (required, #3038)
 - __Configurable Config File__ - Config filename controlled by `INSTANCE_CONFIG_FILE`
 - __Property Merging__ - Custom properties override defaults automatically
 - __Environment Variables__ - Docker/Traefik/Kubernetes deployment support
@@ -32,12 +32,12 @@ ConfigurationManager provides JSPWiki-compatible configuration management with a
 
 ```text
 1. config/app-default-config.json                              (in codebase - required, read-only)
-2. INSTANCE_DATA_FOLDER/config/{INSTANCE_CONFIG_FILE}          (instance overrides - optional)
+2. FAST_STORAGE/config/{INSTANCE_CONFIG_FILE}                  (instance overrides - optional)
 ```
 
 __Environment Variables:__
 
-- `INSTANCE_DATA_FOLDER` - Base path for instance data (default: `./data`, Docker: `/app/data`)
+- `FAST_STORAGE` - Base path for instance data. Required: no default (Docker image: `/app/data`). The legacy `INSTANCE_DATA_FOLDER` defaults to it
 - `INSTANCE_CONFIG_FILE` - Config filename to load (default: `app-custom-config.json`)
 
 ## Quick Example
@@ -95,7 +95,7 @@ await configManager.setProperty('ngdpbase.application-name', 'My Wiki');
 | File | Location | Purpose | Edit? |
 | --- | --- | --- | --- |
 | `app-default-config.json` | `config/` (codebase) | Base defaults | No (read-only) |
-| `app-custom-config.json` | `INSTANCE_DATA_FOLDER/config/` | Instance overrides | Yes |
+| `app-custom-config.json` | `FAST_STORAGE/config/` | Instance overrides | Yes |
 
 ### Writing a default value
 
@@ -122,7 +122,7 @@ For Docker/Traefik/Kubernetes deployments:
 
 | Variable | Purpose |
 | --- | --- |
-| `INSTANCE_DATA_FOLDER` | Base path for all instance data (default: `./data`) |
+| `FAST_STORAGE` | Base path for all instance data. Required, no default |
 | `INSTANCE_CONFIG_FILE` | Config filename to load (default: `app-custom-config.json`) |
 | `NGDPBASE_BASE_URL` | Overrides `ngdpbase.application.base-url` |
 | `NGDPBASE_HOSTNAME` | Overrides `ngdpbase.hostname` |

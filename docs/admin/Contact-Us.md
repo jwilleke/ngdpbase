@@ -302,9 +302,8 @@ Notes:
 
 Default: `{instanceDataFolder}/contact-submissions.log`. The instance data folder resolves in this priority order (per `ConfigurationManager`):
 
-1. `FAST_STORAGE` env var, if set
-2. `INSTANCE_DATA_FOLDER` env var, if set
-3. `./data` (cwd)
+1. `FAST_STORAGE` env var (required at startup, #3038)
+2. `INSTANCE_DATA_FOLDER` env var, the legacy alias, which defaults to `FAST_STORAGE`
 
 Set `ngdpbase.application.contact.persist.path` to an absolute path to override — useful for sending the log off the data volume to a mounted log directory:
 
