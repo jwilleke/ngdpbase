@@ -52,7 +52,7 @@ class MarkdownConverter implements IContentConverter {
     // gray-matter handles both --- and +++ delimiters
     let parsed: matter.GrayMatterFile<string>;
     try {
-      parsed = matter(content);
+      parsed = matter(content, {});
     } catch (err) {
       warnings.push(`Could not parse frontmatter: ${(err as Error).message} — treating as plain Markdown`);
       return { content, metadata, warnings: classifyWarnings(warnings) };

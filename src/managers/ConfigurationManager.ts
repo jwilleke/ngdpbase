@@ -165,6 +165,7 @@ class ConfigurationManager extends BaseManager {
       this.assertContactRecipientWellFormed();
       this.assertConfiguredAddonsExist();
       this.reportLegacyStoreKeys();
+      this.reportLeftoverInterwikiFile();
       logger.info(`ConfigurationManager initialized for environment: ${this.environment}`);
       logger.info(`Loaded configs: default + ${this.customConfig && Object.keys(this.customConfig).length > 0 ? 'custom' : 'no custom'}`);
     } catch (error) {
@@ -724,6 +725,18 @@ class ConfigurationManager extends BaseManager {
         ...(names.length > 50 ? [`and ${names.length - 50} more ${names.length - 50 === 1 ? 'rule' : 'rules'}`] : [])
       ]
     }];
+  }
+
+  /**
+   * #1190: `config/interwiki.json` used to be a second source of InterWiki
+   * sites, read by the link handlers. Nothing reads it now; the sites come
+   * from `ngdpbase.interwiki.sites`. A site that still has the file is told
+   * once at startup. The file is not opened, moved or deleted.
+   */
+  private reportLeftoverInterwikiFile(): void {
+    const file = path.resolve(process.cwd(), 'config', 'interwiki.json');
+    if (!fs.existsSync(file)) return;
+    logger.warn('[config] config/interwiki.json is no longer read, so the InterWiki sites in it are not used. Add them under ngdpbase.interwiki.sites in Admin → InterWiki, then delete config/interwiki.json (#1190)');
   }
 
   /**
@@ -1709,75 +1722,6 @@ class ConfigurationManager extends BaseManager {
     return {
       indexDir: this.getProperty('ngdpbase.search.provider.lunr.indexdir'),
       enabled: this.getProperty('ngdpbase.search.enabled') === true
-    };
-  }
-
-  /**
-   * Get access control configuration
-   * @returns {Object} Access control configuration
-   */
-  getAccessControlConfig(): {
-    contextAware: {
-      enabled: boolean;
-      timeZone: unknown;
-    };
-    businessHours: {
-      enabled: boolean;
-      start: unknown;
-      end: unknown;
-      days: unknown;
-    };
-    } {
-    const days = this.getProperty('ngdpbase.access-control.business-hours.days');
-    return {
-      contextAware: {
-        enabled: this.getProperty('ngdpbase.access-control.context-aware.enabled') === true,
-        timeZone: this.getProperty('ngdpbase.access-control.context-aware.time-zone')
-      },
-      businessHours: {
-        enabled: this.getProperty('ngdpbase.access-control.business-hours.enabled') === true,
-        start: this.getProperty('ngdpbase.access-control.business-hours.start'),
-        end: this.getProperty('ngdpbase.access-control.business-hours.end'),
-        days: typeof days === 'string' ? days.split(',') : days
-      }
-    };
-  }
-
-  /**
-   * Get audit configuration
-   * @returns {Object} Audit configuration
-   */
-  getAuditConfig(): {
-    enabled: boolean;
-    logDirectory: unknown;
-    logFile: unknown;
-    retention: {
-      maxFiles: number;
-      maxAge: unknown;
-    };
-    includeContext: {
-      ip: boolean;
-      userAgent: boolean;
-      timestamp: boolean;
-      decision: boolean;
-      reason: boolean;
-    };
-    } {
-    return {
-      enabled: this.getProperty('ngdpbase.audit.enabled') === true,
-      logDirectory: this.getProperty('ngdpbase.audit.provider.file.logdirectory'),
-      logFile: this.getProperty('ngdpbase.audit.provider.file.auditfilename'),
-      retention: {
-        maxFiles: parseInt(this.getProperty('ngdpbase.audit.provider.file.maxfiles') as string),
-        maxAge: this.getProperty('ngdpbase.audit.retentiondays')
-      },
-      includeContext: {
-        ip: this.getProperty('ngdpbase.audit.include-context.ip') === true,
-        userAgent: this.getProperty('ngdpbase.audit.include-context.user-agent') === true,
-        timestamp: this.getProperty('ngdpbase.audit.include-context.timestamp') === true,
-        decision: this.getProperty('ngdpbase.audit.include-context.decision') === true,
-        reason: this.getProperty('ngdpbase.audit.include-context.reason') === true
-      }
     };
   }
 

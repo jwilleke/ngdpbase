@@ -37,6 +37,7 @@ interface CalendarEvent {
     requester?:      string;   // identity @id of the requester (#2041); through forms, the name typed on the form
     requesterEmail?: string;
     notes?:          string;
+    checklist?:      { ticked: string[]; by: string; at: string };  // set by setChecklist (#2965)
     [key: string]:   unknown;
   };
 }
@@ -143,6 +144,8 @@ unless the caller satisfies one of:
 3. `event._private.requester` is the caller's identity `@id`, or their username on a reservation stored before [#2041](https://github.com/jwilleke/ngdpbase/issues/2041) and not yet converted (owner sees their own)
 
 Stripping is performed by `CalendarDataManager.stripPrivate(event, userCtx)`.
+
+`_private.checklist` is written by `CalendarDataManager.setChecklist` (see [For other add-ons](api-reference.md#for-other-add-ons-in-process)). It sits in `_private`, so these rules hide it from every viewer but the requester and a manager.
 
 At start-up the add-on converts stored usernames once ([#2041](https://github.com/jwilleke/ngdpbase/issues/2041)): every `createdBy`, and a reservation's `_private.requester` and `_private.submittedBy`, that is still a username becomes the user's identity `@id`, under the system context, and the events are saved once. A reservation filed through forms keeps its `requester` (the name typed on the form). Values already an `@id`, `anonymous` and the system principal are left alone, so a second start writes nothing. A username with no account becomes `orphan:<name>` (nobody's from then on: a later account with the same name never takes it over, no "is it mine" check matches it, and only an administrator can act on it); the orphans are reported, counts only, at every start: a log line and the admin dashboard's "needs your attention" list. An orphan is never looked up again. When the identity store cannot answer, nothing is converted, the dashboard says "identity store unavailable, conversion postponed", and the next start tries again.
 The `.ics` feed always excludes `CONFIDENTIAL` events entirely.

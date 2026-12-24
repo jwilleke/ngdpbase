@@ -45,27 +45,14 @@ describe('#1190 slice 2: search, markup, logging and style keys', () => {
 
 /** The keys this slice leaves unshipped. The filter, versioning and sign-in keys are triaged in their own pull requests. */
 const KEPT = [
-  'ngdpbase.access-control.business-hours.days',
-  'ngdpbase.access-control.business-hours.end',
-  'ngdpbase.access-control.business-hours.start',
   'ngdpbase.addons.page-reseed',
   'ngdpbase.asset.page-assets-index',
-  'ngdpbase.audit.include-context.decision',
-  'ngdpbase.audit.include-context.ip',
-  'ngdpbase.audit.include-context.reason',
-  'ngdpbase.audit.include-context.timestamp',
-  'ngdpbase.audit.include-context.user-agent',
   'ngdpbase.audit.provider.cloud.loggroup',
   'ngdpbase.audit.provider.cloud.logstream',
   'ngdpbase.audit.provider.cloud.region',
   'ngdpbase.audit.provider.cloud.service',
   'ngdpbase.audit.read-events',
   'ngdpbase.import.runs-dir',
-  'ngdpbase.interwiki.open-in-new-window',
-  'ngdpbase.interwiki.sites.C2',
-  'ngdpbase.interwiki.sites.JSPWiki',
-  'ngdpbase.interwiki.sites.MeatBall',
-  'ngdpbase.interwiki.sites.Wikipedia',
   'ngdpbase.media.index.file',
   'ngdpbase.media.thumbnail.dir'
 ];

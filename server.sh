@@ -457,6 +457,23 @@ case "${1:-}" in
     READY_TIMEOUT="${UPDATE_READY_TIMEOUT:-120}"
     cd "$SCRIPT_DIR" || exit 1
 
+    # One update per site at a time (#2694): a second one on the same checkout,
+    # also reached through a symlinked path, is refused and names the first.
+    # Released on exit, however the update ends; a killed one is reclaimed.
+    if [ ! -f "$SCRIPT_DIR/scripts/deploy-lock.sh" ]; then
+      echo "❌ Missing $SCRIPT_DIR/scripts/deploy-lock.sh. Nothing was updated."
+      echo "   Restore it with: git -C $SCRIPT_DIR checkout -- scripts/deploy-lock.sh"
+      exit 1
+    fi
+    # shellcheck source=scripts/deploy-lock.sh
+    . "$SCRIPT_DIR/scripts/deploy-lock.sh"
+    SITE_DIR="$(pwd -P)"
+    SITE_LOCK="$(ngdp_lock_site_path "$SITE_DIR")" || exit 1
+    if ! ngdp_lock_acquire "$SITE_LOCK" "update of $SITE_DIR"; then
+      exit 1
+    fi
+    trap 'ngdp_lock_release "$SITE_LOCK"' EXIT
+
     DIRTY=$(git status --porcelain)
     if [ -n "$DIRTY" ]; then
       echo "❌ Refusing to update: uncommitted changes in $SCRIPT_DIR"

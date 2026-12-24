@@ -48,7 +48,7 @@ describe('parsePageFrontmatter (#1381)', () => {
     expect(content).toBe('Body\n');
   });
 
-  test('a later plain parse of the same text still sees what YAML said', async () => {
+  test('a plain parse of the same text still sees what YAML said', async () => {
     const raw = page('title: true');
     parsePageFrontmatter(raw);
     const matter = (await import('gray-matter')).default;
@@ -73,7 +73,7 @@ describe('parsePageFrontmatter private as text (#2501)', () => {
     expect(parsePageFrontmatter(page(`private: ${v}`)).data.private).toBe(true);
   });
 
-  test('the gray-matter cache keeps the text', () => {
+  test('the parsed text is copied, not changed in place', () => {
     const raw = page('private: "True"');
     expect(parsePageFrontmatter(raw).data.private).toBe(true);
     expect(parsePageFrontmatter(raw).data.private).toBe(true);
@@ -91,5 +91,27 @@ describe('parsePageFrontmatter private as text (#2501)', () => {
 
   test('no private key stays absent', () => {
     expect('private' in parsePageFrontmatter(page('title: x')).data).toBe(false);
+  });
+});
+
+describe('parsePageFrontmatter with front matter that cannot be parsed (#2423)', () => {
+  // gray-matter caches by input text when called without options; the first
+  // call throws and every later call on the same text returned empty data.
+  test('a file with no closing --- throws every time, never empty data', () => {
+    const raw = '---\ntitle: Secret\nprivate: true\n\nBody with no closing marker (#2423 a)\n';
+    expect(() => parsePageFrontmatter(raw)).toThrow();
+    expect(() => parsePageFrontmatter(raw)).toThrow();
+  });
+
+  test('an unclosed YAML flow list throws every time', () => {
+    const raw = '---\ntitle: Secret\nprivate: true\nacl: [unclosed\n---\nBody (#2423 b)\n';
+    expect(() => parsePageFrontmatter(raw)).toThrow();
+    expect(() => parsePageFrontmatter(raw)).toThrow();
+  });
+
+  test('a failed parse does not leave a cached result for other callers', () => {
+    const raw = '---\ntitle: Secret\nprivate: true\n\nBody with no closing marker (#2423 c)\n';
+    expect(() => parsePageFrontmatter(raw)).toThrow();
+    expect(() => matter(raw)).toThrow();
   });
 });

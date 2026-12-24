@@ -73,8 +73,6 @@ describe('UserManager', () => {
           'ngdpbase.user.provider.storagedir': './data/users',
           'ngdpbase.user.security.passwordsalt': 'test-salt',
           'ngdpbase.user.security.defaultpassword': 'admin123',
-          'ngdpbase.user.security.sessionexpiration': 86400000,
-          'ngdpbase.user.defaults.timezone': 'utc',
           'ngdpbase.roles.definitions': {
             admin: { name: 'admin', displayName: 'Administrator', permissions: ['*'] },
             reader: { name: 'reader', displayName: 'Reader', permissions: ['page:read'] }

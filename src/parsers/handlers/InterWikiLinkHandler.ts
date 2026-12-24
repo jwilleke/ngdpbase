@@ -1,6 +1,4 @@
 import BaseSyntaxHandler, { InitializationContext, ParseContext } from './BaseSyntaxHandler.js';
-import * as fs from 'fs/promises';
-import * as path from 'path';
 import logger from '../../utils/logger.js';
 import { findInterWikiSite } from '../interWikiLookup.js';
 
@@ -28,13 +26,11 @@ interface InterWikiSiteConfig {
 }
 
 /**
- * InterWiki configuration file format
+ * `ngdpbase.interwiki.options`
  */
-interface InterWikiConfigFile {
-  interwiki?: Record<string, InterWikiSiteConfig>;
-  options?: {
-    addIconIndicator?: boolean;
-  };
+interface InterWikiOptions {
+  openInNewWindow?: boolean;
+  addIconIndicator?: boolean;
 }
 
 /**
@@ -91,7 +87,7 @@ class InterWikiLinkHandler extends BaseSyntaxHandler {
   private engine: WikiEngine | null;
   private config: HandlerConfig | null;
   private interWikiSites: Map<string, InterWikiSiteConfig>;
-  private interWikiConfig: InterWikiConfigFile | null;
+  private interWikiOptions: InterWikiOptions;
 
   constructor(engine: WikiEngine | null = null) {
     super(
@@ -108,7 +104,7 @@ class InterWikiLinkHandler extends BaseSyntaxHandler {
     this.engine = engine;
     this.config = null;
     this.interWikiSites = new Map();
-    this.interWikiConfig = null;
+    this.interWikiOptions = {};
   }
 
   /**
@@ -133,37 +129,17 @@ class InterWikiLinkHandler extends BaseSyntaxHandler {
   }
 
   /**
-   * Load InterWiki site definitions from configuration
+   * Load InterWiki site definitions. The sites come from ConfigurationManager
+   * (`ngdpbase.interwiki.sites`, `ngdpbase.interwiki.options`) and nowhere
+   * else; the old config/interwiki.json is not read (#1190).
    */
   private async loadInterWikiSites(): Promise<void> {
     try {
-      // Try to load from config/interwiki.json first
-      const interWikiPath = path.join(process.cwd(), 'config', 'interwiki.json');
-
-      try {
-        const configContent = await fs.readFile(interWikiPath, 'utf8');
-        this.interWikiConfig = JSON.parse(configContent) as InterWikiConfigFile;
-
-        // Load sites from dedicated config file
-        if (this.interWikiConfig.interwiki) {
-          for (const [siteName, siteConfig] of Object.entries(this.interWikiConfig.interwiki)) {
-            if (siteConfig.enabled !== false) {
-              this.interWikiSites.set(siteName, siteConfig);
-            }
-          }
-        }
-
-        logger.info(`Loaded ${this.interWikiSites.size} InterWiki sites from config/interwiki.json`);
-
-      } catch {
-        // Fall back to loading from main configuration
-        await this.loadFromMainConfiguration();
-      }
-
+      await this.loadFromMainConfiguration();
     } catch (error) {
       const err = error as Error;
       logger.warn(`Failed to load InterWiki configuration: ${err.message}`);
-      // Load default sites
+      this.interWikiSites.clear();
       this.loadDefaultSites();
     }
   }
@@ -178,26 +154,25 @@ class InterWikiLinkHandler extends BaseSyntaxHandler {
       return;
     }
 
-    // Load from app-default-config.json format
-    const sites: Record<string, string | undefined> = {
-      'Wikipedia': configManager.getProperty('ngdpbase.interwiki.sites.Wikipedia'),
-      'JSPWiki': configManager.getProperty('ngdpbase.interwiki.sites.JSPWiki'),
-      'MeatBall': configManager.getProperty('ngdpbase.interwiki.sites.MeatBall'),
-      'C2': configManager.getProperty('ngdpbase.interwiki.sites.C2')
-    };
+    const options = configManager.getProperty<InterWikiOptions>('ngdpbase.interwiki.options', {});
+    this.interWikiOptions = options && typeof options === 'object' ? options : {};
+    const sites = configManager.getProperty<Record<string, InterWikiSiteConfig | string> | null>('ngdpbase.interwiki.sites', null);
 
-    for (const [siteName, url] of Object.entries(sites)) {
-      if (url) {
-        this.interWikiSites.set(siteName, {
-          url: url,
-          description: `${siteName} Wiki`,
-          enabled: true,
-          openInNewWindow: configManager.getProperty('ngdpbase.interwiki.open-in-new-window', true)
-        });
-      }
+    if (!sites || typeof sites !== 'object') {
+      this.loadDefaultSites();
+      return;
     }
 
-    logger.info(`Loaded ${this.interWikiSites.size} InterWiki sites from main configuration`);
+    for (const [siteName, def] of Object.entries(sites)) {
+      const site: InterWikiSiteConfig | null = typeof def === 'string' ? { url: def } : def;
+      if (!site?.url || site.enabled === false) continue;
+      this.interWikiSites.set(siteName, {
+        ...site,
+        openInNewWindow: site.openInNewWindow ?? this.interWikiOptions.openInNewWindow ?? true
+      });
+    }
+
+    logger.info(`Loaded ${this.interWikiSites.size} InterWiki sites from configuration`);
   }
 
   /**
@@ -384,7 +359,7 @@ class InterWikiLinkHandler extends BaseSyntaxHandler {
    */
   private generateLinkHtml(url: string, displayText: string, siteConfig: InterWikiSiteConfig, wikiName: string): string {
     const openInNewWindow = siteConfig.openInNewWindow !== false;
-    const showIcon = this.interWikiConfig?.options?.addIconIndicator !== false;
+    const showIcon = this.interWikiOptions.addIconIndicator !== false;
 
     let linkHtml = `<a href="${this.escapeHtml(url)}" class="interwiki-link interwiki-${wikiName.toLowerCase()}"`;
 
@@ -535,7 +510,7 @@ class InterWikiLinkHandler extends BaseSyntaxHandler {
       ],
       configuration: {
         sitesLoaded: this.interWikiSites.size,
-        configSource: this.interWikiConfig ? 'config/interwiki.json' : 'main configuration'
+        configSource: 'ConfigurationManager'
       }
     };
   }

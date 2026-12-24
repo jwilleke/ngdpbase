@@ -8,8 +8,8 @@ import path from 'node:path';
 import { CONFIG_KEY_ALLOWLIST } from '../configKeyAllowlist';
 
 describe('#1190 configKeyAllowlist', () => {
-  test('holds the 23 reasoned unshipped keys', () => {
-    expect(Object.keys(CONFIG_KEY_ALLOWLIST)).toHaveLength(23);
+  test('holds the 10 reasoned unshipped keys', () => {
+    expect(Object.keys(CONFIG_KEY_ALLOWLIST)).toHaveLength(10);
   });
 
   test.each(Object.entries(CONFIG_KEY_ALLOWLIST))('%s is a ngdpbase key with a reason', (key, reason) => {

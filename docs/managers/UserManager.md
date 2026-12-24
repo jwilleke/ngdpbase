@@ -126,11 +126,9 @@ None. The role catalogue is read with `ConfigurationManager.getProperty('ngdpbas
 
 ```json
 {
-  "ngdpbase.user.enabled": true,
   "ngdpbase.user.provider": "jsonuserprovider",
   "ngdpbase.user.provider.storagedir": "./users",
   "ngdpbase.user.security.passwordsalt": "ngdpbase-salt",
-  "ngdpbase.user.security.sessionexpiration": 86400000,
   "ngdpbase.user.account-roles": { "vault-owner": true },
   "ngdpbase.roles.definitions": {
     "admin": { "name": "admin", "displayname": "Administrator" },

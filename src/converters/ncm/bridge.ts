@@ -23,7 +23,7 @@ import type { NcmResult } from './types.js';
  * so existing ImportManager/MCP pipelines consume it unchanged.
  */
 export function ncmToConversionResult(ncm: NcmResult): ConversionResult {
-  const parsed = matter(ncm.content);
+  const parsed = matter(ncm.content, {});
   return {
     content: parsed.content,
     metadata: parsed.data,
