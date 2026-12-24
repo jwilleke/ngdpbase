@@ -100,7 +100,8 @@ dotenv.config({ path: rootEnvPath, quiet: true });
     console.error('🔥🔥🔥 FATAL: ' + refusal);
     process.exit(1);
   }
-  const { warning } = applyStorageDefaults(process.env);
+  const { warning, legacyWarning } = applyStorageDefaults(process.env);
+  if (legacyWarning) console.warn(legacyWarning);
   if (warning) console.warn(warning);
 }
 

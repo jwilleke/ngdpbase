@@ -36,18 +36,27 @@ export function instanceDataLocationRefusal(env: Env): string | null {
 
 /**
  * With FAST_STORAGE set: default INSTANCE_DATA_FOLDER and SLOW_STORAGE to it,
- * writing into `env`. Returns the one SLOW_STORAGE warning, or null when it was set.
- * With FAST_STORAGE unset it changes nothing: the refusal comes first.
+ * writing into `env`. Returns the one SLOW_STORAGE warning (null when it was set) and
+ * a warning when a set INSTANCE_DATA_FOLDER names another folder than FAST_STORAGE
+ * (an old override next to the image's baked FAST_STORAGE would otherwise move the
+ * data unseen). With FAST_STORAGE unset it changes nothing: the refusal comes first.
  */
-export function applyStorageDefaults(env: Env): { warning: string | null } {
+export function applyStorageDefaults(env: Env): { warning: string | null; legacyWarning: string | null } {
   const fast = env.FAST_STORAGE;
-  if (!isSet(fast)) return { warning: null };
+  if (!isSet(fast)) return { warning: null, legacyWarning: null };
 
+  let legacyWarning: string | null = null;
   if (!isSet(env.INSTANCE_DATA_FOLDER)) env.INSTANCE_DATA_FOLDER = fast;
-  if (isSet(env.SLOW_STORAGE)) return { warning: null };
+  else if (env.INSTANCE_DATA_FOLDER !== fast) {
+    legacyWarning =
+      `[startup] INSTANCE_DATA_FOLDER is ${env.INSTANCE_DATA_FOLDER} but FAST_STORAGE is ${fast}. FAST_STORAGE is used. ` +
+      'If the data is in the INSTANCE_DATA_FOLDER folder, set FAST_STORAGE to it; then remove INSTANCE_DATA_FOLDER (#3038)';
+  }
+  if (isSet(env.SLOW_STORAGE)) return { warning: null, legacyWarning };
 
   env.SLOW_STORAGE = fast;
   return {
+    legacyWarning,
     warning:
       `[startup] SLOW_STORAGE is not set, so bulk data (pages, attachments, backups) goes to FAST_STORAGE: ${fast}. ` +
       'Set SLOW_STORAGE to a separate folder to keep bulk data off the fast disk, or to the same folder to silence this (#3038)'
