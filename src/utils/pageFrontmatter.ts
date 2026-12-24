@@ -83,18 +83,22 @@ export function privateAsBoolean<T extends Record<string, unknown>>(data: T): T 
  * Parse a page file. Name fields come back as the text written in the file.
  */
 export function parsePageFrontmatter(raw: string): ParsedPageFile {
-  const parsed = matter(raw);
+  // #2423: pass an options object. gray-matter 4.0.3 caches by input text only
+  // when called without one, and it stores the file before parsing it, so a
+  // page whose front matter throws once would return empty data (and lose
+  // `private` and the ACL fields) on every later call. With `{}` the cache is
+  // neither read nor written, so an unreadable page throws every time.
+  const parsed = matter(raw, {});
   let data = parsed.data as Record<string, unknown>;
   if (typeof data.private === 'string') {
-    // gray-matter caches by input string; copy before changing it.
+    // Copy rather than change the parsed object in place.
     data = privateAsBoolean({ ...data });
   }
   if (!hasNonTextName(data)) {
     return { data, content: parsed.content };
   }
 
-  // gray-matter caches by input string and hands back the same object; copy
-  // before changing it so the cache keeps what YAML actually said.
+  // Copy before changing it, so `data` keeps what YAML actually said.
   const out: Record<string, unknown> = { ...data };
   let written: Record<string, unknown> = {};
   try {
