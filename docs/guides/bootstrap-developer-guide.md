@@ -87,9 +87,12 @@ if [ -f "$SCRIPT_DIR/.env" ]; then
   _source_env "$SCRIPT_DIR/.env"
 fi
 
-# then per-instance — shell assignment overwrites, so this one wins
-_FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-./data}}"
-if [ -f "$_FAST/.env" ]; then
+# Source per-instance .env from FAST_STORAGE if present.
+# FAST_STORAGE is the operational data directory (sessions, logs, users, config).
+# FAST_STORAGE, else the legacy INSTANCE_DATA_FOLDER, finds the file. With neither set there is no
+# folder to read (`start` refuses, #3038), so ./data/.env is not read.
+_FAST="${FAST_STORAGE:-${INSTANCE_DATA_FOLDER:-}}"
+if [ -n "$_FAST" ] && [ -f "$_FAST/.env" ]; then
   # PUID/PGID in data/.env are the app's to read (it warns and carries on when only that
   # file sets them, #2693). Exporting them here would make them look ambient and the
   # mismatch fatal (#1693), so the values from the shell and root .env are put back.
@@ -152,7 +155,7 @@ That was not always true, and the ways it failed are worth knowing:
 
 All three were consolidated in `3d8ef679` ([#1088](https://github.com/jwilleke/ngdpbase/issues/1088)). The repo-only tools — `check-csrf-fetch`, `check-docs-coverage`, `generate-docs-index`, `version`, `create-addon`, `build-types-package` — deliberately load nothing; they read the tree they are run in. Loading `bootstrap-env` would make them refuse without `PUID` (the run-as check) and backfill instance secrets, and neither belongs in a tool that touches no instance ([#1829](https://github.com/jwilleke/ngdpbase/issues/1829)).
 
-__If you add an entry point that reads instance data, import `bootstrap-env` first.__ Without it the process silently operates on `./data`.
+__If you add an entry point that reads instance data, import `bootstrap-env` first.__ Without it the process skips the `.env` loading and the #3038 storage rules: it does not refuse when no data folder is set, and it can read or write the wrong folder.
 
 __Every entry point that starts a `WikiEngine` needs `NGDPBASE_SYSTEM_USER`__ ([#1953](https://github.com/jwilleke/ngdpbase/issues/1953)): `WikiEngine.initialize()` refuses without it, before any manager writes. Outside `app.ts` those are `mcp-server.ts` (`npm run mcp`), `scripts/backfill-page-author.ts`, `scripts/lib/pageMigration.ts` (used by `fix-page-markdown.ts` and `strip-stray-frontmatter.ts`), `scripts/maintain-versions.ts` (`npm run maintain:*`), `scripts/restart-audit-chain.ts` (`npm run audit:restart-chain`) and `scripts/retrust-credentials.ts`. Each imports `bootstrap-env`, so it gets the variable from the instance's `.env`, where the server already needs it; run one against an instance whose principal is set only by its launcher, and set the variable in that shell. Two load no `.env` and set it themselves: the CI Smoke Tests step (`ci-system`) and `scripts/smoke-test.sh` (`system` unless already set). Tests get `system` from `vitest.setup.ts`.
 
@@ -330,10 +333,8 @@ That split is what lets an instance config be committed or managed by GitOps whi
 Storage rules, decided by the operator on [#1190](https://github.com/jwilleke/ngdpbase/issues/1190#issuecomment-8030034803) and [#3038](https://github.com/jwilleke/ngdpbase/issues/3038) (2026-12-24):
 
 - __`FAST_STORAGE`__ is required. Startup refuses, in every environment and not only inside a git checkout, only when both `FAST_STORAGE` and `INSTANCE_DATA_FOLDER` are unset or blank (`""`).
-- __`INSTANCE_DATA_FOLDER` alone__ is accepted as `FAST_STORAGE`, with one clear deprecation warning, so legacy deployments (the Docker image sets only `INSTANCE_DATA_FOLDER=/app/data`) keep booting. When `INSTANCE_DATA_FOLDER` is unset or blank, it aliases the resolved `FAST_STORAGE`.
+- __`INSTANCE_DATA_FOLDER` alone__ is accepted as `FAST_STORAGE`, with one clear deprecation warning, so legacy deployments that set only `INSTANCE_DATA_FOLDER` keep booting. The Docker image bakes `FAST_STORAGE=/app/data` and does not set `INSTANCE_DATA_FOLDER`. When `INSTANCE_DATA_FOLDER` is unset or blank, it aliases the resolved `FAST_STORAGE`.
 - __`SLOW_STORAGE`__, when unset or blank, defaults to the resolved `FAST_STORAGE` (`process.env.SLOW_STORAGE` is set to it once at boot), with one clear startup warning, so a single-drive setup can leave it unset or point both at the same path.
-
-__Until [#3038](https://github.com/jwilleke/ngdpbase/issues/3038) lands, the code differs:__ with both variables unset it refuses only when the working directory is a git checkout (`src/utils/instanceDataLocation.ts`, [#1562](https://github.com/jwilleke/ngdpbase/issues/1562)) and falls back to `./data` everywhere else (`src/bootstrap-env.ts`, `src/utils/configFiles.ts`, `server.sh`); an `INSTANCE_DATA_FOLDER`-only start gets no deprecation warning; and an unset `SLOW_STORAGE` resolves under the instance data folder with no warning.
 
 ### A missing or wrong database key
 
@@ -409,7 +410,7 @@ The image tests both ways in CI: as `977:988` with the versioning page provider 
 
 ## Container deployments
 
-`docker/docker-compose.yml` passes `NODE_ENV`, `PUID`, `PGID`, `INSTANCE_DATA_FOLDER`, `INSTANCE_CONFIG_FILE`, and `EXTERNAL_PORT` through the `environment:` block, mounts `../data` at `/app/data`, and mounts `../required-pages` at `/app/required-pages`. Because `bootstrap-env.ts` runs regardless of launcher, a `.env` placed on the mounted data volume is picked up — which is the whole reason that module exists. The same holds for the session secret: a container started without `NGDPBASE_SESSION_SECRET` generates one into the volume's `.env`, so it survives restarts as long as the volume does. On an ephemeral volume it is regenerated each start and every user is signed out — the symptom in `docker/HEADLESS-DEPLOYMENT-NOTES.md` §8 — never an insecure one.
+`docker/docker-compose.yml` passes `NODE_ENV`, `PUID`, `PGID`, `FAST_STORAGE` (default `/app/data`; the legacy `INSTANCE_DATA_FOLDER` is accepted alone, with a deprecation warning), `INSTANCE_CONFIG_FILE`, and `EXTERNAL_PORT` through the `environment:` block, mounts `../data` at `/app/data`, and mounts `../required-pages` at `/app/required-pages`. Because `bootstrap-env.ts` runs regardless of launcher, a `.env` placed on the mounted data volume is picked up — which is the whole reason that module exists. The same holds for the session secret: a container started without `NGDPBASE_SESSION_SECRET` generates one into the volume's `.env`, so it survives restarts as long as the volume does. On an ephemeral volume it is regenerated each start and every user is signed out — the symptom in `docker/HEADLESS-DEPLOYMENT-NOTES.md` §8 — never an insecure one.
 
 ## The installation documents
 
