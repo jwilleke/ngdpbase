@@ -1280,6 +1280,7 @@ class WikiRoutes {
 
     const templateData: {
       privateStoreLocked: boolean;
+      notificationCount: number;
       currentUser: UserContext | null;
       user: UserContext | null;
       userContext: UserContext | null;
@@ -1322,6 +1323,8 @@ class WikiRoutes {
       // and the editor's Browse Assets modal alike.
       assetPickerSources: this.getPickerAssetSources(),
       privateStoreLocked,
+      // #1557: the header's bell and banner.
+      notificationCount: permissionContext ? await this.openNotificationCount(req) : 0,
       currentUser: userContext,
       user: userContext,       // alias
       userContext: userContext, // used by page-history.ejs and other templates
@@ -20619,6 +20622,9 @@ ${panes}
     // Share management routes (#854) — admin/editor (epic #842 slice 3)
     // Slice 3 of #2247: the user's own links, both kinds, in one list.
     app.get('/my/shares', (req: Request, res: Response) => void this.mySharesPage(req, res));
+    // #1557: a person's own notices, and dismissing one.
+    app.get('/my/notifications', (req: Request, res: Response) => void this.myNotificationsPage(req, res));
+    app.post('/my/notifications/:id/dismiss', (req: Request, res: Response) => void this.myNotificationDismiss(req, res));
     app.get('/shares', (req: Request, res: Response) => void this.sharesList(req, res));
     app.post('/shares/create', (req: Request, res: Response) => void this.sharesCreate(req, res));
     app.post('/shares/:id/revoke', (req: Request, res: Response) => void this.sharesRevoke(req, res));
@@ -24209,6 +24215,80 @@ ${description}
    */
   private async postedFromAllUsers(wikiContext: WikiContext, req: Request): Promise<boolean> {
     return (req.body as { view?: unknown } | undefined)?.view === 'all' && (await wikiContext.hasPermission('share-manage-all'));
+  }
+
+  /**
+   * How many open notices the signed-in person has, for the header's bell and
+   * banner (#1557). One filter over the in-memory list. The caller asks only
+   * for a signed-in person (see `getCommonTemplateData`). 0 when the lookup
+   * fails: the page it decorates must render.
+   */
+  async openNotificationCount(req: Request): Promise<number> {
+    try {
+      const subject = req.userContext;
+      if (!subject?.username) return 0;
+      const notificationManager = this.engine.getManager('NotificationManager');
+      return (await notificationManager?.getUserNotifications(subject))?.length ?? 0;
+    } catch (err) {
+      logger.warn('[notifications] could not count the open notices for the header:', err);
+      return 0;
+    }
+  }
+
+  /**
+   * GET /my/notifications: the signed-in person's own open notices, newest
+   * first, each with a Dismiss button (#1557). The list is asked for the
+   * request's own subject, never a name from the request, so a person sees
+   * only notices addressed to them or to everyone. `profile-manage` is held by
+   * every signed-in role and never by anonymous, and refuse() sends a
+   * signed-out visitor to sign in.
+   */
+  async myNotificationsPage(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+      const subject = wikiContext.userContext;
+      if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
+      res.setHeader('Cache-Control', 'private, no-store');
+      const open = (await this.engine.getManager('NotificationManager').getUserNotifications(subject))
+        .slice()
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const commonData = await this.getCommonTemplateData(req);
+      return res.render('my-notifications', {
+        ...commonData,
+        title: 'Notifications',
+        items: open,
+        notice: typeof req.query.notice === 'string' ? req.query.notice : '',
+        csrfToken: req.session?.csrfToken || ''
+      });
+    } catch (err) {
+      logger.error('Error rendering My Notifications:', err);
+      return res.status(500).send('Error loading notifications');
+    }
+  }
+
+  /**
+   * POST /my/notifications/:id/dismiss: dismiss one notice for the caller only
+   * (#1557). A notice that is not in the caller's own open list is not touched,
+   * so the route cannot be used to probe or change another person's notices.
+   */
+  async myNotificationDismiss(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+      const subject = wikiContext.userContext;
+      if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
+      const notificationManager = this.engine.getManager('NotificationManager');
+      const id = req.params.id;
+      const mine = (await notificationManager.getUserNotifications(subject)).some((n) => n.id === id);
+      if (!mine || !(await notificationManager.dismissNotification(id, subject))) {
+        return res.redirect('/my/notifications?notice=not-found');
+      }
+      return res.redirect('/my/notifications?notice=dismissed');
+    } catch (err) {
+      logger.error('Error dismissing a notification:', err);
+      return res.redirect('/my/notifications?notice=error');
+    }
   }
 
   /**
