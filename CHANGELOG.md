@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- __#1557 (#3051)__: a **Notifications** page at `/my/notifications` where a person sees and dismisses their own notices, a bell with the open count and a one-line banner in the header of every signed-in page.
+- __#1557 (#3051)__: a __Notifications__ page at `/my/notifications` where a person sees and dismisses their own notices, a bell with the open count and a one-line banner in the header of every signed-in page.
 - __#1878 (#3049)__: the admin dashboard warns when the site name, favicon or base URL is still the shipped default, and both restore cards warn while the name is the default.
 - __#1700 (#3050)__: a passkey sign-in with no vault copy logs one line, `no vault copy for <username>`.
 - __#1605 (#3048)__: an app that asks `/oidc` for a fresh sign-in (`prompt=login` or an expired `max_age`) is sent to step-up and continues its sign-in afterwards.
