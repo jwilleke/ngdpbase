@@ -396,10 +396,10 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     test('/shared lists no folder and says they are off; a folder\'s own page is a 404', async () => {
       off = true;
       const res = newRes();
-      await routes.sharedFoldersPage(req() as never, res as never);
+      await routes.sharedFoldersPage(req(), res);
       expect(res.render).toHaveBeenCalledWith('shared-folder', expect.objectContaining({ off: true, folders: [] }));
       const missing = newRes();
-      await routes.sharedFolderPage(req({}, { folder: 'finance' }) as never, missing as never);
+      await routes.sharedFolderPage(req({}, { folder: 'finance' }), missing);
       expect(renderError).toHaveBeenCalledWith(expect.anything(), missing, 404, 'Not Found', expect.anything());
     });
   });
