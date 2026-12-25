@@ -59,6 +59,7 @@
     <div class="card mb-3" id="shared-folder-<%= f.name %>">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><a href="/shared/<%= encodeURIComponent(f.name) %>"><code>/shared/<%= f.name %></code></a></h5>
+            <%- include('_shared-folder-badge', { encrypted: !!(locals.encrypted && locals.encrypted[f.name]) }) %>
         </div>
         <div class="card-body">
             <form method="POST" action="/admin/shared-folders/<%= encodeURIComponent(f.name) %>/access" class="shared-folder-access">

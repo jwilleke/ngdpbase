@@ -83,6 +83,7 @@ import { CONSENT_PATH, CORE_CONSENT_SCOPE, RECOVERY_WORDS_CONSENT_SCOPE, REMEMBE
 import { recoveryWordsPending, recoveryWordsState } from '../utils/recoveryWordsConsent.js';
 import { sharedFoldersWordsState } from '../utils/sharedFoldersWordsConsent.js';
 import { sharedFoldersEnabled } from '../utils/sharedFoldersEnabled.js';
+import { showSharedFoldersLink } from '../utils/sharedFoldersMenuLink.js';
 import type SharedFolderManager from '../managers/SharedFolderManager.js';
 import { PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, PASSKEYS_CANNOT_WORK, PASSKEYS_OFF_BUTTON, PASSKEYS_OFF_HINT, PASSKEY_SETTING } from '../utils/passkeyAddressWording.js';
 import type PolicyEvaluator from '../managers/PolicyEvaluator.js';
@@ -1282,7 +1283,11 @@ class WikiRoutes {
       logger.warn('[private-store] could not determine lock state for the banner:', err);
     }
 
+    // #3075: the menu's link to /shared, for a reader who may open a folder. Asks the setting first; never throws.
+    const hasSharedFolders = await showSharedFoldersLink(this.engine, userContext);
+
     const templateData: {
+      hasSharedFolders: boolean;
       privateStoreLocked: boolean;
       notificationCount: number;
       currentUser: UserContext | null;
@@ -1327,6 +1332,7 @@ class WikiRoutes {
       // and the editor's Browse Assets modal alike.
       assetPickerSources: this.getPickerAssetSources(),
       privateStoreLocked,
+      hasSharedFolders,
       // #1557: the header's bell and banner.
       notificationCount: permissionContext ? await this.openNotificationCount(req) : 0,
       currentUser: userContext,
@@ -11444,10 +11450,13 @@ ${panes}
     const subject = req.userContext;
     const off = !sharedFoldersEnabled(this.engine);
     const readable = !off && folders && subject ? await folders.foldersReadableBy(subject) : [];
+    // #3075: each folder says whether it is encrypted; an unreadable store.json answers false.
+    const encrypted: Record<string, boolean> = {};
+    for (const name of readable) encrypted[name] = folders ? await folders.isEncrypted(name) : false;
     const commonData = await this.getCommonTemplateData(req);
     res.set('Cache-Control', 'no-store');
     // #3066: a site that turned shared folders off says so, and lists none.
-    res.render('shared-folder', { ...commonData, title: 'Shared folders', folder: null, folders: readable, pages: [], mayFile: false, off });
+    res.render('shared-folder', { ...commonData, title: 'Shared folders', folder: null, folders: readable, pages: [], mayFile: false, off, encrypted });
   }
 
   /**
@@ -11481,7 +11490,8 @@ ${panes}
       folder,
       folders: [],
       pages: pages.map((p: { name: string; title: string }) => ({ title: p.title, url: pageUrl(p.name) })),
-      mayFile
+      mayFile,
+      encrypted: await folders.isEncrypted(folder)
     });
   }
 
@@ -11514,12 +11524,16 @@ ${panes}
       if (folders && subject) {
         for (const name of folders.folderNames()) list.push({ name, ...(await folders.folderAccess(subject, name)) });
       }
+      // #3075: each folder says whether it is encrypted; an unreadable store.json answers false.
+      const encrypted: Record<string, boolean> = {};
+      for (const { name } of list) encrypted[name] = folders ? await folders.isEncrypted(name) : false;
       const commonData = await this.getCommonTemplateData(req);
       res.setHeader('Cache-Control', 'no-store');
       return res.render('admin-shared-folders', {
         ...commonData,
         title: 'Shared folders',
         folders: list,
+        encrypted,
         roles: folders?.grantableRoles() ?? [],
         unavailable: folders ? folders.unavailableReason() : 'Shared folders are not available on this site',
         wordsConfirmed: folders ? await folders.recoveryWordsConfirmed() : false,
