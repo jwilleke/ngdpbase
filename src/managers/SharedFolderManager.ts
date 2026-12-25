@@ -725,6 +725,26 @@ class SharedFolderManager extends BaseManager {
   }
 
   /**
+   * Is folder `name` encrypted (#3075)? Read from the folder's own
+   * `store.json` (`encrypt: true`, which `createFolder` writes). A folder
+   * with no `store.json`, one that cannot be read or parsed, and a name that
+   * is not a folder name all answer false and never throw, so the screens
+   * that list folders stay up.
+   */
+  async isEncrypted(name: string): Promise<boolean> {
+    try {
+      if (!FOLDER_ID.test(name) || !isValidStoreId(name)) return false;
+      const where = this.pagesPlace();
+      if (!where) return false;
+      const meta = storeMetaPath(where.pagesDirectory, SHARED_FOLDER_OWNER, name, where.layout);
+      const parsed = JSON.parse(await fsp.readFile(meta, 'utf8')) as { encrypt?: unknown } | null;
+      return parsed?.encrypt === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Make shared folder `name` (#2125): its key (`createFolderKey`, which
    * needs the recovery words confirmed) and its place for pages, sealed with
    * that key. Admins only (decision 8) until the Shared folders screen
