@@ -19,9 +19,9 @@ Never print or paste a key, a recovery word, `.env` or `keys.json` into an issue
 | | Vaults | Shared folders |
 | --- | --- | --- |
 | Whose | One user's | The organisation's |
-| Where | `pages/vaults/<user>/<kind>/` | `pages/vaults/shared-folders/<name>/`, URL `/shared/<name>` |
+| Where | `pages/vaults/<user>/<vaultId>/`, where `<vaultId>` is the last folder of the kind's `privatestore` value (for `general` it is `default`, so `pages/vaults/<user>/default/`) | `pages/vaults/shared-folders/<name>/`, URL `/shared/<name>` |
 | What decides if it is sealed | The kind's `encrypt` flag (a `system-category` entry) | Nothing. Every shared folder is sealed, always |
-| The key | The user's key, made from their password | The organisation key `NGDPBASE_SHARED_FOLDERS_KEY` in the instance `.env`, plus a key per folder in `keys.json` under the shared-folders storage folder |
+| The key | A random key made for the user, never derived from the password. It is stored three ways: wrapped by a key from the password (`passwordWrap`), wrapped by the 12 recovery words (`recoveryWrap`), and, for each passkey enrolled while the vault was unlocked, wrapped by a key from that passkey's PRF output (`passkeyWraps`, #1700) | The organisation key `NGDPBASE_SHARED_FOLDERS_KEY` in the instance `.env`, plus a key per folder in `keys.json` under the shared-folders storage folder |
 | Recovery words | 12 words per user, shown once at the vault door | 12 organisation words, made on Admin → Backup |
 | `store.json` | In each vault. `encrypt: true` once sealed, with the wrapped key | In each folder. `encrypt: true`, with no wrapped key, because the folder's key is in `keys.json` |
 | Who opens it | The owner, signed in with the key unlocked | Anyone the policies allow (`shared-folder-read`, `shared-folder-file`) |
@@ -56,7 +56,7 @@ At startup `PageManager` calls `findUnsealedVaults` and `findPlaintextInSealedVa
 
 ### Opening a vault
 
-A user opens a sealed vault at `/stores/<kind>`. The door asks for their password, makes the user key and shows 12 recovery words. Nothing is written until they type the words back. Then `commitStoreCopy` writes the user's key file and `store.json`, in that order, each with the `wx` flag, so neither can be overwritten.
+A user opens a sealed vault at `/stores/<kind>`. The door asks for their password, makes the user's random key, wraps it by the password and by 12 recovery words it shows. Nothing is written until they type the words back. Then `commitStoreCopy` writes the user's key file and `store.json`, in that order, each with the `wx` flag, so neither can be overwritten.
 
 Files made before the door was opened are not converted. There is no "encrypt existing files" step. See [the gaps](#known-gaps-as-of-2026-12-25).
 
@@ -97,7 +97,7 @@ What to save, and where:
 | `NGDPBASE_SHARED_FOLDERS_KEY` (in the instance `.env`) | A copy of `.env` off the server. Admin → Backup downloads it and records a fingerprint when an admin confirms it is saved | In the repo, a ticket, a chat, or the same disk as the backups it protects |
 | `keys.json` | It is backed up with the site (`backupFolders`) | Alone. Without the key and the words, the folders are lost for good |
 | The 12 organisation words | On paper or in a password manager, away from the server and away from `.env` | On the server. The site never writes them to disk |
-| A user's 12 words | The user keeps them. Without the password or the words, the vault cannot be opened | |
+| A user's 12 words | The user keeps them. Any one of the password, the 12 words, or an enrolled passkey (its PRF output, used at sign-in) opens the vault. With none of them, it cannot be opened | |
 
 The words sheet is made by the __Download as a file__ button. The file is named `<site>-shared-folders-recovery-words.txt` (`recoveryWordsFilename`). `sendRecoveryWords` sends it in the response. `src/utils/recoveryWordsFile.ts` has no call that writes a file. The words wait in memory for `ngdpbase.shared-folders.words-pending-minutes` (default 15), and are gone once confirmed.
 
