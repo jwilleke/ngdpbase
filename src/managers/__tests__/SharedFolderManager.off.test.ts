@@ -40,6 +40,7 @@ describe('shared folders off, and removing a folder (#3066)', () => {
     const managers: Record<string, unknown> = {
       ConfigurationManager: {
         getProperty: (k: string, d: unknown) => (k in settings ? settings[k] : d),
+        getCustomProperty: () => null,
         getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.shared-folders.storagedir' ? dir : k === 'ngdpbase.page.provider.filesystem.storagedir' ? path.join(dir, 'pages') : d)
       },
       ConsentManager: {

@@ -62,7 +62,8 @@
             : cardEnvConfirm ? { state: 'amber', badge: 'Save .env', hint: '.env, which holds the keys, is not yet saved off this server' }
             : { state: 'plain', badge: 'Saved', hint: 'Saved off this server, fingerprint ' + backupKey.fingerprint };
 
-        const sharedCard = locals.sharedFoldersAbsent ? { state: STATE_SHARED_FOLDERS_ABSENT, badge: 'Not available', hint: 'Shared folders are not available on this site' }
+        const sharedCard = locals.sharedFoldersOff ? { state: STATE_SHARED_FOLDERS_ABSENT, badge: 'Off', hint: 'Shared folders are turned off on this site' }
+            : locals.sharedFoldersAbsent ? { state: STATE_SHARED_FOLDERS_ABSENT, badge: 'Not available', hint: 'Shared folders are not available on this site' }
             : sfUnavailable ? { state: 'red', badge: 'Not working', hint: 'The shared-folders keys cannot be used' }
             : (!sfWords && cardFolders.length === 0) ? { state: STATE_SHARED_FOLDERS_UNUSED, badge: 'Not in use', hint: 'No shared folder has been made yet' }
             : !sfWords ? { state: 'amber', badge: 'Make words', hint: 'The recovery words are not made yet' }
@@ -342,6 +343,9 @@
     <!-- Shared folders key and recovery words (#2124, epic #1775) -->
     <!-- ================================================================ -->
     <%- card('start', 'shared-folders-key', 'fa-folder', 'Shared folders key', sharedCard) %>
+            <% if (locals.sharedFoldersOff) { %>
+            <p id="shared-folders-key-off">Shared folders are turned off on this site (<code>ngdpbase.shared-folders.enabled</code>), so there is no shared-folders key or recovery words to save.</p>
+            <% } else { %>
             <p>Each shared folder is locked with its own key, kept under this site's shared-folders key (<code>NGDPBASE_SHARED_FOLDERS_KEY</code>, in <code>.env</code>) and under the organization's 12 recovery words.</p>
             <% if (sfUnavailable) { %>
             <div class="alert alert-danger" id="shared-folders-unavailable"><%= sfUnavailable %></div>
@@ -402,6 +406,7 @@
                 <div class="col-auto"><button type="submit" class="btn btn-outline-primary btn-sm"<%- lockedUnless('admin-system') %><%= sfUnavailable ? ' disabled' : '' %>><i class="fas fa-folder-plus"></i> Make a shared folder</button></div>
             </form>
             <p class="small text-muted mt-1 mb-0">Administrators can read every folder. Who else may read and add to each folder is set on <a href="/admin/shared-folders">Admin → Shared folders</a>.</p>
+            <% } %>
             <% } %>
     <%- card('end') %>
 

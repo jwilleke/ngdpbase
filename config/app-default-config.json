@@ -615,6 +615,8 @@
   "ngdpbase.channels.throttle.verify-per-destination-per-day": 3,
   "ngdpbase.communication.postal-mail.role": "admin",
   "_comment_shared_folders": "#2124 (epic #1775) — shared folders, slice 1: the keys. SharedFolderManager keeps each shared folder's own key, wrapped under the organization's NGDPBASE_SHARED_FOLDERS_KEY (instance .env) and sealed for the organization's 12 recovery words, in one owner-only file (keys.json) under storagedir, backed up with the site. words-pending-minutes: how long the recovery words an admin was shown on Admin -> Backup wait for their 'I have saved them' before they are discarded unsaved.",
+  "_comment_shared_folders_enabled": "#3066 — whether the site uses shared folders. true (the default): as before. false: no shared folder is made (not the shipped /shared/default and /shared/executive at start, not by hand), /shared and /admin/shared-folders say they are off, no folder is opened, and nothing asks for the shared folders' recovery words or for a saved copy of their key. An administrator can still remove an empty shared folder on Admin -> Shared folders, so a site can clear the folders it made before turning this off. Set in app-custom-config.json.",
+  "ngdpbase.shared-folders.enabled": true,
   "ngdpbase.shared-folders.storagedir": "${FAST_STORAGE}/shared-folders",
   "ngdpbase.shared-folders.words-pending-minutes": 15,
   "_comment_reviews": "#2072 — one core way to review requests (RequestManager). An add-on, or a form set to need review, files a request naming the permission whose holders decide; they are notified, decide on /reviews, and on approval the add-on's handler carries it out. Requests are kept in the application database and only while it is encrypted (ngdpbase.database.provider sqlite and NGDPBASE_DATABASE_KEY set), since they can hold personal details. retention-days: how long a decided request is kept before it is removed (0 keeps them). list-limit: the most open requests the reviewer screen shows at once. details-max-bytes: the largest a request's details may be, as JSON.",
@@ -2328,6 +2330,13 @@
     },
     "shared-folder-create": {
       "description": "An administrator created a shared folder (#2125): which folder and who. Recorded before the folder is made, which cannot proceed without it",
+      "grantable": false,
+      "audit": {
+        "on-failure": "refuse"
+      }
+    },
+    "shared-folder-remove": {
+      "description": "An administrator removed an empty shared folder (#3066): which folder and who. Its place and its key are removed; recorded before anything is removed, which cannot proceed without it",
       "grantable": false,
       "audit": {
         "on-failure": "refuse"

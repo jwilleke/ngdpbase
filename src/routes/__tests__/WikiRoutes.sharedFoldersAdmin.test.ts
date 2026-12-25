@@ -43,7 +43,7 @@ type Res = {
   json: ReturnType<typeof vi.fn>;
 };
 const newRes = (): Res => {
-  const res = { render: vi.fn(), redirect: vi.fn(), setHeader: vi.fn(), send: vi.fn(), json: vi.fn() } as unknown as Res;
+  const res = { render: vi.fn(), redirect: vi.fn(), setHeader: vi.fn(), set: vi.fn(), send: vi.fn(), json: vi.fn() } as unknown as Res;
   res.status = vi.fn(() => res);
   return res;
 };
