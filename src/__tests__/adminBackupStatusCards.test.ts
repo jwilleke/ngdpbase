@@ -192,6 +192,16 @@ describe('#2470 Admin → Backup status cards', () => {
     expect(isOpen(quiet, 'backup-key-card')).toBe(false);
   });
 
+  test('Backup key: stays plain with shared folders off when only the shared folders key is unsaved (#3066)', async () => {
+    const doc = await render({ sharedFoldersOff: true, sharedFoldersKey: { set: true, fingerprint: 'fedcba9876543210', saved: false } });
+    expect(doc.querySelector('#backup-env-confirm')).toBeNull();
+    expect(statusOf(doc, 'backup-key-card')).toBe('plain');
+    expect(isOpen(doc, 'backup-key-card')).toBe(false);
+    // The backup key itself still asks for the save with shared folders off.
+    const backupUnsaved = await render({ sharedFoldersOff: true, backupKey: { set: true, fingerprint: 'abcdef0123456789', saved: false } });
+    expect(statusOf(backupUnsaved, 'backup-key-card')).toBe('amber');
+  });
+
   test('Shared folders key: collapsed once set up; open and amber with unconfirmed words or an unsaved .env; red when the keys cannot be used; plain and collapsed when not in use or not available', async () => {
     expect(isOpen(await render(), 'shared-folders-key')).toBe(false);
 
