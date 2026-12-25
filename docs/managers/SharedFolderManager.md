@@ -30,7 +30,7 @@ Everything else it asks for:
 | A folder's files | AttachmentManager, through the file door |
 | The admin's "I have saved the words" | ConsentManager, scope `shared-folders-recovery-words` |
 | Whether the shared-folders key is saved off the server | BackupManager (`ngdpbase.backup.shared-folders-key-saved-fingerprint`) |
-| The audit records | AuditManager (`shared-folder-words-create`, `shared-folder-words-replace`, `shared-folder-words-discard`, `recovery-words-export`, `shared-folder-key-create`, `shared-folder-create`, `shared-folder-access-change`, `shared-folder-read`; the writes are the page and file doors' own) |
+| The audit records | AuditManager (`shared-folder-words-create`, `shared-folder-words-replace`, `shared-folder-words-discard`, `recovery-words-export`, `shared-folder-key-create`, `shared-folder-create`, `shared-folder-access-change`, `shared-folder-remove`, `shared-folder-read`; the writes are the page and file doors' own) |
 | Who may read and file in each folder, as policies | ConfigurationManager (`ngdpbase.access.policies`), written by `setFolderAccess` for the Shared folders screen (#2126) |
 
 ## The server key
@@ -117,7 +117,8 @@ Admin → Shared folders (`/admin/shared-folders`, `views/admin-shared-folders.e
 | `createFolderKey(ctx, folderId)` | make a folder's key, under the server key and for the words; needs confirmed words |
 | `openFolderKey(ctx, folderId)` | the folder's key, with the server key, for a caller permitted `shared-folder-read` on it |
 | `folderNames()` | the folders there are |
-| `createFolder(ctx, name)` | make a folder: its key and its sealed place for pages (`admin-system`) |
+| `createFolder(ctx, name)` | make a folder: its key and its sealed place for pages (`admin-system`); refused when shared folders are turned off |
+| `removeFolder(ctx, name)` | remove a folder that holds nothing: its place, its key and the screen's access policies for it (`admin-system` and a fresh sign-in); allowed with shared folders off |
 | `ensureShippedFolders(ctx)` | make `/shared/default` and `/shared/executive` once the words are confirmed; returns those made now |
 | `ensureShippedFoldersAtBoot()` | the same at start, under the system context; logs and never blocks start-up |
 | `mayInFolder(ctx, action, name)` | the PDP's answer for a page or file action in a folder |
@@ -138,6 +139,7 @@ Every method takes the caller's context. The words and `createFolder` ask the PD
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `ngdpbase.shared-folders.enabled` | `true` | `false` turns shared folders off ([#3066](https://github.com/jwilleke/ngdpbase/issues/3066)): no shipped folder is made at start, `createFolder` refuses, `/shared` and Admin → Shared folders say so, and no recovery-words or shared-folders-key prompt is shown. Removing an empty folder still works |
 | `ngdpbase.shared-folders.storagedir` | `${FAST_STORAGE}/shared-folders` | where `keys.json` is kept |
 | `ngdpbase.shared-folders.words-pending-minutes` | `15` | how long words shown wait for the tick before they are discarded |
 
@@ -146,6 +148,7 @@ Every method takes the caller's context. The words and `createFolder` ask the PD
 - The Shared folders screen gives a folder to roles only. A policy naming a job, or a deny, is written in Admin → Configuration; the screen lists it under the folder but does not change it. Its list of other policies is for display and reads resource patterns as the evaluator does; the PDP decides.
 - The screen's lock covers the screen only. Admin → Configuration writes `ngdpbase.access.policies` without it, so a save on each at the same moment loses one, with no error.
 - No delegable permission to set a folder's access yet (decision 8: e.g. for a secretary); the screen is `admin-system` only.
+- __Turning them off and removing a folder (#3066).__ With `ngdpbase.shared-folders.enabled` false the manager makes nothing and grants nothing: `ensureShippedFolders` and `ensureShippedFoldersAtBoot` do nothing, `createFolder` refuses, `mayInFolder` is false, and the words and key prompts are not shown. `removeFolder(ctx, name)` is the way back for a site that already has folders: `admin-system` and a fresh sign-in (`config-manage`), refused for a folder that holds any page or file, recorded as `shared-folder-remove` first (on-failure refuse), then it clears the screen's access policies for the folder, deletes its place and takes its entry out of `keys.json`. Any other folder is refused, said why, and kept.
 - A shipped folder is made at start or when the words are saved. A wording version raised and then confirmed again on `/consent` makes no folder until the next start.
 - A folder page's trash is never purged by age: retention runs under a job context, which holds no folder key, so a deleted folder page stays in the folder's trash until it is purged by hand. Deleting a whole folder (trash and purge, decision 10) is a later slice.
 - Files reach a folder only by upload onto one of its pages; the attachment browser and the asset search list the requester's own vaults and the shared pool, not folders.

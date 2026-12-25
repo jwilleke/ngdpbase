@@ -82,6 +82,7 @@ import type { DeliveryMethod } from '../types/Person.js';
 import { CONSENT_PATH, CORE_CONSENT_SCOPE, RECOVERY_WORDS_CONSENT_SCOPE, REMEMBER_BROWSER_CONSENT_SCOPE, SHARED_FOLDERS_WORDS_CONSENT_SCOPE, type ConsentDocument, type ConsentSeen } from '../types/Consent.js';
 import { recoveryWordsPending, recoveryWordsState } from '../utils/recoveryWordsConsent.js';
 import { sharedFoldersWordsState } from '../utils/sharedFoldersWordsConsent.js';
+import { sharedFoldersEnabled } from '../utils/sharedFoldersEnabled.js';
 import type SharedFolderManager from '../managers/SharedFolderManager.js';
 import { PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, PASSKEYS_CANNOT_WORK, PASSKEYS_OFF_BUTTON, PASSKEYS_OFF_HINT, PASSKEY_SETTING } from '../utils/passkeyAddressWording.js';
 import type PolicyEvaluator from '../managers/PolicyEvaluator.js';
@@ -11440,10 +11441,12 @@ ${panes}
   async sharedFoldersPage(req: Request, res: Response): Promise<void> {
     const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
     const subject = req.userContext;
-    const readable = folders && subject ? await folders.foldersReadableBy(subject) : [];
+    const off = !sharedFoldersEnabled(this.engine);
+    const readable = !off && folders && subject ? await folders.foldersReadableBy(subject) : [];
     const commonData = await this.getCommonTemplateData(req);
     res.set('Cache-Control', 'no-store');
-    res.render('shared-folder', { ...commonData, title: 'Shared folders', folder: null, folders: readable, pages: [], mayFile: false });
+    // #3066: a site that turned shared folders off says so, and lists none.
+    res.render('shared-folder', { ...commonData, title: 'Shared folders', folder: null, folders: readable, pages: [], mayFile: false, off });
   }
 
   /**
@@ -11519,6 +11522,7 @@ ${panes}
         roles: folders?.grantableRoles() ?? [],
         unavailable: folders ? folders.unavailableReason() : 'Shared folders are not available on this site',
         wordsConfirmed: folders ? await folders.recoveryWordsConfirmed() : false,
+        off: !sharedFoldersEnabled(this.engine),
         success: typeof req.query.success === 'string' ? req.query.success : '',
         error: typeof req.query.error === 'string' ? req.query.error : '',
         csrfToken: req.session.csrfToken || ''
@@ -11565,6 +11569,31 @@ ${panes}
       return back('success', changed ? `Who may read and file in /shared/${name} is saved.` : `Nothing changed in /shared/${name}.`);
     } catch (err: unknown) {
       return back('error', this.sharedFolderMessage(req, err, 'Who may use that shared folder could not be saved. Try again in a moment.'));
+    }
+  }
+
+  /**
+   * POST /admin/shared-folders/:folder/remove — remove an empty shared folder
+   * (#3066): its place, its key and the screen's access policies for it.
+   * `admin-system` and `config-manage`, as an access change asks (a stale
+   * sign-in goes to /auth/reauth and comes back, an agent token is refused);
+   * SharedFolderManager.removeFolder asks again, refuses a folder that holds
+   * anything, and records `shared-folder-remove` first. Allowed with shared
+   * folders turned off: it is how a site clears the folders it made before.
+   */
+  async adminSharedFolderRemove(req: Request, res: Response) {
+    const back = (key: 'success' | 'error', message: string): void => res.redirect(`/admin/shared-folders?${key}=${encodeURIComponent(message)}`);
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'admin-system', req, res, 'page'))) return;
+      if (!(await this.permitted(wikiContext, 'config-manage', req, res, 'page'))) return;
+      const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
+      if (!folders || !wikiContext.userContext) return back('error', 'Shared folders are not available on this site');
+      const name = req.params.folder ?? '';
+      await folders.removeFolder(wikiContext.userContext, name);
+      return back('success', `Shared folder '${name}' is removed.`);
+    } catch (err: unknown) {
+      return back('error', this.sharedFolderMessage(req, err, 'The shared folder could not be removed. Try again in a moment.'));
     }
   }
 
@@ -14736,6 +14765,8 @@ ${panes}
         sharedFoldersWords: await sharedFoldersWordsState(this.engine),
         // #2470: a site with no shared-folders manager shows its card as "Not available", not as broken.
         sharedFoldersAbsent: !this.engine.getManager<SharedFolderManager>('SharedFolderManager'),
+        // #3066: a site that turned shared folders off shows the card as off, with no words or key to save.
+        sharedFoldersOff: !sharedFoldersEnabled(this.engine),
         sharedFoldersUnavailable: ((folders) => (folders ? folders.unavailableReason() : 'Shared folders are not available on this site'))(this.engine.getManager<SharedFolderManager>('SharedFolderManager')),
         // #2125: the folders there are, by name (who may open each is policy's).
         sharedFolderNames: this.engine.getManager<SharedFolderManager>('SharedFolderManager')?.folderNames() ?? [],
@@ -20322,6 +20353,7 @@ ${panes}
     app.get('/admin/shared-folders', (req: Request, res: Response) => void this.adminSharedFolders(req, res));
     app.post('/admin/shared-folders', (req: Request, res: Response) => void this.adminSharedFoldersMake(req, res));
     app.post('/admin/shared-folders/:folder/access', (req: Request, res: Response) => void this.adminSharedFolderAccess(req, res));
+    app.post('/admin/shared-folders/:folder/remove', (req: Request, res: Response) => void this.adminSharedFolderRemove(req, res));
     app.get('/admin/configuration', (req: Request, res: Response) =>
       this.adminConfiguration(req, res)
     );

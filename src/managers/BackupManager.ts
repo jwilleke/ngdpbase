@@ -26,6 +26,7 @@ import { encryptBuffer, ENCRYPTED_SUFFIX } from '../utils/backupCrypto.js';
 import { readBackupDocument, verifyBackupOffThread, type BackupDocument } from '../utils/backupDocument.js';
 import { BACKUP_KEY_ENV, backupKeyFingerprint, currentBackupKey, isLeftOutForNoKey, LEFT_OUT_FOR_NO_KEY } from '../utils/backupKey.js';
 import { currentSharedFoldersKey, SHARED_FOLDERS_KEY_ENV, sharedFoldersKeyFingerprint } from '../utils/sharedFoldersKey.js';
+import { sharedFoldersEnabled } from '../utils/sharedFoldersEnabled.js';
 import {
   applyDeclaredPartsAtStart, archiveReader, archiveTarget, archiveWriter, backupDeclaredParts, placePartRecords, stageDeclaredParts, stageFilePart,
   type DirectoryBackupData
@@ -1190,7 +1191,8 @@ class BackupManager extends BaseManager {
       // and one confirmation ("I have saved .env", which holds the key) can clear both.
       // #2124: then the shared-folders key's, while no saved .env holding the current one is confirmed.
       const shared = this.sharedFoldersKeyInfo();
-      const sharedReminder = shared.set && !shared.saved && shared.fingerprint ? sharedFoldersKeyNotSaved() : null;
+      // #3066: a site that turned shared folders off is not asked to save their key.
+      const sharedReminder = sharedFoldersEnabled(this.engine) && shared.set && !shared.saved && shared.fingerprint ? sharedFoldersKeyNotSaved() : null;
       const reminder = this.backupKeyInfo().saved ? (envReminder ?? sharedReminder) : backupKeyNotSaved();
       const status = this.getManagerStatus();
       const ours = status.state === 'degraded' && [KEY_NOT_SAVED_PREFIX, ENV_KEYS_CHANGED_PREFIX, SHARED_FOLDERS_KEY_NOT_SAVED_PREFIX].some((p) => status.reason?.startsWith(p));

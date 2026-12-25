@@ -43,7 +43,7 @@ type Res = {
   json: ReturnType<typeof vi.fn>;
 };
 const newRes = (): Res => {
-  const res = { render: vi.fn(), redirect: vi.fn(), setHeader: vi.fn(), send: vi.fn(), json: vi.fn() } as unknown as Res;
+  const res = { render: vi.fn(), redirect: vi.fn(), setHeader: vi.fn(), set: vi.fn(), send: vi.fn(), json: vi.fn() } as unknown as Res;
   res.status = vi.fn(() => res);
   return res;
 };
@@ -66,6 +66,8 @@ describe('the Shared folders screen under /admin (#2126)', () => {
   let subject: { username: string; roles: string[]; isAuthenticated: boolean; viaToken?: unknown };
   /** Whether the sign-in is fresh: the PDP permits the step-up permission `config-manage`. */
   let fresh: boolean;
+  /** The site turned shared folders off (#3066). */
+  let off: boolean;
   /** The policies in force, as the PDP lists them. */
   let inForce: Policy[];
   const savedKey = process.env[SHARED_FOLDERS_KEY_ENV];
@@ -96,12 +98,13 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     custom = {};
     subject = ann;
     fresh = true;
+    off = false;
     inForce = [];
     setProperty = vi.fn(async (k: string, v: unknown) => { if (v === undefined) delete custom[k]; else custom[k] = v; });
     const managers: Record<string, unknown> = {
       ConsentManager: { documents: vi.fn(async () => [{ id: 'w', version: '1' }]), pendingFor: vi.fn(async () => []) },
       ConfigurationManager: {
-        getProperty: (k: string, d: unknown) => (k === 'ngdpbase.roles.definitions' ? ROLES : d),
+        getProperty: (k: string, d: unknown) => (k === 'ngdpbase.roles.definitions' ? ROLES : k === 'ngdpbase.shared-folders.enabled' && off ? false : d),
         getCustomProperty: (k: string) => custom[k] ?? null,
         setProperty,
         getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.shared-folders.storagedir' ? dir : k === 'ngdpbase.page.provider.filesystem.storagedir' ? path.join(dir, 'pages') : d)
@@ -147,7 +150,8 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     const routesUnderTest: Array<[string, (r: WikiRoutes, res: Res) => Promise<unknown>]> = [
       ['GET /admin/shared-folders', (r, res) => r.adminSharedFolders(req(), res)],
       ['POST /admin/shared-folders', (r, res) => r.adminSharedFoldersMake(req({ name: 'payroll' }), res)],
-      ['POST /admin/shared-folders/:folder/access', (r, res) => r.adminSharedFolderAccess(req({ read: ['editor'], file: 'editor' }, { folder: 'finance' }), res)]
+      ['POST /admin/shared-folders/:folder/access', (r, res) => r.adminSharedFolderAccess(req({ read: ['editor'], file: 'editor' }, { folder: 'finance' }), res)],
+      ['POST /admin/shared-folders/:folder/remove', (r, res) => r.adminSharedFolderRemove(req({}, { folder: 'finance' }), res)]
     ];
 
     test.each(routesUnderTest)('%s, signed in without admin-system: 403', async (_name, call) => {
@@ -297,5 +301,106 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     }
     expect(setProperty).not.toHaveBeenCalled();
     expect(audited).toEqual([]);
+  });
+
+  describe('removing an empty folder (#3066)', () => {
+    test('removes it, records it, and comes back to the screen', async () => {
+      const res = newRes();
+      await routes.adminSharedFolderRemove(req({}, { folder: 'finance' }), res);
+      expect(folders.folderNames()).toEqual([]);
+      expect(audited.map((e) => [e.eventType, e.user, e.resource])).toEqual([['shared-folder-remove', 'ann', 'shared/finance']]);
+      expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/shared-folders\?success=.*finance/));
+    });
+
+    test('takes the screen\'s access policies for the folder away with it, so a new folder of that name starts closed', async () => {
+      await folders.setFolderAccess(ann, 'finance', { read: ['editor'], file: ['editor'] });
+      audited.length = 0;
+      await routes.adminSharedFolderRemove(req({}, { folder: 'finance' }), newRes());
+      expect(custom).not.toHaveProperty('ngdpbase.access.policies');
+      expect(folders.folderNames()).toEqual([]);
+      expect(audited.map((e) => e.eventType)).toContain('shared-folder-remove');
+    });
+
+    test('a folder with pages in it is refused, said why, and kept', async () => {
+      const place = path.join(dir, 'pages', 'vaults', 'shared-folders', 'finance');
+      fs.writeFileSync(path.join(place, 'Budget.md'), 'x');
+      const res = newRes();
+      await routes.adminSharedFolderRemove(req({}, { folder: 'finance' }), res);
+      expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/shared-folders\?error=.*not%20empty/));
+      expect(folders.folderNames()).toEqual(['finance']);
+      expect(audited).toEqual([]);
+    });
+
+    test('without a fresh sign-in it goes to the prompt; nothing is removed or recorded', async () => {
+      fresh = false;
+      const res = newRes();
+      await routes.adminSharedFolderRemove(req({}, { folder: 'finance' }), res);
+      expect(res.redirect).toHaveBeenCalledWith('/auth/reauth?next=%2Fadmin%2Fshared-folders');
+      expect(folders.folderNames()).toEqual(['finance']);
+      expect(audited).toEqual([]);
+    });
+
+    test('works with shared folders off', async () => {
+      off = true;
+      const res = newRes();
+      await routes.adminSharedFolderRemove(req({}, { folder: 'finance' }), res);
+      expect(folders.folderNames()).toEqual([]);
+      expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/shared-folders\?success=/));
+    });
+
+    test('the screen has a Remove form for each folder, with its own button', async () => {
+      const res = newRes();
+      await routes.adminSharedFolders(req(), res);
+      const [, data] = res.render.mock.calls[0] as [string, Record<string, unknown>];
+      const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' }, { filename: VIEW });
+      expect(html).toContain('action="/admin/shared-folders/finance/remove"');
+      expect(html).toContain('Remove this folder');
+    });
+  });
+
+  describe('shared folders turned off (#3066)', () => {
+    test('the screen says they are off, offers no way to make a folder, and still lists the folders to remove', async () => {
+      off = true;
+      const res = newRes();
+      await routes.adminSharedFolders(req(), res);
+      expect(res.render).toHaveBeenCalledWith('admin-shared-folders', expect.objectContaining({ off: true }));
+      const [, data] = res.render.mock.calls[0] as [string, Record<string, unknown>];
+      const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' }, { filename: VIEW });
+      expect(html).toContain('id="shared-folders-off"');
+      expect(html).toMatch(/Shared folders are turned off on this site/);
+      expect(html).not.toContain('id="shared-folders-make"');
+      expect(html).not.toContain('shared-folders-words-needed');
+      expect(html).toContain('action="/admin/shared-folders/finance/remove"');
+    });
+
+    test('on, the screen does not say so', async () => {
+      const res = newRes();
+      await routes.adminSharedFolders(req(), res);
+      const [, data] = res.render.mock.calls[0] as [string, Record<string, unknown>];
+      expect(data.off).toBe(false);
+      const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' }, { filename: VIEW });
+      expect(html).not.toContain('shared-folders-off');
+    });
+
+    test('a folder cannot be made from either form', async () => {
+      off = true;
+      for (const make of [routes.adminSharedFoldersMake.bind(routes), routes.adminSharedFoldersCreate.bind(routes)]) {
+        const res = newRes();
+        await make(req({ name: 'payroll' }), res);
+        expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/error=.*turned%20off/i));
+      }
+      expect(folders.folderNames()).toEqual(['finance']);
+      expect(audited).toEqual([]);
+    });
+
+    test('/shared lists no folder and says they are off; a folder\'s own page is a 404', async () => {
+      off = true;
+      const res = newRes();
+      await routes.sharedFoldersPage(req(), res);
+      expect(res.render).toHaveBeenCalledWith('shared-folder', expect.objectContaining({ off: true, folders: [] }));
+      const missing = newRes();
+      await routes.sharedFolderPage(req({}, { folder: 'finance' }), missing);
+      expect(renderError).toHaveBeenCalledWith(expect.anything(), missing, 404, 'Not Found', expect.anything());
+    });
   });
 });

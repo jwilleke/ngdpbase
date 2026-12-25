@@ -235,6 +235,13 @@ describe('the reminder to save .env when its key set changes (#1976)', () => {
       expect(bm.getManagerStatus()).toMatchObject({ fixUrl: '/admin/backup', reason: expect.stringMatching(/^Save a copy of the server's key file/) });
     });
 
+    test('a site that turned shared folders off is not asked to save the shared-folders key (#3066)', async () => {
+      props[ENV_KEYS_SAVED_KEY] = ['NGDPBASE_BACKUP_KEY', SHARED_FOLDERS_KEY_ENV];
+      props['ngdpbase.shared-folders.enabled'] = false;
+      writeEnv([BACKUP_KEY_ENV, SHARED_FOLDERS_KEY_ENV]);
+      expect((await start()).getManagerStatus()).toEqual({ state: 'ready' });
+    });
+
     test('a different shared-folders key asks again', async () => {
       props[ENV_KEYS_SAVED_KEY] = ['NGDPBASE_BACKUP_KEY', SHARED_FOLDERS_KEY_ENV];
       props[SHARED_FOLDERS_KEY_SAVED_KEY] = sharedFoldersKeyFingerprint('an earlier key');
