@@ -60,6 +60,16 @@ describe('isDefinitelyUnplayable', () => {
     it('does not rule out H.264 in the same wrapper', () => {
       expect(isDefinitelyUnplayable('video/quicktime', 'avc1')).toBe(false);
     });
+
+    // #3063: DV camcorder .mov files. ExifTool reports CompressorID "dvc "
+    // with a trailing space.
+    it.each([
+      ['dvc with trailing space', 'dvc '],
+      ['dvc', 'dvc'],
+      ['dvvideo', 'dvvideo']
+    ])('rules out DV in a QuickTime wrapper (%s)', (_label, codec) => {
+      expect(isDefinitelyUnplayable('video/quicktime', codec)).toBe(true);
+    });
   });
 
   describe('absent or irrelevant input', () => {
