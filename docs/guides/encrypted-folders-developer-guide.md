@@ -19,7 +19,7 @@ Never print or paste a key, a recovery word, `.env` or `keys.json` into an issue
 | | Vaults | Shared folders |
 | --- | --- | --- |
 | Whose | One user's | The organisation's |
-| Where | `pages/vaults/<user>/<vaultId>/`, where `<vaultId>` is the last folder of the kind's `privatestore` value (for `general` it is `default`, so `pages/vaults/<user>/default/`) | `pages/vaults/shared-folders/<name>/`, URL `/shared/<name>` |
+| Where | `pages/vaults/<user>/<vault>/`, where `<vault>` is the last folder of the kind's `privatestore` value (for `general` it is `default`, so `pages/vaults/<user>/default/`) | `pages/vaults/shared-folders/<name>/`, URL `/shared/<name>` |
 | What decides if it is sealed | The kind's `encrypt` flag (a `system-category` entry) | Nothing. Every shared folder is sealed, always |
 | The key | A random key made for the user, never derived from the password. It is stored three ways: wrapped by a key from the password (`passwordWrap`), wrapped by the 12 recovery words (`recoveryWrap`), and, for each passkey enrolled while the vault was unlocked, wrapped by a key from that passkey's PRF output (`passkeyWraps`, #1700) | The organisation key `NGDPBASE_SHARED_FOLDERS_KEY` in the instance `.env`, plus a key per folder in `keys.json` under the shared-folders storage folder |
 | Recovery words | 12 words per user, shown once at the vault door | 12 organisation words, made on Admin → Backup |
@@ -56,7 +56,7 @@ At startup `PageManager` calls `findUnsealedVaults` and `findPlaintextInSealedVa
 
 ### Opening a vault
 
-A user opens a sealed vault at `/stores/<kind>`. The door asks for their password, makes the user's random key, wraps it by the password and by 12 recovery words it shows. Nothing is written until they type the words back. Then `commitStoreCopy` writes the user's key file and `store.json`, in that order, each with the `wx` flag, so neither can be overwritten.
+A user opens a sealed vault at `/stores/<kind>`. The first time, when the user has no key yet, the door asks for their password, makes the user's random key, wraps it by the password and by 12 recovery words it shows. Nothing is written until they type the words back. Then `commitStoreCopy` writes the user's key file and `store.json`, in that order, each written only if it does not exist, so neither can be overwritten. When the user's key is already unlocked in the session, the door creates the copy at once, with no words step; so does an unencrypted kind (`docs/private-stores.md`, "The door").
 
 Files made before the door was opened are not converted. There is no "encrypt existing files" step. See [the gaps](#known-gaps-as-of-2026-12-25).
 
@@ -104,7 +104,7 @@ The words sheet is made by the __Download as a file__ button. The file is named 
 How to check, without reading a secret:
 
 - `SharedFolderManager` marks the site degraded when the key is missing, the keys cannot be read, or the key does not match the fingerprint in `keys.json`. Read the dashboard and the log line, which names the problem and never the key.
-- `ls -l` on `keys.json` shows an owner-only file (`0600`). Do not open it.
+- `ls -l` on `keys.json` shows an owner-only file (`0600`), or `0660` when `ngdpbase.security.shared-group` is on (`secretFileMode()`). Do not open it.
 - Open `/admin/shared-folders` as an admin. A folder listed there has a key and a place.
 - Restore a backup on a scratch site with the saved `.env` and read a page from `default`. This was not run for this guide.
 
