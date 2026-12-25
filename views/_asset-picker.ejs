@@ -611,6 +611,31 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
     // chips (chips are display-only in v1 — non-links can't break the modal;
     // interactive in-place filtering is a tracked follow-up). Image assets
     // get a thumbnail; video/other get a type icon (poster frames pend #722).
+    // #3063: where a result's title and thumbnail navigate. A media-library
+    // item opens its item page (/media/item/<id>), which shows the picture or
+    // the player and its metadata; asset.url stays /media/file/<id> because it
+    // also feeds image thumbnails, JSON-LD and insert snippets. Every other
+    // provider keeps asset.url.
+    function _apLinkUrl(asset) {
+        if (asset && asset.providerId === 'media-library' && asset.id) {
+            var url = '/media/item/' + encodeURIComponent(asset.id);
+            // #3063: on /search the item page opens in the same tab, so tell it
+            // where Back should return to. The editor dialog opens a new tab
+            // instead and needs no Back target.
+            if (!AP_MODAL) {
+                url += '?returnTo=' + encodeURIComponent(window.location.pathname + window.location.search);
+            }
+            return url;
+        }
+        return asset ? asset.url : undefined;
+    }
+
+    // #3063: media results on /search open in the same tab (Jim, 2026-12-25);
+    // in the editor dialog they keep opening a new tab so unsaved edits survive.
+    function _apSameTab(isPage, isUser, isMedia) {
+        return isPage || isUser || (isMedia && !AP_MODAL);
+    }
+
     function _apRow(asset, idx) {
         var isPage  = asset.providerId === 'page';
         var isUser  = asset.providerId === 'user';
@@ -631,8 +656,8 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
         // keep the historical label = description||filename||id.
         var label = isPage ? (asset.name || asset.id) : (asset.description || asset.filename || asset.id);
         var titleHtml = asset.url
-            ? '<a href="' + _esc(asset.url) + '" class="text-decoration-none fw-semibold text-truncate"' +
-              ((isPage || isUser) ? '' : ' target="_blank" rel="noopener noreferrer"') + '>' + _esc(label) + '</a>'
+            ? '<a href="' + _esc(_apLinkUrl(asset)) + '" class="text-decoration-none fw-semibold text-truncate"' +
+              (_apSameTab(isPage, isUser, isMedia) ? '' : ' target="_blank" rel="noopener noreferrer"') + '>' + _esc(label) + '</a>'
             : '<span class="fw-semibold text-truncate">' + _esc(label) + '</span>';
 
         var badge = isPage ? '<span class="badge bg-primary">page</span>'
@@ -742,12 +767,12 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
         // it. Pages and users navigate same-tab (they're internal content);
         // assets open in a new tab so the browse view isn't displaced.
         if (asset.url) {
-            var sameTab = isPage || isUser;
+            var sameTab = _apSameTab(isPage, isUser, isMedia);
             var linkAttrs = sameTab
                 ? 'class="text-decoration-none d-block"'
                 : 'class="text-decoration-none d-block" target="_blank" rel="noopener noreferrer"';
             var linkTitle = ' title="Open ' + _esc(asset.filename || asset.description || asset.id) + '"';
-            thumb = '<a href="' + _esc(asset.url) + '" ' + linkAttrs + linkTitle + '>' + thumb + '</a>';
+            thumb = '<a href="' + _esc(_apLinkUrl(asset)) + '" ' + linkAttrs + linkTitle + '>' + thumb + '</a>';
         }
 
         var badge = isPage
