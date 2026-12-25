@@ -67,7 +67,12 @@ RUN apk upgrade --no-cache
 
 # Install runtime dependencies only (for bcrypt native bindings)
 # Note: g++ is needed at runtime for node-gyp if bcrypt needs recompilation
-RUN apk add --no-cache libstdc++
+#
+# perl is required by exiftool-vendored (#3084). ExifTool is a Perl program,
+# and the Alpine node image does not ship perl. Without it, media indexing
+# fails on every file with "Perl must be installed", while bare-metal macOS
+# works because the OS already has perl.
+RUN apk add --no-cache libstdc++ perl
 
 # Remove npm and npx from the runtime image entirely (#956).
 #
