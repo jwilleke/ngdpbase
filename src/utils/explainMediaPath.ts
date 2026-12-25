@@ -20,7 +20,9 @@
  * Rules are evaluated in the order the scanner applies them, so the answer is
  * the reason the file was ACTUALLY skipped rather than the first rule that
  * happens to match. A dotfile with an unsupported extension is reported as a
- * dotfile, because that is the test the scanner reaches first.
+ * dotfile, because that is the test the scanner reaches first. A space in the
+ * extension (#3078) comes right after the dotfile test and before the extension
+ * test, so `clip.mov ` is reported as the padding it is, not as an unsupported type.
  */
 import path from 'path';
 
@@ -34,6 +36,12 @@ export type MediaPathVerdict =
   | 'not-in-scanned-folder'
   /** Name begins with a dot. */
   | 'dotfile'
+  /**
+   * Extension contains whitespace (`clip.mov `), or an extensionless name ends
+   * in whitespace (#3078). Checked before `extension` so a padded extension is
+   * not read as a merely unsupported one.
+   */
+  | 'extension-has-space'
   /** Extension is not in the configured set. */
   | 'extension'
   /** A path segment matches `ignoreDirs`. */
@@ -58,8 +66,23 @@ export type MediaPathVerdict =
  */
 export type MediaSkipReason = Extract<
   MediaPathVerdict,
-  'not-in-scanned-folder' | 'dotfile' | 'extension' | 'ignore-dir' | 'max-depth' | 'ignore-pattern' | 'ignore-keyword'
+  'not-in-scanned-folder' | 'dotfile' | 'extension-has-space' | 'extension' | 'ignore-dir' | 'max-depth' | 'ignore-pattern' | 'ignore-keyword'
 >;
+
+/**
+ * The `matched` value when a file name has whitespace in or after its
+ * extension (#3078), or null when it has none. One definition for the scanner
+ * and {@link explainMediaPath}, so they cannot disagree.
+ *
+ * `ext` is the extension without its dot, as both callers already compute it.
+ * An extensionless name that ends in whitespace (`README `) returns
+ * `(trailing-space)`, because it has no extension to quote.
+ */
+export function extensionSpaceMatch(name: string, ext: string): string | null {
+  if (/\s/.test(ext)) return ext;
+  if (!ext && name !== name.trimEnd()) return '(trailing-space)';
+  return null;
+}
 
 /** One file or directory the scanner passed over, and why. */
 export interface SkippedEntry {
@@ -198,13 +221,23 @@ export function explainMediaPath(
     };
   }
 
-  // Scanner order: dotfile, then extension. A dotfile with an unsupported
+  // Scanner order: dotfile, extension-has-space, then extension. A dotfile with an unsupported
   // extension is a dotfile, because that is the test reached first.
   if (base.startsWith('.')) {
     return { verdict: 'dotfile', detail: 'Names beginning with a dot are skipped.' };
   }
 
   const ext = path.extname(base).slice(1).toLowerCase();
+  const spaced = extensionSpaceMatch(base, ext);
+  if (spaced) {
+    return {
+      verdict: 'extension-has-space',
+      matched: spaced,
+      detail: ext
+        ? `Extension "${ext}" has whitespace in it, so it matches no configured media extension. Rename the file.`
+        : 'The name ends in whitespace and has no extension, so it matches no configured media extension. Rename the file.'
+    };
+  }
   if (!rules.extensions?.has(ext)) {
     return {
       verdict: 'extension',

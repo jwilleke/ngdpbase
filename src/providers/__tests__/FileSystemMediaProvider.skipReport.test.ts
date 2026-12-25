@@ -32,6 +32,7 @@ vi.mock('exiftool-vendored', () => ({
 vi.mock('sharp', () => ({ default: () => ({}) }));
 
 import FileSystemMediaProvider from '../FileSystemMediaProvider';
+import logger from '../../utils/logger.js';
 import type { SkippedEntry, MediaSkipReport } from '../../utils/explainMediaPath';
 
 type ProviderInternals = {
@@ -293,5 +294,145 @@ describe('#1056 — the persisted report', () => {
     expect(report.totalSkipped).toBe(0);
     expect(report.skipped).toEqual([]);
     expect(report.byReason).toEqual({});
+  });
+});
+
+/**
+ * #3078 — a space in a file extension, and every unsupported file, is visible
+ * after a scan. `clip.mov ` was skipped as a generic `extension` skip before,
+ * which read the same as a harmless `.txt`; the padded `dvc ` videoCodec in
+ * #3077 was only found by asking.
+ */
+describe('#3078 — a space in the extension, and unsupported files, are flagged', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function seed(): Promise<string> {
+    const store = path.join(root, 'store');
+    await fs.writeFile(path.join(store, 'a.mov '), 'x');
+    await fs.writeFile(path.join(store, 'b.xyz'), 'x');
+    await fs.writeFile(path.join(store, 'c.jpg'), 'x');
+    return store;
+  }
+
+  it('reports a trailing-space extension as extension-has-space, with its path', async () => {
+    const store = await seed();
+
+    const { skipped } = await internals().collectFilePaths(store, 0);
+
+    const entry = skipped.find(s => path.basename(s.path) === 'a.mov ');
+    expect(entry?.reason).toBe('extension-has-space');
+    expect(entry?.path).toBe(path.join(store, 'a.mov '));
+    expect(entry?.matched).toBe('mov ');
+  });
+
+  it('reports an unsupported extension as extension, naming it, and leaves a supported file out', async () => {
+    const store = await seed();
+
+    const { files, skipped } = await internals().collectFilePaths(store, 0);
+
+    const entry = skipped.find(s => path.basename(s.path) === 'b.xyz');
+    expect(entry?.reason).toBe('extension');
+    expect(entry?.matched).toBe('xyz');
+    expect(skipped.find(s => path.basename(s.path) === 'c.jpg')).toBeUndefined();
+    expect(files.map(f => path.basename(f))).toEqual(['c.jpg']);
+  });
+
+  it('flags leading and interior whitespace in the extension too', async () => {
+    const store = path.join(root, 'store');
+    await fs.writeFile(path.join(store, 'd. mov'), 'x');
+    await fs.writeFile(path.join(store, 'e.m ov'), 'x');
+
+    const { skipped } = await internals().collectFilePaths(store, 0);
+
+    expect(reasonFor(skipped, 'd. mov')).toBe('extension-has-space');
+    expect(reasonFor(skipped, 'e.m ov')).toBe('extension-has-space');
+  });
+
+  it('flags an extensionless name ending in whitespace as (trailing-space)', async () => {
+    const store = path.join(root, 'store');
+    await fs.writeFile(path.join(store, 'README '), 'x');
+
+    const { skipped } = await internals().collectFilePaths(store, 0);
+
+    const entry = skipped.find(s => path.basename(s.path) === 'README ');
+    expect(entry?.reason).toBe('extension-has-space');
+    expect(entry?.matched).toBe('(trailing-space)');
+  });
+
+  it('keeps a dotfile a dotfile even when its extension has a space', async () => {
+    const store = path.join(root, 'store');
+    await fs.writeFile(path.join(store, '.notes.mov '), 'x');
+
+    const { skipped } = await internals().collectFilePaths(store, 0);
+
+    expect(reasonFor(skipped, '.notes.mov ')).toBe('dotfile');
+  });
+
+  it('counts extension-has-space apart from extension in the persisted report', async () => {
+    await seed();
+
+    await provider.scan();
+    const report = (await provider.getSkipReport()) as MediaSkipReport;
+
+    expect(report.byReason).toEqual({ 'extension-has-space': 1, extension: 1 });
+    expect(report.byMatched['extension-has-space:mov ']).toBe(1);
+    expect(report.byMatched['extension:xyz']).toBe(1);
+  });
+
+  it('puts the per-reason skip counts in the scan completion log line', async () => {
+    await seed();
+    const info = vi.spyOn(logger, 'info');
+
+    await provider.scan();
+
+    const line = info.mock.calls.map(c => String(c[0])).find(m => m.includes('Scan complete'));
+    expect(line).toBeDefined();
+    expect(line).toContain('extension-has-space=1');
+    expect(line).toContain('extension=1');
+  });
+
+  it('warns when any file has a space in its extension', async () => {
+    await seed();
+    const warn = vi.spyOn(logger, 'warn');
+
+    await provider.scan();
+
+    const msg = warn.mock.calls.map(c => String(c[0])).find(m => m.includes('extension-has-space'));
+    expect(msg).toBeDefined();
+    expect(msg).toContain('1');
+  });
+
+  it('does not warn when no extension has a space', async () => {
+    const store = path.join(root, 'store');
+    await fs.writeFile(path.join(store, 'b.xyz'), 'x');
+    await fs.writeFile(path.join(store, 'c.jpg'), 'x');
+    const warn = vi.spyOn(logger, 'warn');
+
+    await provider.scan();
+
+    expect(warn.mock.calls.some(c => String(c[0]).includes('extension-has-space'))).toBe(false);
+  });
+
+  it('still counts and warns when the skipped list is capped', async () => {
+    const store = path.join(root, 'store');
+    const many: SkippedEntry[] = Array.from({ length: 1500 }, (_, i) => ({
+      path: path.join(store, `file-${i}.txt`),
+      reason: 'extension' as const,
+      matched: 'txt'
+    }));
+    many.push({ path: path.join(store, 'late.mov '), reason: 'extension-has-space', matched: 'mov ' });
+    internals().collectFilePaths = async () => ({ files: [], skipped: many, dirErrors: 0 });
+    const warn = vi.spyOn(logger, 'warn');
+
+    const result = await provider.scan();
+
+    // The padded file is entry 1501, past the 1000-entry cap, so only the
+    // counts and the warning can show it.
+    expect(result.skipped.some(s => s.reason === 'extension-has-space')).toBe(false);
+    const report = (await provider.getSkipReport()) as MediaSkipReport;
+    expect(report.byReason['extension-has-space']).toBe(1);
+    expect(warn.mock.calls.some(c => String(c[0]).includes('extension-has-space'))).toBe(true);
   });
 });
