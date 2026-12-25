@@ -38,14 +38,14 @@ __Environment Variables:__
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `INSTANCE_DATA_FOLDER` | `./data` | Base path for all instance data |
+| `FAST_STORAGE` | none (required, #3038) | Base path for all instance data. The legacy `INSTANCE_DATA_FOLDER` defaults to it |
 | `INSTANCE_CONFIG_FILE` | `app-custom-config.json` | Config filename to load |
 
 __Deployment examples:__
 
-- __Local development__: `INSTANCE_DATA_FOLDER=./data`
-- __Docker__: `INSTANCE_DATA_FOLDER=/app/data`
-- __Kubernetes__: `INSTANCE_DATA_FOLDER=/app/data` (mounted PVC)
+- __Local development__: `FAST_STORAGE=./data`
+- __Docker__: `FAST_STORAGE=/app/data`
+- __Kubernetes__: `FAST_STORAGE=/app/data` (mounted PVC)
 
 ### config/app-default-config.json
 
@@ -286,7 +286,6 @@ __Data and service providers:__
   "ngdpbase.pageProvider": "FileSystemProvider",
   "ngdpbase.attachment.provider": "BasicAttachmentProvider",
   "ngdpbase.searchProvider": "LuceneSearchProvider",
-  "ngdpbase.diff-provider": "TraditionalDiffProvider",
   "ngdpbase.userdatabase": "JSONUserDatabase",
   "ngdpbase.groupdatabase": "JSONGroupDatabase"
 }
@@ -301,9 +300,7 @@ __Feature toggles and settings:__
   "ngdpbase.rss.generate": true,
   "ngdpbase.rss.file-name": "rss.xml",
   "ngdpbase.rss.interval": 3600,
-  "ngdpbase.translatorReader.allowHTML": false,
-  "ngdpbase.plugin.searchresult.showScore": true,
-  "ngdpbase.plugin.versioning.use": true
+  "ngdpbase.translatorReader.allowHTML": false
 }
 ```
 
@@ -446,7 +443,7 @@ For containerized deployments, configuration can be provided via:
 ```yaml
 # Kubernetes example
 env:
-  - name: INSTANCE_DATA_FOLDER
+  - name: FAST_STORAGE
     value: "/app/data"
   - name: INSTANCE_CONFIG_FILE
     value: "app-custom-config.json"

@@ -2,12 +2,7 @@
 
 <div class="container mt-4">
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <h1><i class="fas fa-database"></i> Backup Management</h1>
-        <a href="/admin" class="btn btn-secondary">
-            <i class="fas fa-arrow-left"></i> Back to Dashboard
-        </a>
-    </div>
+    <%- include('_page-heading', { icon: 'fas fa-database', title: 'Backup Management', back: { href: '/admin', label: 'Back to Dashboard' } }) %>
 
     <% if (success) { %>
         <div class="alert alert-success alert-dismissible fade show" role="alert">
@@ -60,14 +55,15 @@
 
         const cardEnvChanged = Boolean(cardKeys && (cardKeys.added.length > 0 || cardKeys.removed.length > 0));
         // The "I have saved .env off the server" button sits in the Backup key card, so that card needs the admin whenever the button is shown.
-        const cardEnvConfirm = Boolean(cardKeys && (cardEnvChanged || (backupKey.set && !backupKey.saved && cardKeys.holdsBackupKey) || (sfKey.set && !sfKey.saved && cardKeys.holdsSharedFoldersKey)));
+        const cardEnvConfirm = Boolean(cardKeys && (cardEnvChanged || (backupKey.set && !backupKey.saved && cardKeys.holdsBackupKey) || (!locals.sharedFoldersOff && sfKey.set && !sfKey.saved && cardKeys.holdsSharedFoldersKey)));
         const keyCard = !backupKey.set ? { state: 'red', badge: 'No key', hint: 'Not made yet' }
             : !backupKey.saved ? { state: 'amber', badge: 'Save it', hint: 'Not yet saved off this server' }
             : cardEnvChanged ? { state: 'amber', badge: 'Save .env', hint: 'The keys in .env changed: save a new copy' }
             : cardEnvConfirm ? { state: 'amber', badge: 'Save .env', hint: '.env, which holds the keys, is not yet saved off this server' }
             : { state: 'plain', badge: 'Saved', hint: 'Saved off this server, fingerprint ' + backupKey.fingerprint };
 
-        const sharedCard = locals.sharedFoldersAbsent ? { state: STATE_SHARED_FOLDERS_ABSENT, badge: 'Not available', hint: 'Shared folders are not available on this site' }
+        const sharedCard = locals.sharedFoldersOff ? { state: STATE_SHARED_FOLDERS_ABSENT, badge: 'Off', hint: 'Shared folders are turned off on this site' }
+            : locals.sharedFoldersAbsent ? { state: STATE_SHARED_FOLDERS_ABSENT, badge: 'Not available', hint: 'Shared folders are not available on this site' }
             : sfUnavailable ? { state: 'red', badge: 'Not working', hint: 'The shared-folders keys cannot be used' }
             : (!sfWords && cardFolders.length === 0) ? { state: STATE_SHARED_FOLDERS_UNUSED, badge: 'Not in use', hint: 'No shared folder has been made yet' }
             : !sfWords ? { state: 'amber', badge: 'Make words', hint: 'The recovery words are not made yet' }
@@ -347,6 +343,9 @@
     <!-- Shared folders key and recovery words (#2124, epic #1775) -->
     <!-- ================================================================ -->
     <%- card('start', 'shared-folders-key', 'fa-folder', 'Shared folders key', sharedCard) %>
+            <% if (locals.sharedFoldersOff) { %>
+            <p id="shared-folders-key-off">Shared folders are turned off on this site (<code>ngdpbase.shared-folders.enabled</code>), so there is no shared-folders key or recovery words to save.</p>
+            <% } else { %>
             <p>Each shared folder is locked with its own key, kept under this site's shared-folders key (<code>NGDPBASE_SHARED_FOLDERS_KEY</code>, in <code>.env</code>) and under the organization's 12 recovery words.</p>
             <% if (sfUnavailable) { %>
             <div class="alert alert-danger" id="shared-folders-unavailable"><%= sfUnavailable %></div>
@@ -408,6 +407,7 @@
             </form>
             <p class="small text-muted mt-1 mb-0">Administrators can read every folder. Who else may read and add to each folder is set on <a href="/admin/shared-folders">Admin → Shared folders</a>.</p>
             <% } %>
+            <% } %>
     <%- card('end') %>
 
     <!-- ================================================================ -->
@@ -415,6 +415,7 @@
     <!-- ================================================================ -->
     <%- card('start', 'site-restore-card', 'fa-undo', 'Restore the whole site', siteCard) %>
             <p>Puts the site back as it was in a backup stored on this server.</p>
+            <%- include('_default-site-identity', { id: 'site-restore-default-name', gaps: typeof nameGaps !== 'undefined' && nameGaps ? nameGaps : [], lead: 'The site name is still the one the site shipped with, and you type it to confirm a restore. Give this site its own name so it can be told from another.' }) %>
             <div class="row">
                 <div class="col-md-6">
                     <h6>What it puts back</h6>
@@ -511,6 +512,7 @@
     <%- card('start', 'restore-card', 'fa-database', 'Restore the databases only', dbCard) %>
             <p class="fw-bold" id="restore-scope">Restores the databases only. Pages, users and settings are not changed.</p>
             <p>Puts the site's databases back as they were in a backup stored on this server. The whole-site restore above includes them; use this to put back the databases alone.</p>
+            <%- include('_default-site-identity', { id: 'restore-default-name', gaps: typeof nameGaps !== 'undefined' && nameGaps ? nameGaps : [], lead: 'The site name is still the one the site shipped with, and you type it to confirm a restore. Give this site its own name so it can be told from another.' }) %>
             <ul>
                 <li>A fresh backup of the current data is taken first.</li>
                 <li>The backup's databases are then prepared beside the current ones. Nothing changes until the site is <strong>restarted</strong>, which you do yourself: the site never restarts on its own.</li>

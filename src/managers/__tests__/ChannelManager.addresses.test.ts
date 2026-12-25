@@ -389,6 +389,16 @@ describe('ChannelManager addresses (#2663)', () => {
       expect(audited.some((e) => e.eventType === 'channel-preference')).toBe(true);
     });
 
+    test('setting the sign-in channel keeps the other fields of the file, so one preference never wipes another (#1969)', async () => {
+      const file = path.join(dir, 'ann.json');
+      fs.writeFileSync(file, JSON.stringify({ account: '2026-01-01T00:00:00.000Z', signInChannel: null, notices: ['row-1'], updatedAt: '2026-01-02T00:00:00.000Z' }), { mode: 0o600 });
+      await cm.setSignInChannel(person('ann'), 'row-1');
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+      expect(saved.signInChannel).toBe('row-1');
+      expect(saved.notices).toEqual(['row-1']);
+      expect(saved.updatedAt).not.toBe('2026-01-02T00:00:00.000Z');
+    });
+
     test('a file from an earlier account of the same name is not read', async () => {
       await cm.setSignInChannel(person('ann'), 'row-1');
       users.ann = { username: 'ann', createdAt: '2026-06-01T00:00:00.000Z' };

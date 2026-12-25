@@ -55,7 +55,7 @@ const ANONYMOUS = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated
 const reader = () => who('rose', ['reader', 'vault-owner']);
 const editor = () => who('ed', ['editor', 'vault-owner']);
 const executive = () => who('eve', ['reader', 'vault-owner', 'executive']);
-const admin = () => who('ada', ['admin', 'vault-owner']);
+const admin = () => who('ada', ['admin', 'vault-owner'], { signIn: { aal: 2 } }); // #3035: shared-folder-admin applies at AAL2
 
 const FOLDERS = ['default', 'executive', 'finance'];
 const PUBLIC: FilePlace = { kind: 'public' };

@@ -1439,7 +1439,6 @@ If you're upgrading from an older version with different configuration keys:
 {
   "ngdpbase.pageProvider": "FileSystemProvider",
   "ngdpbase.directories.pages": "./pages",
-  "ngdpbase.directories.required-pages": "./required-pages",
   "ngdpbase.encoding": "UTF-8"
 }
 ```

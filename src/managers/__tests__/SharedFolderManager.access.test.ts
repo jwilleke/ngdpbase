@@ -44,6 +44,7 @@ import SharedFolderManager, { SharedFolderRefusedError } from '../SharedFolderMa
 import ConfigurationManager from '../ConfigurationManager';
 import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyEvaluator from '../PolicyEvaluator';
+import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import { SHARED_FOLDERS_KEY_ENV } from '../../utils/sharedFoldersKey';
 import type { Policy } from '../../types/Policy';
 
@@ -53,7 +54,7 @@ vi.mock('../../utils/logger', () => ({
 
 interface Subj { username: string; isAuthenticated: boolean; roles: string[] }
 const who = (username: string, roles: string[], extra: Record<string, unknown> = {}): never => ({ username, roles, isAuthenticated: true, ...extra }) as never;
-const ann = who('ann', ['admin', 'vault-owner']);
+const ann = who('ann', ['admin', 'vault-owner'], { signIn: { aal: 2 } }); // #3035: shared-folder-admin applies at AAL2
 const rita = who('rita', ['editor', 'vault-owner']);
 /** Ann's agent token, scoped to both permissions: delegated, so never a fresh sign-in. */
 const annsAgent = who('ann', ['admin', 'vault-owner'], { viaToken: { id: 'tok', name: 'agent', scopes: ['admin-system', 'config-manage'] } });
@@ -315,6 +316,10 @@ describe('shared folder access, as the Shared folders screen sets it (#2126)', (
       const pdp = new PolicyDecisionPoint(engine);
       managers.PolicyEvaluator = evaluator;
       managers.PolicyDecisionPoint = pdp;
+      // #3035: subject attributes (`subject:aal`) are read through the PIP, as in the running site.
+      const pip = new PolicyInformationPoint(engine);
+      await pip.initialize();
+      managers.PolicyInformationPoint = pip;
       managers.ConsentManager = { documents: async () => [{ id: 'w' }], pendingFor: async () => [] };
       // AuthManager.stepUpNeeded's rule for `config-manage` (step-up in the shipped catalogue): a delegated credential never, a stale sign-in not.
       managers.AuthManager = { stepUpNeeded: (p: string, _signIn: unknown, _roles: unknown, delegated: boolean) => p === 'config-manage' && (delegated || !fresh) };

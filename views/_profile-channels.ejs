@@ -110,6 +110,9 @@
                     <%# #2702: until the email second step reads consent, every confirmed email address approves it. %>
                     <p class="small text-muted" data-approves-sign-ins>A confirmed email address here can also approve a password sign-in (the email second step), whatever its sign-in links setting. Remove an address you no longer control.</p>
                     <% } %>
+                    <% if (cs.delivery) { %>
+                    <%- include('_delivery-form', { dl: cs.delivery, action: '/profile/channels/delivery', csrfToken: csrfToken, own: true }) %>
+                    <% } %>
                     <% cs.addable.forEach(function (c) { %>
                     <form method="POST" action="/profile/channels/address" class="mb-2" style="max-width: 28rem;">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>">

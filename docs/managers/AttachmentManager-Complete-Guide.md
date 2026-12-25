@@ -123,7 +123,6 @@ AttachmentManager uses a hierarchical configuration structure with all lowercase
 
   "_comment_attachment_provider_basic": "BasicAttachmentProvider settings",
   "ngdpbase.attachment.provider.basic.storagedir": "./data/attachments",
-  "ngdpbase.attachment.provider.basic.hashcontent": true,
   "ngdpbase.attachment.provider.basic.hashmethod": "sha256",
 
   "_comment_attachment_enhanced": "Enhanced attachment features",
@@ -154,7 +153,6 @@ AttachmentManager uses a hierarchical configuration structure with all lowercase
 | Key | Type | Default | Description |
 | ----- | ------ | --------- | ------------- |
 | `ngdpbase.attachment.provider.basic.storagedir` | string | `"./data/attachments"` | Filesystem storage directory |
-| `ngdpbase.attachment.provider.basic.hashcontent` | boolean | `true` | Enable content-based hashing |
 | `ngdpbase.attachment.provider.basic.hashmethod` | string | `"sha256"` | Hash algorithm (sha256, md5) |
 
 #### Enhanced Features
@@ -212,7 +210,6 @@ __Configuration:__
 {
   "ngdpbase.attachment.provider": "basicattachmentprovider",
   "ngdpbase.attachment.provider.basic.storagedir": "./data/attachments",
-  "ngdpbase.attachment.provider.basic.hashcontent": true,
   "ngdpbase.attachment.provider.basic.hashmethod": "sha256"
 }
 ```

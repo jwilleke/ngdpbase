@@ -15,13 +15,14 @@ import { ReviewHandlerFailedError, ReviewRefusedError } from '../../managers/Req
 const ID = '0b6f5d3e-1c2a-4f6b-9a7e-2d4c8e1f0a9b';
 const request = (over: Record<string, unknown> = {}) => ({
   id: ID, kind: 'accommodation.new-owner', subject: 'Unit 12B', summary: 'Add Pat Lee as an owner', details: { Name: 'Pat Lee' },
-  decidePermission: 'user-create', handlerId: 'accommodation.new-owner', status: 'approved', filedAt: '2026-10-25T00:00:00.000Z',
+  decidePermission: 'user-create', handlerId: 'accommodation.new-owner', status: 'closed', priority: 'routine', escalated: false, filedAt: '2026-10-25T00:00:00.000Z',
   filedBy: 'anonymous', decidedAt: null, decidedBy: 'dana', note: null, outcome: 'Account created for Pat Lee', failedAt: null, failure: null, ...over
 });
 
 function setup(reviews: Record<string, unknown>) {
   const routes = new WikiRoutes({ getManager: (n: string) => (n === 'ReviewManager' ? reviews : null) });
-  const viewer = { username: 'dana', roles: ['reader'], isAuthenticated: true };
+  // #3035: deciding needs AAL2, so the viewer signed in with a passkey.
+  const viewer = { username: 'dana', roles: ['reader'], isAuthenticated: true, signIn: { aal: 2 } };
   vi.spyOn(routes as never, 'createWikiContext').mockReturnValue({ userContext: viewer, holdsPermission: () => Promise.resolve(false) });
   vi.spyOn(routes as never, 'permitted').mockResolvedValue(true);
   vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({});
@@ -39,7 +40,7 @@ describe('#2072 POST /reviews/:id/decide — the redirect carries no request tex
   });
 
   test('a failed handler redirects with a code and the id only', async () => {
-    const failed = request({ status: 'open', failure: 'Pat Lee could not be reached' });
+    const failed = request({ status: 'approved', failure: 'Pat Lee could not be reached' });
     const { routes, res } = setup({ decide: () => { throw new ReviewHandlerFailedError(failed, 'Pat Lee could not be reached'); } });
     await routes.decideReview({ params: { id: ID }, body: { decision: 'approve' } }, res);
     const target = String(res.redirect.mock.calls[0][0]);
@@ -78,7 +79,13 @@ describe('#2072 GET /reviews — the message is built from the store', () => {
   });
 
   test('a code that does not match the stored status shows nothing', async () => {
-    const data = await page({ get: () => Promise.resolve(request({ status: 'open' })) }, { done: 'approved', id: ID });
+    const data = await page({ get: () => Promise.resolve(request({ status: 'new' })) }, { done: 'approved', id: ID });
     expect(data).toMatchObject({ success: '', error: '' });
+  });
+
+  test('failed: an approved request whose handler failed stays open and shows the reason', async () => {
+    const data = await page({ get: () => Promise.resolve(request({ status: 'approved', failure: 'Mail relay down' })) }, { done: 'failed', id: ID });
+    expect(data.error).toContain('Mail relay down');
+    expect(data.success).toBe('');
   });
 });

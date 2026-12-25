@@ -354,6 +354,20 @@ export function wrapKekForPasskey(
   }
 }
 
+/**
+ * Delete one passkey's copy of the KEK (#1702). Every other wrap and field is
+ * left as it was, and `passkeyWraps` is dropped when its last entry goes. An
+ * id with no copy of its own (including `__proto__` and `toString`) returns
+ * the envelope unchanged. Needs no KEK, so it works with the vault locked.
+ * Returns a new envelope.
+ */
+export function removePasskeyWrap(envelope: UserKeyEnvelope, credentialId: string): UserKeyEnvelope {
+  if (!ownPasskeyWrap(envelope, credentialId)) return envelope;
+  const { passkeyWraps, ...rest } = envelope;
+  const { [credentialId]: _removed, ...others } = passkeyWraps ?? {};
+  return Object.keys(others).length > 0 ? { ...rest, passkeyWraps: others } : rest;
+}
+
 /** Open the KEK with a passkey's PRF output (#1700). Throws when this credential has no copy or the output is wrong. */
 export function unwrapKekWithPasskey(
   envelope: Pick<UserKeyEnvelope, 'passkeyWraps'>,

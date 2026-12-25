@@ -99,8 +99,6 @@ Also:
 | `ngdpbase.backup.verify-timeout-ms` | `600000` | limit on reading a new backup back (#1563) |
 | `ngdpbase.backup.health-file` | `${FAST_STORAGE}/backup-health.json` | the failure (and the last "no recent backup" notice) kept across restarts (#1563) |
 
-`ngdpbase.backup.compress` and `ngdpbase.backup.auto-backup-interval` are in the default config, but nothing reads them.
-
 ## Related
 
 - [Backup and restore guide](../guides/backup-restore-guide.md)

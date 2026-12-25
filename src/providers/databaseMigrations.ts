@@ -138,6 +138,34 @@ const DATABASE_MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE audit_events ADD COLUMN owner_user TEXT');
       db.exec('CREATE INDEX audit_events_by_owner_user ON audit_events (owner_user, timestamp)');
     }
+  },
+  {
+    // #2799 (slice 2 of #2227): engine statuses, HL7 FHIR RequestPriority,
+    // escalated flag, and append-only schema.org Action history rows.
+    // Migrates existing 'open' rows once to 'new'.
+    id: '20261224120000',
+    description: 'reviews: statuses, priority, escalated and review_request_history',
+    up: (db) => {
+      db.exec("ALTER TABLE review_requests ADD COLUMN priority TEXT NOT NULL DEFAULT 'routine'");
+      db.exec('ALTER TABLE review_requests ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0');
+      // Slice 1 finished an approved request: its handler ran and it has an outcome. Close those,
+      // so they do not show as waiting under the new rule where approved stays open.
+      db.exec("UPDATE review_requests SET status = 'closed' WHERE status = 'approved' AND outcome IS NOT NULL");
+      db.exec("UPDATE review_requests SET status = 'new' WHERE status = 'open'");
+      db.exec(`CREATE TABLE review_request_history (
+        id TEXT PRIMARY KEY,
+        request_id TEXT NOT NULL,
+        action_type TEXT NOT NULL,
+        action_status TEXT NOT NULL DEFAULT 'CompletedActionStatus',
+        from_status TEXT,
+        to_status TEXT,
+        actor TEXT NOT NULL,
+        at TEXT NOT NULL,
+        note TEXT,
+        FOREIGN KEY (request_id) REFERENCES review_requests(id) ON DELETE CASCADE
+      )`);
+      db.exec('CREATE INDEX review_request_history_by_request ON review_request_history (request_id, at)');
+    }
   }
 ];
 

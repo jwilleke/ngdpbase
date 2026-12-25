@@ -199,3 +199,63 @@ describe('the How we reach you section (#2663)', () => {
     });
   });
 });
+
+describe('how a document is delivered (#1969)', () => {
+  const delivery = (chosen: string[], email: string | null, postalAddress: string | null) =>
+    ({ ...section, delivery: { chosen, email, postalAddress } });
+  const form = (html: string): string => (html.match(/<form[^>]*action="\/profile\/channels\/delivery"[\s\S]*?<\/form>/) ?? [''])[0];
+  const box = (f: string, method: string): string => (f.match(new RegExp(`<input[^>]*name="method" value="${method}"[^>]*>`)) ?? [''])[0];
+
+  test('posts to the delivery route with the CSRF token', async () => {
+    const f = form(await render({ channelSection: delivery([], 'pat@example.org', null) }));
+    expect(f).toContain('name="_csrf" value="tok"');
+  });
+
+  test('shows the saved choice ticked', async () => {
+    const f = form(await render({ channelSection: delivery(['mail'], 'pat@example.org', '1 Elm St, Springfield') }));
+    expect(box(f, 'mail')).toContain('checked');
+    expect(box(f, 'email')).not.toContain('checked');
+  });
+
+  test('a method with no address on file is disabled and says what to add', async () => {
+    const f = form(await render({ channelSection: delivery([], 'pat@example.org', null) }));
+    expect(box(f, 'mail')).toContain('disabled');
+    expect(box(f, 'email')).not.toContain('disabled');
+    expect(f).toContain('Add a postal address');
+  });
+
+  test('shows where each method goes', async () => {
+    const f = form(await render({ channelSection: delivery([], 'pat@example.org', '1 Elm St, Springfield') }));
+    expect(f).toContain('pat@example.org');
+    expect(f).toContain('1 Elm St, Springfield');
+  });
+
+  test('a saved method whose address is gone is still shown, ticked, with what is missing', async () => {
+    const f = form(await render({ channelSection: delivery(['mail'], 'pat@example.org', null) }));
+    expect(box(f, 'mail')).toContain('checked');
+    expect(f).toContain('Add a postal address');
+  });
+
+  test('a page whose section has no delivery data shows no delivery form', async () => {
+    expect(form(await render())).toBe('');
+  });
+});
+
+describe('the delivery form on the admin edit page (#1969)', () => {
+  const PARTIAL = path.join(process.cwd(), 'views', '_delivery-form.ejs');
+  const draw = (): Promise<string> =>
+    ejs.renderFile(PARTIAL, { dl: { chosen: ['email'], email: 'ann@example.org', postalAddress: null }, action: '/admin/users/ann/delivery', csrfToken: 'tok' });
+
+  test('posts to the action it is given, with the CSRF token, and shows the saved choice', async () => {
+    const html = await draw();
+    expect(html).toContain('action="/admin/users/ann/delivery"');
+    expect(html).toContain('name="_csrf" value="tok"');
+    expect((html.match(/<input[^>]*value="email"[^>]*>/) ?? [''])[0]).toContain('checked');
+  });
+
+  test('says whose address is missing in words about that person, not about the reader', async () => {
+    const html = await draw();
+    expect(html).toContain('Postal mail');
+    expect(html).toMatch(/no postal address/i);
+  });
+});

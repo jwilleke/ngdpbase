@@ -22,6 +22,8 @@ Each file is the door for one area: standing rules, a checklist, pointers, and o
 | Addons | [addons-developer-guide.md](addons-developer-guide.md) |
 | Storage (system-categories, vaults, where add-on data lives) | [storage-developer-guide.md](storage-developer-guide.md) |
 | NCM | [ncm-developer-guide.md](ncm-developer-guide.md) |
+| Plugins (page plugins: markup, context, formatters, caching, viewer-scoped reads) | [plugin-developer-guide.md](plugin-developer-guide.md) |
+| Encrypted folders (vaults per kind, shared folders, keys and recovery words, known gaps) | [encrypted-folders-developer-guide.md](encrypted-folders-developer-guide.md) |
 | Backup and restore (what a backup holds, restore today, what operators must do) | [backup-restore-guide.md](backup-restore-guide.md) |
 | SEO and discoverability (the one switch, sitemap, RSS, link previews, keeping pages out, Cloudflare) | [seo-guide.md](seo-guide.md) |
 

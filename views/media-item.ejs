@@ -28,7 +28,13 @@
                             <i class="fas fa-calendar-alt"></i> <%= item.year %>
                         </a>
                     <% } %>
-                    <% if (albumKeyword) { %>
+                    <% const _returnTo = (typeof returnTo === 'string' && returnTo) ? returnTo : null; %>
+                    <% if (_returnTo) { %>
+                        <%# #3063: arrived from a list such as /search — go back to it. %>
+                        <a href="<%= _returnTo %>" class="btn btn-sm btn-secondary">
+                            <i class="fas fa-arrow-left"></i> <%= (_returnTo === '/search' || _returnTo.startsWith('/search?')) ? 'Back to search' : 'Back' %>
+                        </a>
+                    <% } else if (albumKeyword) { %>
                         <% const backSuffix = sortParam ? '?' + sortParam : ''; %>
                         <a href="/media/keyword/<%= encodeURIComponent(albumKeyword) %><%= backSuffix %>" class="btn btn-sm btn-secondary">
                             <i class="fas fa-arrow-left"></i> <%= albumKeyword %>

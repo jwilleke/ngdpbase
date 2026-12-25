@@ -103,7 +103,6 @@ Result in development: `port = 8080` (custom wins)
 ### Logging
 
 - `ngdpbase.logging.level` - `debug`, `info`, `warn`, `error`
-- `ngdpbase.logging.debug.enabled` - Master debug flag
 - `ngdpbase.logging.debug.session` - Session debugging
 - `ngdpbase.logging.debug.login` - Login debugging
 

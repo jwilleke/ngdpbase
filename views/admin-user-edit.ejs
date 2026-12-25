@@ -124,15 +124,31 @@
       </div>
       <% } %>
 
+      <% const _showDelivery = typeof delivery !== 'undefined' && delivery; %>
+      <% const _showProxy = typeof proxyAccess !== 'undefined' && proxyAccess && proxyAccess.given !== null; %>
+      <%# The page's ?error / ?success message (the redirect of a delivery or proxy access change), shown once above whichever of the two cards show. %>
+      <% if (_showDelivery || _showProxy) { %>
+      <% const _pn = typeof proxyAccessNotice !== 'undefined' && proxyAccessNotice ? proxyAccessNotice : {}; %>
+      <% if (_pn.error) { %><div class="alert alert-warning small py-2" role="alert"><%= _pn.error %></div><% } %>
+      <% if (_pn.success) { %><div class="alert alert-success small py-2" role="status"><%= _pn.success %></div><% } %>
+      <% } %>
+
+      <!-- #1969: how documents are delivered to this person. Depends only on delivery, not on proxy access. -->
+      <% if (_showDelivery) { %>
+      <div class="card mb-4" id="delivery">
+        <div class="card-header"><i class="fas fa-envelope me-2" aria-hidden="true"></i><strong>How documents are delivered</strong></div>
+        <div class="card-body">
+          <%- include('_delivery-form', { dl: delivery, action: '/admin/users/' + encodeURIComponent(editUser.username) + '/delivery', csrfToken: csrfToken, own: false }) %>
+        </div>
+      </div>
+      <% } %>
+
       <!-- #1762 slice 7: who may act for this person; an administrator may give or revoke access
            (fresh sign-in, recorded as the administrator). Hidden while proxy access is off. -->
-      <% if (typeof proxyAccess !== 'undefined' && proxyAccess && proxyAccess.given !== null) { %>
+      <% if (_showProxy) { %>
       <div class="card mb-4" id="proxy-access">
         <div class="card-header"><i class="fas fa-user-friends me-2" aria-hidden="true"></i><strong>Proxy access</strong></div>
         <div class="card-body">
-          <% const _pn = typeof proxyAccessNotice !== 'undefined' && proxyAccessNotice ? proxyAccessNotice : {}; %>
-          <% if (_pn.error) { %><div class="alert alert-warning small py-2" role="alert"><%= _pn.error %></div><% } %>
-          <% if (_pn.success) { %><div class="alert alert-success small py-2" role="status"><%= _pn.success %></div><% } %>
           <%- include('_proxy-grants', { grants: proxyAccess.given, owner: editUser.username, revokeBase: '/admin/users/' + encodeURIComponent(editUser.username) + '/proxy-access/', csrfToken: csrfToken, self: false }) %>
           <% if (proxyAccess.options !== null) { %>
           <div class="mt-3">

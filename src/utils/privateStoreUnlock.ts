@@ -24,6 +24,7 @@ import {
   passkeyPrfSaltFor,
   personPublicKey,
   recoveryWordsId,
+  removePasskeyWrap,
   rewrapPassword,
   sealKekCopy,
   rewrapPasswordWithKek,
@@ -405,6 +406,25 @@ export async function storePasskeyKekCopy(ctx: ActorContext, args: {
     kek?.fill(0);
     args.prfOutput.fill(0);
   }
+}
+
+/**
+ * Delete a passkey's copy of the KEK from its person's envelope (#1702), so a
+ * removed passkey leaves no way into the vault behind. It needs no KEK, so it
+ * works with the vault locked. Runs under the envelope's lock, so it cannot
+ * race a password change or an enrolment. True when a copy was removed; false,
+ * writing nothing, when there is no envelope or the passkey holds no copy. A
+ * file that cannot be read or written throws: the caller must not go on as if
+ * the copy were gone.
+ */
+export async function removePasskeyKekCopy(pagesDirectory: string, username: string, credentialId: string): Promise<boolean> {
+  const file = privateUserKeysPath(pagesDirectory, username);
+  return underEnvelopeLock(file, async () => {
+    const envelope = await readUserKeyEnvelope(pagesDirectory, username);
+    if (!envelope || !passkeyCanUnlock(envelope, credentialId)) return false;
+    await writeUserKeyEnvelope(file, removePasskeyWrap(envelope, credentialId));
+    return true;
+  });
 }
 
 /**

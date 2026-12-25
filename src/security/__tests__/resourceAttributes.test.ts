@@ -35,7 +35,7 @@ const shipped: Record<string, unknown> = {
 const user = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true });
 const alice = user('alice', ['editor', 'vault-owner']);
 const editor = user('erin', ['editor']);
-const admin = user('ada', ['admin', 'vault-owner']);
+const admin = { ...user('ada', ['admin', 'vault-owner']), signIn: { aal: 2 } }; // #3035: shared-folder-admin applies at AAL2
 const meta = (category = 'general', author = 'system') => ({ title: 'P', uuid: 'u1', lastModified: '', 'system-category': category, author });
 
 const DIARY = formatPrivatePageName('alice', 'default', 'Diary');
