@@ -2468,7 +2468,7 @@ class WikiRoutes {
     if (!sharedFoldersEnabled(this.engine)) return [];
     const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
     const subject = wikiContext.userContext;
-    if (!folders || !subject) return [];
+    if (!folders || !subject || typeof folders.folderNames !== 'function') return [];
     const out: string[] = [];
     for (const name of folders.folderNames()) {
       if (await folders.mayInFolder(subject, 'shared-folder-file', name)) out.push(name);
