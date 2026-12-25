@@ -808,8 +808,9 @@ class SharedFolderManager extends BaseManager {
    * setting off: that is how a site clears the folders it made before turning
    * shared folders off. Empty means no page, file, version, comment or
    * footnote: only `store.json` and the indexes the folder keeps for itself.
-   * Recorded as `shared-folder-remove` before anything is removed (on-failure
-   * refuse). The place goes before the key, so a failure part way leaves a key
+   * Refused, with nothing recorded, when a policy the screen did not write
+   * holds one of the folder's access ids. Recorded as `shared-folder-remove`
+   * before anything is removed (on-failure refuse). The place goes before the key, so a failure part way leaves a key
    * with no place, which `createFolder` and a second remove both handle.
    */
   async removeFolder(ctx: ActorContext, name: string): Promise<void> {
@@ -824,6 +825,11 @@ class SharedFolderManager extends BaseManager {
     const indexes = new Set(Object.values(where.layout.files));
     const held = await filesHeldIn(root, indexes);
     if (held.length > 0) throw new SharedFolderRefusedError(`Shared folder '${name}' is not empty (it holds ${held.length} ${held.length === 1 ? 'file' : 'files'}), so it is not removed. Remove or move what is in it first`);
+    // Refused before it is recorded: a policy under the screen's ids that the screen did not write cannot be cleared here, and a removal that then fails must not leave a success event behind.
+    const { own, reserved } = this.accessState(name);
+    if (reserved.length > 0) {
+      throw new SharedFolderRefusedError(`Shared folder '${name}' is not removed: a policy the Shared folders screen did not write holds ${reserved.map((id) => `'${id}'`).join(' and ')}. Nothing was removed. Remove or rename that policy, then remove the folder again`);
+    }
     const who = actorOf(ctx);
     await recordAuditEvent(this.engine.getManager<AuditEventSink>('AuditManager'), {
       eventType: AUDIT_EVENT.SHARED_FOLDER_REMOVE,
@@ -835,9 +841,8 @@ class SharedFolderManager extends BaseManager {
       resourceType: 'shared-folder',
       metadata: { ...who.metadata, folder: name }
     });
-    // The screen's own policies for this folder, wherever they are shaped: any entry under its two ids goes.
-    const ours = new Set([accessPolicyId(name, 'read'), accessPolicyId(name, 'file')]);
-    if (this.siteAccessPolicies().some((p) => !!p && typeof p === 'object' && ours.has((p as Policy).id))) {
+    // The screen's own policies for this folder go; none is reserved, as checked above.
+    if (own.read || own.file) {
       await this.setFolderAccess(ctx, name, { read: [], file: [] });
     }
     await fsp.rm(root, { recursive: true, force: true });

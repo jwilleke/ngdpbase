@@ -55,7 +55,7 @@
 
         const cardEnvChanged = Boolean(cardKeys && (cardKeys.added.length > 0 || cardKeys.removed.length > 0));
         // The "I have saved .env off the server" button sits in the Backup key card, so that card needs the admin whenever the button is shown.
-        const cardEnvConfirm = Boolean(cardKeys && (cardEnvChanged || (backupKey.set && !backupKey.saved && cardKeys.holdsBackupKey) || (sfKey.set && !sfKey.saved && cardKeys.holdsSharedFoldersKey)));
+        const cardEnvConfirm = Boolean(cardKeys && (cardEnvChanged || (backupKey.set && !backupKey.saved && cardKeys.holdsBackupKey) || (!locals.sharedFoldersOff && sfKey.set && !sfKey.saved && cardKeys.holdsSharedFoldersKey)));
         const keyCard = !backupKey.set ? { state: 'red', badge: 'No key', hint: 'Not made yet' }
             : !backupKey.saved ? { state: 'amber', badge: 'Save it', hint: 'Not yet saved off this server' }
             : cardEnvChanged ? { state: 'amber', badge: 'Save .env', hint: 'The keys in .env changed: save a new copy' }
