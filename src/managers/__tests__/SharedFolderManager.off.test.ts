@@ -29,6 +29,7 @@ const admin = (username = 'ann'): never => ({ username, roles: ['admin'], isAuth
 describe('shared folders off, and removing a folder (#3066)', () => {
   let dir: string;
   let settings: Record<string, unknown>;
+  let custom: Record<string, unknown>;
   let audited: Array<Record<string, unknown>>;
   let auditFails: boolean;
   let admins: Set<string>;
@@ -40,7 +41,7 @@ describe('shared folders off, and removing a folder (#3066)', () => {
     const managers: Record<string, unknown> = {
       ConfigurationManager: {
         getProperty: (k: string, d: unknown) => (k in settings ? settings[k] : d),
-        getCustomProperty: () => null,
+        getCustomProperty: (k: string) => custom[k] ?? null,
         getResolvedDataPath: (k: string, d: string) => (k === 'ngdpbase.shared-folders.storagedir' ? dir : k === 'ngdpbase.page.provider.filesystem.storagedir' ? path.join(dir, 'pages') : d)
       },
       ConsentManager: {
@@ -48,6 +49,7 @@ describe('shared folders off, and removing a folder (#3066)', () => {
         pendingFor: async (u: string, _scope: string, subject?: string) => (confirmed.has(`${u}/${subject}`) ? [] : [{ id: 'w' }])
       },
       PolicyDecisionPoint: {
+        policies: () => [],
         permits: (s: { username: string; isAuthenticated: boolean }, a: string) => Promise.resolve(s.isAuthenticated && (a === 'admin-system' ? admins.has(s.username) : a === 'config-manage' && fresh.has(s.username))),
         decide: (s: { isAuthenticated: boolean }, r: { action: string }) => Promise.resolve({ permit: r.action === 'shared-folder-read' && s.isAuthenticated })
       },
@@ -79,6 +81,7 @@ describe('shared folders off, and removing a folder (#3066)', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shared-folders-3066-'));
     process.env[SHARED_FOLDERS_KEY_ENV] = randomBytes(32).toString('base64');
     settings = {};
+    custom = {};
     audited = [];
     auditFails = false;
     admins = new Set(['ann', 'bob']);
@@ -213,6 +216,19 @@ describe('shared folders off, and removing a folder (#3066)', () => {
       expect(m.folderNames()).toEqual(['finance']);
       expect(fs.existsSync(file)).toBe(true);
       expect(audited).toEqual([]);
+    });
+
+    test('refuses a folder whose access policy id holds a policy the screen did not write: nothing is removed or recorded as a success (#3066)', async () => {
+      const m = await withFolders(['finance']);
+      // A policy under the screen's id in another shape (a deny): setFolderAccess would refuse to touch it.
+      custom['ngdpbase.access.policies'] = [
+        { id: 'shared-folder-access-finance-read', name: 'Held for someone else', effect: 'deny', subjects: [{ type: 'role', value: 'editor' }], resources: [{ type: 'shared-folder', pattern: 'shared/finance' }], actions: ['shared-folder-read'] }
+      ];
+      await expect(m.removeFolder(admin(), 'finance')).rejects.toBeInstanceOf(SharedFolderRefusedError);
+      expect(m.folderNames()).toEqual(['finance']);
+      expect(fs.existsSync(path.join(vaultDir('finance'), 'store.json'))).toBe(true);
+      expect(Object.keys(JSON.parse(keysFile()).folders)).toEqual(['finance']);
+      expect(audited.filter((e) => e.result === 'success')).toEqual([]);
     });
 
     test('refuses a folder that is not there, and a name that is not a folder name', async () => {
