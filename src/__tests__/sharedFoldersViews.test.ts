@@ -21,7 +21,7 @@ const COMMON = {
 const render = async (view: string, data: Record<string, unknown>): Promise<Document> =>
   new JSDOM(await ejs.renderFile(path.join(VIEWS, `${view}.ejs`), { ...COMMON, ...data })).window.document;
 
-const text = (el: Element | null | undefined): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+const text = (el: { textContent: string | null } | null | undefined): string => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 describe('the /shared list (#3075)', () => {
   test('says Encrypted or Not encrypted beside each folder', async () => {
