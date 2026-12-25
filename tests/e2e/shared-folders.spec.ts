@@ -109,8 +109,11 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
 
   test('a page made in /shared/default is read and changed through the page door', async ({ page }) => {
     await page.goto('/shared/default');
-    await page.locator('[data-testid="shared-folder-new"] input[name="new"]').fill(TITLE);
-    await Promise.all([page.waitForURL(/\/shared\/default\/[^/]+\/edit$/), page.locator('[data-testid="shared-folder-new"] button').click()]);
+    // #3076: the New page link opens the one Create Page dialog with this folder chosen.
+    await Promise.all([page.waitForURL(/\/create\?folder=default$/), page.locator('[data-testid="shared-folder-new"] a').click()]);
+    await expect(page.locator('#destination')).toHaveValue('shared:default');
+    await page.locator('#pageName').fill(TITLE);
+    await Promise.all([page.waitForURL(/\/shared\/default\/[^/]+\/edit$/), page.locator('form[action="/create"] button[type="submit"]').first().click()]);
     const editor = page.locator('textarea#editorContent, textarea[name="content"], .CodeMirror textarea');
     await editor.first().waitFor({ state: 'visible', timeout: 15000 });
     await editor.first().fill(`The ${WORD} minutes.`);
