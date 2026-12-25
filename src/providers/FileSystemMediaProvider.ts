@@ -1106,8 +1106,9 @@ class FileSystemMediaProvider extends BaseMediaProvider {
       // Video / audio playback metadata
       const duration = this.extractDuration(rawTags);
       const bitrate = this.extractBitrate(rawTags);
-      const videoCodec = typeof rawTags.VideoCodec === 'string' ? rawTags.VideoCodec
-        : (typeof rawTags.CompressorID === 'string' ? rawTags.CompressorID : undefined);
+      // ExifTool pads some codec ids (DV files report 'dvc '), so store them trimmed (#3077).
+      const videoCodec = typeof rawTags.VideoCodec === 'string' ? (rawTags.VideoCodec.trim() || undefined)
+        : (typeof rawTags.CompressorID === 'string' ? (rawTags.CompressorID.trim() || undefined) : undefined);
       const audioCodec = typeof rawTags.AudioFormat === 'string' ? rawTags.AudioFormat
         : (typeof rawTags.AudioCodec === 'string' ? rawTags.AudioCodec : undefined);
 
