@@ -160,7 +160,7 @@ describe('POST /create with a destination (#3076)', () => {
     const { routes, pageManager } = makeEngine({ global: ['page-read'], fileable: ['default'] });
     const r = res();
     await routes.createPageFromTemplate(postReq('shared:default'), r);
-    expect(pageManager.savePage).toHaveBeenCalledWith('private/shared-folders/default/Minutes', expect.any(String), expect.any(Object), READER);
+    expect(pageManager.savePage).toHaveBeenCalledWith('shared/default/Minutes', expect.any(String), expect.any(Object), READER);
     expect(r.redirect).toHaveBeenCalledWith('/shared/default/Minutes/edit');
   });
 
@@ -200,7 +200,7 @@ describe('POST /create with a destination (#3076)', () => {
   });
 
   test('a real collision inside the shared folder is a 409', async () => {
-    const { routes, pageManager } = makeEngine({ global: ['page-read'], fileable: ['default'], existing: ['private/shared-folders/default/Minutes'] });
+    const { routes, pageManager } = makeEngine({ global: ['page-read'], fileable: ['default'], existing: ['shared/default/Minutes'] });
     const r = res();
     await routes.createPageFromTemplate(postReq('shared:default'), r);
     expect(pageManager.savePage).not.toHaveBeenCalled();
