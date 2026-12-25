@@ -13,6 +13,7 @@
  */
 import { SHARED_FOLDERS_WORDS_CONSENT_SCOPE, type ConsentDocument } from '../types/Consent.js';
 import type { SharedFoldersWordsInfo } from '../managers/SharedFolderManager.js';
+import { sharedFoldersEnabled } from './sharedFoldersEnabled.js';
 
 type EngineLike = { getManager: (name: string) => unknown };
 
@@ -22,8 +23,9 @@ export interface SharedFoldersWordsState extends SharedFoldersWordsInfo {
   pending: ConsentDocument[];
 }
 
-/** The organization's recovery words and whether their admin confirmed saving them, or null: none made yet. */
+/** The organization's recovery words and whether their admin confirmed saving them, or null: none made yet, or the site turned shared folders off (#3066: nothing asks for them then). */
 export async function sharedFoldersWordsState(engine: EngineLike): Promise<SharedFoldersWordsState | null> {
+  if (!sharedFoldersEnabled(engine)) return null;
   const folders = engine.getManager('SharedFolderManager') as { recoveryWordsInfo?(): SharedFoldersWordsInfo | null } | null;
   const info = folders?.recoveryWordsInfo?.() ?? null;
   if (!info) return null;

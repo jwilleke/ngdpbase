@@ -47,6 +47,7 @@ import { systemContext } from '../context/bootActions.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { KeyedSerial } from '../utils/keyedSerial.js';
+import { sharedFoldersEnabled } from '../utils/sharedFoldersEnabled.js';
 import {
   createEncryptedStore,
   newPersonKey,
@@ -91,6 +92,9 @@ const KEYS_FILE = 'keys.json';
 
 /** A folder id: lower case letters, digits and hyphens, as in `/shared/<id>`. */
 const FOLDER_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+/** Said when something asks for a shared folder on a site that turned them off (#3066). */
+export const SHARED_FOLDERS_OFF = 'Shared folders are turned off on this site (ngdpbase.shared-folders.enabled)';
 
 /** The folder every signed-in user may open (decision; the shipped `shared-folder-default` policy). */
 export const DEFAULT_SHARED_FOLDER = 'default';
@@ -286,6 +290,28 @@ const ADMIN_PERMISSION = 'admin-system';
  */
 const FRESH_SIGN_IN_PERMISSION = 'config-manage';
 
+/**
+ * The files under `dir` that are not one of the folder's own `indexes`
+ * (relative paths). A folder that does not exist holds none. Empty
+ * sub-folders do not count; a file in any of them does.
+ */
+async function filesHeldIn(dir: string, indexes: ReadonlySet<string>, rel = ''): Promise<string[]> {
+  let entries;
+  try {
+    entries = await fsp.readdir(path.join(dir, rel), { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw err;
+  }
+  const out: string[] = [];
+  for (const e of entries) {
+    const here = path.join(rel, e.name);
+    if (e.isDirectory()) out.push(...await filesHeldIn(dir, indexes, here));
+    else if (rel !== '' || !indexes.has(e.name)) out.push(here);
+  }
+  return out;
+}
+
 class SharedFolderManager extends BaseManager {
   readonly description = 'The organization\'s shared folders: each folder\'s key, the organization key and the recovery words (#1775, #2124)';
 
@@ -350,6 +376,15 @@ class SharedFolderManager extends BaseManager {
   private configuredStorageDir(): string | null {
     return this.engine.getManager<ConfigurationManager>('ConfigurationManager')
       ?.getResolvedDataPath(STORAGE_KEY, './data/shared-folders') ?? null;
+  }
+
+  /**
+   * Whether the site uses shared folders (#3066, `ngdpbase.shared-folders.enabled`,
+   * on unless set to false). Off: nothing is made, listed or opened, and nothing asks
+   * for the words or the key; `removeFolder` still works.
+   */
+  enabled(): boolean {
+    return sharedFoldersEnabled(this.engine);
   }
 
   /** The wrapped keys are in the backup; a backup from before #2124 has none, so it is optional. */
@@ -702,6 +737,7 @@ class SharedFolderManager extends BaseManager {
    */
   async createFolder(ctx: ActorContext, name: string): Promise<void> {
     await this.requireAdmin(ctx);
+    if (!this.enabled()) throw new SharedFolderRefusedError(SHARED_FOLDERS_OFF);
     this.requireUsable();
     if (!FOLDER_ID.test(name) || !isValidStoreId(name)) throw new SharedFolderRefusedError(`'${name}' is not a folder name: lower case letters, digits and single hyphens`);
     const where = this.pagesPlace();
@@ -740,6 +776,7 @@ class SharedFolderManager extends BaseManager {
    * Idempotent. Returns the folders made now.
    */
   async ensureShippedFolders(ctx: ActorContext): Promise<string[]> {
+    if (!this.enabled()) return [];
     const missing = SHIPPED_SHARED_FOLDERS.filter((name) => !this.folderNames().includes(name));
     if (missing.length === 0 || !(await this.recoveryWordsConfirmed())) return [];
     for (const name of missing) await this.createFolder(ctx, name);
@@ -753,7 +790,7 @@ class SharedFolderManager extends BaseManager {
    * be used.
    */
   async ensureShippedFoldersAtBoot(): Promise<void> {
-    if (this.unavailable) return;
+    if (this.unavailable || !this.enabled()) return;
     try {
       const made = await this.ensureShippedFolders(systemContext(this.engine, 'make the shipped shared folders a site with confirmed recovery words does not have yet (#2095)'));
       if (made.length > 0) logger.info(`🗂️  [SharedFolderManager] Made the shipped shared folder(s) ${made.map((n) => `/shared/${n}`).join(', ')} at start`);
@@ -763,12 +800,68 @@ class SharedFolderManager extends BaseManager {
   }
 
   /**
+   * Remove shared folder `name` when it is empty (#3066): its place under the
+   * shared-folders container, its key and its entry in keys.json, and the
+   * access policies the Shared folders screen wrote for it (so a folder made
+   * later under the same name starts closed). Admins only, with a fresh
+   * sign-in (`config-manage`, as an access change asks). Allowed with the
+   * setting off: that is how a site clears the folders it made before turning
+   * shared folders off. Empty means no page, file, version, comment or
+   * footnote: only `store.json` and the indexes the folder keeps for itself.
+   * Refused, with nothing recorded, when a policy the screen did not write
+   * holds one of the folder's access ids. Recorded as `shared-folder-remove`
+   * before anything is removed (on-failure refuse). The place goes before the key, so a failure part way leaves a key
+   * with no place, which `createFolder` and a second remove both handle.
+   */
+  async removeFolder(ctx: ActorContext, name: string): Promise<void> {
+    await this.requireAdmin(ctx);
+    await this.requireFreshSignIn(ctx, 'remove a shared folder');
+    this.requireUsable();
+    if (!FOLDER_ID.test(name) || !isValidStoreId(name)) throw new SharedFolderRefusedError(`'${name}' is not a folder name: lower case letters, digits and single hyphens`);
+    if (!this.folderNames().includes(name)) throw new SharedFolderRefusedError(`There is no shared folder '${name}'`);
+    const where = this.pagesPlace();
+    if (!where) throw new SharedFoldersUnavailableError('There is no folder for pages on this site');
+    const root = path.dirname(storeMetaPath(where.pagesDirectory, SHARED_FOLDER_OWNER, name, where.layout));
+    const indexes = new Set(Object.values(where.layout.files));
+    const held = await filesHeldIn(root, indexes);
+    if (held.length > 0) throw new SharedFolderRefusedError(`Shared folder '${name}' is not empty (it holds ${held.length} ${held.length === 1 ? 'file' : 'files'}), so it is not removed. Remove or move what is in it first`);
+    // Refused before it is recorded: a policy under the screen's ids that the screen did not write cannot be cleared here, and a removal that then fails must not leave a success event behind.
+    const { own, reserved } = this.accessState(name);
+    if (reserved.length > 0) {
+      throw new SharedFolderRefusedError(`Shared folder '${name}' is not removed: a policy the Shared folders screen did not write holds ${reserved.map((id) => `'${id}'`).join(' and ')}. Nothing was removed. Remove or rename that policy, then remove the folder again`);
+    }
+    const who = actorOf(ctx);
+    await recordAuditEvent(this.engine.getManager<AuditEventSink>('AuditManager'), {
+      eventType: AUDIT_EVENT.SHARED_FOLDER_REMOVE,
+      ...who,
+      action: 'shared-folder-remove',
+      result: 'success',
+      severity: 'high',
+      resource: sharedFolderResource(name),
+      resourceType: 'shared-folder',
+      metadata: { ...who.metadata, folder: name }
+    });
+    // The screen's own policies for this folder go; none is reserved, as checked above.
+    if (own.read || own.file) {
+      await this.setFolderAccess(ctx, name, { read: [], file: [] });
+    }
+    await fsp.rm(root, { recursive: true, force: true });
+    await this.serial.run(KEYS_FILE, async () => {
+      const file = this.fileOrNew();
+      if (!file.folders[name]) return;
+      const { [name]: _removed, ...rest } = file.folders;
+      await this.writeKeysFile({ ...file, folders: rest });
+    });
+    logger.info(`🗂️  [SharedFolderManager] ${ctx.username} removed the empty shared folder '${name}'`);
+  }
+
+  /**
    * May `ctx` do `action` (a page or file action, or `shared-folder-read` /
    * `shared-folder-file`) in folder `name`? The PDP's answer
    * (`permitsInSharedFolder`); false for a folder that does not exist.
    */
   async mayInFolder(ctx: ActorContext, action: string, name: string): Promise<boolean> {
-    if (!this.folderNames().includes(name)) return false;
+    if (!this.enabled() || !this.folderNames().includes(name)) return false;
     return permitsInSharedFolder(this.engine.getManager<VaultDecider>('PolicyDecisionPoint'), ctx, action, name);
   }
 

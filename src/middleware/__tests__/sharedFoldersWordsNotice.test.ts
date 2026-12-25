@@ -26,10 +26,11 @@ describe('the shared folders\' recovery-words banner (#2124)', () => {
   let version: string;
   let admins: Set<string>;
   let holdsFails: boolean;
+  let sharedFoldersOff: boolean;
 
   const engine = () => ({
     getManager: (n: string): unknown => {
-      if (n === 'ConfigurationManager') return { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: () => '/nonexistent-pages-dir.example' };
+      if (n === 'ConfigurationManager') return { getProperty: (k: string, d: unknown) => (k === 'ngdpbase.shared-folders.enabled' && sharedFoldersOff ? false : d), getResolvedDataPath: () => '/nonexistent-pages-dir.example' };
       if (n === 'SharedFolderManager') return { recoveryWordsInfo: () => words };
       if (n === 'PolicyDecisionPoint') {
         return { holds: async (s: { username: string }, a: string) => { if (holdsFails) throw new Error('pdp down'); return a === 'admin-system' && admins.has(s.username); } };
@@ -67,6 +68,7 @@ describe('the shared folders\' recovery-words banner (#2124)', () => {
     version = '1';
     admins = new Set(['ann', 'bob']);
     holdsFails = false;
+    sharedFoldersOff = false;
   });
 
   test('the admin shown the words is asked to confirm, on the home page, /admin and /admin/backup', async () => {
@@ -124,5 +126,12 @@ describe('the shared folders\' recovery-words banner (#2124)', () => {
     const r = await run('/admin');
     expect(r.next).toBe(true);
     expect(notice(r)).toBeUndefined();
+  });
+
+  test('a site that turned shared folders off is asked for no words (#3066)', async () => {
+    expect(notice(await run('/admin'))).toBeDefined();
+    sharedFoldersOff = true;
+    for (const p of ['/', '/admin', '/admin/backup']) expect(notice(await run(p))).toBeUndefined();
+    expect(notice(await run('/admin', 'bob'))).toBeUndefined();
   });
 });
