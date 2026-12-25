@@ -116,6 +116,10 @@
                         <%# #2149: Upload file, for anyone signed in; the dialog offers only the places they may upload to. %>
                         <%# #2150: Files, the places this user can open; FileManager decides which. %>
                         <li><a class="dropdown-item" href="/files"><i class="fas fa-folder-open me-2"></i>Files</a></li>
+                        <%# #3075: Shared folders, only for a reader who may open one (the same list /shared shows), and only while the site uses them. %>
+                        <% if (typeof hasSharedFolders !== 'undefined' && hasSharedFolders) { %>
+                        <li><a class="dropdown-item" href="/shared"><i class="fas fa-folder-tree me-2"></i>Shared folders</a></li>
+                        <% } %>
                         <li><a class="dropdown-item" href="#" onclick="showUploadFile(); return false;"><i class="fas fa-upload me-2"></i>Upload file</a></li>
                         <%# #1029: permission, not role name — a read-only admin role must see this too %>
                         <% if (typeof canViewAdmin !== 'undefined' && canViewAdmin) { %>
@@ -175,6 +179,9 @@
                             <%# #2149: Upload file, for anyone signed in; the dialog offers only the places they may upload to. %>
                             <%# #2150: Files, the places this user can open; FileManager decides which. %>
                             <a class="dropdown-item" href="/files"><i class="fas fa-folder-open"></i> Files</a>
+                            <% if (typeof hasSharedFolders !== 'undefined' && hasSharedFolders) { %>
+                                <a class="dropdown-item" href="/shared"><i class="fas fa-folder-tree"></i> Shared folders</a>
+                            <% } %>
                             <a class="dropdown-item" href="#" id="userMenuUploadFile" onclick="showUploadFile(); return false;"><i class="fas fa-upload"></i> Upload file</a>
                             <% if (typeof can === 'function' && can('executive-read')) { %>
                                 <a class="dropdown-item" href="/executive"><i class="fas fa-landmark"></i> Executive Hub</a>
