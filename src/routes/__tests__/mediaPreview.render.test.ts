@@ -105,6 +105,22 @@ describe('_media-preview.ejs (#1098)', () => {
       expect(html).not.toContain('<video');
     });
 
+    it('#3063: wraps the image preview in a same-tab link to the full image', async () => {
+      const html = await render({ id: 'abc123', filename: 'photo.jpg', mimeType: 'image/jpeg' });
+      const link = html.match(/<a\b[^>]*>\s*<img[\s\S]*?size=800x600[\s\S]*?>\s*<\/a>/);
+      expect(link).not.toBeNull();
+      expect(link[0]).toContain('href="/media/file/abc123"');
+      expect(link[0]).not.toContain('target=');
+      expect(link[0]).toContain('itemprop="thumbnail"');
+    });
+
+    it('#3063: leaves the inline player for a playable video unchanged', async () => {
+      const html = await render(video('clip.mp4', 'video/mp4'));
+      expect(html).toMatch(/<video[^>]*\scontrols/);
+      expect(html).toContain('<source src="/media/file/abc123" type="video/mp4" itemprop="contentUrl">');
+      expect(html).not.toMatch(/<a\b[^>]*>\s*<video/);
+    });
+
     it('keeps the generic icon for a non-media file, which has no poster frame', async () => {
       const html = await render({ id: 'abc123', filename: 'notes.pdf', mimeType: 'application/pdf' });
       expect(html).toContain('fa-file');

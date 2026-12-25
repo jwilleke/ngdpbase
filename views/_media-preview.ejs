@@ -9,13 +9,16 @@
   Locals: item, unplayableVideo
 %>
 <% if (item.mimeType && item.mimeType.startsWith('image/')) { %>
-    <img
-        src="/media/thumb/<%= item.id %>?size=800x600"
-        class="img-fluid rounded shadow"
-        alt="<%= item.filename %>"
-        style="max-width:100%;"
-        itemprop="thumbnail"
-    >
+    <%# #3063: the preview opens the full image in the same tab. %>
+    <a href="/media/file/<%= item.id %>" class="d-inline-block" title="Open full image">
+        <img
+            src="/media/thumb/<%= item.id %>?size=800x600"
+            class="img-fluid rounded shadow"
+            alt="<%= item.filename %>"
+            style="max-width:100%;"
+            itemprop="thumbnail"
+        >
+    </a>
 <% } else if (item.mimeType && item.mimeType.startsWith('video/') && typeof unplayableVideo !== 'undefined' && unplayableVideo) { %>
     <%# #1098: a container no browser decodes. Show the poster
         frame ffmpeg already extracted plus a download, rather

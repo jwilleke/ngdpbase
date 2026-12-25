@@ -265,6 +265,7 @@ import { acceptedSystemCategory } from '../utils/acceptedSystemCategory.js';
 import type VariableManager from '../managers/VariableManager.js';
 import { ApiContext, ApiError, sendApiError } from '../context/ApiContext.js';
 import { safeRedirect } from '../utils/safeRedirect.js';
+import { safeReturnTo } from '../utils/safeReturnTo.js';
 import { stripAclMarkup } from '../parsers/aclMarkup.js';
 import { privateStoreLockedFor } from '../utils/privateStoreLock.js';
 import { LoginThrottle } from '../utils/LoginThrottle.js';
@@ -23506,6 +23507,8 @@ ${description}
         prevItem,
         nextItem,
         albumKeyword,
+        // #3063: same-site path to return to (e.g. the /search results), or null.
+        returnTo: safeReturnTo(req.query.returnTo),
         sortParam,
         keywordPageExists,
         canEdit,
