@@ -134,6 +134,36 @@ describe('explainMediaPath', () => {
     expect(out.detail).toContain('scan');
   });
 
+  describe('#3078 — a space in the extension', () => {
+    test('a trailing space is extension-has-space, naming the padded extension', () => {
+      const out = explainMediaPath('/media/photos/2024/clip.mov ', RULES);
+      expect(out.verdict).toBe('extension-has-space');
+      expect(out.matched).toBe('mov ');
+    });
+
+    test('leading and interior whitespace are flagged too', () => {
+      expect(explainMediaPath('/media/photos/clip. mov', RULES).verdict).toBe('extension-has-space');
+      expect(explainMediaPath('/media/photos/clip.m ov', RULES).verdict).toBe('extension-has-space');
+    });
+
+    test('an extensionless name ending in whitespace is matched as (trailing-space)', () => {
+      const out = explainMediaPath('/media/photos/README ', RULES);
+      expect(out.verdict).toBe('extension-has-space');
+      expect(out.matched).toBe('(trailing-space)');
+    });
+
+    test('a dotfile is still a dotfile, and a plain unsupported extension is still extension', () => {
+      expect(explainMediaPath('/media/photos/.notes.mov ', RULES).verdict).toBe('dotfile');
+      const out = explainMediaPath('/media/photos/b.xyz', RULES);
+      expect(out.verdict).toBe('extension');
+      expect(out.matched).toBe('xyz');
+    });
+
+    test('a space in the extension beats the extension check but not the folder check', () => {
+      expect(explainMediaPath('/elsewhere/clip.mov ', RULES).verdict).toBe('not-in-scanned-folder');
+    });
+  });
+
   describe('evaluation order mirrors the scanner', () => {
     test('a dotfile with a bad extension is reported as a dotfile', () => {
       // The scanner tests the dot first, so the operator should be told about
