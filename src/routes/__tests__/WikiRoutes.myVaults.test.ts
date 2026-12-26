@@ -108,7 +108,7 @@ describe('my-list.ejs, listKind vaults (#2245)', () => {
     expect(doc.querySelector('.card-header .badge')?.textContent?.trim()).toBe('5');
   });
 
-  test('three plain statuses: Encrypted, Not encrypted, and Needs opening, with what to do next (#3089)', async () => {
+  test('three plain statuses: Encrypted, Not encrypted, and Needs attention, with what to do next (#3089)', async () => {
     const doc = await renderMyList(locals);
     const badge = (id: string) => doc.querySelector(`section[data-vault="${id}"] [data-vault-badge]`)?.textContent?.trim();
     const warning = (id: string) => doc.querySelector(`section[data-vault="${id}"] [data-vault-warning]`)?.textContent?.replace(/\s+/g, ' ').trim();
@@ -119,10 +119,10 @@ describe('my-list.ejs, listKind vaults (#2245)', () => {
     expect(badge('notes')).toBe('Not encrypted');
     expect(warning('notes')).toBeUndefined();
 
-    expect(badge('default')).toBe('Needs opening');
-    expect(badge('medical')).toBe('Needs opening');
+    expect(badge('default')).toBe('Needs attention');
+    expect(badge('medical')).toBe('Needs attention');
     expect(warning('default')).toBe('This site keeps default encrypted, and it is not yet. Open it to encrypt what is in it.');
-    expect(badge('journal')).toBe('Not encrypted');
+    expect(badge('journal')).toBe('Needs attention');
     expect(warning('journal')).toBe('This site keeps journal encrypted, and it is not yet, so it stays closed. Encrypt it to open it again.');
     // No jargon in what the owner reads.
     expect(doc.body.textContent).not.toMatch(/store\.json|DEK|mismatch|unopened/);
@@ -215,10 +215,10 @@ describe('admin-stores.ejs, every user\'s vaults (#3089)', () => {
   test('shows a plain status for every user\'s vault', async () => {
     const doc = await renderAdmin('admin');
     const status = (owner: string, vault: string) => row(doc, owner, vault)?.querySelector('[data-vault-badge]')?.textContent?.trim();
-    expect(status('admin', 'default')).toBe('Needs opening');
+    expect(status('admin', 'default')).toBe('Needs attention');
     expect(status('admin', 'notes')).toBe('Not encrypted');
     expect(status('admin', 'phr')).toBe('Encrypted');
-    expect(status('molly', 'default')).toBe('Not encrypted');
+    expect(status('molly', 'default')).toBe('Needs attention');
     expect(status('molly', 'notes')).toBe('Not encrypted');
   });
 
