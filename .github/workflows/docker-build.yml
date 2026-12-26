@@ -513,6 +513,18 @@ jobs:
           docker rm -f ngdpbase-smoke-nopuid ngdpbase-smoke-runas-puid ngdpbase-smoke-runas-user ngdpbase-smoke-installer 2>/dev/null || true
           docker volume rm -f ngdpbase-smoke-runas-puid-data ngdpbase-smoke-runas-user-data ngdpbase-smoke-installer-data 2>/dev/null || true
 
+      # #3084: exiftool-vendored needs perl, which Alpine does not include.
+      # The boot smoke tests never call ExifTool, so a missing perl shipped
+      # unnoticed and media indexing failed only in Docker and Kubernetes.
+      # Check the runtime tools inside the candidate image before any publish.
+      - name: Smoke test — runtime tools required by media indexing
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint perl ${{ steps.img.outputs.ref }} --version
+          docker run --rm --entrypoint node ${{ steps.img.outputs.ref }} --version
+          docker run --rm --entrypoint node ${{ steps.img.outputs.ref }} --input-type=module -e 'const { exiftool } = await import("exiftool-vendored"); try { const v = await exiftool.version(); if (!v) { console.error("FAILED: exiftool-vendored returned no version"); process.exit(1); } console.log("exiftool-vendored", v); } finally { await exiftool.end(); }'
+          echo "Runtime perl, node, and exiftool-vendored are healthy."
+
       # #1001: assert the runtime image really has no npm. #956 removed it and
       # nothing checked, so a later edit could put it back unnoticed — and the
       # inverse (an untargeted build shipping the devtools stage) is exactly the

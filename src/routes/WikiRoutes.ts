@@ -83,6 +83,7 @@ import { CONSENT_PATH, CORE_CONSENT_SCOPE, RECOVERY_WORDS_CONSENT_SCOPE, REMEMBE
 import { recoveryWordsPending, recoveryWordsState } from '../utils/recoveryWordsConsent.js';
 import { sharedFoldersWordsState } from '../utils/sharedFoldersWordsConsent.js';
 import { sharedFoldersEnabled } from '../utils/sharedFoldersEnabled.js';
+import { showSharedFoldersLink } from '../utils/sharedFoldersMenuLink.js';
 import type SharedFolderManager from '../managers/SharedFolderManager.js';
 import { PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, PASSKEYS_CANNOT_WORK, PASSKEYS_OFF_BUTTON, PASSKEYS_OFF_HINT, PASSKEY_SETTING } from '../utils/passkeyAddressWording.js';
 import type PolicyEvaluator from '../managers/PolicyEvaluator.js';
@@ -1282,7 +1283,11 @@ class WikiRoutes {
       logger.warn('[private-store] could not determine lock state for the banner:', err);
     }
 
+    // #3075: the menu's link to /shared, for a reader who may open a folder. Asks the setting first; never throws.
+    const hasSharedFolders = await showSharedFoldersLink(this.engine, userContext);
+
     const templateData: {
+      hasSharedFolders: boolean;
       privateStoreLocked: boolean;
       notificationCount: number;
       currentUser: UserContext | null;
@@ -1327,6 +1332,7 @@ class WikiRoutes {
       // and the editor's Browse Assets modal alike.
       assetPickerSources: this.getPickerAssetSources(),
       privateStoreLocked,
+      hasSharedFolders,
       // #1557: the header's bell and banner.
       notificationCount: permissionContext ? await this.openNotificationCount(req) : 0,
       currentUser: userContext,
@@ -2455,6 +2461,25 @@ class WikiRoutes {
         && await wikiContext.hasPermissionOn('page-create', formatPrivatePageName(String(username), vault, 'New page'));
     }
     return { systemCategories, mayCreatePublic, mayCreatePrivate };
+  }
+
+  /**
+   * The shared folders `wikiContext`'s subject may file a page in (#3076):
+   * `shared-folder-file`, asked of the PDP per folder through SharedFolderManager.
+   * None when the site has shared folders turned off (#3066), and none for a
+   * subject the manager does not know. Names only: the create dialog says
+   * nothing about a folder this reader may not file in.
+   */
+  private async fileableSharedFolders(wikiContext: WikiContext): Promise<string[]> {
+    if (!sharedFoldersEnabled(this.engine)) return [];
+    const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
+    const subject = wikiContext.userContext;
+    if (!folders || !subject || typeof folders.folderNames !== 'function') return [];
+    const out: string[] = [];
+    for (const name of folders.folderNames()) {
+      if (await folders.mayInFolder(subject, 'shared-folder-file', name)) out.push(name);
+    }
+    return out;
   }
 
   /**
@@ -3767,7 +3792,10 @@ ${panes}
 
       // #1198: policy is the door; the login redirect is the refusal for an
       // anonymous subject, decided after the denial, not before it.
-      if (!mayCreatePublic && !Object.values(mayCreatePrivate).some(Boolean)) {
+      // #3076: a shared folder is a place to create a page too, so a reader who
+      // may only file in one still gets the dialog.
+      const fileableSharedFolders = await this.fileableSharedFolders(wikiContext);
+      if (!mayCreatePublic && !Object.values(mayCreatePrivate).some(Boolean) && fileableSharedFolders.length === 0) {
         await this.refuse(wikiContext, req, res, 'page', 'page-create');
         return;
       }
@@ -3808,9 +3836,39 @@ ${panes}
         : {};
       const availableRoles = Object.values(rolesConfig).filter(r => r.name && r.displayname);
 
+      // #3076: the "Where does it go" list. Each place says whether what is
+      // kept there is encrypted: the site's public pages are not; a vault is
+      // as its store says (the status /my/vaults/links shows); a shared folder
+      // is always sealed.
+      const shareManager = this.engine.getManager('ShareManager');
+      const username = String(currentUser?.username ?? '');
+      const vaultStatus: Record<string, { vault: string; encrypted: boolean }> = {};
+      for (const category of systemCategories) {
+        const vault = this.vaultForPrivatePage(category);
+        if (typeof vault !== 'string' || !mayCreatePrivate[category]) continue;
+        vaultStatus[category] = { vault, encrypted: username && typeof shareManager?.isEncryptedVault === 'function' ? await shareManager.isEncryptedVault(username, vault) === true : false };
+      }
+      const destinations: Array<{ value: string; label: string; encrypted: boolean }> = [];
+      if (mayCreatePublic) destinations.push({ value: 'public', label: 'Public page', encrypted: false });
+      if (Object.keys(vaultStatus).length > 0) {
+        destinations.push({ value: 'vault', label: 'My private vault', encrypted: (vaultStatus[defaultCategory] ?? Object.values(vaultStatus)[0]).encrypted });
+      }
+      for (const folder of fileableSharedFolders) destinations.push({ value: `shared:${folder}`, label: `Shared folder: ${folder}`, encrypted: true });
+      // A ?folder= that is not one this reader may file in is ignored, as if it were not there (no leak of which folders exist).
+      const askedFolder = typeof req.query.folder === 'string' ? req.query.folder : '';
+      const startPrivate = privateStart[defaultCategory];
+      const selectedDestination = fileableSharedFolders.includes(askedFolder)
+        ? `shared:${askedFolder}`
+        : destinations.some((d) => d.value === 'vault') && startPrivate?.can && startPrivate.start
+          ? 'vault'
+          : destinations[0]?.value ?? 'public';
+
       res.render('create', {
         ...commonData,
         title: 'Create New Page',
+        destinations,
+        selectedDestination,
+        vaultStatus,
         pageName: pageName,
         templates: templates,
         systemCategories: systemCategories,
@@ -3850,11 +3908,26 @@ ${panes}
         return res.status(400).send('Page name and template are required');
       }
 
+      // #3076: where the page goes -- the site's public pages, the creator's
+      // vault, or a shared folder. A form from before the list has none, and
+      // means what its Private box says.
+      const destination = typeof req.body.destination === 'string' ? req.body.destination : '';
+      const sharedFolder = destination.startsWith('shared:') ? destination.slice('shared:'.length) : null;
+      if (destination && destination !== 'public' && destination !== 'vault' && sharedFolder === null) {
+        return res.status(400).send('Choose where the page goes: the site, your vault, or a shared folder you may file in.');
+      }
+
       // #1503: only an administrator sets a page's system-category; anyone
       // else's new page is the default one, and naming another is refused.
-      const categoryForWrite = await this.systemCategoryForWrite(req, req.body['system-category'], null);
+      // A page in a shared folder has the category its place gives it
+      // (#2255), so there is nothing to refuse and no category is asked.
+      const categoryForWrite = sharedFolder !== null
+        ? { ok: true as const, category: undefined }
+        : await this.systemCategoryForWrite(req, req.body['system-category'], null);
       if (!categoryForWrite.ok) return res.status(403).send(categoryForWrite.reason);
-      const systemCategory = categoryForWrite.category || 'general';
+      const systemCategory = categoryForWrite.category
+        || (sharedFolder !== null ? this.engine.getManager('ValidationManager')?.getDefaultSystemCategory?.() : undefined)
+        || 'general';
 
       // #1455: the title rule is the door's, declared once in pageTitleRule.
       if (titleBreaksRule(pageName)) {
@@ -3915,10 +3988,25 @@ ${panes}
       const pageManager = this.engine.getManager('PageManager');
 
       // #1505: a private page goes to its system-category's vault.
-      const privateOnCreate = req.body['private'] === 'true';
+      const privateOnCreate = sharedFolder === null && (destination ? destination === 'vault' : req.body['private'] === 'true');
       const createVault = privateOnCreate ? this.vaultForPrivatePage(matchedCategory) : null;
       if (createVault === false) {
         return res.status(400).send(`Pages in the ${matchedCategory} system-category cannot be private`);
+      }
+
+      // #3076: a shared folder is asked again here, never trusted from the
+      // form: the site must use shared folders and the reader must hold
+      // `shared-folder-file` on this one. A folder that is not there and one
+      // the reader may not file in get the same answer.
+      let sharedName: string | null = null;
+      if (sharedFolder !== null) {
+        const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
+        if (!sharedFoldersEnabled(this.engine) || !folders || !currentUser
+          || !(await folders.mayInFolder(currentUser, 'shared-folder-file', sharedFolder))) {
+          return res.status(403).send('That shared folder is not one you may file pages in. Choose another place and create the page again.');
+        }
+        sharedName = formatPrivatePageName(SHARED_FOLDER_OWNER, sharedFolder, pageName);
+        if (!parsePrivatePageName(sharedName)) return res.status(400).send(TITLE_RULE_MESSAGE);
       }
 
       // #1198: policy first; anonymous is sent to log in by the refusal.
@@ -3927,11 +4015,13 @@ ${panes}
       const createTarget = typeof createVault === 'string' && currentUser?.username
         ? formatPrivatePageName(String(currentUser.username), createVault, pageName)
         : pageName;
-      if (!(await this.permitted(wikiContext, 'page-create', req, res, 'page', createTarget))) return;
+      // A shared folder's door is `shared-folder-file`, asked above and again by the save.
+      if (sharedName === null && !(await this.permitted(wikiContext, 'page-create', req, res, 'page', createTarget))) return;
 
-      // Check if page already exists
+      // Check if page already exists: in the shared folder when that is where it goes, so a
+      // public page of the same title is no collision and one in the folder is.
       // page-door-ignore: an existence probe before page-create; nothing read is returned.
-      const existingPage = await pageManager.getPage(pageName, req.userContext);
+      const existingPage = await pageManager.getPage(sharedName ?? pageName, req.userContext);
       if (existingPage) {
         logger.debug(
           `DEBUG: createPageFromTemplate - Page ${pageName} already exists, rendering error template`
@@ -3950,12 +4040,12 @@ ${panes}
             actions: [
               {
                 label: 'View Page',
-                url: `/view/${encodeURIComponent(pageName)}`,
+                url: pageUrl(sharedName ?? pageName),
                 class: 'btn-primary'
               },
               {
                 label: 'Edit Page',
-                url: `/edit/${encodeURIComponent(pageName)}`,
+                url: pageUrl(sharedName ?? pageName, 'edit'),
                 class: 'btn-secondary'
               },
               {
@@ -4002,7 +4092,7 @@ ${panes}
       });
 
       // #1462: the door brings the shared indexes in step with the new page.
-      const saved = await pageManager.savePage(pageName, content, metadata, currentUser);
+      const saved = await pageManager.savePage(sharedName ?? pageName, content, metadata, currentUser);
 
       // Edit the page where it landed: a private page is in its vault, and a
       // plain `/edit/{title}` would open a new public page instead (#1388).
@@ -11453,10 +11543,13 @@ ${panes}
     const subject = req.userContext;
     const off = !sharedFoldersEnabled(this.engine);
     const readable = !off && folders && subject ? await folders.foldersReadableBy(subject) : [];
+    // #3075: each folder says whether it is encrypted; an unreadable store.json answers false.
+    const encrypted: Record<string, boolean> = {};
+    for (const name of readable) encrypted[name] = folders ? await folders.isEncrypted(name) : false;
     const commonData = await this.getCommonTemplateData(req);
     res.set('Cache-Control', 'no-store');
     // #3066: a site that turned shared folders off says so, and lists none.
-    res.render('shared-folder', { ...commonData, title: 'Shared folders', folder: null, folders: readable, pages: [], mayFile: false, off });
+    res.render('shared-folder', { ...commonData, title: 'Shared folders', folder: null, folders: readable, pages: [], mayFile: false, off, encrypted });
   }
 
   /**
@@ -11490,7 +11583,8 @@ ${panes}
       folder,
       folders: [],
       pages: pages.map((p: { name: string; title: string }) => ({ title: p.title, url: pageUrl(p.name) })),
-      mayFile
+      mayFile,
+      encrypted: await folders.isEncrypted(folder)
     });
   }
 
@@ -11523,12 +11617,16 @@ ${panes}
       if (folders && subject) {
         for (const name of folders.folderNames()) list.push({ name, ...(await folders.folderAccess(subject, name)) });
       }
+      // #3075: each folder says whether it is encrypted; an unreadable store.json answers false.
+      const encrypted: Record<string, boolean> = {};
+      for (const { name } of list) encrypted[name] = folders ? await folders.isEncrypted(name) : false;
       const commonData = await this.getCommonTemplateData(req);
       res.setHeader('Cache-Control', 'no-store');
       return res.render('admin-shared-folders', {
         ...commonData,
         title: 'Shared folders',
         folders: list,
+        encrypted,
         roles: folders?.grantableRoles() ?? [],
         unavailable: folders ? folders.unavailableReason() : 'Shared folders are not available on this site',
         wordsConfirmed: folders ? await folders.recoveryWordsConfirmed() : false,

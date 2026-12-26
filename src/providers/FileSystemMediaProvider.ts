@@ -24,6 +24,7 @@ import { minimatch } from 'minimatch';
 import logger from '../utils/logger.js';
 import {
   explainMediaPath,
+  extensionSpaceMatch,
   scanRootFor,
   type MediaPathExplanation,
   type MediaPathRules,
@@ -448,11 +449,26 @@ class FileSystemMediaProvider extends BaseMediaProvider {
     await this.saveIndex();
     const elapsedMs = Date.now() - startMs;
     const msPerFile = counters.scanned > 0 ? (elapsedMs / counters.scanned).toFixed(0) : 'n/a';
+    // #3078: tally before the cap and put the per-reason counts in the log
+    // line, so unsupported files and padded extensions show even when
+    // `skipped[]` is truncated.
+    const skipTotals = this.tallySkips(counters.skipped);
+    const skipCounts = Object.entries(skipTotals.byReason)
+      .map(([reason, n]) => `${reason}=${n}`)
+      .join(' ');
     logger.info(
       `[FileSystemMediaProvider] Scan complete in ${elapsedMs}ms — ` +
         `scanned=${counters.scanned} added=${counters.added} updated=${counters.updated} errors=${counters.errors} ` +
-        `removed=${counters.removed} (~${msPerFile}ms/file)`
+        `removed=${counters.removed} skipped=${skipTotals.total}${skipCounts ? ` (${skipCounts})` : ''} ` +
+        `(~${msPerFile}ms/file)`
     );
+    const spacedCount = skipTotals.byReason['extension-has-space'] ?? 0;
+    if (spacedCount > 0) {
+      logger.warn(
+        `[FileSystemMediaProvider] ${spacedCount} file(s) have whitespace in their extension and were not indexed ` +
+          '(extension-has-space). Rename them; the skip report lists each one by path.'
+      );
+    }
     // #1056: cap the skip list. An install ignoring a large tree could
     // otherwise carry tens of thousands of entries through a ScanResult that is
     // logged and returned over HTTP. `skippedTruncated` is what keeps a
@@ -465,7 +481,7 @@ class FileSystemMediaProvider extends BaseMediaProvider {
       elapsedMs,
       missingFolders
     };
-    await this.saveSkipReport(result, this.tallySkips(counters.skipped));
+    await this.saveSkipReport(result, skipTotals);
     return result;
   }
 
@@ -926,6 +942,13 @@ class FileSystemMediaProvider extends BaseMediaProvider {
           continue;
         }
         const ext = path.extname(entry.name).slice(1).toLowerCase();
+        // #3078: whitespace in the extension is its own reason, tested before
+        // the extension set so `clip.mov ` is not read as a plain unsupported type.
+        const spaced = extensionSpaceMatch(entry.name, ext);
+        if (spaced) {
+          skipped.push({ path: full, reason: 'extension-has-space', matched: spaced });
+          continue;
+        }
         if (!this.config.extensions.has(ext)) {
           skipped.push({ path: full, reason: 'extension', matched: ext || '(none)' });
           continue;
@@ -1083,8 +1106,9 @@ class FileSystemMediaProvider extends BaseMediaProvider {
       // Video / audio playback metadata
       const duration = this.extractDuration(rawTags);
       const bitrate = this.extractBitrate(rawTags);
-      const videoCodec = typeof rawTags.VideoCodec === 'string' ? rawTags.VideoCodec
-        : (typeof rawTags.CompressorID === 'string' ? rawTags.CompressorID : undefined);
+      // ExifTool pads some codec ids (DV files report 'dvc '), so store them trimmed (#3077).
+      const videoCodec = typeof rawTags.VideoCodec === 'string' ? (rawTags.VideoCodec.trim() || undefined)
+        : (typeof rawTags.CompressorID === 'string' ? (rawTags.CompressorID.trim() || undefined) : undefined);
       const audioCodec = typeof rawTags.AudioFormat === 'string' ? rawTags.AudioFormat
         : (typeof rawTags.AudioCodec === 'string' ? rawTags.AudioCodec : undefined);
 

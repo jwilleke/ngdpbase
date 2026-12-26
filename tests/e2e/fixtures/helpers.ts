@@ -357,8 +357,8 @@ async function signInWithPassword(
 async function createPrivatePage(page: import('@playwright/test').Page, title: string, body: string): Promise<string> {
   await page.goto('/create');
   await page.locator('#pageName, input[name="pageName"]').first().fill(title);
-  const box = page.locator('#privateFlag');
-  if (!(await box.isChecked())) await box.check();
+  // #3076: the Where does it go list replaces the Private box.
+  await page.locator('#destination').selectOption('vault');
   // A private page opens at its vault address: /vaults/{owner}/{vault}/{title}/edit.
   await Promise.all([
     page.waitForURL(/\/vaults\/[^/]+\/[^/]+\/[^/]+\/edit$/, { timeout: 30000 }),
