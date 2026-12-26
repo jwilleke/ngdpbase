@@ -17,6 +17,7 @@
  * logged, never in a record. Abandon the flow and nothing was written.
  */
 
+import crypto from 'crypto';
 import fs from 'fs-extra';
 import path from 'path';
 import {
@@ -514,7 +515,10 @@ export async function listVaultStatuses(
  *
  * A failure before the swap removes the staging folder and any key this flow
  * wrote; the vault is left exactly as it was. A vault that is already sealed
- * is refused. Returns the DEK, for the caller to put in the owner's session.
+ * is refused, and so is one holding any file that is already sealed. Only one
+ * seal of a vault runs at a time in this process: a second one is refused
+ * while the first runs, so a double click never seals a vault twice.
+ * Returns the DEK, for the caller to put in the owner's session.
  */
 export async function sealStoreInPlace(args: {
   pagesDirectory: string;
@@ -531,6 +535,24 @@ export async function sealStoreInPlace(args: {
   const { pagesDirectory, username, store } = args;
   if (!isValidStoreId(store)) throw new Error(`not a vault id: ${store}`);
   const root = privateStoreRoot(pagesDirectory, username, store, L);
+  if (sealsInFlight.has(root)) throw new Error(`${username}'s vault '${store}' is already being encrypted`);
+  sealsInFlight.add(root);
+  try {
+    return await sealLockedStore(args, L, root);
+  } finally {
+    sealsInFlight.delete(root);
+  }
+}
+
+/** Vault roots being sealed now, so a second seal of one is refused (#3089). */
+const sealsInFlight = new Set<string>();
+
+async function sealLockedStore(
+  args: Parameters<typeof sealStoreInPlace>[0],
+  L: ReturnType<typeof resolvePrivateStoreLayout>,
+  root: string
+): Promise<{ dek: Buffer; files: number }> {
+  const { pagesDirectory, username, store } = args;
   if (!await fs.pathExists(root)) throw new Error(`${username}'s vault '${store}' does not exist: nothing to seal`);
   const { state } = await readVaultSealState(pagesDirectory, username, store, L);
   if (state === 'sealed') throw new Error(`${username}'s vault '${store}' is already encrypted`);
@@ -544,7 +566,7 @@ export async function sealStoreInPlace(args: {
   }
 
   const keysFile = privateUserKeysPath(pagesDirectory, username, L);
-  const stamp = `${process.pid}-${Date.now()}`;
+  const stamp = `${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
   const staging = `${root}.sealing-${stamp}`;
   const backup = `${root}.pre-seal-${stamp}`;
   let keysWritten = false;
@@ -569,8 +591,11 @@ export async function sealStoreInPlace(args: {
       }
       if (!ent.isFile()) continue;
       if (rel === L.files.storemeta) continue;
+      const bytes = await PLAIN_FILE_IO.readBytes(source);
+      // Sealing it again would wrap it in a second key: refuse the whole vault.
+      if (isSealedBytes(bytes)) throw new Error(`${username}'s vault '${store}': ${rel} is already encrypted; nothing was changed`);
       await fs.ensureDir(path.dirname(target));
-      await toIO.writeBytes(target, await PLAIN_FILE_IO.readBytes(source));
+      await toIO.writeBytes(target, bytes);
       files++;
     }
     const record: StoreFileRecord = {

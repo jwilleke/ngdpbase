@@ -195,10 +195,10 @@ describe('sealStoreInPlace (#3089)', () => {
     await plainVault(pagesDir, 'molly', 'default', { kind: 'default', encrypt: false });
     const k = await keys();
     const realRename = fs.rename;
-    vi.spyOn(fs, 'rename').mockImplementationOnce((() => Promise.reject(new Error('rename failed'))) as never);
+    vi.spyOn(fs, 'rename').mockImplementationOnce((() => Promise.reject(new Error('rename failed'))));
     await expect(sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout }))
       .rejects.toThrow('rename failed');
-    vi.mocked(fs.rename).mockImplementation(realRename as never);
+    vi.mocked(fs.rename).mockImplementation(realRename);
 
     await expect(sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout }))
       .resolves.toMatchObject({ files: Object.keys(PLAIN_FILES).length });
