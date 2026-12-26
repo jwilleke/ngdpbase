@@ -10669,7 +10669,10 @@ ${panes}
         delegations, // #1764: undefined hides the card; null means it could not be read
         proxyAccess, // #1762 slice 7
         // #2007: the Delete account card, for a role that holds account-delete (a stale sign-in is asked to confirm at the door).
-        canDeleteAccount: currentUser?.username ? await wikiContext.holdsPermission('account-delete') : false,
+        // Not for a delegated session: deleteOwnAccount refuses a proxy, an agent token and a share.
+        canDeleteAccount: currentUser?.username && !currentUser.viaProxy && !currentUser.viaToken && !currentUser.viaShare
+          ? await wikiContext.holdsPermission('account-delete')
+          : false,
         offerEmailSecondFactor, // #1523
         hasPassword, // #1524: listed under Sign-in methods
         unusedVaultFiles, // #1517
