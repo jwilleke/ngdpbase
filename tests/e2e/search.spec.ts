@@ -13,12 +13,12 @@ test.describe('Search', () => {
   test.describe('Search Page', () => {
     // #693 slice 3: /search now renders the asset-picker UI. Search runs
     // client-side via /api/assets/search rather than a form submit.
+    // #2302: the search bar's box replaces the picker's own.
     test('should display search interface', async ({ page }) => {
       await page.goto('/search');
       await page.waitForLoadState('domcontentloaded');
 
-      // Asset-picker query input
-      const searchInput = page.locator('#ap-query');
+      const searchInput = page.locator('[data-sb-input]');
       await expect(searchInput).toBeVisible({ timeout: 10000 });
     });
 
@@ -26,12 +26,12 @@ test.describe('Search', () => {
       await page.goto('/search');
       await page.waitForLoadState('domcontentloaded');
 
-      const searchInput = page.locator('#ap-query');
+      const searchInput = page.locator('[data-sb-input]');
       await searchInput.waitFor({ state: 'visible', timeout: 10000 });
       await searchInput.fill('test');
 
       // Trigger the JS-driven search
-      await page.locator('#ap-search-btn').click();
+      await page.locator('[data-sb-submit]').click();
 
       // The picker replaces #ap-results' innerHTML when a search runs — the
       // initial #ap-placeholder element gets cleared. Detect that as the
@@ -89,11 +89,11 @@ test.describe('Search', () => {
       await page.goto('/search');
       await page.waitForLoadState('domcontentloaded');
 
-      const searchInput = page.locator('#ap-query');
+      const searchInput = page.locator('[data-sb-input]');
       await searchInput.waitFor({ state: 'visible', timeout: 10000 });
       await searchInput.fill('test & "special" <chars>');
 
-      await page.locator('#ap-search-btn').click();
+      await page.locator('[data-sb-submit]').click();
       await page.waitForTimeout(2000); // client-side render
 
       // No 500 page; the picker shell stayed on /search
@@ -127,6 +127,60 @@ test.describe('Search', () => {
         expect(await filterCheckboxes.count()).toBeGreaterThan(0);
       }
       // If neither exists, test still passes (informational only)
+    });
+  });
+
+  // #2302: the search bar. Required pages name `admin` as their author, so
+  // Pages always has an Author to choose.
+  test.describe('Search bar', () => {
+    const count = (page: import('@playwright/test').Page) => page.locator('[data-sb-count]');
+    const menu = (page: import('@playwright/test').Page, key: string) => page.locator(`select[data-sb-key="${key}"]`);
+
+    test('shows the box, Count, Source (Files) and the menus', async ({ page }) => {
+      await page.goto('/search');
+      await expect(page.locator('[data-search-bar]')).toBeVisible();
+      await expect(page.locator('[data-sb-clear]')).toBeAttached();
+      await expect(page.locator('[data-sb-submit]')).toBeVisible();
+      await expect(page.locator('[data-sb-gear]')).toBeVisible();
+      await expect(count(page)).toHaveText(/^Count: [\d,]+\+?$/);
+      await expect(menu(page, 'source')).toHaveValue('files');
+      await expect(menu(page, 'sort')).toHaveValue('newest');
+      for (const key of ['author', 'editor', 'keyword', 'category']) {
+        await expect(menu(page, key)).toBeVisible();
+      }
+      await expect(page.locator('[data-sb-density]')).toHaveCount(2);
+    });
+
+    test('choosing Author changes the address, and reloading it shows the same menus and Count', async ({ page }) => {
+      await page.goto('/search');
+      await menu(page, 'source').selectOption('pages');
+      await expect(page).toHaveURL(/q=source%3Apages/);
+      const author = menu(page, 'author');
+      await expect(author.locator('option')).not.toHaveCount(1, { timeout: 10000 });
+      const name = (await author.locator('option').nth(1).getAttribute('value')) ?? '';
+      await author.selectOption(name);
+      await expect(page).toHaveURL(/author%3A/);
+      await expect(page.locator('[data-sb-input]')).toHaveValue(new RegExp('author:'));
+      await expect(count(page)).not.toHaveText('Count: 0', { timeout: 10000 });
+      const shown = await count(page).textContent();
+
+      await page.reload();
+      await expect(menu(page, 'source')).toHaveValue('pages');
+      await expect(menu(page, 'author')).toHaveValue(name);
+      await expect(count(page)).toHaveText(shown ?? '', { timeout: 10000 });
+    });
+
+    test('at phone width, the Filters button opens every control', async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 800 });
+      await page.goto('/search');
+      const button = page.locator('[data-sb-filters-btn]');
+      await expect(button).toBeVisible();
+      await expect(menu(page, 'source')).toBeHidden();
+      await button.click();
+      for (const key of ['source', 'author', 'editor', 'keyword', 'category', 'sort']) {
+        await expect(menu(page, key)).toBeVisible();
+      }
+      await expect(page.locator('[data-sb-density="compact"]')).toBeVisible();
     });
   });
 });
