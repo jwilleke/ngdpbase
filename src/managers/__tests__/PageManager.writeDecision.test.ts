@@ -31,6 +31,7 @@ import PageManager, { PageRuleRefusedError, PageWriteRefusedError, SHARED_CATEGO
 import PolicyEvaluator from '../PolicyEvaluator';
 import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
+import { markJobContext } from '../../context/coreMint';
 import { jobContextForOwner, jobContextFromRequest, jobContextFromSystem } from '../../context/JobContext';
 import BackgroundJobManager, { type JobRunContext } from '../BackgroundJobManager';
 import { buildAddonHost } from '../../utils/addonHost';
@@ -362,7 +363,7 @@ describe('PageManager write door (#1815)', () => {
   // #2259: a context an add-on minted (`addon: <slug>`) is the system principal for lookups,
   // but at the page door it may change only the page its own add-on authors.
   describe('a context an add-on minted (#2259)', () => {
-    const asAddon = (slug: string) => ({ ...jobContextFromSystem('system', `${slug}: a test`), addon: slug }) as never;
+    const asAddon = (slug: string) => markJobContext({ ...jobContextFromSystem('system', `${slug}: a test`), addon: slug }) as never;
 
     beforeEach(() => {
       site.put('Accounting Home', { author: 'addon:accounting', addon: 'accounting', 'system-category': 'addon' });
@@ -397,7 +398,7 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('cannot enter a user\'s vault as that user', async () => {
-      const asAlice = { ...jobContextForOwner('alice', 'ledger: a job for alice'), addon: 'ledger' } as never;
+      const asAlice = markJobContext({ ...jobContextForOwner('alice', 'ledger: a job for alice'), addon: 'ledger' }) as never;
       await expect(site.pageManager.savePage(ALICE_DIARY, 'new', { private: true }, asAlice, OPTS)).rejects.toBeInstanceOf(PageWriteRefusedError);
       expect(site.saved).toEqual([]);
     });

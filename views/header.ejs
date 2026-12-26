@@ -78,6 +78,9 @@
     <!-- Summary-stat filter bar helper (#1303) -->
     <script src="/js/wiki-stat-filters.js"></script>
 
+    <!-- Notifications plugin: select-all, confirm, auto-refresh (#3059) -->
+    <script src="/js/wiki-notifications.js" defer></script>
+
     <!-- Table Enhancement Scripts -->
     <script src="/js/zebraTable.js"></script>
     <script src="/js/tableSort.js"></script>
@@ -787,9 +790,9 @@
                 </div>
 <% } %>
 
-<%# #1557: open notices for the signed-in person, on every page but the list itself. Links to it; a notice goes away when dismissed there. %>
+<%# #1557: open notices for the signed-in person, on every page but the two lists (#3059). Links to it; a notice goes away when dismissed there. %>
 <% if (typeof notificationCount === 'number' && notificationCount > 0
-      && !(typeof currentUrl === 'string' && currentUrl.startsWith('/my/notifications'))) { %>
+      && !(typeof currentUrl === 'string' && (currentUrl.startsWith('/my/notifications') || currentUrl.startsWith('/admin/notifications')))) { %>
                 <div class="alert alert-info d-flex align-items-center mt-3" role="status" data-notification-banner>
                     <i class="fas fa-bell me-2" aria-hidden="true"></i>
                     <div class="flex-grow-1">You have <%= notificationCount %> open notification<%= notificationCount === 1 ? '' : 's' %>.</div>

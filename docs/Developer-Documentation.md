@@ -31,7 +31,7 @@ Workflow:
 | Category | Count (src/) | Documented | Description |
 | ---------- | --- | --- | ------------- |
 | [Managers](#managers) | 47 | 52 | Core system managers |
-| [Plugins](#plugins) | 37 | 42 | JSPWiki-style content plugins |
+| [Plugins](#plugins) | 38 | 43 | JSPWiki-style content plugins |
 | [Providers](#providers) | 47 | 52 | Storage and service providers |
 | [Architecture](#architecture) | n/a | 15+ | System design and patterns |
 | [Testing](#testing) | n/a | 3 | Testing guides and strategies |
@@ -136,6 +136,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | MediaSearch | ✅ [doc](plugins/MediaSearch.md) | Displays media search results (stub — full implementation gated on MediaManager Phase 4) |
 | MyContributionsPlugin | ✅ [doc](plugins/MyContributionsPlugin.md) | Renders the My Contributions card from /profile inside any wiki page (#688) |
 | MyLinksPlugin | ✅ [doc](plugins/MyLinksPlugin.md) | Renders the current user's pinned pages as a scrollable list in the sidebar. |
+| NotificationsPlugin | ✅ [doc](plugins/NotificationsPlugin.md) | The viewer's notices, or every notice for an administrator, filtered by status and paginated on the server. |
 | PageSlideshowPlugin | ✅ [doc](plugins/PageSlideshowPlugin.md) | Bootstrap 5 carousel cycling through wiki page content with title + excerpt + Read more |
 | plugin-formatters | ✅ [doc](plugins/plugin-formatters.md) | Shared utility functions for plugin authors — consistent parameter parsing, HTML output, pagination, and date formatting across the platform. |
 | RecentChangesPlugin | ✅ [doc](plugins/RecentChangesPlugin.md) | Lists recent page changes in chronological order for "what changed lately" feeds |
@@ -359,7 +360,7 @@ Honest accounting of doc coverage. Targets are pragmatic — abstract base class
 <!-- AUTO:doc-status BEGIN -->
 __Managers:__ 47/47 with quick-reference docs (100%); 17 with Complete Guides.
 
-__Plugins:__ 37/37 with quick-reference docs (100%).
+__Plugins:__ 38/38 with quick-reference docs (100%).
 
 __Providers:__ 47/47 with quick-reference docs (100%); 5 with Complete Guides.
 <!-- AUTO:doc-status END -->

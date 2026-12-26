@@ -11,6 +11,7 @@ import fs from 'fs-extra';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import logger from '../utils/logger.js';
+import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { pdfTextLimits } from '../ice/pdfText.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { ActorContext } from '../context/ActorContext.js';
@@ -2325,22 +2326,7 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       });
     }
 
-    if (mimeCategory) {
-      items = items.filter(s => {
-        const f = s.encodingFormat;
-        const isImage = f.startsWith('image/');
-        const isVideo = f.startsWith('video/');
-        const isAudio = f.startsWith('audio/');
-        // #720: "PDF & Office" — pdf + text + Word/Excel/PowerPoint/ODF.
-        const isDoc = f.includes('pdf') || f.startsWith('text/') ||
-                      f.startsWith('application/msword') || f.startsWith('application/vnd.');
-        if (mimeCategory === 'image') return isImage;
-        if (mimeCategory === 'video') return isVideo;
-        if (mimeCategory === 'audio') return isAudio;
-        if (mimeCategory === 'document') return isDoc;
-        return !isImage && !isVideo && !isAudio && !isDoc; // 'other'
-      });
-    }
+    if (mimeCategory) items = items.filter(s => matchesMimeCategory(s.encodingFormat, mimeCategory));
 
     return items;
   }

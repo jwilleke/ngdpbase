@@ -47,6 +47,7 @@
 
 import type { Logger } from 'winston';
 import { ApiContext, ApiError, sendApiError } from '../context/ApiContext.js';
+import { isCoreMinted, markJobContext } from '../context/coreMint.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { jobContextFromRequest, jobContextFromSystem, type JobContext } from '../context/JobContext.js';
 import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
@@ -391,11 +392,31 @@ export function buildAddonHost(
 
   // #2259: what an add-on mints is stamped with its slug, so core can tell it from core's own system job.
   // Frozen (#2737), so add-on code (strict mode) cannot delete the stamp.
-  const asAddon = (job: JobContext): JobContext => Object.freeze({ ...job, addon: slug });
+  // #2738: the copy is re-marked, as the spread loses the mark.
+  const asAddon = (job: JobContext): JobContext => Object.freeze(markJobContext({ ...job, addon: slug }));
 
   // #2737: a run the server starts for an add-on's job is the add-on's, as what it mints is.
-  const asAddonRun = (ctx: JobRunContext): JobRunContext =>
-    ctx.origin === 'schedule' || ctx.origin === 'boot' ? Object.freeze({ ...ctx, addon: slug }) : ctx;
+  // #2738: a copy is re-marked only when what it was copied from is core's own, so a run is never laundered.
+  const asAddonRun = (ctx: JobRunContext): JobRunContext => {
+    const stamped = ctx.origin === 'schedule' || ctx.origin === 'boot' ? { ...ctx, addon: slug } : { ...ctx };
+    return Object.freeze(isCoreMinted(ctx) ? markJobContext(stamped) : stamped);
+  };
+
+  // #2738: `host.ApiContext` is core's class with a `from` that takes only a request core's middleware wrote.
+  // A proxy, not a subclass: the constructor is private and `instanceof` must keep answering for the real class.
+  const hostApiContext = new Proxy(ApiContext, {
+    get: (target, prop) => {
+      if (prop !== 'from') return Reflect.get(target, prop, target) as unknown;
+      return (req: Parameters<typeof ApiContext.from>[0], eng: Parameters<typeof ApiContext.from>[1]): ApiContext => {
+        if (!isCoreMinted(req?.userContext)) {
+          const message = `Add-on '${slug}' passed ApiContext.from a request that the session middleware did not write a userContext on. Pass the req your route was called with; an add-on cannot build a request for a user.`;
+          logger.error(`[addons] ${message}`);
+          throw new Error(message);
+        }
+        return ApiContext.from(req, eng);
+      };
+    }
+  });
   // A job id taken from core or another add-on would run this add-on's code with the context of whoever starts it.
   const jobRegistry = (id: unknown): JobRegistry => {
     const refuse = (why: string): never => {
@@ -414,19 +435,20 @@ export function buildAddonHost(
   };
 
   return Object.freeze({
-    ApiContext,
+    ApiContext: hostApiContext,
     ApiError,
     sendApiError,
     recordAuditEvent: hostRecordAuditEvent,
     addonAuditEventName: hostAddonAuditEventName,
     actorOf,
     jobContextFromRequest: (ctx: ApiContext, now?: Date) => {
-      if (!(ctx instanceof ApiContext)) {
+      if (!(ctx instanceof ApiContext) || !isCoreMinted(ctx.subject)) {
         const message = `Add-on '${slug}' passed something that is not a request to jobContextFromRequest. Build one with ApiContext.from(req, engine) in the route and pass that; an add-on cannot name a user or turn another context into one.`;
         logger.error(`[addons] ${message}`);
         throw new Error(message);
       }
-      return jobContextFromRequest(ctx, now);
+      // Frozen, as asAddon's are: the add-on holds a context core made, and cannot rewrite who it is for.
+      return Object.freeze(jobContextFromRequest(ctx, now));
     },
     jobContextFromSystem: (_principal: string, reason: string, now?: Date) => asAddon(jobContextFromSystem(systemPrincipalOf(engine), reason, now)),
     systemContext: (reason: string) => asAddon(systemContext(engine, reason)),

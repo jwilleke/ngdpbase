@@ -15,6 +15,7 @@ import request from 'supertest';
 import reservationRoutes from '../routes/reservations';
 import CalendarDataManager from '../managers/CalendarDataManager';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { sessionStub } from '../../../dist/src/test-support/sessionStub.js';
 
 const host = () => buildAddonHost('calendar', {});
 
@@ -70,6 +71,7 @@ beforeEach(async () => {
     createRouter: () => express.Router()
   };
   app = express();
+  app.use(sessionStub());
   app.use(express.json());
   // The configuration register() was given is empty: the live one decides.
   app.use('/api/calendar', reservationRoutes(engine as never, {}, host()));

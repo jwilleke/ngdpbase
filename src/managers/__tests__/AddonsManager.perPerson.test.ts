@@ -148,7 +148,8 @@ describe('AddonsManager — per-person add-ons (#1963)', () => {
 
     test('a job context is answered for the person it names', async () => {
       const manager = await load();
-      const job = { username: 'alice', origin: 'request', requestedAt: new Date().toISOString(), reason: 'test' };
+      const { markJobContext } = await import('../../context/coreMint');
+      const job = markJobContext({ username: 'alice', origin: 'request', requestedAt: new Date().toISOString(), reason: 'test' });
       expect(await manager.enabledAddonsFor(job)).toEqual(['ledger', 'phr']);
     });
 
