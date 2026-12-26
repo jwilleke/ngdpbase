@@ -11,6 +11,7 @@
  */
 import WikiRoutes from '../WikiRoutes';
 import { AccountDeleteRefused } from '../../managers/UserManager';
+import AuthManager from '../../managers/AuthManager';
 import { csrfMiddleware } from '../../middleware/csrf';
 
 const res = () => ({
@@ -35,6 +36,8 @@ function routes(deleteOwnAccount: (s: Subj, typed: string) => Promise<unknown>) 
     AuditManager: { logAuditEvent: () => Promise.resolve('a'), flushAuditQueue: () => Promise.resolve() }
   };
   const engine = { getManager: vi.fn((n: string) => managers[n] ?? null) };
+  // A real AuthManager answers the step-up: the way to the confirm-it-is-you page is its own.
+  managers.AuthManager = new AuthManager(engine);
   const r = new WikiRoutes(engine) as unknown as { deleteOwnAccountRoute(q: unknown, s: unknown): Promise<void> };
   return { r, userManager };
 }
