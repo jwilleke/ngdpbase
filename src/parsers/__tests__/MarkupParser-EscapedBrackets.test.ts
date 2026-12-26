@@ -9,6 +9,7 @@
  * escaped backslash) still starts a wiki link.
  */
 
+import { JSDOM } from 'jsdom';
 import MarkupParser from '../MarkupParser';
 import DOMVariableHandler from '../dom/handlers/DOMVariableHandler';
 import DOMPluginHandler from '../dom/handlers/DOMPluginHandler';
@@ -372,26 +373,29 @@ describe('an escaped [[{...}] in a %%table-striped cell (#3062)', () => {
   });
 
   const render = (content: string): Promise<string> => parser.parseWithDOMExtraction(content, { pageName: 'TestPage' });
-  const bodyRows = (html: string): string[] => html.match(/<tr>(?:(?!<\/tr>)[\s\S])*?<td[\s\S]*?<\/tr>/g) ?? [];
-  const cellCount = (row: string): number => (row.match(/<td/g) ?? []).length;
-  const stripTags = (html: string): string => html.replace(/<[^>]*>/g, '');
+  // Rows with at least one <td>, read from the parsed DOM, as arrays of cell text.
+  const bodyRows = (html: string): string[][] => {
+    const { document } = new JSDOM(html).window;
+    return [...document.querySelectorAll('tr')]
+      .filter(tr => tr.querySelector('td') !== null)
+      .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent ?? ''));
+  };
 
   test('a [[{$time}] row has three cells and shows [{$time}] as text', async () => {
     const html = await render('%%table-striped\n|| Variable || Usage || Value ||\n| Time: | [[{$time}] | [{$username}] |\n| Name: | `[{$time}]` | [{$username}] |\n/%');
     const rows = bodyRows(html);
 
     expect(rows).toHaveLength(2);
-    expect(rows.map(cellCount)).toEqual([3, 3]);
-    const usage = (row: string): string => stripTags(row.match(/<td[^>]*>[\s\S]*?<\/td>/g)?.[1] ?? '');
-    expect(usage(rows[0])).toBe('[{$time}]');
-    expect(usage(rows[1])).toBe('[{$time}]');
+    expect(rows.map(row => row.length)).toEqual([3, 3]);
+    expect(rows[0][1]).toBe('[{$time}]');
+    expect(rows[1][1]).toBe('[{$time}]');
   });
 
   test('[Text|Page] still protects its pipe in a cell beside an escape', async () => {
     const html = await render('%%table-striped\n|| A || B || C ||\n| [HomePage|TestPage] | [[{$time}] | x |\n/%');
     const rows = bodyRows(html);
 
-    expect(rows.map(cellCount)).toEqual([3]);
+    expect(rows.map(row => row.length)).toEqual([3]);
   });
 
   test('the SystemInfo page table renders eight rows of three cells, Usage shown literally', async () => {
@@ -400,10 +404,9 @@ describe('an escaped [[{...}] in a %%table-striped cell (#3062)', () => {
     const table = page.match(/%%table-striped[\s\S]*?\n\/%/)?.[0] ?? '';
     const rows = bodyRows(await render(table));
 
-    expect(rows.map(cellCount)).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
+    expect(rows.map(row => row.length)).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
     for (const row of rows) {
-      const usage = stripTags(row.match(/<td[^>]*>[\s\S]*?<\/td>/g)?.[1] ?? '');
-      expect(usage).toMatch(/^\[\{\$?\w+\}\]$/);
+      expect(row[1]).toMatch(/^\[\{\$?\w+\}\]$/);
     }
   });
 });
