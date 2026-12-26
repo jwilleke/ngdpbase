@@ -14,6 +14,7 @@ import WikiRoutes from '../WikiRoutes';
 import FileManager from '../../managers/FileManager';
 import { ContactRefusedError } from '../../utils/contactAccess';
 import { createMockWikiContext } from './__fixtures__/createMockWikiContext';
+import logger from '../../utils/logger';
 import type { Request } from 'express';
 
 function makeAssetPage(results = [], total = null, hasMore = false) {
@@ -1577,11 +1578,11 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       expect(keys(body).includes('media-library:m1')).toBe(type === 'file' || type === 'image');
     });
 
+    // #2302: category filters pages and files alike; it is no longer file-only.
     it.each([
       ['owner', { owner: 'molly' }],
       ['since', { since: '2026-01-01' }],
-      ['until', { until: '2026-12-31' }],
-      ['category', { category: 'phr' }]
+      ['until', { until: '2026-12-31' }]
     ])('a file-only filter (%s) drops pages, users and the media library, and is passed on', async (_name, extra) => {
       const s = setup(editor);
       const { body } = await run(s, extra);
@@ -1699,6 +1700,203 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
 
     it('a reader without asset-read gets no file hits', async () => {
       expect(await runReal(setupReal(molly, { assetRead: false }))).toEqual([]);
+    });
+  });
+
+  // #2302: the search bar. Author and Editor are typed and listed as display
+  // names; the server turns a name into the accounts it names. Every source
+  // keeps its own read rule: these stand-ins answer per reader, as the real
+  // SearchManager (#1962) and FileManager (#3120) do, so a facet can only be
+  // built from what this reader may open.
+  describe('the search bar (#2302)', () => {
+    const displayNames: Record<string, string> = { jim: 'Jim Willeke', sam: 'Sam Smith', molly: 'Molly Reader' };
+    type Page = { name: string; title?: string; readers?: string[]; metadata: Record<string, string> };
+    const PAGES: Page[] = [
+      { name: 'Budget', metadata: { author: 'urn:uuid:jim', editor: 'urn:uuid:molly', systemCategory: 'general', userKeywords: 'budget', lastModified: '2026-03-01' } },
+      { name: 'Minutes', metadata: { author: 'jim', editor: 'urn:uuid:jim', systemCategory: 'documentation', lastModified: '2026-02-01' } },
+      { name: 'Secret', readers: ['boss'], metadata: { author: 'urn:uuid:sam', editor: 'urn:uuid:sam', systemCategory: 'restricted', lastModified: '2026-04-01' } },
+      { name: 'Orphaned', metadata: { author: 'orphan:gone', editor: 'urn:uuid:nobody', systemCategory: 'general', lastModified: '2026-01-01' } }
+    ];
+    type File = { id: string; owner: string; systemCategory: string; keywords: string[]; readers?: string[] };
+    const FILES: File[] = [
+      { id: 'f1', owner: 'jim', systemCategory: 'general', keywords: ['budget'] },
+      { id: 'v1', owner: 'sam', systemCategory: 'phr', keywords: [], readers: ['sam'] }
+    ];
+    const molly = { authenticated: true, isAuthenticated: true, username: 'molly', roles: ['reader'] };
+    const refs = (who: unknown): string[] => (Array.isArray(who) ? who : [who]).flatMap((u: string) => [u, `urn:uuid:${u}`]);
+
+    function world() {
+      const pageCalls: Array<Record<string, unknown>> = [];
+      const search = {
+        advancedSearchWithContext: vi.fn(async (ctx: { userContext?: { username?: string } }, opts: Record<string, unknown>) => {
+          pageCalls.push(opts);
+          const me = ctx.userContext?.username ?? '';
+          const cats = (opts.categories as string[] | undefined) ?? [];
+          const kws = (opts.userKeywords as string[] | undefined) ?? [];
+          return PAGES
+            .filter((p) => !p.readers || p.readers.includes(me))
+            .filter((p) => !opts.author || refs(opts.author).includes(p.metadata.author))
+            .filter((p) => !opts.editor || refs(opts.editor).includes(p.metadata.editor))
+            .filter((p) => cats.length === 0 || cats.includes(p.metadata.systemCategory))
+            .filter((p) => kws.length === 0 || kws.some((k) => (p.metadata.userKeywords ?? '').split(',').includes(k)))
+            .slice(0, (opts.maxResults as number) ?? 200)
+            .map((p) => ({ name: p.name, title: p.title ?? p.name, snippet: '', metadata: p.metadata }));
+        })
+      };
+      const fileManager = {
+        search: vi.fn(async (ctx: { username?: string }, filter: { owner?: string[]; category?: string; keywords?: string[] }) => FILES
+          .filter((f) => !f.readers || f.readers.includes(ctx?.username ?? ''))
+          .filter((f) => !filter.owner || filter.owner.includes(f.owner))
+          .filter((f) => !filter.category || f.systemCategory === filter.category)
+          .filter((f) => !filter.keywords || filter.keywords.some((k) => f.keywords.includes(k)))
+          .map((f) => ({
+            file: { id: f.id, owner: f.owner, systemCategory: f.systemCategory, keywords: f.keywords },
+            asset: { id: f.id, providerId: 'local', filename: `${f.id}.pdf`, encodingFormat: 'application/pdf', keywords: f.keywords, mentions: [], metadata: {} }
+          })))
+      };
+      const users = {
+        usernamesNamed: vi.fn(async (name: string) => Object.entries(displayNames)
+          .filter(([u, d]) => u === name.toLowerCase() || d.toLowerCase() === name.toLowerCase()).map(([u]) => u)),
+        getUser: vi.fn(async (u: string) => (displayNames[u] ? { username: u, displayName: displayNames[u] } : undefined)),
+        searchUsers: vi.fn(async () => [{ username: 'alice' }])
+      };
+      const identities = {
+        usernameOf: vi.fn(async (_ctx: unknown, stored: string) =>
+          (stored.startsWith('orphan:') ? null : stored.startsWith('urn:uuid:') ? stored.slice('urn:uuid:'.length) : stored))
+      };
+      const assetService = makeAssetService(makeAssetPage([{ id: 'm1', providerId: 'media-library', encodingFormat: 'image/jpeg', metadata: {} }] as never));
+      const managers: Record<string, unknown> = {
+        SearchManager: search, FileManager: fileManager, UserManager: users, IdentityManager: identities, AssetService: assetService
+      };
+      const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
+      const routes = new WikiRoutes(engine);
+      routes.createWikiContext = vi.fn((req: Request) => {
+        const uc = (req as { userContext?: { roles?: string[] } | null }).userContext;
+        return createMockWikiContext({ userContext: uc as never }, { engine, mockPolicyDecisionPoint: policyFor(uc) });
+      });
+      return { routes, search, fileManager, users, assetService, pageCalls };
+    }
+    type Body = {
+      success: boolean; total: number; results: Array<{ providerId: string; id: string }>;
+      facets?: { authors: Array<{ value: string; label: string }>; editors: Array<{ value: string; label: string }>; categories: Array<{ value: string; label: string }> };
+    };
+    const ask = async (w: ReturnType<typeof world>, query: Record<string, string>, userContext: unknown = molly) => {
+      const res = makeRes();
+      await w.routes.assetSearch(makeReq({ userContext, query }), res);
+      return { res, body: res.json.mock.calls[0]?.[0] as Body };
+    };
+    const ids = (b: Body) => b.results.map((r) => `${r.providerId}:${r.id}`);
+    const labels = (list: Array<{ label: string }> | undefined) => (list ?? []).map((x) => x.label);
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('author and editor reach advancedSearchWithContext as the usernames the typed name names, on Pages and on All', async () => {
+      for (const types of ['page', 'all']) {
+        const w = world();
+        await ask(w, { types, author: 'Jim Willeke', editor: 'molly reader' });
+        expect(w.pageCalls[0]).toMatchObject({ author: ['jim'], editor: ['molly'] });
+      }
+    });
+
+    it('a name that names no account is passed on as typed, and finds nothing', async () => {
+      const w = world();
+      const { body } = await ask(w, { types: 'page', author: 'Nobody Here' });
+      expect(w.pageCalls[0]).toMatchObject({ author: ['Nobody Here'] });
+      expect(body.total).toBe(0);
+    });
+
+    it('Author becomes owner for files', async () => {
+      const w = world();
+      const { body } = await ask(w, { types: 'all', type: 'file', author: 'Jim Willeke' });
+      expect(w.fileManager.search).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ owner: ['jim'] }));
+      expect(ids(body)).toEqual(['local:f1']);
+    });
+
+    it('Editor leaves out files, people and the media library: files keep no last editor', async () => {
+      const w = world();
+      const { body } = await ask(w, { types: 'all', editor: 'Jim Willeke' }, { ...molly, roles: ['editor'] });
+      expect(w.users.searchUsers).not.toHaveBeenCalled();
+      expect(w.assetService.search).not.toHaveBeenCalled();
+      expect(ids(body)).toEqual(['page:Minutes']);
+    });
+
+    it('on All, searchIn and the category, keyword, author and editor filters reach the page half', async () => {
+      const w = world();
+      await ask(w, { types: 'all', q: 'budget', searchIn: 'all', category: 'general', keywords: 'budget', author: 'Jim Willeke', editor: 'Molly Reader' });
+      expect(w.pageCalls[0]).toMatchObject({
+        query: 'budget', searchIn: ['all'], categories: ['general'], userKeywords: ['budget'], author: ['jim'], editor: ['molly']
+      });
+    });
+
+    it('on All, category, keyword and author narrow pages and files alike; people and the media library drop out', async () => {
+      const w = world();
+      const { body } = await ask(w, { types: 'all', category: 'general', keywords: 'budget', author: 'Jim Willeke' }, { ...molly, roles: ['editor'] });
+      expect(w.fileManager.search).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ category: 'general', keywords: ['budget'], owner: ['jim'] }));
+      expect(w.users.searchUsers).not.toHaveBeenCalled();
+      expect(w.assetService.search).not.toHaveBeenCalled();
+      expect(ids(body).sort()).toEqual(['local:f1', 'page:Budget']);
+    });
+
+    it('facets come only from rows the reader may open: a page or vault file they may not open never adds its author', async () => {
+      const w = world();
+      const { body } = await ask(w, { types: 'all' });
+      expect(labels(body.facets?.authors)).not.toContain('Sam Smith');
+      expect(labels(body.facets?.editors)).not.toContain('Sam Smith');
+      expect(labels(body.facets?.categories)).not.toContain('restricted');
+      expect(labels(body.facets?.categories)).not.toContain('phr');
+      const typed = await ask(world(), { types: 'all', author: 'Sam Smith' });
+      expect(typed.body.total).toBe(0);
+      // The owner of the vault file reads it, and so sees themself.
+      const sam = await ask(world(), { types: 'all', type: 'file' }, { ...molly, username: 'sam' });
+      expect(labels(sam.body.facets?.authors)).toEqual(['Jim Willeke', 'Sam Smith']);
+    });
+
+    it('facets carry display names, never usernames or identity ids, and leave out a name with no account', async () => {
+      const w = world();
+      const { body } = await ask(w, { types: 'page' });
+      expect(body.facets?.authors).toEqual([{ value: 'Jim Willeke', label: 'Jim Willeke' }]);
+      expect(body.facets?.editors).toEqual([{ value: 'Jim Willeke', label: 'Jim Willeke' }, { value: 'Molly Reader', label: 'Molly Reader' }]);
+      expect(body.facets?.categories).toEqual([{ value: 'documentation', label: 'documentation' }, { value: 'general', label: 'general' }]);
+      expect(JSON.stringify(body.facets)).not.toMatch(/urn:uuid|orphan|"jim"|"molly"/);
+    });
+
+    it('an active filter does not shrink its own menu: facets come from the readable set without the menu filters', async () => {
+      for (const types of ['page', 'all']) {
+        const w = world();
+        const { body } = await ask(w, { types, author: 'Jim Willeke', category: 'documentation' });
+        expect(body.total).toBe(1);
+        expect(labels(body.facets?.categories)).toEqual(['documentation', 'general']);
+        expect(labels(body.facets?.editors)).toEqual(['Jim Willeke', 'Molly Reader']);
+      }
+    });
+
+    it('facets read past the 200-row result window, up to ngdpbase.search.bar.facet-rows', async () => {
+      const w = world();
+      await ask(w, { types: 'page', author: 'Jim Willeke' });
+      expect(w.pageCalls.map((c) => c.maxResults)).toEqual([200, 1000]);
+    });
+
+    it('logs search.bar.query with the names of the filters set and never their values', async () => {
+      const info = vi.spyOn(logger, 'info');
+      const w = world();
+      await ask(w, { types: 'all', type: 'file', q: 'budget', author: 'Jim Willeke', keywords: 'budget', searchIn: 'all', sort: 'date', order: 'desc' });
+      const call = info.mock.calls.find((c) => c[0] === 'search.bar.query');
+      expect(call?.[1]).toEqual({ source: 'files', filters: ['text', 'author', 'keyword'], fulltext: true, sort: 'newest', total: 1, capped: false });
+      expect(JSON.stringify(call)).not.toContain('Jim Willeke');
+      await ask(world(), { types: 'page', sort: 'caption', order: 'desc' });
+      expect(info.mock.calls.filter((c) => c[0] === 'search.bar.query').at(-1)?.[1]).toMatchObject({ source: 'pages', filters: [], fulltext: false, sort: 'name-desc' });
+    });
+
+    it('logs search.bar.query_failed with the source and a reason when the search fails', async () => {
+      const error = vi.spyOn(logger, 'error');
+      const w = world();
+      w.search.advancedSearchWithContext.mockRejectedValueOnce(new Error('index gone'));
+      const { res } = await ask(w, { types: 'page', author: 'Jim Willeke' });
+      expect(res.status).toHaveBeenCalledWith(500);
+      expect(error).toHaveBeenCalledWith('search.bar.query_failed', { source: 'pages', reason: 'error' });
+      const bad = await ask(world(), { types: 'all', since: 'last tuesday' });
+      expect(bad.res.status).toHaveBeenCalledWith(400);
+      expect(error).toHaveBeenCalledWith('search.bar.query_failed', { source: 'all', reason: 'bad_date' });
     });
   });
 });
