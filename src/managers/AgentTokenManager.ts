@@ -642,6 +642,19 @@ class AgentTokenManager extends BaseManager {
   }
 
   /**
+   * The TTL bounds mint and extend enforce (#3002), so the profile form
+   * offers the same ceiling the API accepts. Values are the ones left after
+   * this manager's own validation, so a bad config value gives the same
+   * fallback here as at mint.
+   */
+  ttlHoursBounds(): { defaultTtlHours: number; maxTtlHours: number } {
+    return {
+      defaultTtlHours: this.tokenConfig.defaultTtlHours,
+      maxTtlHours: this.tokenConfig.maxTtlHours
+    };
+  }
+
+  /**
    * A token minted under a proxy grant works only while that grant is in
    * force (#1762 slice 6): ended, past its end date, or proxy access turned
    * off, and the token stops. Asked of AuthManager, which owns the grants; no

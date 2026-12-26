@@ -529,8 +529,11 @@
                                             </div>
                                             <div class="col-md-2">
                                                 <label class="form-label small mb-1" for="agent-token-ttl">Hours</label>
+                                                <%# #3002: max and default follow ngdpbase.auth.agent-token.*-ttl-hours (WikiRoutes); 24 only when not passed. %>
+                                                <% const tokenMaxTtl = typeof agentTokenMaxTtlHours !== 'undefined' && Number(agentTokenMaxTtlHours) > 0 ? Number(agentTokenMaxTtlHours) : 24; %>
+                                                <% const tokenDefaultTtl = typeof agentTokenDefaultTtlHours !== 'undefined' && Number(agentTokenDefaultTtlHours) > 0 ? Math.min(Number(agentTokenDefaultTtlHours), tokenMaxTtl) : Math.min(24, tokenMaxTtl); %>
                                                 <input type="number" class="form-control form-control-sm" id="agent-token-ttl"
-                                                       value="24" min="1" max="24">
+                                                       value="<%= tokenDefaultTtl %>" min="1" max="<%= tokenMaxTtl %>">
                                             </div>
                                             <div class="col-md-2 d-grid">
                                                 <button type="submit" class="btn btn-sm btn-success" id="agent-token-create-btn">Create</button>
