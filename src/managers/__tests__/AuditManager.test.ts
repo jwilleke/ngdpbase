@@ -916,7 +916,7 @@ describe('credentialAddEntries (#2721)', () => {
 
 describe('credentialAddWindow (#2736)', () => {
   const boot = (over: Record<string, unknown> = {}) =>
-    ({ username: 'system', origin: 'boot', requestedAt: '2026-12-09T00:00:00.000Z', reason: 'backfill (#2721)', ...over }) as never;
+    markJobContext({ username: 'system', origin: 'boot', requestedAt: '2026-12-09T00:00:00.000Z', reason: 'backfill (#2721)', ...over }) as never;
   const managerWith = (read: unknown) => {
     const am = new AuditManager(makeEngine());
     const credentialAddRead = vi.fn().mockResolvedValue(read);
