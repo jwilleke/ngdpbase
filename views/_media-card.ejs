@@ -1,41 +1,77 @@
 <%#
-  _media-card.ejs — shared media asset card partial.
+  _media-card.ejs — shared media card partial (#3110).
+
+  Used by every media list: /media/year/:year, /media/keyword/:keyword and
+  /media/search. Accepts either a MediaItem (year / keyword lists) or an
+  AssetRecord (media search) and draws the same card for both.
 
   Locals:
-    item      {AssetRecord}  required — asset to display
-    linkUrl   {string}       required — href for the card link
-    imgHeight {number}       optional — thumbnail max-height in px (default: 130)
+    item      {MediaItem|AssetRecord}  required — media item to display
+    linkUrl   {string}                 required — href for the card link (the item page)
+    imgHeight {number}                 optional — thumbnail height in px (default: 140)
+    lightbox  {boolean}                optional — image click opens the lightbox (default: false)
+    canEditMedia   {boolean}                optional — show Edit / Block actions (asset-edit; default: false)
 %>
-<% const _imgHeight = typeof imgHeight !== 'undefined' ? imgHeight : 130; %>
-<div class="card h-100">
-    <% if (item.encodingFormat && item.encodingFormat.startsWith('image/') && item.thumbnailUrl) { %>
-        <a href="<%= linkUrl %>" target="_blank"
-           class="media-lightbox-trigger"
-           data-lightbox-url="<%= item.url %>"
-           data-lightbox-name="<%= item.description || item.filename %>">
+<%
+  const _imgHeight = typeof imgHeight !== 'undefined' ? imgHeight : 140;
+  const _lightbox = typeof lightbox !== 'undefined' && lightbox === true;
+  const _canEdit = typeof canEditMedia !== 'undefined' && canEditMedia === true;
+  const _meta = item.metadata || {};
+  const _mime = item.encodingFormat || item.mimeType || '';
+  const _isImage = _mime.startsWith('image/');
+  const _isVideo = _mime.startsWith('video/');
+  // Videos get their poster frame from the same thumbnail endpoint as images
+  // (#722); when no poster can be produced the <img> onerror shows the icon.
+  const _hasThumb = _isImage || _isVideo;
+  const _thumb = item.thumbnailUrl
+    ? String(item.thumbnailUrl).replace(/size=\d+x\d+/, 'size=300x300')
+    : '/media/thumb/' + encodeURIComponent(item.id) + '?size=300x300';
+  const _title = item.name
+    || (typeof _meta.title === 'string' && _meta.title)
+    || (typeof _meta.caption === 'string' && _meta.caption)
+    || item.description
+    || item.filename;
+  let _year = item.year || '';
+  // Read the year from the leading digits: EXIF dates are "YYYY:MM:DD ..."
+  // and a date-only ISO string parsed by Date is UTC, which can slip a year
+  // in western time zones.
+  if (!_year) {
+    const _d = typeof item.dateCreated === 'string' ? item.dateCreated
+      : (typeof _meta.dateTimeOriginal === 'string' ? _meta.dateTimeOriginal : '');
+    const _m = /^(\d{4})/.exec(_d);
+    if (_m) _year = _m[1];
+  }
+  const _icon = _isVideo ? 'fa-film' : (_isImage ? 'fa-image' : 'fa-file');
+%>
+<div class="card h-100 media-card" data-media-id="<%= item.id %>">
+    <% if (_hasThumb) { %>
+        <a href="<%= linkUrl %>"
+           <%- _lightbox && _isImage ? 'class="media-lightbox-trigger"' : '' %>
+           <% if (_lightbox && _isImage) { %>data-lightbox-url="<%= item.url || ('/media/file/' + item.id) %>"
+           data-lightbox-name="<%= _title %>"<% } %>>
             <img
-                src="<%= item.thumbnailUrl %>"
+                src="<%= _thumb %>"
                 class="card-img-top"
                 alt="<%= item.filename %>"
-                style="object-fit:cover; height:<%= _imgHeight %>px; background:#f8f9fa;"
+                style="object-fit:contain; height:<%= _imgHeight %>px; background:#f8f9fa;"
                 loading="lazy"
                 onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"
             >
             <div class="d-none align-items-center justify-content-center bg-body-secondary" style="height:<%= _imgHeight %>px;">
-                <i class="fas fa-image fa-3x text-muted"></i>
+                <i class="fas <%= _icon %> fa-3x text-muted"></i>
             </div>
         </a>
     <% } else { %>
-        <a href="<%= linkUrl %>" target="_blank" class="d-flex align-items-center justify-content-center bg-body-secondary text-decoration-none" style="height:<%= _imgHeight %>px;">
-            <i class="fas fa-film fa-3x text-muted"></i>
+        <a href="<%= linkUrl %>" class="d-flex align-items-center justify-content-center bg-body-secondary text-decoration-none" style="height:<%= _imgHeight %>px;">
+            <i class="fas <%= _icon %> fa-3x text-muted"></i>
         </a>
     <% } %>
     <div class="card-body p-2">
         <small class="text-muted d-block text-truncate" title="<%= item.filename %>">
-            <a href="<%= linkUrl %>" target="_blank" class="text-body text-decoration-none"><%= item.description || item.filename %></a>
+            <a href="<%= linkUrl %>" class="text-body text-decoration-none media-card-title"><%= _title %></a>
         </small>
-        <% if (item.dateCreated) { %>
-            <small class="text-muted"><%= new Date(item.dateCreated).getFullYear() %></small>
+        <% if (_year) { %>
+            <small class="text-muted media-card-year"><%= _year %></small>
         <% } %>
         <% if (item.mentions && item.mentions[0]) { %>
             <a href="/view/<%= encodeURIComponent(item.mentions[0]) %>" class="badge bg-secondary text-decoration-none">
@@ -43,4 +79,19 @@
             </a>
         <% } %>
     </div>
+    <% if (_canEdit) { %>
+        <%# #3110: metadata editing and Block from the list. The server checks
+            asset-edit again on PATCH /media/api/item/:id. %>
+        <div class="card-footer p-1 d-flex gap-1 media-card-actions">
+            <button type="button" class="btn btn-sm btn-outline-secondary flex-fill media-card-edit"
+                    data-media-id="<%= item.id %>" title="Edit metadata" aria-label="Edit metadata for <%= _title %>">
+                <i class="fas fa-pen"></i> Edit
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger flex-fill media-card-block"
+                    data-media-id="<%= item.id %>" data-media-name="<%= _title %>" title="Block: hide this item from the media library"
+                    aria-label="Block <%= _title %>">
+                <i class="fas fa-ban"></i> Block
+            </button>
+        </div>
+    <% } %>
 </div>
