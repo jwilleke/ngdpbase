@@ -98,6 +98,41 @@ describe('_media-preview.ejs (#1098)', () => {
     });
   });
 
+  describe('.mov playback (#3063)', () => {
+    it('declares video/mp4 for a .mov, the type /media/file actually sends', async () => {
+      // The index stores .mov as video/quicktime, but the server relabels it
+      // video/mp4 (#719). Chrome skips a <source> whose declared type it does
+      // not support, so declaring video/quicktime stopped H.264 .mov files
+      // before they loaded.
+      const html = await render(video('clip.mov', 'video/quicktime', 'avc1'));
+      expect(html).toContain('<video');
+      expect(html).toContain('<source src="/media/file/abc123" type="video/mp4" itemprop="contentUrl">');
+      expect(html).not.toContain('type="video/quicktime"');
+    });
+
+    it('declares video/mp4 when the filename ends in .mov even if the stored type is not video/quicktime', async () => {
+      // /media/file relabels by filename too: /\.mov$/i.test(filePath).
+      const html = await render(video('DJI_0046.MOV', 'video/mov'));
+      expect(html).toContain('<source src="/media/file/abc123" type="video/mp4" itemprop="contentUrl">');
+    });
+
+    it('leaves other video types declared as stored', async () => {
+      const html = await render(video('clip.webm', 'video/webm'));
+      expect(html).toContain('<source src="/media/file/abc123" type="video/webm" itemprop="contentUrl">');
+    });
+
+    it.each([
+      ['dvc', 'dvc '],
+      ['dvvideo', 'dvvideo']
+    ])('shows a poster and a download for DV .mov reported as %s, never a player', async (_label, codec) => {
+      const html = await render(video('tape.mov', 'video/quicktime', codec));
+      expect(html).not.toContain('<video');
+      expect(html).toContain('/media/thumb/abc123');
+      expect(html).toContain('/media/file/abc123');
+      expect(html).toContain('cannot play in a browser');
+    });
+  });
+
   describe('other types are unchanged', () => {
     it('renders an image for an image', async () => {
       const html = await render({ id: 'abc123', filename: 'photo.jpg', mimeType: 'image/jpeg' });

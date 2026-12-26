@@ -59,7 +59,13 @@
             preload="metadata"
             style="max-width:100%; width:100%; border-radius:0.375rem; box-shadow:0 .5rem 1rem rgba(0,0,0,.15);"
         >
-            <source src="/media/file/<%= item.id %>" type="<%= item.mimeType %>" itemprop="contentUrl">
+            <%# #3063: /media/file serves .mov (video/quicktime) as video/mp4 (#719),
+                because Chrome will not try a video/quicktime source. Declaring the
+                stored video/quicktime here made Chrome skip the source before
+                loading it, so H.264 .mov files never played. Declare what the
+                server actually sends. %>
+            <% const sourceType = (item.mimeType === 'video/quicktime' || /\.mov$/i.test(item.filename || '')) ? 'video/mp4' : item.mimeType; %>
+            <source src="/media/file/<%= item.id %>" type="<%= sourceType %>" itemprop="contentUrl">
             Your browser does not support the video tag.
         </video>
     </div>
