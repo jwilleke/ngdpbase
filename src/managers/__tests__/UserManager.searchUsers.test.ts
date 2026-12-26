@@ -177,7 +177,7 @@ describe('UserManager#searchUsers()', () => {
     });
 
     test('a part of a name, or no name, matches nobody', async () => {
-      expect(await manager.usernamesNamed('Alice')).toEqual([]);
+      expect(await manager.usernamesNamed('Smith')).toEqual([]);
       expect(await manager.usernamesNamed('')).toEqual([]);
     });
 
