@@ -22,6 +22,7 @@ import path from 'node:path';
 import ConsentManager, { ConsentChangedError, ConsentRefusedError } from '../ConsentManager';
 import type { ConsentDocument } from '../../types/Consent';
 import { isJobContext } from '../../context/ActorContext';
+import { markJobContext } from '../../context/coreMint';
 
 interface Subj { username: string; isAuthenticated: boolean; roles: string[]; ipAddress?: string; viaProxy?: unknown; viaToken?: unknown; viaShare?: unknown }
 const person = (username: string, over: Partial<Subj> = {}): never =>
@@ -213,14 +214,14 @@ describe('ConsentManager (#1603)', () => {
     });
 
     test('a sign-up acceptance is a request-origin job context for the new account', async () => {
-      const ctx = { username: 'bob', origin: 'request', ipAddress: '192.0.2.20', requestedAt: new Date().toISOString(), reason: 'accepted the terms at sign-up' };
+      const ctx = markJobContext({ username: 'bob', origin: 'request', ipAddress: '192.0.2.20', requestedAt: new Date().toISOString(), reason: 'accepted the terms at sign-up' });
       const written = await cm.accept(ctx, 'core', seenOf(await cm.pendingFor('bob')), 'sign-up');
       expect(written.map((r) => r.context.how)).toEqual(['sign-up', 'sign-up']);
       expect(audited[0]).toMatchObject({ user: 'bob', metadata: { origin: 'request', reason: 'accepted the terms at sign-up' } });
     });
 
     test('a job that is not a request (boot, schedule) is refused', async () => {
-      const ctx = { username: 'bob', origin: 'boot', requestedAt: new Date().toISOString(), reason: 'x' };
+      const ctx = markJobContext({ username: 'bob', origin: 'boot', requestedAt: new Date().toISOString(), reason: 'x' });
       await expect(cm.accept(ctx as never, 'core', seenOf(await cm.pendingFor('bob')), 'sign-up')).rejects.toBeInstanceOf(ConsentRefusedError);
     });
   });
