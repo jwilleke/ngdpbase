@@ -218,5 +218,6 @@
   "PUT /admin/users/:username",
   "PUT /api/calendar/events/:id",
   "PUT /api/footnotes/:pageUuid/:footnoteId",
-  "PUT /api/user/pinned-pages/order"
+  "PUT /api/user/pinned-pages/order",
+  "PUT /api/user/search-density"
 ]

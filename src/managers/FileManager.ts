@@ -180,11 +180,13 @@ class FileManager extends BaseManager {
    * media type or owner, any case, and a PDF's own text. `type` is `file`, or
    * the start of a media type; `page` finds no file. `since` and `until` compare
    * the date the file was created, both ends included; a date alone as
-   * `until` runs to the end of that day (UTC). Newest first.
+   * `until` runs to the end of that day (UTC). `owner` may be several
+   * usernames, any of which matches; `keywords` keeps a file carrying any of
+   * them, any case (#2302). Newest first.
    */
   async search(
     ctx: ActorContext,
-    filter: { text?: string; type?: string; category?: string; owner?: string; since?: string; until?: string; place?: FilePlace; mimeCategory?: NonNullable<AssetQuery['mimeCategory']> } = {}
+    filter: { text?: string; type?: string; category?: string; owner?: string | string[]; keywords?: string[]; since?: string; until?: string; place?: FilePlace; mimeCategory?: NonNullable<AssetQuery['mimeCategory']> } = {}
   ): Promise<Array<{ file: FileRecord; asset: AssetRecord }>> {
     if (!ctx || filter.type === 'page') return [];
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
@@ -210,12 +212,14 @@ class FileManager extends BaseManager {
     const since = fileSearchBound(filter.since, 'start');
     const until = fileSearchBound(filter.until, 'end');
     const type = (filter.type ?? '').toLowerCase();
-    const owner = (filter.owner ?? '').toLowerCase();
+    const owners = new Set((Array.isArray(filter.owner) ? filter.owner : [filter.owner ?? '']).map((o) => o.toLowerCase()).filter(Boolean));
+    const keywords = (filter.keywords ?? []).map((k) => k.toLowerCase()).filter(Boolean);
     const hits = pairs.filter(({ file }) => {
       if (filter.place && !samePlace(file.place, filter.place)) return false;
       if (type && type !== 'file' && !file.encodingFormat.toLowerCase().startsWith(type)) return false;
       if (filter.category && file.systemCategory !== filter.category) return false;
-      if (owner && (file.owner ?? '').toLowerCase() !== owner) return false;
+      if (owners.size > 0 && !owners.has((file.owner ?? '').toLowerCase())) return false;
+      if (keywords.length > 0 && !(file.keywords ?? []).some((k) => keywords.includes(k.toLowerCase()))) return false;
       if (filter.mimeCategory && !matchesMimeCategory(file.encodingFormat, filter.mimeCategory)) return false;
       if (since !== null || until !== null) {
         const created = file.dateCreated ? Date.parse(file.dateCreated) : NaN;
