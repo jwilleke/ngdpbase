@@ -252,6 +252,16 @@ describe('#2302 WikiSearchBar: Count, menus from results, density and the phone 
     expect(p.document.getElementById('results')!.classList.contains('search-compact')).toBe(true);
   });
 
+  it('applies the density to results drawn after the bar, as /search draws them below it', async () => {
+    const p = await load({ signedIn: true, density: 'compact' });
+    p.document.getElementById('results')!.remove();
+    const later = p.document.createElement('div');
+    later.id = 'results';
+    p.document.body.appendChild(later);
+    p.bar.setResult(p.root, FACETS);
+    expect(later.classList.contains('search-compact')).toBe(true);
+  });
+
   it('a visitor\'s density stays in the browser and is not sent', async () => {
     const p = await load({ signedIn: false });
     (p.root.querySelector('[data-sb-density="compact"]') as HTMLElement).click();
