@@ -11,6 +11,8 @@ import { ApiContext } from '../../context/ApiContext';
 import { markRequestSubject } from '../../context/coreMint';
 import { jobContextFromSystem } from '../../context/JobContext';
 import { isJobContext } from '../../context/ActorContext';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
+import PageManager from '../../managers/PageManager';
 
 const engine = {
   getManager: (name: string) => (name === 'PolicyInformationPoint' ? { systemPrincipalName: () => 'svc-test' } : null)
@@ -100,5 +102,48 @@ describe('#2738 an add-on cannot forge a request context', () => {
     expect(seen).toHaveLength(1);
     expect(isJobContext(seen[0] as never)).toBe(true);
     expect(Object.isFrozen(seen[0])).toBe(true);
+  });
+});
+
+describe('#2739 an add-on cannot reach the page provider', () => {
+  /** The real PageManager, as `engine.getManager('PageManager')` hands it to an add-on's register(). */
+  const setup = () => {
+    const savePage = vi.fn();
+    const deletePage = vi.fn();
+    const pm = new PageManager({ getManager: () => null });
+    (pm as unknown as { provider: unknown }).provider = { savePage, deletePage };
+    const eng = { getManager: (n: string) => (n === 'PageManager' ? pm : (engine as { getManager: (n: string) => unknown }).getManager(n)) } as never;
+    const host = buildAddonHost('ledger', {}, undefined, eng);
+    return { savePage, deletePage, pm, eng, host };
+  };
+
+  test('getCurrentPageProvider() gives an add-on-held PageManager nothing', () => {
+    const { eng } = setup();
+    const pm = (eng as { getManager: (n: string) => PageManager }).getManager('PageManager');
+    expect(pm.getCurrentPageProvider()).toBeNull();
+    expect((pm as unknown as Record<string, () => unknown>)['getCurrent' + 'PageProvider']()).toBeNull();
+    expect(pm.getCurrentPageProvider({ purpose: CORE_PAGE_PROVIDER_KEY.purpose })).toBeNull();
+  });
+
+  test('no value on the host opens it: the host does not carry the core key', () => {
+    const { pm, host } = setup();
+    const values = Object.values(host as object).flatMap(v => (v && typeof v === 'object' ? [v, ...Object.values(v)] : [v]));
+    expect(values).not.toContain(CORE_PAGE_PROVIDER_KEY);
+    for (const v of [host, ...values]) expect(pm.getCurrentPageProvider(v as never)).toBeNull();
+  });
+
+  test('provider.savePage and provider.deletePage are unreachable from an add-on', () => {
+    const { pm, savePage, deletePage } = setup();
+    const provider = pm.getCurrentPageProvider() as { savePage?: () => void; deletePage?: () => void } | null;
+    provider?.savePage?.();
+    provider?.deletePage?.();
+    expect(provider?.savePage).toBeUndefined();
+    expect(savePage).not.toHaveBeenCalled();
+    expect(deletePage).not.toHaveBeenCalled();
+  });
+
+  test('core, holding the key, still gets the provider', () => {
+    const { pm, savePage } = setup();
+    expect((pm.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as { savePage?: unknown } | null)?.savePage).toBe(savePage);
   });
 });

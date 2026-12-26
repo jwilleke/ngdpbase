@@ -9,6 +9,7 @@ import request from 'supertest';
 import path from 'path';
 import WikiRoutes, { signupRateLimiter } from '../WikiRoutes';
 import { readDoor } from './__fixtures__/pageReadDoor';
+import { keyedProviderOf } from './__fixtures__/keyedProvider';
 
 vi.mock('../../utils/LocaleUtils', () => {
   const methods = {
@@ -279,7 +280,7 @@ function resetMocks() {
   mockPageManager.savePage.mockResolvedValue(true);
   mockPageManager.deletePage.mockResolvedValue(true);
   mockPageManager.pageExists.mockReturnValue(false);
-  mockPageManager.getCurrentPageProvider.mockReturnValue(null);
+  mockPageManager.getCurrentPageProvider.mockImplementation(keyedProviderOf(mockPageManager));
   mockPageManager.getPageUUID.mockReturnValue(null);
   
   mockPolicyInformationPoint.checkPagePermission.mockResolvedValue(true);
@@ -1150,6 +1151,8 @@ describe('WikiRoutes — coverage batch 14', () => {
 
     test('renders diff page when versions are valid', async () => {
       const mockProvider = {
+        // The route checks both versions are in the history before it compares (#2418).
+        getVersionHistory: vi.fn().mockResolvedValue([{ version: 2 }, { version: 1 }]),
         compareVersions: vi.fn().mockResolvedValue({ version1: 1, version2: 2, diff: [] })
       };
       mockPageManager.provider = mockProvider;

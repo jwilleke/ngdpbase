@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import WikiRoutes from '../WikiRoutes.js';
 import { doorSaveResult } from './__fixtures__/pageDoor';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 describe('WikiRoutes JSON page routes leave the shared indexes to the door (#1462)', () => {
   let routes: any;
@@ -80,7 +81,7 @@ describe('WikiRoutes JSON page routes leave the shared indexes to the door (#146
       // #689: the admin raw editor's save is the door's as well.
       saveRawPageWithAdminOverride: vi.fn(async () => ({ name: 'Old Title', uuid: 'uuid-old', previousName: 'Old Title', previousReferrers: [], content: 'body' })),
       getRawPageContent: vi.fn(async () => ({ filePath: '/pages/uuid-old.md', content: 'raw' })),
-      provider: { getDeletedPages: vi.fn(() => []), getPageVersion: vi.fn() }
+      getCurrentPageProvider: keyedProvider({ getDeletedPages: vi.fn(() => []), getPageVersion: vi.fn() })
     };
 
     const engine = {

@@ -15,6 +15,7 @@ import { limitsLeftByUpgrade, type AccessLimits } from '../utils/legacyPageAcces
 import { adminsAreRoleAdmin, backUpBeforeRewrite, clipText, CouldNotTellError, exactReplacement, failureForLog, readSignInDone, withReplacement, writeSignInDone, type Replacement, type SiteFacts } from '../utils/upgradeLeftovers.js';
 import BaseManager, { BackupData, type ManagerStats, type ManagerStatus } from './BaseManager.js';
 import logger from '../utils/logger.js';
+import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
 import { WikiEngine } from '../types/WikiEngine.js';
 import { PageProvider, ProviderInfo, RecentChangesOptions, RecentChangeEntry, GetPagesByCreatorOptions, PagesScanOptions, StoreDeletedEntry, StoreRestoreResult } from '../types/Provider.js';
 import { WikiPage, PageFrontmatter } from '../types/Page.js';
@@ -1790,16 +1791,26 @@ class PageManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * Get the current page provider instance
+   * Get the current page provider instance, for core only (#2739)
    *
-   * @returns {PageProvider} The active provider instance
+   * The provider writes and deletes pages without the page write door, and an
+   * add-on holds this same manager through `engine.getManager`. So it is
+   * handed out only for `CORE_PAGE_PROVIDER_KEY`, which `host` does not carry;
+   * any other caller gets `null`.
+   *
+   * @param key - `CORE_PAGE_PROVIDER_KEY`, compared by identity
+   * @returns {PageProvider} The active provider instance, or null without the key
    *
    * @example
-   * const provider = pageManager.getCurrentPageProvider();
+   * const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
    * const info = provider.getProviderInfo();
    * console.log('Using:', info.name);
    */
-  getCurrentPageProvider(): PageProvider | null {
+  getCurrentPageProvider(key?: unknown): PageProvider | null {
+    if (key !== CORE_PAGE_PROVIDER_KEY) {
+      logger.warn('[PageManager] getCurrentPageProvider refused: caller has no core key (#2739)');
+      return null;
+    }
     return this.provider;
   }
 
