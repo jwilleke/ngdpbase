@@ -194,7 +194,13 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     // #2354: plain words on the dashboard; the owners and vaults are in the notice and the log.
     expect(status.reason).toMatch(/^2 private vaults are marked as encrypted but hold files that are not/);
     expect(status.reason).not.toContain('molly');
+    // #3089: the next step is the owner's, from the vault's own page, not moving files on the server.
+    expect(status.reason).toContain('Each owner can encrypt their vault from My private pages, with the Encrypt button beside it.');
+    expect(status.reason).not.toMatch(/move or remove/i);
+    expect(status.fixUrl).toBe('/admin/stores');
     expect(notifications).toHaveLength(1);
+    expect(String(notifications[0].message)).toContain('the owner encrypts it from /stores/');
+    expect(String(notifications[0].message)).not.toMatch(/move or remove/i);
     expect(notifications[0]).toMatchObject({ level: 'error' });
     expect(String(notifications[0].message)).toContain('molly/phr (files but no store.json)');
     expect(String(notifications[0].message)).toContain('bob/phr (store.json not sealed)');

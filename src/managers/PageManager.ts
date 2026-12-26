@@ -63,7 +63,7 @@ import { rewriteToPrivateLinks } from '../utils/privateLinkRewrite.js';
 import { PRIVATE_LINK_MIGRATION, recordStoreMigration, storeMigrationDone } from '../utils/privateStoreMigrations.js';
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import { rewriteLegacyVaultUrls, VAULT_URL_MIGRATION } from '../utils/vaultUrlRewrite.js';
-import { storeFileIO } from '../utils/privateStoreFiles.js';
+import { forgetUnsealedReadReport, storeFileIO } from '../utils/privateStoreFiles.js';
 import { findPlaintextInSealedVaults, findUnsealedVaults } from '../utils/privateStoreDoor.js';
 import { normaliseTitle, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { buildStoreTakeout, type Takeout } from '../utils/privateStoreExport.js';
@@ -840,10 +840,14 @@ class PageManager extends BaseManager implements CatalogSource {
    * is not sealed. Such a vault is closed (its store I/O refuses it); this
    * makes it visible: an error in the log, the degraded-subsystem banner and a
    * system notification, each naming owner and vault. Nothing is moved, sealed
-   * or deleted; an administrator decides what to do with the files.
+   * or deleted here. #3089: the owner seals such a vault in place from its
+   * door (`/stores/<id>`), and `afterVaultSealed` runs this check again.
    */
   private async reportUnsealedVaults(configManager: ConfigurationManager): Promise<void> {
     try {
+      // What this check reported last, so a re-run after a seal clears it (#3089).
+      const previous = this.unsealedVaultsReason;
+      this.unsealedVaultsReason = null;
       const pagesDirectory = configManager.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
       if (!pagesDirectory) return;
       const layout = privateStoreLayoutFromConfig((key, fallback) => configManager.getProperty(key, fallback));
@@ -851,13 +855,16 @@ class PageManager extends BaseManager implements CatalogSource {
       // #1836: and sealed vaults holding files in the clear — history or
       // attachments moved in, or a backup restored, without the store I/O.
       const mixed = await findPlaintextInSealedVaults(pagesDirectory, layout);
-      if (found.length === 0 && mixed.length === 0) return;
+      if (found.length === 0 && mixed.length === 0) {
+        if (previous) this.markReadyIfDegradedBy(previous);
+        return;
+      }
       const reasons: string[] = [];
       if (found.length > 0) {
         const detail = found
           .map((v) => `${v.owner}/${v.vault} (${v.state === 'unopened' ? 'files but no store.json' : 'store.json not sealed'})`)
           .join(', ');
-        reasons.push(`${found.length} vault(s) of an encrypted system-category hold files that are not encrypted, so they stay closed: ${detail}. Their files were left as they are; move or remove them, then have the owner open the vault (#1834)`);
+        reasons.push(`${found.length} vault(s) of an encrypted system-category hold files that are not encrypted, so they stay closed: ${detail}. Their files were left as they are; the owner encrypts it from /stores/<vault>, with the Encrypt button beside it on My private pages (#1834, #3089)`);
       }
       if (mixed.length > 0) {
         const detail = mixed
@@ -869,10 +876,13 @@ class PageManager extends BaseManager implements CatalogSource {
       logger.error(`📄 ${reason}`);
       // #2354: the dashboard says it in plain words; the owners and files are in the log line above.
       const plain = found.length > 0
-        ? `${found.length === 1 ? 'A private vault is' : `${found.length} private vaults are`} marked as encrypted but ${found.length === 1 ? 'holds' : 'hold'} files that are not, so ${found.length === 1 ? 'it stays' : 'they stay'} closed. Move or remove those files on the server, outside this page, then ask the owner to open the vault.`
+        ? `${found.length === 1 ? 'A private vault is' : `${found.length} private vaults are`} marked as encrypted but ${found.length === 1 ? 'holds' : 'hold'} files that are not, so ${found.length === 1 ? 'it stays' : 'they stay'} closed. Each owner can encrypt their vault from My private pages, with the Encrypt button beside it.`
         : `${mixed.length === 1 ? 'An encrypted private vault holds' : `${mixed.length} encrypted private vaults hold`} files that are not encrypted. They were left as they are, and the vault still works. Move or remove those files on the server, outside this page. The notice sent to administrators names the vault and the files.`;
       // Closed vaults are down; open ones holding plaintext work and need an admin (#1946).
-      if (found.length > 0 ? this.markDegraded(plain) : this.markNeedsAttention(plain)) {
+      // #3089: the vault list on the admin page says whose vault each one is.
+      const opts = found.length > 0 ? { fixUrl: '/admin/stores', fixLabel: 'See every vault' } : {};
+      this.unsealedVaultsReason = plain;
+      if (found.length > 0 ? this.markDegraded(plain, undefined, opts) : this.markNeedsAttention(plain)) {
         try {
           await this.engine.getManager<NotificationManager>('NotificationManager')?.notifyAdmins({
             level: 'error', title: 'Encrypted vaults hold unencrypted files', message: `${reason}.`
@@ -884,6 +894,34 @@ class PageManager extends BaseManager implements CatalogSource {
     } catch (err) {
       logger.error('📄 The unsealed-vault check could not run (#1834):', err);
     }
+  }
+
+  /** The dashboard reason `reportUnsealedVaults` set last, or null (#3089). */
+  private unsealedVaultsReason: string | null = null;
+
+  /**
+   * After an owner sealed a vault in place from its door (#3089): drop what
+   * was cached from its files in the clear, rebuild its search index through
+   * the sealed store I/O, and run the start-up check again, so the banner
+   * clears once no vault is left in the clear. Best-effort: the vault is
+   * already sealed on disk, and a failure here is logged, never thrown.
+   *
+   * @param ctx - The owner's session, which now holds the vault's DEK
+   * @param owner - Whose vault
+   * @param store - Which vault
+   */
+  async afterVaultSealed(ctx: ActorContext, owner: string, store: string): Promise<void> {
+    forgetUnsealedReadReport(owner, store);
+    try {
+      const pages = (await this.provider?.readablePrivateStores?.(owner, ctx))?.get(store) ?? [];
+      for (const ref of pages) this.invalidatePageCache(formatPrivatePageName(owner, store, ref.title));
+      const documents = await this.rebuildStoreSearchIndex(ctx, owner, store);
+      logger.info(`📄 Vault ${owner}/${store} was encrypted in place; its search index holds ${documents} page(s) (#3089)`);
+    } catch (err) {
+      logger.warn(`📄 Vault ${owner}/${store} was encrypted, but its caches could not be refreshed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    if (configManager) await this.reportUnsealedVaults(configManager);
   }
 
   // ===========================================================================
@@ -5375,7 +5413,8 @@ class PageManager extends BaseManager implements CatalogSource {
     for (const owner of await fse.readdir(root, { withFileTypes: true })) {
       if (!owner.isDirectory()) continue;
       for (const store of await fse.readdir(path.join(root, owner.name), { withFileTypes: true })) {
-        if (store.isDirectory()) vaults.add(`${owner.name}/${store.name}`);
+        // #3089: a seal in progress leaves `{vault}.sealing-…` / `.pre-seal-…` beside it; never a vault.
+        if (store.isDirectory() && isValidStoreId(store.name)) vaults.add(`${owner.name}/${store.name}`);
       }
     }
     return vaults;
