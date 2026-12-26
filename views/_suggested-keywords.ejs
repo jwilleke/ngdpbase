@@ -15,7 +15,12 @@
 %>
 <% if (_kwSets.length) { %>
 <div class="mt-2 kw-suggest-sets" id="<%= _kwSetsId %>" data-kw-target="<%= _kwTargetId %>">
-  <small class="text-muted d-block mb-1"><i class="fas fa-lightbulb"></i> Suggested from your recent pages:</small>
+  <%
+  // #3102: the media dialog suggests keywords from media items and pages, so
+  // its label is a parameter. Default keeps the page editors unchanged.
+  const _kwLabel = (typeof suggestLabel !== 'undefined' && suggestLabel) ? suggestLabel : 'Suggested from your recent pages:';
+%>
+  <small class="text-muted d-block mb-1"><i class="fas fa-lightbulb"></i> <%= _kwLabel %></small>
   <% _kwSets.forEach(function(s){ %>
     <button type="button"
             class="btn btn-sm btn-outline-secondary me-1 mb-1 kw-suggest-set"

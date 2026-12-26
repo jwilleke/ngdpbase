@@ -23,12 +23,16 @@ import {
   jobContextFromRequest,
   jobContextFromSystem,
   jobContextFromSchedule,
+  jobContextFromOperator,
+  jobContextForOwner,
+  jobContextFromRequestWithReason,
   toPermissionSubject,
   describeJobContext,
   withoutKeyHandle,
   ANONYMOUS_USERNAME
 } from '../JobContext';
-import { actorOf } from '../ActorContext';
+import { actorOf, isJobContext } from '../ActorContext';
+import { markJobContext } from '../coreMint';
 
 const at = new Date('2026-09-02T10:00:00.000Z');
 const token = { id: 'tok-1', name: 'reader', scopes: ['page-read'] };
@@ -198,5 +202,38 @@ describe('#2047 — a proxy-enqueued job carries no key handle', () => {
     expect(withoutKeyHandle(byHand).viaProxy?.actor).toBe('jim');
     const plain = jobContextFromRequest({ username: 'jim' });
     expect(withoutKeyHandle(plain)).toBe(plain);
+  });
+});
+
+describe('#2738 a job context is one core made', () => {
+  const keyed = { keyHandle: 'h', actor: 'a', grantId: 'g', scopes: [] } as never;
+
+  test('a literal with origin and requestedAt is not a job context', () => {
+    expect(isJobContext({ username: 'alice', origin: 'request', requestedAt: new Date().toISOString() })).toBe(false);
+  });
+
+  test('every constructor core has makes one', () => {
+    expect(isJobContext(jobContextFromRequest({ username: 'jim', isAuthenticated: true }))).toBe(true);
+    expect(isJobContext(jobContextFromSystem('svc', 'a reason'))).toBe(true);
+    expect(isJobContext(jobContextFromSchedule('svc', 'a reason'))).toBe(true);
+    expect(isJobContext(jobContextFromOperator('jim', 'a reason'))).toBe(true);
+    expect(isJobContext(jobContextForOwner('jim', 'a reason'))).toBe(true);
+    expect(isJobContext(jobContextFromRequestWithReason({ username: 'jim' }, 'a reason'))).toBe(true);
+  });
+
+  test('a spread copy by someone else is not one: the mark does not travel with the fields', () => {
+    expect(isJobContext({ ...jobContextFromRequest({ username: 'jim' }), username: 'alice' } as never)).toBe(false);
+  });
+
+  test('withoutKeyHandle on one core made strips the handle and stays one core made', () => {
+    const real = markJobContext({ ...jobContextFromRequest({ username: 'jim' }), viaProxy: keyed });
+    const stripped = withoutKeyHandle(real);
+    expect(stripped.viaProxy?.keyHandle).toBeUndefined();
+    expect(isJobContext(stripped)).toBe(true);
+  });
+
+  test('withoutKeyHandle does not make one of a literal: it cannot launder a forgery', () => {
+    const literal = { username: 'alice', origin: 'request' as const, requestedAt: new Date().toISOString(), viaProxy: keyed };
+    expect(isJobContext(withoutKeyHandle(literal))).toBe(false);
   });
 });

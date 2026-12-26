@@ -9,6 +9,7 @@ import { type MockInstance } from 'vitest';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
 import { PageTitleConflictError } from '../../utils/pageTitleConflict';
 import logger from '../../utils/logger';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 // Mock LocaleUtils
 vi.mock('../../utils/LocaleUtils', () => {
@@ -189,9 +190,9 @@ vi.mock('../../WikiEngine', () => {
     }),
     getPageMetadata: vi.fn().mockResolvedValue({ title: 'TestPage', author: 'testuser' }),
     isRequiredPage: vi.fn().mockReturnValue(false),
-    provider: {
+    getCurrentPageProvider: keyedProvider({
       getVersionHistory: vi.fn().mockResolvedValue([])
-    }
+    })
   };
 
   const mockRenderingManager = {
@@ -339,7 +340,7 @@ vi.mock('../../WikiEngine', () => {
   const MockEngine = vi.fn().mockImplementation(function () {
     return {
       getManager: vi.fn((name) => {
-        if (name === 'PluginManager') return TEST_PLUGIN_MANAGER;
+        if (name === 'PluginManager') return { ...TEST_PLUGIN_MANAGER, execute: vi.fn(async () => '<div data-notifications></div>') };
         const mockManagers = {
           UserManager: mockUserManager,
           PolicyDecisionPoint: mockPolicyDecisionPoint,

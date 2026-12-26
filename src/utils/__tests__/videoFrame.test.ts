@@ -92,3 +92,71 @@ describe.skipIf(!ffmpeg.ok)('extractVideoFrame (#722 Slice 1)', () => {
     expect(buf).toBeNull();
   });
 });
+
+/**
+ * DV .mov poster frames (#3109).
+ *
+ * DV frames are limited-range YUV. ffmpeg 7 and later refuse to encode them as
+ * MJPEG ("Non full-range YUV is non-standard", exit 234) unless the frame is
+ * converted to full range; the bundled ffmpeg-static 6.0 converts on its own.
+ * The fix asks for "-pix_fmt yuvj420p", so the frame is full range on every
+ * build.
+ */
+describe.skipIf(!ffmpeg.ok)('extractVideoFrame DV .mov (#3109)', () => {
+  let dvDir: string;
+  let dvPalPath: string;
+  let dvShortPath: string;
+
+  const binary = (): string => {
+    const b: string | null = ffmpegPath as unknown as string | null;
+    if (!b) throw new Error('ffmpeg-static binary path unavailable');
+    return b;
+  };
+
+  const run = (args: string[]): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const proc = spawn(binary(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      const errChunks: Buffer[] = [];
+      proc.stderr.on('data', (c: Buffer) => errChunks.push(c));
+      proc.on('error', reject);
+      proc.on('close', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error('ffmpeg exited ' + code + ': ' + Buffer.concat(errChunks).toString()));
+      });
+    });
+
+  beforeAll(async () => {
+    dvDir = await fs.mkdtemp(path.join(os.tmpdir(), 'videoframe-dv-test-'));
+    dvPalPath = path.join(dvDir, 'dv-pal.mov');
+    dvShortPath = path.join(dvDir, 'dv-short.mov');
+    // PAL DV: 720x576, yuv420p, 2 s.
+    await run([
+      '-f', 'lavfi', '-i', 'testsrc=duration=2:size=720x576:rate=25',
+      '-c:v', 'dvvideo', '-pix_fmt', 'yuv420p',
+      '-loglevel', 'error', '-y', dvPalPath
+    ]);
+    // NTSC DV clip shorter than the 1 s poster seek: 720x480, yuv411p, 0.4 s.
+    await run([
+      '-f', 'lavfi', '-i', 'testsrc=duration=0.4:size=720x480:rate=30',
+      '-c:v', 'dvvideo', '-pix_fmt', 'yuv411p',
+      '-loglevel', 'error', '-y', dvShortPath
+    ]);
+  });
+
+  afterAll(async () => {
+    if (dvDir) await fs.rm(dvDir, { recursive: true, force: true });
+  });
+
+  const isJpeg = (buf: Buffer | null): boolean =>
+    !!buf && buf.length > 500 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+
+  test('extracts a JPEG poster frame from a DV .mov', async () => {
+    const buf = await extractVideoFrame(dvPalPath);
+    expect(isJpeg(buf)).toBe(true);
+  });
+
+  test('falls back to the first frame for a DV clip shorter than 1 s', async () => {
+    const buf = await extractVideoFrame(dvShortPath);
+    expect(isJpeg(buf)).toBe(true);
+  });
+});

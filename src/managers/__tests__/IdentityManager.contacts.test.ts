@@ -46,6 +46,7 @@ import { isReservedUsername } from '../../utils/username';
 import { jobContextFromRequestWithReason, jobContextFromSystem } from '../../context/JobContext';
 import type { WikiEngine } from '../../types/WikiEngine';
 import type { ContactDetailsInput } from '../../types/Person';
+import { markJobContext } from '../../context/coreMint';
 
 const shipped = JSON.parse(readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -569,9 +570,9 @@ describe('every lookup takes the caller\'s context (#2018)', () => {
     expect(decide).not.toHaveBeenCalled();
 
     // Only the site's own principal from boot or schedule: the same name from a request, or under a token, is asked.
-    await site.persons.getByIdentifier({ ...SYS, origin: 'request' as const }, 'sam');
+    await site.persons.getByIdentifier(markJobContext({ ...SYS, origin: 'request' as const }), 'sam');
     expect(decide).toHaveBeenCalledTimes(1);
-    await site.persons.getByIdentifier({ ...SYS, viaToken: { id: 't', name: 't', scopes: [] } } as never, 'sam').catch(() => undefined);
+    await site.persons.getByIdentifier(markJobContext({ ...SYS, viaToken: { id: 't', name: 't', scopes: [] } }) as never, 'sam').catch(() => undefined);
     expect(decide).toHaveBeenCalledTimes(2);
   });
 
@@ -585,7 +586,7 @@ describe('every lookup takes the caller\'s context (#2018)', () => {
     await site.accounts.createUser({ username: 'root', email: 'root@example.org', displayName: 'root', password: `pw-${randomUUID()}`, roles: ['admin'] }, SYS);
     const adminJob = jobContextFromRequestWithReason({ username: 'root' }, 'test: roles job after an admin change');
     expect(await site.roles.hasRole(adminJob, 'sam', 'reader')).toBe(true);
-    const scheduled = { ...jobContextFromSystem('svc', 'test: daily roles job'), origin: 'schedule' as const };
+    const scheduled = markJobContext({ ...jobContextFromSystem('svc', 'test: daily roles job'), origin: 'schedule' as const });
     expect(await site.roles.hasRole(scheduled, 'sam', 'reader')).toBe(true);
   });
 
