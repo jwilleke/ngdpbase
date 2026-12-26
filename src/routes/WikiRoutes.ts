@@ -31,6 +31,7 @@ import { actorOf, type ActorAttribution, type ActorContext } from '../context/Ac
 import { systemContext } from '../context/bootActions.js';
 import { searchPageBar } from '../utils/searchBarMenus.js';
 import { markRequestSubject } from '../context/coreMint.js';
+import { CORE_PAGE_PROVIDER_KEY, type CorePageProviderKey } from '../context/corePageProviderKey.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
 import { carriesCeiling } from '../utils/proxyClaim.js';
@@ -589,10 +590,9 @@ interface IPageManager {
   purgeOwnPrivatePage(ctx: ActorContext, store: string, uuid: string): Promise<boolean>;
   /** At unlock (#1459): a sealed store's expired tombstones go, where the key is. */
   purgeExpiredOwnPrivateTrash(ctx: ActorContext): Promise<number>;
-  getCurrentPageProvider(): IVersioningProvider | null;
+  /** #2739: the provider only for `CORE_PAGE_PROVIDER_KEY`; null for any other caller. */
+  getCurrentPageProvider(key: CorePageProviderKey): IVersioningProvider | null;
   getPageUUID?(identifier: string, ctx: ActorContext): string | null;
-  /** Direct provider reference — prefer getCurrentPageProvider() for new code */
-  provider?: IVersioningProvider | null;
   refreshPageList(): Promise<void>;
   rebuildPageIndex(): Promise<{ pages: number; changed: number; removed: string[]; keptUnscanned: number; historyInRequiredPages: number } | null>;
   /**
@@ -2784,7 +2784,7 @@ class WikiRoutes {
   ): Promise<ReturnType<typeof selectPublicSitemapEntries>> {
     const baseUrl = configManager.getBaseURL?.() ?? '';
     const pageManager = this.engine.getManager('PageManager');
-    const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+    const provider = pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY);
     // #2285: only VersioningFileProvider keeps a pageIndex. Any other provider
     // (the default FileSystemProvider) is listed through getAllPageInfo(),
     // which every page provider implements and which reads the in-memory
@@ -2881,7 +2881,7 @@ class WikiRoutes {
 
       const entries = await this.selectVerifiedPublicEntries(configManager, ANONYMOUS_SUBJECT, RSS_ITEM_LIMIT);
       const pageManager = this.engine.getManager('PageManager');
-      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const provider = pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY);
       const titles = await this._indexTitles(provider);
 
       const xml = buildRssXml({
@@ -2951,7 +2951,7 @@ class WikiRoutes {
       const baseUrl: string = configManager.getBaseURL?.() ?? '';
       const entries = await this.selectVerifiedPublicEntries(configManager, req.userContext);
       const pageManager = this.engine.getManager('PageManager');
-      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const provider = pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY);
       const titles = await this._indexTitles(provider);
       const rss = configManager.getRSSConfig?.();
 
@@ -3545,7 +3545,7 @@ ${panes}
 
       // Get version information if versioning is enabled
       let versionInfo = null;
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       if (provider && typeof provider.getVersionHistory === 'function') {
         try {
           // page-door-ignore: the same page, its read decided above by readPage.
@@ -17690,7 +17690,7 @@ ${panes}
       // Update page-index.json for each adopted UUID so next restart uses fast init.
       // Access VersioningFileProvider directly via the provider property.
       if (adoptedUuids.length > 0) {
-        const provider = (pageManager as unknown as { provider: { renamePageInIndex?: (o: string, n: string) => Promise<void> } }).provider;
+        const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as { renamePageInIndex?: (o: string, n: string) => Promise<void> } | null;
         if (provider?.renamePageInIndex) {
           for (const { sourceUuid, liveUuid } of adoptedUuids) {
             await provider.renamePageInIndex(liveUuid, sourceUuid).catch((err: unknown) => {
@@ -22141,7 +22141,7 @@ ${panes}
       let avgDaysBetweenEdits: number | null = null;
       let firstVersionTime: string | null = null;
       try {
-        const provider = pageManager.provider;
+        const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
         if (provider && typeof provider.getVersionHistory === 'function') {
           // page-door-ignore: the same page, its read decided above by readPage.
           const versions = await provider.getVersionHistory(pageName, req.userContext);
@@ -22486,7 +22486,7 @@ ${panes}
         return res.status(500).json({ error: 'PageManager not available' });
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.getVersionHistory !== 'function') {
@@ -22547,7 +22547,7 @@ ${panes}
         return res.status(500).json({ error: 'PageManager not available' });
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.getPageVersion !== 'function') {
@@ -22617,7 +22617,7 @@ ${panes}
         return res.status(500).json({ error: 'PageManager not available' });
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.compareVersions !== 'function') {
@@ -22703,7 +22703,7 @@ ${panes}
       // Check if provider supports versioning. The restore itself goes through
       // the page door (#1462 slice 3) — this only asks whether there is any
       // history to restore FROM on this deployment.
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       if (!provider || typeof provider.getPageVersion !== 'function') {
         return res.status(501).json({
           error: 'Versioning not supported',
@@ -22756,7 +22756,7 @@ ${panes}
     // #1198: policy is the door; the status classifies the refusal afterwards.
     if (!(await this.permitted(this.createWikiContext(req), 'admin-system', req, res, 'json'))) return null;
 
-    const provider = this.engine.getManager('PageManager')?.provider as IVersioningProvider | undefined;
+    const provider = this.engine.getManager('PageManager')?.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
     if (!provider || typeof provider.getDeletedPages !== 'function') {
       res.status(501).json({
         error: 'Soft delete not supported',
@@ -22787,7 +22787,7 @@ ${panes}
         return this.refuse(wikiContext, req, res, 'page', 'admin-read');
       }
 
-      const provider = this.engine.getManager('PageManager')?.provider as IVersioningProvider | undefined;
+      const provider = this.engine.getManager('PageManager')?.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       const configManager = this.engine.getManager('ConfigurationManager');
       const retentionDays = Number(
         configManager?.getProperty('ngdpbase.page.delete.retentiondays', 30) ?? 30
@@ -22965,7 +22965,7 @@ ${panes}
         return this.renderError(req, res, 500, 'Server Error', 'PageManager not available');
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.getVersionHistory !== 'function') {
@@ -23061,7 +23061,7 @@ ${panes}
         });
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.compareVersions !== 'function') {

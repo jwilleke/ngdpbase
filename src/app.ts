@@ -24,7 +24,7 @@ import session from 'express-session';
 import sessionFileStore from 'session-file-store';
 import fs from 'fs-extra';
 import { constants as fsConstants } from 'fs';
-import { runReadinessChecks, buildReadinessReport, instanceDataFolderWritable, type ReadinessReport } from './utils/healthChecks.js';
+import { runReadinessChecks, buildReadinessReport, instanceDataFolderWritable, pageProviderWired, type ReadinessReport } from './utils/healthChecks.js';
 import { resolveListenPort } from './utils/resolveListenPort.js';
 import { loadMergedConfigSync } from './utils/addonConfigLayer.js';
 
@@ -320,9 +320,7 @@ void (async (): Promise<void> => {
         {
           // Non-null provider means the engine finished wiring storage.
           name: 'pageProvider',
-          run: () => !!(engineForCheck.getManager('PageManager') as {
-            getCurrentPageProvider?: () => unknown;
-          } | null)?.getCurrentPageProvider?.()
+          run: () => pageProviderWired(engineForCheck.getManager('PageManager'))
         },
         {
           // FAST_STORAGE holds sessions, config, logs and the page index.
