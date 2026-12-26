@@ -14,6 +14,7 @@ import type UserManager from './UserManager.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import type { PluginFormatters } from './PluginManager.js';
 import { emailDomain, errorForLog } from '../utils/emailForLog.js';
+import { subjectMayDo } from '../utils/subjectMayDo.js';
 
 /**
  * Notification object structure
@@ -69,8 +70,51 @@ export interface NotificationStats {
   total: number;
   active: number;
   expired: number;
+  /** #3059: resolved notices (#1997), so `active + expired + resolved === total`. */
+  resolved: number;
   byType: Record<string, number>;
   byLevel: Record<string, number>;
+}
+
+/** What a stored notice is now (#3059): resolved wins over expired, expired over active. */
+export type NotificationState = 'active' | 'expired' | 'resolved';
+
+/** Which notices a list shows (#3059). */
+export type NotificationFilter = NotificationState | 'all';
+
+/** Most notices one page may carry (#3059). */
+export const NOTIFICATIONS_MAX_PAGE_SIZE = 100;
+/** Notices per page when the caller does not say (#3059). */
+export const NOTIFICATIONS_DEFAULT_PAGE_SIZE = 25;
+
+export interface NotificationQuery {
+  /** `mine`: addressed to the caller and not dismissed by them. `all`: every stored notice; refused to a caller without admin access. */
+  scope: 'mine' | 'all';
+  status: NotificationFilter;
+  page: number;
+  pageSize: number;
+}
+
+/** A notice as a list shows it (#3059). */
+export interface NotificationRow extends Notification {
+  state: NotificationState;
+  /** Active, addressed to the caller and not yet dismissed by them: the one case a Dismiss control may show. */
+  dismissable: boolean;
+}
+
+export interface NotificationPage {
+  items: NotificationRow[];
+  /** The scope that was applied: `mine` when `all` was asked for and refused. */
+  scope: 'mine' | 'all';
+  status: NotificationFilter;
+  /** Clamped to 1..totalPages. */
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  /** Notices matching the status filter, over the whole set. */
+  total: number;
+  /** Notices per filter in this scope, so the counts a filter box shows are its filter's total. */
+  counts: Record<NotificationFilter, number>;
 }
 
 /**
@@ -487,6 +531,36 @@ class NotificationManager extends BaseManager {
   }
 
   /**
+   * Dismiss each of `notificationIds` for the caller (#3059): the same personal
+   * dismissal as {@link dismissNotification}, with the dismisser looked up once
+   * and the file written once, and only when a notice changed. An unknown id is
+   * skipped. It does not check that a notice is addressed to the caller: a
+   * route that takes the ids from a person must (`getUserNotifications`).
+   * @returns how many of the ids named a stored notice
+   */
+  async dismissNotifications(notificationIds: readonly string[], ctx: ActorContext): Promise<number> {
+    const username = ctx.username;
+    const dismisser = (await this.engine?.getManager<IdentityManager>('IdentityManager')
+      ?.identityIdOf(systemContext(this.engine, 'record notification dismissals: the user identity @id (#2041)'), username)) ?? username;
+    let known = 0;
+    let changed = 0;
+    for (const id of new Set(notificationIds)) {
+      const notification = this.notifications.get(id);
+      if (!notification) continue;
+      known++;
+      if (!notification.dismissedBy.includes(dismisser)) {
+        notification.dismissedBy.push(dismisser);
+        changed++;
+      }
+    }
+    if (changed > 0) {
+      this.logger.info(`${changed} notification(s) dismissed by ${username}`);
+      await this.saveNotifications();
+    }
+    return known;
+  }
+
+  /**
    * Create maintenance mode notification
    * @param {boolean} enabled - Whether maintenance mode is enabled
    * @param {string} adminUsername - Admin who toggled maintenance mode
@@ -659,18 +733,15 @@ class NotificationManager extends BaseManager {
     const now = new Date();
     let active = 0;
     let expired = 0;
+    let resolved = 0;
     const byType: Record<string, number> = {};
     const byLevel: Record<string, number> = {};
 
     for (const notification of this.notifications.values()) {
-      if (notification.expiresAt && notification.expiresAt < now) {
-        expired++;
-      } else if (notification.resolvedAt) {
-        // #1997: resolved is kept, but not active.
-        continue;
-      } else {
-        active++;
-      }
+      const state = this.stateOf(notification, now);
+      if (state === 'resolved') resolved++;
+      else if (state === 'expired') expired++;
+      else active++;
 
       byType[notification.type] = (byType[notification.type] || 0) + 1;
       byLevel[notification.level] = (byLevel[notification.level] || 0) + 1;
@@ -680,9 +751,75 @@ class NotificationManager extends BaseManager {
       total: this.notifications.size,
       active,
       expired,
+      resolved,
       byType,
       byLevel
     };
+  }
+
+  /** What `notification` is at `now` (#3059): resolved (#1997) wins over expired, expired over active. */
+  private stateOf(notification: Notification, now: Date): NotificationState {
+    if (notification.resolvedAt) return 'resolved';
+    if (notification.expiresAt && new Date(notification.expiresAt) < now) return 'expired';
+    return 'active';
+  }
+
+  /**
+   * One page of the notices a viewer may see, filtered and sliced here (#3059),
+   * so a filter covers the whole set and never only the page that was loaded
+   * (#1237). Newest first. `scope: 'all'` lists every stored notice, and is
+   * answered as `mine` for a caller who holds neither `admin-read` nor
+   * `admin-system`, whatever was asked for.
+   * @param ctx - Who is asking: the request's subject, forwarded
+   * @param query - Scope, status filter, page and page size
+   */
+  async queryNotifications(ctx: ActorContext, query: NotificationQuery): Promise<NotificationPage> {
+    const pageSize = Number.isFinite(query.pageSize) && query.pageSize >= 1
+      ? Math.min(Math.floor(query.pageSize), NOTIFICATIONS_MAX_PAGE_SIZE)
+      : NOTIFICATIONS_DEFAULT_PAGE_SIZE;
+    const scope = query.scope === 'all'
+      && (await subjectMayDo(this.engine, ctx, 'admin-read') || await subjectMayDo(this.engine, ctx, 'admin-system'))
+      ? 'all'
+      : 'mine';
+    const me = await this.matcherFor(ctx);
+    const now = new Date();
+
+    const rows: NotificationRow[] = [];
+    for (const notification of this.notifications.values()) {
+      const addressed = notification.targetUsers.length === 0 || notification.targetUsers.some(me);
+      const dismissed = notification.dismissedBy.some(me);
+      if (scope === 'mine' && (!addressed || dismissed)) continue;
+      const state = this.stateOf(notification, now);
+      rows.push({ ...notification, state, dismissable: state === 'active' && addressed && !dismissed });
+    }
+    rows.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const counts: Record<NotificationFilter, number> = { all: rows.length, active: 0, expired: 0, resolved: 0 };
+    for (const row of rows) counts[row.state]++;
+
+    const matching = query.status === 'all' ? rows : rows.filter((row) => row.state === query.status);
+    const totalPages = Math.max(1, Math.ceil(matching.length / pageSize));
+    const requested = Number.isFinite(query.page) ? Math.floor(query.page) : 1;
+    const page = Math.min(Math.max(1, requested), totalPages);
+
+    return {
+      items: matching.slice((page - 1) * pageSize, page * pageSize),
+      scope,
+      status: query.status,
+      page,
+      pageSize,
+      totalPages,
+      total: matching.length,
+      counts
+    };
+  }
+
+  /** Does a stored recipient name `ctx`: by username, or by identity `@id` (#2041)? Looked up once. */
+  private async matcherFor(ctx: ActorContext): Promise<(who: string) => boolean> {
+    const username = ctx.username;
+    const id = await this.engine?.getManager<IdentityManager>('IdentityManager')
+      ?.identityIdOf(systemContext(this.engine, 'list notifications: the viewer identity @id (#3059)'), username);
+    return (who: string): boolean => who === username || (Boolean(id) && who === id);
   }
 
   private validateEscalationConfig(): void {
