@@ -17,8 +17,8 @@ import {
 } from '../privateStorePath';
 
 const layout = resolvePrivateStoreLayout({ sealedVaults: ['vault'] });
-const OWNER = { username: 'molly', isAdmin: false };
-const ADMIN = { username: 'root', isAdmin: true };
+const OWNER = { username: 'molly', mayOpenAdminView: false };
+const ADMIN = { username: 'root', mayOpenAdminView: true };
 
 describe('storeEncryptionStatus (#3098)', () => {
   let pagesDir: string;

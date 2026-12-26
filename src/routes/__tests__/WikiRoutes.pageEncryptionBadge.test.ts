@@ -122,7 +122,7 @@ const COMMON = {
 async function header(locals: Record<string, unknown>) {
   const html = await ejs.renderFile(path.join(VIEWS, 'header.ejs'), { ...COMMON, ...locals });
   const dom = new JSDOM(html, { url: 'https://wiki.example.org/vaults/molly/default/Diary', runScripts: 'dangerously', virtualConsole: new VirtualConsole() });
-  return dom.window as unknown as Window & { generatePageInfoModalContent(n: string, m: unknown, l: boolean, e?: string): string };
+  return dom.window as unknown as { document: Document; DOMParser: typeof DOMParser; generatePageInfoModalContent(n: string, m: unknown, l: boolean, e?: string): string };
 }
 
 const VAULT_PAGE = { pageName: 'vaults/molly/default/Diary', title: 'Diary', pageIsPrivate: true };
@@ -171,7 +171,7 @@ describe('Page Information dialog (#3098)', () => {
   const rowsOf = async (storeEncryption: unknown) => {
     const win = await header({});
     const dialog = new win.DOMParser().parseFromString(win.generatePageInfoModalContent('vaults/molly/default/Diary', { ...METADATA, storeEncryption }, false), 'text/html');
-    return { dialog, rows: new Map([...dialog.querySelectorAll('tr')].map((tr) => [tr.cells[0]?.textContent?.replace(/:$/, '').trim(), tr.cells[1]]))};
+    return { dialog, rows: new Map([...dialog.querySelectorAll('tr')].map((tr) => [tr.cells[0]?.textContent?.replace(/:$/, '').trim(), tr.cells[1]])) };
   };
 
   test('shows the store type and the status for a vault page', async () => {
