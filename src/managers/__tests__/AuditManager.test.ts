@@ -876,8 +876,8 @@ describe('credentialAddEntries (#2721)', () => {
   });
   const managerWith = (results: unknown[]) => {
     const am = new AuditManager(makeEngine());
-    const search = vi.fn().mockResolvedValue({ results, total: results.length, limit: 1000, offset: 0, hasMore: false });
-    (am as unknown as { provider: unknown }).provider = { searchAuditLogs: search };
+    const search = vi.fn().mockResolvedValue({ results, truncated: false, oldestTimestamp: null });
+    (am as unknown as { provider: unknown }).provider = { credentialAddRead: search };
     return { am, search };
   };
 
@@ -888,7 +888,7 @@ describe('credentialAddEntries (#2721)', () => {
     expect(entries.get('r0')).toEqual({ label: 'Email address', how: 'channel-verify' });
     expect(entries.has('r2')).toBe(false);
     expect(search).toHaveBeenCalledTimes(1);
-    expect(search).toHaveBeenCalledWith(expect.objectContaining({ eventType: 'user-edit', action: 'credential-add', resource: 'ann' }), expect.anything());
+    expect(search).toHaveBeenCalledWith('ann');
   });
 
   test('a credential with no entry is absent from the map: "no entry" is an answer', async () => {
@@ -898,7 +898,7 @@ describe('credentialAddEntries (#2721)', () => {
 
   test('a search that fails, or no provider, throws: "could not look" is never read as "no entry"', async () => {
     const failing = new AuditManager(makeEngine());
-    (failing as unknown as { provider: unknown }).provider = { searchAuditLogs: vi.fn().mockRejectedValue(new Error('unreadable')) };
+    (failing as unknown as { provider: unknown }).provider = { credentialAddRead: vi.fn().mockRejectedValue(new Error('unreadable')) };
     await expect(failing.credentialAddEntries(boot(), 'ann')).rejects.toThrow('unreadable');
     await expect(new AuditManager(makeEngine()).credentialAddEntries(boot(), 'ann')).rejects.toThrow();
   });
@@ -911,5 +911,44 @@ describe('credentialAddEntries (#2721)', () => {
     const { am, search } = managerWith([added('r1', 'Email: approve sign-ins')]);
     await expect(am.credentialAddEntries(boot(over), 'ann')).rejects.toThrow(AuditQueryForbiddenError);
     expect(search).not.toHaveBeenCalled();
+  });
+});
+
+describe('credentialAddWindow (#2736)', () => {
+  const boot = (over: Record<string, unknown> = {}) =>
+    markJobContext({ username: 'system', origin: 'boot', requestedAt: '2026-12-09T00:00:00.000Z', reason: 'backfill (#2721)', ...over }) as never;
+  const managerWith = (read: unknown) => {
+    const am = new AuditManager(makeEngine());
+    const credentialAddRead = vi.fn().mockResolvedValue(read);
+    (am as unknown as { provider: unknown }).provider = { credentialAddRead };
+    return { am, credentialAddRead };
+  };
+
+  test('a boot job reads how far back the log reaches: the oldest record and whether the log is cut', async () => {
+    const { am, credentialAddRead } = managerWith({ results: [], truncated: false, oldestTimestamp: '2026-12-01T00:00:00.000Z' });
+    expect(await am.credentialAddWindow(boot())).toEqual({ truncated: false, oldestTimestamp: '2026-12-01T00:00:00.000Z' });
+    expect(credentialAddRead).toHaveBeenCalledTimes(1);
+  });
+
+  test('the answer carries no entry: only the window leaves', async () => {
+    const { am } = managerWith({ results: [{ resource: 'ann', metadata: { credentialId: 'r1', label: 'x' } }], truncated: true, oldestTimestamp: null });
+    expect(await am.credentialAddWindow(boot())).toEqual({ truncated: true, oldestTimestamp: null });
+  });
+
+  test('a provider that cannot say how far back it reaches throws: "could not look" is never read as complete', async () => {
+    const am = new AuditManager(makeEngine());
+    (am as unknown as { provider: unknown }).provider = { credentialAddRead: vi.fn().mockRejectedValue(new Error('unreadable')) };
+    await expect(am.credentialAddWindow(boot())).rejects.toThrow('unreadable');
+    await expect(new AuditManager(makeEngine()).credentialAddWindow(boot())).rejects.toThrow();
+  });
+
+  test.each([
+    ['a request', { origin: 'request' }],
+    ['a scheduled job', { origin: 'schedule' }],
+    ['a boot job under a token', { viaToken: { id: 't1', name: 'bot', scopes: [] } }]
+  ])('%s is refused: this door is the start-up backfill\'s only', async (_label, over) => {
+    const { am, credentialAddRead } = managerWith({ results: [], truncated: false, oldestTimestamp: null });
+    await expect(am.credentialAddWindow(boot(over))).rejects.toThrow(AuditQueryForbiddenError);
+    expect(credentialAddRead).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ import type ExportManager from '../managers/ExportManager.js';
 import { stampRecord, GENESIS_HASH, CHAIN_RESTART_EVENT } from '../utils/auditChain.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import BaseProvider, { type ProviderDurability } from './BaseProvider.js';
+import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 
 /**
@@ -107,6 +108,20 @@ export interface AuditStats {
 /**
  * Paging for the entries about one person (#1537): the newest first.
  */
+/**
+ * The `credential-add` entries a provider holds for one account, and how far
+ * back its log reaches (#2736). `truncated` is true when the log cannot be
+ * trusted to hold every entry: it is empty, or part of it could not be read.
+ * `oldestTimestamp` is the oldest record the provider read, or null when it
+ * has none or does not say; a credential made before it has lost its entry
+ * for good.
+ */
+export interface CredentialAddRead {
+  results: AuditEvent[];
+  truncated: boolean;
+  oldestTimestamp: string | null;
+}
+
 export interface PersonEntriesOptions {
   limit?: number;
   offset?: number;
@@ -672,6 +687,21 @@ abstract class BaseAuditProvider extends BaseProvider {
    */
   searchEntriesAbout(_person: string, _options: PersonEntriesOptions = {}): Promise<AuditSearchResults> {
     return Promise.reject(new Error(`${this.constructor.name} cannot list the entries about one person`));
+  }
+
+  /**
+   * The `credential-add` entries of one account, with how far back the log
+   * reaches (#2736), for the start-up backfill of the #2721 consent. A
+   * provider that keeps its whole log answers from a search and is never
+   * truncated, unless that search says there is more; one that keeps a
+   * window overrides this to read further and to report the window.
+   */
+  async credentialAddRead(resource?: string): Promise<CredentialAddRead> {
+    const found = await this.searchAuditLogs(
+      { eventType: AUDIT_EVENT.USER_EDIT, action: 'credential-add', ...(resource ? { resource } : {}) },
+      { limit: 10000 }
+    );
+    return { results: resource ? (found.results ?? []) : [], truncated: Boolean(found.hasMore), oldestTimestamp: null };
   }
 
   /**
