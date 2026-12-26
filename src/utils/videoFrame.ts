@@ -13,31 +13,16 @@ import { spawn } from 'child_process';
 import ffmpegPath from 'ffmpeg-static';
 import logger from './logger.js';
 
-/**
- * Extract a single video frame at the given timestamp as an MJPEG buffer.
- * Returns null on any error so the caller can fall back to the icon
- * placeholder without crashing the request.
- *
- * @param filePath  Absolute path to the source video file
- * @param atSeconds Seek timestamp; defaults to 1 (the conventional poster
- *                  position — early enough to be quick, late enough to
- *                  usually skip the black opening frame)
- */
-export async function extractVideoFrame(
-  filePath: string,
-  atSeconds = 1
-): Promise<Buffer | null> {
-  // Default export is `string | null`. Hoist to a local const so the narrowing
-  // survives into the Promise closure below.
-  const binary: string | null = ffmpegPath as unknown as string | null;
-  if (!binary) {
-    logger.warn('[extractVideoFrame] ffmpeg-static binary path unavailable');
-    return null;
-  }
+function runFfmpeg(binary: string, filePath: string, atSeconds: number): Promise<Buffer | null> {
   return new Promise((resolve) => {
     // -ss BEFORE -i = fast seek (keyframe-snapping). Acceptable for poster
     // frames since we don't need exact frame accuracy. -frames:v 1 stops after
     // one frame; -f image2 + -vcodec mjpeg emits a single JPEG to stdout.
+    // -pix_fmt yuvj420p asks for full-range (JPEG-range) YUV (#3109). DV and
+    // other limited-range sources otherwise reach the mjpeg encoder as
+    // limited-range YUV, which ffmpeg 7 and later reject with exit 234
+    // ("Non full-range YUV is non-standard"). ffmpeg 6 converts on its own,
+    // so this changes nothing there.
     // -loglevel error silences ffmpeg's banner + progress lines.
     const args = [
       '-ss', String(atSeconds),
@@ -45,6 +30,7 @@ export async function extractVideoFrame(
       '-frames:v', '1',
       '-f', 'image2',
       '-vcodec', 'mjpeg',
+      '-pix_fmt', 'yuvj420p',
       '-loglevel', 'error',
       'pipe:1'
     ];
@@ -69,4 +55,36 @@ export async function extractVideoFrame(
       resolve(Buffer.concat(stdout));
     });
   });
+}
+
+/**
+ * Extract a single video frame at the given timestamp as an MJPEG buffer.
+ * Returns null on any error so the caller can fall back to the icon
+ * placeholder without crashing the request.
+ *
+ * When the seek lands past the end of a clip shorter than atSeconds (common
+ * for DV clips under a second), ffmpeg exits 0 with no output. In that case
+ * the first frame is used instead (#3109).
+ *
+ * @param filePath  Absolute path to the source video file
+ * @param atSeconds Seek timestamp; defaults to 1 (the conventional poster
+ *                  position — early enough to be quick, late enough to
+ *                  usually skip the black opening frame)
+ */
+export async function extractVideoFrame(
+  filePath: string,
+  atSeconds = 1
+): Promise<Buffer | null> {
+  // Default export is `string | null`. Hoist to a local const so the narrowing
+  // survives into the Promise closure below.
+  const binary: string | null = ffmpegPath as unknown as string | null;
+  if (!binary) {
+    logger.warn('[extractVideoFrame] ffmpeg-static binary path unavailable');
+    return null;
+  }
+  const frame = await runFfmpeg(binary, filePath, atSeconds);
+  // Only the default poster position falls back: an explicit timestamp past
+  // the end still returns null, as before.
+  if (frame || atSeconds !== 1) return frame;
+  return runFfmpeg(binary, filePath, 0);
 }

@@ -2079,6 +2079,13 @@
       },
       "step-up": true
     },
+    "account-delete": {
+      "description": "Delete your own account, with your profile page and what the site holds about you (#2007). Every signed-in role except demo-admin and executive. Asks for a fresh sign-in, and a token, an app, a share link or a proxy never carries it. Administrators delete other people's accounts with user-delete",
+      "label": "Delete your own account",
+      "icon": "user-times",
+      "color": "#dc3545",
+      "step-up": true
+    },
     "vault-proxy": {
       "description": "Let a person acting for you into your vaults (#1762). Read only from a proxy grant: a grant that includes it lets the proxy act inside your vaults within the grant's other permissions; without it a proxy never reaches them. Encrypted vaults stay shut to a proxy until a vault key copy is supported (#1762 slice 5). Every signed-in role except demo-admin, beside proxy-grant. Never carried by an agent token or an app",
       "label": "Let someone acting for you into your vaults",
@@ -3142,6 +3149,7 @@
         "comment-create",
         "store-create",
         "proxy-grant",
+        "account-delete",
         "vault-proxy"
       ]
     },
@@ -3275,6 +3283,7 @@
         "comment-create",
         "store-create",
         "proxy-grant",
+        "account-delete",
         "vault-proxy"
       ]
     },
@@ -3314,6 +3323,7 @@
         "search-user",
         "store-create",
         "proxy-grant",
+        "account-delete",
         "vault-proxy"
       ]
     },
@@ -3349,6 +3359,7 @@
         "search-user",
         "store-create",
         "proxy-grant",
+        "account-delete",
         "vault-proxy"
       ]
     },
@@ -3382,6 +3393,7 @@
         "search-user",
         "store-create",
         "proxy-grant",
+        "account-delete",
         "vault-proxy"
       ]
     },
