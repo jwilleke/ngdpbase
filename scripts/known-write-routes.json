@@ -189,6 +189,7 @@
   "POST /profile/contact-details",
   "POST /profile/credentials/:id/remove",
   "POST /profile/credentials/:id/rename",
+  "POST /profile/delete-account",
   "POST /profile/proxy-access",
   "POST /profile/proxy-access/:id/revoke",
   "POST /profile/second-factor/email",

@@ -615,6 +615,11 @@
                     <script src="/js/proxy-access.js" defer></script>
                     <% } %>
 
+                    <!-- #2007: Delete account — shown to someone who holds account-delete; the route asks for a fresh sign-in. -->
+                    <% if (typeof canDeleteAccount !== 'undefined' && canDeleteAccount === true) { %>
+                    <%- include('_profile-delete-account', { csrfToken: csrfToken, user: user }) %>
+                    <% } %>
+
                     <!-- User Preferences Section -->
                     <div class="row mb-4">
                         <div class="col-12">

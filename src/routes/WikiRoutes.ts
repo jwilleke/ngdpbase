@@ -25,7 +25,7 @@ import fse from 'fs-extra';
 import matter from 'gray-matter';
 import { guardedFetch } from '../http/guardedFetch.js';
 import { AuditQueryForbiddenError } from '../managers/AuditManager.js';
-import { ANONYMOUS_SUBJECT, type PermissionSubject, type UserUpdateInput, type UserUpdateFn } from '../managers/UserManager.js';
+import { ANONYMOUS_SUBJECT, AccountDeleteRefused, type PermissionSubject, type UserUpdateInput, type UserUpdateFn } from '../managers/UserManager.js';
 import { jobContextFromRequest, jobContextFromRequestWithReason } from '../context/JobContext.js';
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
@@ -424,6 +424,8 @@ interface IUserManager {
   /** #2025: the fields to merge, or a function of the account as it is now, run inside the account's key. */
   updateUser(username: string, data: UserUpdateInput | UserUpdateFn, ctx: ActorContext): Promise<unknown>;
   deleteUser(username: string, ctx: ActorContext): Promise<unknown>;
+  /** #2007: the person deletes their own account; `typedUsername` is what they typed to confirm. */
+  deleteOwnAccount(ctx: PermissionSubject, typedUsername: string): Promise<{ profilePages: { deleted: number; failed: number } }>;
   /** #1452: a forgotten password, reset with the recovery words. */
   resetPasswordWithRecoveryWords(username: string, words: string, newPassword: string, ctx: ActorContext): Promise<boolean>;
   /** #2049: a user's first password, chosen by themselves; false when the account already has one. */
@@ -9486,6 +9488,34 @@ ${panes}
   }
 
   /**
+   * POST /profile/delete-account — a person deletes their own account (#2007).
+   * `account-delete` is the door: a stale sign-in is sent to step-up first, and
+   * a role without it is refused. UserManager decides everything else (the typed
+   * username, delegated credentials, the only administrator) and says why in
+   * words the person can read. On success the session ends here: the account is
+   * gone, so there is nothing to stay signed in as.
+   */
+  async deleteOwnAccountRoute(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-delete', req, res, 'page'))) return;
+    const typed = typeof req.body?.confirmUsername === 'string' ? req.body.confirmUsername : '';
+    try {
+      const { profilePages } = await this.engine.getManager('UserManager').deleteOwnAccount(wikiContext.userContext, typed);
+      endSession(this.engine, req.session, 'account-deleted', { ipAddress: req.ip, userAgent: req.get('user-agent') });
+      const said = profilePages.failed > 0
+        ? 'Your account was deleted. Your profile page could not be deleted; ask an administrator to remove it.'
+        : 'Your account and your profile page were deleted.';
+      req.session.destroy((err) => {
+        if (err) logger.error('Error destroying the session after an account delete:', err);
+        res.redirect(`/login?success=${encodeURIComponent(said)}`);
+      });
+    } catch (err) {
+      const why = err instanceof AccountDeleteRefused ? err.message : plainRouteError(req, err, 'Your account could not be deleted. Nothing was changed. Try again in a moment.');
+      res.redirect(`/profile?error=${encodeURIComponent(why)}#delete-account`);
+    }
+  }
+
+  /**
    * POST /profile/proxy-access — let someone act for you (#1762 slice 7).
    * `proxy-grant` at the door, so a stale sign-in is sent to step-up first;
    * AuthManager decides the rest (only permissions you hold, a live account).
@@ -10638,6 +10668,11 @@ ${panes}
         approvedApps, // #1601
         delegations, // #1764: undefined hides the card; null means it could not be read
         proxyAccess, // #1762 slice 7
+        // #2007: the Delete account card, for a role that holds account-delete (a stale sign-in is asked to confirm at the door).
+        // Not for a delegated session: deleteOwnAccount refuses a proxy, an agent token and a share.
+        canDeleteAccount: currentUser?.username && !currentUser.viaProxy && !currentUser.viaToken && !currentUser.viaShare
+          ? await wikiContext.holdsPermission('account-delete')
+          : false,
         offerEmailSecondFactor, // #1523
         hasPassword, // #1524: listed under Sign-in methods
         unusedVaultFiles, // #1517
@@ -20784,6 +20819,7 @@ ${panes}
     app.post(`${ACCOUNT_SETUP_PATH}/password`, (req: Request, res: Response) => void this.accountSetupPassword(req, res));
     app.post('/admin/users/:username/invitation', (req: Request, res: Response) => void this.adminSendInvitation(req, res));
     app.post('/admin/users/:username/invitation/cancel', (req: Request, res: Response) => void this.adminCancelInvitation(req, res));
+    app.post('/profile/delete-account', (req: Request, res: Response) => void this.deleteOwnAccountRoute(req, res));
     app.post('/profile/proxy-access', (req: Request, res: Response) => void this.giveProxyAccess(req, res));
     app.post('/profile/proxy-access/:id/revoke', (req: Request, res: Response) => void this.revokeOwnProxyAccess(req, res));
     app.post('/admin/users/:username/proxy-access', (req: Request, res: Response) => void this.adminGiveProxyAccess(req, res));

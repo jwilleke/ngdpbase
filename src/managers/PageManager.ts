@@ -3973,6 +3973,52 @@ class PageManager extends BaseManager implements CatalogSource {
       return true;
     });
 
+    return this.deleteRecorded(ctx, candidates, 'test-artifact');
+  }
+
+  /**
+   * Delete a person's own profile page when they delete their own account
+   * (#2007): the pages whose author is `username` and whose system category is
+   * `user-profile`, test-artifact or not, and nothing else they wrote. Not the
+   * #2008 door, which reaches only pages stamped `test-artifact`.
+   *
+   * The caller has already decided the account delete (`UserManager.deleteOwnAccount`)
+   * and sends a system job, as #1815 sets for the write door. Each page is
+   * recorded as `page-delete` first and goes through {@link deletePage}, so the
+   * delete is soft. Call it while the Person record still exists: the author is
+   * stored as the identity @id (#2097) and `referencesOf` needs the record to name it.
+   */
+  async deleteUserProfilePages(
+    ctx: ActorContext,
+    username: string
+  ): Promise<{ deleted: Array<{ title: string; uuid: string }>; failed: Array<{ title: string; uuid: string; error: string }> }> {
+    if (!ctx) {
+      throw new Error('PageManager.deleteUserProfilePages requires an ActorContext');
+    }
+    if (typeof username !== 'string' || username.trim() === '') {
+      throw new Error('PageManager.deleteUserProfilePages needs the username of the account whose profile page goes; none was given, so nothing was deleted');
+    }
+    if (!this.provider) {
+      throw new Error('PageManager: Provider not initialized');
+    }
+    const authorReferences = await this.referencesOf(username);
+    const candidates = (await this.provider.getAllPageInfo()).filter((info) => {
+      const md = (info.metadata ?? {}) as Record<string, unknown>;
+      return md['system-category'] === 'user-profile' && typeof md.author === 'string' && authorReferences.includes(md.author);
+    });
+    return this.deleteRecorded(ctx, candidates, 'account-deleted');
+  }
+
+  /**
+   * Record `page-delete` for each page, then delete it through {@link deletePage}.
+   * One page's failure never stops the rest; it is reported. `reason` is
+   * written into each record.
+   */
+  private async deleteRecorded(
+    ctx: ActorContext,
+    candidates: Array<{ title: string; uuid: string; metadata?: unknown }>,
+    reason: 'test-artifact' | 'account-deleted'
+  ): Promise<{ deleted: Array<{ title: string; uuid: string }>; failed: Array<{ title: string; uuid: string; error: string }> }> {
     const deleted: Array<{ title: string; uuid: string }> = [];
     const failed: Array<{ title: string; uuid: string; error: string }> = [];
     const who = actorOf(ctx);
@@ -3982,7 +4028,7 @@ class PageManager extends BaseManager implements CatalogSource {
         // #2097: the page's author may already be that @id; ownerUser is the username it names.
         const author = (info.metadata as { author?: string } | undefined)?.author ?? null;
         const identities = this.engine.getManager<IdentityManager>('IdentityManager');
-        const lookup = systemContext(this.engine, 'record a test-artifact page delete: the author identity @id and username (#2041, #2097)');
+        const lookup = systemContext(this.engine, 'record a page delete: the author identity @id and username (#2041, #2097)');
         const owner = author
           ? (author.startsWith(IDENTITY_ID_PREFIX) ? author : (await identities?.identityIdOf(lookup, author)) ?? author)
           : null;
@@ -4002,7 +4048,7 @@ class PageManager extends BaseManager implements CatalogSource {
             owner,
             ...(ownerUser ? { ownerUser } : {}),
             outcome: 'attempted',
-            reason: 'test-artifact'
+            reason
           }
         });
         if (await this.deletePage(info.title, ctx, { audit: { skip: true } })) {
@@ -4014,7 +4060,7 @@ class PageManager extends BaseManager implements CatalogSource {
         failed.push({ title: info.title, uuid: info.uuid, error: err instanceof Error ? err.message : String(err) });
       }
     }
-    logger.info(`[PageManager] Deleted ${deleted.length} test-artifact page(s) by ${who.user}${failed.length ? `; ${failed.length} failed` : ''} (#2008)`);
+    logger.info(`[PageManager] Deleted ${deleted.length} page(s) (${reason}) by ${who.user}${failed.length ? `; ${failed.length} failed` : ''} (#2008, #2007)`);
     return { deleted, failed };
   }
 

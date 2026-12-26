@@ -1,5 +1,5 @@
 /** #1576 — one rule for what a delegation (agent token, OIDC app) may never carry. */
-import { EXTEND_PERMISSION, MINT_PERMISSION, PROXY_GRANT_PERMISSION, VAULT_PROXY_PERMISSION, lackingScopes, refusedDelegatedScope, requireScopeList } from '../delegation';
+import { ACCOUNT_DELETE_PERMISSION, EXTEND_PERMISSION, MINT_PERMISSION, PROXY_GRANT_PERMISSION, VAULT_PROXY_PERMISSION, lackingScopes, refusedDelegatedScope, requireScopeList } from '../delegation';
 
 describe('refusedDelegatedScope', () => {
   test('admin-*, token-mint, token-extend, proxy-grant and vault-proxy are never delegated; everything else may be', () => {
@@ -10,6 +10,11 @@ describe('refusedDelegatedScope', () => {
     expect(refusedDelegatedScope(VAULT_PROXY_PERMISSION)).toMatch(/only for proxy grants/);
     expect(refusedDelegatedScope('page-read')).toBeNull();
     expect(refusedDelegatedScope('page-edit')).toBeNull();
+  });
+
+  // #2007: deleting an account is the person's own act, never a token's or an app's, whatever step-up is set to.
+  test('account-delete is never delegated', () => {
+    expect(refusedDelegatedScope(ACCOUNT_DELETE_PERMISSION)).toMatch(/never delegated/);
   });
 });
 
