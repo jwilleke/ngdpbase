@@ -17,6 +17,7 @@
  * logged, never in a record. Abandon the flow and nothing was written.
  */
 
+import crypto from 'crypto';
 import fs from 'fs-extra';
 import path from 'path';
 import {
@@ -31,13 +32,16 @@ import {
   isSharedFolderOwner,
   isValidStoreId,
   privateStoreRoot,
+  privateUserDir,
   privateUserKeysPath,
+  resolvePrivateStoreLayout,
   systemCategoryVaults,
   storeMetaPath,
   type PrivateStoreLayout,
   type PrivateStoreLayoutOverrides
 } from './privateStorePath.js';
-import { readVaultSealState, type StoreFileRecord } from './privateStoreMeta.js';
+import { readVaultSealState, type StoreFileRecord, type VaultSealState } from './privateStoreMeta.js';
+import { PLAIN_FILE_IO, sealedFileIO } from './privateStoreFiles.js';
 import { SYSTEM_CATEGORY_KEY } from './systemCategoryRules.js';
 import { listPrivateOwners } from './privateStoreTakeout.js';
 import { writeFileAtomic } from './atomicWrite.js';
@@ -415,4 +419,209 @@ export async function commitStoreCopy(args: {
     if (args.newEnvelope) await fs.remove(keysFile);
     throw err;
   }
+}
+
+/**
+ * Whether `owner`'s `store` can be sealed where it stands (#3089): it is not
+ * sealed already, and its folder holds something — files written in the clear,
+ * or a `store.json` that is not sealed. An empty or missing folder has nothing
+ * to seal; its door creates the vault as usual.
+ */
+export async function vaultCanBeSealed(
+  pagesDirectory: string,
+  owner: string,
+  store: string,
+  layout?: PrivateStoreLayoutOverrides
+): Promise<boolean> {
+  const L = resolvePrivateStoreLayout(layout);
+  const root = privateStoreRoot(pagesDirectory, owner, store, L);
+  if (!await fs.pathExists(root)) return false;
+  let state: VaultSealState;
+  try {
+    ({ state } = await readVaultSealState(pagesDirectory, owner, store, L));
+  } catch {
+    return false; // an unreadable store.json under a plain kind is not this flow's to replace
+  }
+  if (state === 'sealed') return false;
+  return (await fs.readdir(root)).length > 0;
+}
+
+/**
+ * Whether the door must seal `owner`'s `store` in place rather than create it
+ * (#3089): its kind is sealed and the folder already holds files in the clear,
+ * or a `store.json` that is not sealed. Creating a sealed `store.json` over
+ * them would leave every one of them in the clear under a sealed vault.
+ */
+export async function vaultNeedsSealing(
+  pagesDirectory: string,
+  owner: string,
+  store: string,
+  layout: PrivateStoreLayout
+): Promise<boolean> {
+  const { state } = await readVaultSealState(pagesDirectory, owner, store, layout);
+  if (state === 'mismatch') return true;
+  return state === 'unopened' && await vaultCanBeSealed(pagesDirectory, owner, store, layout);
+}
+
+/** One user's vault and how it stands, for the admin vault list (#3089). */
+export interface VaultStatus {
+  owner: string;
+  vault: string;
+  state: VaultSealState;
+}
+
+/**
+ * Every user's vaults, each with its {@link VaultSealState} (#3089), sorted by
+ * owner then vault. Folder names and states only — nothing inside a vault is
+ * read. The shared folders' container is the organization's and is left out;
+ * so is any folder that is not a vault id, such as a seal's staging folder.
+ */
+export async function listVaultStatuses(
+  pagesDirectory: string,
+  layout: PrivateStoreLayout
+): Promise<VaultStatus[]> {
+  const out: VaultStatus[] = [];
+  for (const owner of (await listPrivateOwners(pagesDirectory, layout)).sort()) {
+    if (isSharedFolderOwner(owner)) continue;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.readdir(privateUserDir(pagesDirectory, owner, layout), { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const vault of entries.filter((e) => e.isDirectory() && isValidStoreId(e.name)).map((e) => e.name).sort()) {
+      // A state that cannot be read is never shown as encrypted or as plain.
+      const state = (await readVaultSealState(pagesDirectory, owner, vault, layout).catch(() => null))?.state ?? 'mismatch';
+      out.push({ owner, vault, state });
+    }
+  }
+  return out;
+}
+
+/**
+ * Seal `username`'s existing `store` where it stands (#3089, epic #3064): a
+ * vault of a plain kind, one of a sealed kind whose door was never opened
+ * (files but no `store.json`), or one whose `store.json` is not sealed.
+ *
+ * 1. A new DEK is made and wrapped with `kek`; `user-keys.json` is written
+ *    first when this flow creates the user's key (`newEnvelope`).
+ * 2. Every file but `store.json` is read in the clear and written sealed into
+ *    a sibling staging folder, `{vault}.sealing-{pid}-{ts}`, on the same
+ *    filesystem. Then the new `store.json` (`encrypt: true`, `dekWrap`) is
+ *    written there, last.
+ * 3. The folders are swapped by rename: the vault to `{vault}.pre-seal-{pid}-{ts}`,
+ *    the staging folder to the vault. If the second rename fails the first is
+ *    undone. The pre-seal copy is removed once the sealed vault is in place.
+ *
+ * A failure before the swap removes the staging folder and any key this flow
+ * wrote; the vault is left exactly as it was. A vault that is already sealed
+ * is refused, and so is one holding any file that is already sealed. Only one
+ * seal of a vault runs at a time in this process: a second one is refused
+ * while the first runs, so a double click never seals a vault twice.
+ * Returns the DEK, for the caller to put in the owner's session.
+ */
+export async function sealStoreInPlace(args: {
+  pagesDirectory: string;
+  username: string;
+  store: string;
+  /** The owner's KEK: the new DEK is wrapped with it. */
+  kek: Buffer;
+  /** The new envelope, when this flow creates the user's key. */
+  newEnvelope?: UserKeyEnvelope;
+  layout?: PrivateStoreLayoutOverrides;
+  now?: Date;
+}): Promise<{ dek: Buffer; files: number }> {
+  const L = resolvePrivateStoreLayout(args.layout);
+  const { pagesDirectory, username, store } = args;
+  if (!isValidStoreId(store)) throw new Error(`not a vault id: ${store}`);
+  const root = privateStoreRoot(pagesDirectory, username, store, L);
+  if (sealsInFlight.has(root)) throw new Error(`${username}'s vault '${store}' is already being encrypted`);
+  sealsInFlight.add(root);
+  try {
+    return await sealLockedStore(args, L, root);
+  } finally {
+    sealsInFlight.delete(root);
+  }
+}
+
+/** Vault roots being sealed now, so a second seal of one is refused (#3089). */
+const sealsInFlight = new Set<string>();
+
+async function sealLockedStore(
+  args: Parameters<typeof sealStoreInPlace>[0],
+  L: ReturnType<typeof resolvePrivateStoreLayout>,
+  root: string
+): Promise<{ dek: Buffer; files: number }> {
+  const { pagesDirectory, username, store } = args;
+  if (!await fs.pathExists(root)) throw new Error(`${username}'s vault '${store}' does not exist: nothing to seal`);
+  const { state } = await readVaultSealState(pagesDirectory, username, store, L);
+  if (state === 'sealed') throw new Error(`${username}'s vault '${store}' is already encrypted`);
+
+  // What the old store.json said about this copy is kept; only its sealing changes.
+  const metaFile = storeMetaPath(pagesDirectory, username, store, L);
+  let previous: { kind?: unknown; created?: unknown } = {};
+  if (await fs.pathExists(metaFile)) {
+    const raw = await fs.readJson(metaFile, { throws: false }) as { kind?: unknown; created?: unknown } | null;
+    if (raw && typeof raw === 'object') previous = raw;
+  }
+
+  const keysFile = privateUserKeysPath(pagesDirectory, username, L);
+  const stamp = `${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  const staging = `${root}.sealing-${stamp}`;
+  const backup = `${root}.pre-seal-${stamp}`;
+  let keysWritten = false;
+  let dek: Buffer | undefined;
+  let files = 0;
+  try {
+    if (args.newEnvelope) {
+      await writeExclusive(keysFile, args.newEnvelope);
+      keysWritten = true;
+    }
+    const sealed = createEncryptedStore(args.kek);
+    dek = unwrapDek(args.kek, sealed);
+    const toIO = sealedFileIO(dek);
+    await fs.ensureDir(staging);
+    for (const ent of await fs.readdir(root, { recursive: true, withFileTypes: true })) {
+      const source = path.join(ent.parentPath, ent.name);
+      const rel = path.relative(root, source);
+      const target = path.join(staging, rel);
+      if (ent.isDirectory()) {
+        await fs.ensureDir(target); // an empty folder (an empty trash, say) is kept as it was
+        continue;
+      }
+      if (!ent.isFile()) continue;
+      if (rel === L.files.storemeta) continue;
+      const bytes = await PLAIN_FILE_IO.readBytes(source);
+      // Sealing it again would wrap it in a second key: refuse the whole vault.
+      if (isSealedBytes(bytes)) throw new Error(`${username}'s vault '${store}': ${rel} is already encrypted; nothing was changed`);
+      await fs.ensureDir(path.dirname(target));
+      await toIO.writeBytes(target, bytes);
+      files++;
+    }
+    const record: StoreFileRecord = {
+      kind: typeof previous.kind === 'string' && previous.kind ? previous.kind : store,
+      encrypt: true,
+      created: typeof previous.created === 'string' && previous.created ? previous.created : (args.now ?? new Date()).toISOString(),
+      dekWrap: sealed.dekWrap
+    };
+    await writeFileAtomic(path.join(staging, L.files.storemeta), JSON.stringify(record), 'utf8', { mode: secretFileMode(), fsync: true });
+
+    // The swap: both renames on the same filesystem, the second undone if it fails.
+    await fs.rename(root, backup);
+    try {
+      await fs.rename(staging, root);
+    } catch (err) {
+      await fs.rename(backup, root);
+      throw err;
+    }
+  } catch (err) {
+    dek?.fill(0);
+    await fs.remove(staging);
+    // A key must never outlive the vault it was made for: no orphan key.
+    if (keysWritten) await fs.remove(keysFile);
+    throw err;
+  }
+  // The sealed vault is in place; the plaintext copy goes now, in the same call.
+  await fs.remove(backup);
+  return { dek: dek, files };
 }

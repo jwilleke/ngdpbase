@@ -105,7 +105,7 @@ import { jobGrants, roleGrants, type RoleGrants } from '../utils/roleGrants.js';
 import type { Policy } from '../types/Policy.js';
 import type { JournalAuthorCounter } from '../types/Journal.js';
 import { storeFileIO } from '../utils/privateStoreFiles.js';
-import { SealedVaultRefusedError } from '../utils/privateStoreMeta.js';
+import { readVaultSealState, SealedVaultRefusedError } from '../utils/privateStoreMeta.js';
 import type { MediaItem } from '../providers/BaseMediaProvider.js';
 import { ContactSubmissionLog, type SubmissionEntry, type MailResult } from '../utils/ContactSubmissionLog.js';
 import { pipeline } from 'stream';
@@ -171,6 +171,7 @@ import {
   hasPendingWords,
   holdWordsForConfirmation,
   pendingWordsOf,
+  sealStoreInPlace,
   storeCopyExists,
   storeKindFromConfig,
   storeKindIds,
@@ -178,6 +179,9 @@ import {
   storeDoorState,
   type StoreOwnerState,
   userKeysExist,
+  listVaultStatuses,
+  vaultCanBeSealed,
+  vaultNeedsSealing,
   type StoreKind
 } from '../utils/privateStoreDoor.js';
 import {
@@ -822,6 +826,14 @@ export const exportStartRateLimiter = new SimpleRateLimiter({ max: 20, windowMs:
  * Exported so tests can call `.reset()`.
  */
 export const passkeyClientErrorRateLimiter = new SimpleRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
+
+/**
+ * Per-owner limiter for `POST /stores/:kind/seal` (#3089). Each attempt checks
+ * the password again and, when it is right, rewrites every file in the vault.
+ * 5 in 15 minutes is well past anyone sealing their own vaults. Exported so
+ * tests can call `.reset()`.
+ */
+export const storeSealRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
 
 /** A value from a request, made one short line for a log or an audit record (#2779). */
 function oneLine(value: unknown, max: number): string {
@@ -11055,16 +11067,55 @@ ${panes}
    * `refuse` event throws when its record cannot be written, and then nothing
    * is created. Never the words or a key in the record.
    */
-  private async auditStoreCreate(req: Request, kind: StoreKind, keyCreated: boolean): Promise<void> {
+  private async auditStoreCreate(req: Request, kind: StoreKind, keyCreated: boolean, sealedInPlace = false): Promise<void> {
     const actor = actorOf(req.userContext);
+    // #3089: sealing an existing vault in place makes a sealed copy whatever the kind says.
+    const encrypt = kind.encrypt || sealedInPlace;
     await recordAuditEvent(this.auditSink(), {
       eventType: AUDIT_EVENT.STORE_CREATE,
       ...actor,
       action: 'create',
       result: 'success',
-      severity: kind.encrypt ? 'high' : 'medium',
-      metadata: { ...actor.metadata, store: kind.id, encrypt: kind.encrypt, keyCreated }
+      severity: encrypt ? 'high' : 'medium',
+      metadata: { ...actor.metadata, store: kind.id, encrypt, keyCreated, ...(sealedInPlace ? { sealedInPlace: true } : {}) }
     });
+  }
+
+  /**
+   * The door's step that seals a vault already holding files (#3089): it asks
+   * for the password, and says whether new recovery words come next or the
+   * session's key is not unlocked.
+   */
+  private async renderSealStep(req: Request, res: Response, door: { username: string; kind: StoreKind; pagesDirectory: string; layout: PrivateStoreLayout }, error?: string): Promise<void> {
+    // kekFor hands back a copy of the key; only whether one exists is needed here.
+    const kek = kekFor(req.userContext);
+    const hasKey = !!kek;
+    kek?.fill(0);
+    const keysOnDisk = !hasKey && await userKeysExist({ pagesDirectory: door.pagesDirectory, username: door.username, layout: door.layout });
+    const { state } = await readVaultSealState(door.pagesDirectory, door.username, door.kind.id, door.layout);
+    return this.renderStoreDoor(req, res, door.kind, {
+      step: 'seal',
+      sealReason: state,
+      newKey: !hasKey && !keysOnDisk,
+      error: error ?? (keysOnDisk
+        ? 'Your key is not unlocked in this session. Sign out and sign in with your password, then try again.'
+        : undefined)
+    });
+  }
+
+  /**
+   * After a vault is sealed in place (#3089): the owner's session holds its
+   * DEK, and what was cached about it in the clear is dropped, so the owner
+   * reads it at once, without a restart.
+   */
+  private async afterVaultSealed(req: Request, handle: string, owner: string, store: string, dek: Buffer): Promise<void> {
+    setUnlockedDek(handle, store, dek);
+    const pageManager = this.engine.getManager<{ afterVaultSealed?: (ctx: unknown, owner: string, store: string) => Promise<void> }>('PageManager');
+    try {
+      await pageManager?.afterVaultSealed?.(req.userContext, owner, store);
+    } catch (err) {
+      logger.warn(`[store-door] vault '${store}' is sealed, but its caches could not be refreshed: ${getErrorMessage(err)}`);
+    }
   }
 
   /** GET /stores/:kind — the door, or the way in when the user already has a copy. */
@@ -11072,6 +11123,14 @@ ${panes}
     try {
       const door = await this.storeDoorRequest(req, res);
       if (!door) return;
+      // #3089: a vault that already holds files in the clear is sealed where it
+      // stands, from here: the owner's own button (`?encrypt=1`), or a sealed
+      // kind whose files were written before its door was opened.
+      const wantsSeal = req.query?.encrypt === '1';
+      if (await vaultNeedsSealing(door.pagesDirectory, door.username, door.kind.id, door.layout)
+        || (wantsSeal && await vaultCanBeSealed(door.pagesDirectory, door.username, door.kind.id, door.layout))) {
+        return await this.renderSealStep(req, res, door);
+      }
       if (await storeCopyExists({ ...door, store: door.kind.id })) {
         return await this.renderStoreDoor(req, res, door.kind, { step: 'ready' });
       }
@@ -11100,7 +11159,10 @@ ${panes}
       const door = await this.storeDoorRequest(req, res);
       if (!door) return;
       const { username, handle, kind, pagesDirectory, layout } = door;
-      if (await storeCopyExists({ pagesDirectory, username, store: kind.id, layout })) {
+      // #3089: never a new sealed store.json over files written in the clear;
+      // the door's seal step seals them instead.
+      if (await vaultNeedsSealing(pagesDirectory, username, kind.id, layout)
+        || await storeCopyExists({ pagesDirectory, username, store: kind.id, layout })) {
         return res.redirect(`/stores/${encodeURIComponent(kind.id)}`);
       }
 
@@ -11143,6 +11205,66 @@ ${panes}
     } catch (err) {
       logger.error('[store-door] could not create the store:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store could not be created. Nothing was saved.');
+    }
+  }
+
+  /**
+   * POST /stores/:kind/seal — seal a vault that already holds files, where it
+   * stands (#3089, epic #3064). Only the owner, from their own session: the
+   * container is theirs, and the new DEK is wrapped with their key. The
+   * password is asked again. A session holding the owner's key seals at once;
+   * a user with no key yet is shown new recovery words first, and the vault is
+   * sealed when they are confirmed (`storeDoorConfirm`). A vault that is
+   * already encrypted, or has nothing in it, goes back to the door.
+   */
+  async storeDoorSeal(req: Request, res: Response) {
+    try {
+      const door = await this.storeDoorRequest(req, res);
+      if (!door) return;
+      const { username, handle, kind, pagesDirectory, layout } = door;
+      const limit = storeSealRateLimiter.consume(username);
+      if (!limit.allowed) {
+        const seconds = Math.ceil(limit.retryAfterMs / 1000);
+        res.set('Retry-After', String(seconds));
+        return res.status(429).send(`Too many attempts to encrypt a vault. Try again in ${seconds}s. Nothing was changed.`);
+      }
+      if (!(await vaultCanBeSealed(pagesDirectory, username, kind.id, layout))) {
+        return res.redirect(`/stores/${encodeURIComponent(kind.id)}`);
+      }
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (!(await this.verifyPasswordAgain(req, username, password))) {
+        return await this.renderSealStep(req, res, door, 'That password is not correct. Nothing was changed.');
+      }
+      const kek = kekFor(req.userContext);
+      if (kek) {
+        try {
+          await this.auditStoreCreate(req, kind, false, true);
+          const { dek, files } = await sealStoreInPlace({ pagesDirectory, username, store: kind.id, kek, layout });
+          await this.afterVaultSealed(req, handle, username, kind.id, dek);
+          logger.info(`[store-door] ${username} sealed vault '${kind.id}' in place: ${files} file(s) (#3089)`);
+        } finally {
+          kek.fill(0);
+        }
+        return await this.renderStoreDoor(req, res, kind, { step: 'sealed' });
+      }
+      if (await userKeysExist({ pagesDirectory, username, layout })) {
+        // Keys on disk that this session did not unlock: a sign-in problem, not a door one.
+        return await this.renderSealStep(req, res, door);
+      }
+      const created = await createUserKeys(password);
+      holdWordsForConfirmation(handle, {
+        username,
+        store: kind.id,
+        kek: created.kek,
+        envelope: created.envelope,
+        mnemonic: created.mnemonic,
+        attempts: confirmAttempts((key, def) => this.engine.getManager('ConfigurationManager').getProperty(key, def))
+      });
+      created.kek.fill(0);
+      return await this.renderStoreDoor(req, res, kind, { step: 'words', words: created.mnemonic.split(' ') });
+    } catch (err) {
+      logger.error('[store-door] could not seal the vault:', err);
+      return this.renderError(req, res, 500, 'Error', 'The vault could not be encrypted. Its files were left as they were.');
     }
   }
 
@@ -11824,10 +11946,18 @@ ${panes}
       }
       const { kek, envelope } = outcome;
       try {
-        await this.auditStoreCreate(req, kind, true);
-        const { dek } = await commitStoreCopy({ pagesDirectory, username, kind, kek, newEnvelope: envelope, layout });
-        unlockPrivateStores(handle, username, kek);
-        if (dek) setUnlockedDek(handle, kind.id, dek);
+        // #3089: a vault that already holds files is sealed where it stands.
+        if (await vaultCanBeSealed(pagesDirectory, username, kind.id, layout)) {
+          await this.auditStoreCreate(req, kind, true, true);
+          const { dek } = await sealStoreInPlace({ pagesDirectory, username, store: kind.id, kek, newEnvelope: envelope, layout });
+          unlockPrivateStores(handle, username, kek);
+          await this.afterVaultSealed(req, handle, username, kind.id, dek);
+        } else {
+          await this.auditStoreCreate(req, kind, true);
+          const { dek } = await commitStoreCopy({ pagesDirectory, username, kind, kek, newEnvelope: envelope, layout });
+          unlockPrivateStores(handle, username, kek);
+          if (dek) setUnlockedDek(handle, kind.id, dek);
+        }
       } finally {
         kek.fill(0);
       }
@@ -19285,8 +19415,12 @@ ${panes}
         });
       }
 
+      // #3089: every user's vaults, each with a plain status. The view offers
+      // the Encrypt button only on the signed-in admin's own: sealing needs the
+      // owner's key, which no administrator holds.
+      const vaults = await listVaultStatuses(pagesDirectory, layout);
       const commonData = await this.getCommonTemplateData(req);
-      return res.render('admin-stores', { ...commonData, title: 'Private Stores', kinds });
+      return res.render('admin-stores', { ...commonData, title: 'Private Stores', kinds, vaults, currentUser: wikiContext.userContext.username });
     } catch (err: unknown) {
       logger.error('Error loading private store kinds:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store kinds could not be listed.');
@@ -20363,6 +20497,8 @@ ${panes}
     app.post('/stores/:kind', (req: Request, res: Response) => this.storeDoorEnter(req, res));
     app.get('/stores/:kind/confirm', (req: Request, res: Response) => this.storeDoorConfirmPage(req, res));
     app.post('/stores/:kind/confirm', (req: Request, res: Response) => this.storeDoorConfirm(req, res));
+    // #3089: seal a vault that already holds files, where it stands.
+    app.post('/stores/:kind/seal', (req: Request, res: Response) => this.storeDoorSeal(req, res));
     app.post('/stores/:kind/words/download', (req: Request, res: Response) => this.storeDoorWordsExport(req, res, 'download'));
     app.post('/stores/:kind/words/print', (req: Request, res: Response) => this.storeDoorWordsExport(req, res, 'print'));
     app.get('/my/journal', (req: Request, res: Response) => this.myJournalPage(req, res));

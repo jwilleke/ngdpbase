@@ -35,6 +35,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { vanishedDuringBackup } from './treeArchive.js';
 import {
+  isValidStoreId,
   privateUserDir,
   privateStoreRoot,
   resolvePrivateStoreLayout,
@@ -138,7 +139,9 @@ export async function listStoreIds(
   const userDir = privateUserDir(pagesDirectory, owner, layout);
   try {
     const entries = await fs.readdir(userDir, { withFileTypes: true });
-    return entries.filter(e => e.isDirectory()).map(e => e.name);
+    // #3089: only vault folders; a seal in progress leaves `{vault}.sealing-…`
+    // and `{vault}.pre-seal-…` beside the vault, which are never vaults.
+    return entries.filter(e => e.isDirectory() && isValidStoreId(e.name)).map(e => e.name);
   } catch {
     return [];
   }
