@@ -60,7 +60,7 @@ import { BACKUP_KEY_ENV, backupKeyFingerprint, currentBackupKey, LEFT_OUT_FOR_NO
 // The environment variable holding the SQLCipher key: one declaration, `src/utils/databaseKey.ts`.
 import { DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV, databaseKeyFingerprint } from '../utils/databaseKey.js';
 import type NotificationManager from './NotificationManager.js';
-import { STAGED_RESTORE_FIX } from '../utils/plainAttention.js';
+import { KEY_CHANGE_WAITING_FOR_KEY, STAGED_RESTORE_FIX } from '../utils/plainAttention.js';
 export { DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV, databaseKeyFingerprint };
 
 // #1723, #1876: the backup key has one declaration (`src/utils/backupKey.ts`); re-exported for the callers that import it from here.
@@ -823,9 +823,7 @@ class DatabaseManager extends BaseManager {
       const reason = `A staged database restore was NOT applied: ${outcome.refused}. The site started on its current databases (#1723)`;
       logger.error(`[DatabaseManager] ${reason}`);
       // The site runs on its current databases; an admin decides about the restore (#1946).
-      this.fault('restore', reason, 'attention', keptStaged
-        ? "A new database key was staged for the databases, but the server still has the old key, so the databases were not changed and the site is running as before. Set the new key in the server's settings (the .env file, outside this page) and restart the site."
-        : undefined);
+      this.fault('restore', reason, 'attention', keptStaged ? KEY_CHANGE_WAITING_FOR_KEY : undefined);
       // #2078: `.env` already holds the new key, and the key change that goes with it did not go in: the databases are still under the old one.
       if (!keptStaged && stagedManifest?.targetKeyFingerprint === currentKeyFingerprint
         && stagedManifest.sourceKeyFingerprint !== undefined && stagedManifest.sourceKeyFingerprint !== currentKeyFingerprint) {
@@ -875,11 +873,11 @@ class DatabaseManager extends BaseManager {
   /** Degrade for one cause; the dashboard shows every cause still standing. */
   private fault(cause: Fault, reason: string, kind: DegradedKind, plainOverride?: string): void {
     // #2354: the dashboard shows the plain words; `reason` is the developer text, already logged by the caller.
-    const plain = plainOverride ?? (cause === 'restore'
-      ? 'A saved copy of the databases was not put back when the site started, so the databases that were there before are still in use. Open the Backup page to see what to do next.'
+    const plain = cause === 'restore'
+      ? (plainOverride ?? 'A saved copy of the databases was not put back when the site started, so the databases that were there before are still in use. Open the Backup page to see what to do next.')
       : this.backupKey()
         ? "The backup key is the same as the database key, so one stolen secret would open both. Give the backups a key of their own, in the server's settings, outside this page."
-        : "Databases are not being backed up, because the backup key is not set. This is set in the server's settings, outside this page.");
+        : "Databases are not being backed up, because the backup key is not set. This is set in the server's settings, outside this page.";
     this.faults.set(cause, { reason, plain, kind });
     this.markFaults();
   }
