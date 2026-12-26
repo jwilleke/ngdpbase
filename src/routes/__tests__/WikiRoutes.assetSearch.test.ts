@@ -1506,8 +1506,8 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
   // #1857: the local-file half of "All sources" is FileManager.search's; the
   // media library and add-on providers stay on AssetService.
   describe('all-sources branch: files through FileManager.search (#1857)', () => {
-    const editor = { authenticated: true, username: 'ed', roles: ['editor'] };
-    const reader = { authenticated: true, username: 'molly', roles: ['reader'] };
+    const editor = { authenticated: true, isAuthenticated: true, username: 'ed', roles: ['editor'] };
+    const reader = { authenticated: true, isAuthenticated: true, username: 'molly', roles: ['reader'] };
     const localRow = { id: 'f1', providerId: 'local', filename: 'minutes.pdf', encodingFormat: 'application/pdf', thumbnailUrl: undefined, metadata: {}, insertSnippet: "[{ATTACH src='minutes.pdf'}]", keywords: [], mentions: [] };
     const folderRow = { ...localRow, id: 'f2', filename: 'board.txt', encodingFormat: 'text/plain' };
     const photoRow = { id: 'm1', providerId: 'media-library', filename: 'beach.jpg', encodingFormat: 'image/jpeg', metadata: { year: 2024 }, keywords: [], mentions: [] };
