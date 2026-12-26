@@ -164,6 +164,14 @@ describe('a form POST carries on after a fresh sign-in (#2154)', () => {
     }
   });
 
+  test('recovery words typed back one box each (word1..word12) are a secret too: the form is never kept (#1925)', async () => {
+    const { call, self } = double();
+    const body = { saved: 'on', 'words-version': '1', ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`word${i + 1}`, 'abandon'])) };
+    const answer = await call('askForFreshSignIn', request({ body, originalUrl: '/my/vaults/recovery-words/confirm' }), {}, 'account-security', 'page');
+    expect(answer.reauth).toBeDefined();
+    expect(self.stepUpReplays.size).toBe(0);
+  });
+
   test('the confirmation releases the POST its own prompt named, whatever the session last asked for', async () => {
     const { call } = double();
     const r = request();
