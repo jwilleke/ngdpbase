@@ -421,10 +421,12 @@ describe('two-step sign-in (#1523)', () => {
       expect(await am.approveByToken(token, PHONE)).toBeNull();
       await vi.waitFor(() => expect(notices).toHaveLength(1));
 
-      const denied = await waiting();
-      expect(await denied.am.denyByToken(denied.token)).toBe('molly');
-      expect(await denied.am.approveByToken(denied.token, PHONE)).toBeNull();
-      expect(denied.am.pendingSignIn(denied.handle, 'b')?.unknownDevice).toBeUndefined();
+      const second = await am.beginTwoStep(FIRST, { binding: 'b2', ip: '203.0.113.9', userAgent: CHROME_WINDOWS });
+      expect(await am.sendEmailApproval(second, 'b2')).toBe('sent');
+      const deniedToken = linkToken();
+      expect(await am.denyByToken(deniedToken)).toBe('molly');
+      expect(await am.approveByToken(deniedToken, PHONE)).toBeNull();
+      expect(am.pendingSignIn(second, 'b2')?.unknownDevice).toBeUndefined();
       await new Promise((r) => setTimeout(r, 10));
       expect(notices).toHaveLength(1);
       expect(approves()).toHaveLength(1);
