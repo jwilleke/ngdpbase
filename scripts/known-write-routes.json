@@ -201,6 +201,7 @@
   "POST /shares/create",
   "POST /stores/:kind",
   "POST /stores/:kind/confirm",
+  "POST /stores/:kind/seal",
   "POST /stores/:kind/words/download",
   "POST /stores/:kind/words/print",
   "POST /user-keywords/create",
