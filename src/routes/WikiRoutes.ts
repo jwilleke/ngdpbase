@@ -18217,7 +18217,8 @@ ${panes}
       // attachments/media only. Each source keeps its own access rule:
       //   pages       → search-page; SearchManager keeps only pages the reader may open (#1962)
       //   users       → authenticated viewers only (PII; mirrors types=user)
-      //   attach/media → editor asset surface only (unchanged gate)
+      //   files       → asset-read; FileManager.search keeps what this reader may read (#3120)
+      //   media/add-on → editor asset surface only (asset-upload)
       // Placed before the editor gate so readers get page hits — the core
       // reported gap. Single-type branches below are untouched.
       if (typesParam === '' || typesParam === 'all') {
@@ -18305,24 +18306,27 @@ ${panes}
           }
         }
 
-        // Attachments + media — editor asset surface only (same role gate the
-        // single-type asset branch enforces). Skipped silently for readers.
+        // Attachments + media — the media library and add-on providers are the
+        // editor asset surface (same gate the single-type asset branch enforces),
+        // skipped silently for readers.
         // #1857: the local files come from FileManager.search, one door with the
         // read rules of /files; the media library and add-on providers stay on
-        // AssetService. The asset-upload gate is unchanged. No FileManager, and
-        // AssetService's local rows stay as before.
+        // AssetService. No FileManager, and AssetService's local rows stay as before.
+        // #3120: AssetService keeps the asset-upload gate; FileManager's files
+        // need only asset-read, since it answers for each reader (Jim, 2026-12-26),
+        // and a signed-in reader, as /files does.
         const assetService = this.engine.getManager('AssetService');
         const fileManager = this.engine.getManager('FileManager') as {
           search?: (ctx: unknown, filter: Record<string, unknown>) => Promise<Array<{ asset: Record<string, unknown> }>>;
         } | null;
         const useFileManager = typeof fileManager?.search === 'function';
-        if (wantFiles && (assetService || useFileManager) && (await wikiContext.hasPermission('asset-upload'))) {
+        if (wantFiles && (assetService || useFileManager)) {
           const userRoles = wikiContext.userContext?.roles ?? [];
           const acctName = wikiContext.userContext?.username ?? '';
           // A media type narrows the other providers' rows too; a file-only filter leaves none of them.
           const fitsType = (r: Record<string, unknown>): boolean =>
             !typeFilter || typeFilter === 'file' || (typeof r.encodingFormat === 'string' ? r.encodingFormat : '').toLowerCase().startsWith(typeFilter);
-          if (assetService && !fileOnlyFilter) {
+          if (assetService && !fileOnlyFilter && (await wikiContext.hasPermission('asset-upload'))) {
             const assetPage = await assetService.search({
               query,
               types: undefined,
@@ -18344,7 +18348,7 @@ ${panes}
               if (fitsType(row)) merged.push(row);
             }
           }
-          if (useFileManager && fileManager?.search) {
+          if (useFileManager && fileManager?.search && !this.isSignedOut(wikiContext) && (await wikiContext.hasPermission('asset-read'))) {
             const hits = await fileManager.search(wikiContext.userContext, {
               text: query,
               ...(typeFilter ? { type: typeFilter } : {}),
