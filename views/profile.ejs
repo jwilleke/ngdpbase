@@ -323,7 +323,8 @@
                                     <details id="profile-unused-vault-files">
                                         <%- include('_card-summary', { icon: 'fa-box-open', title: 'Unused files in your vaults' }) %>
                                         <div class="mt-3">
-                                    <p class="small text-muted">Files in your vaults that no page in that vault uses — for example a copy left behind when a page moved to another vault. Only you see this.</p>
+                                    <p class="small text-muted mb-1">These files are stored in your vaults, but no page in the same vault links to them. That happens when a file was uploaded without a page, when the page that used it was deleted or moved to another vault, or when a file came across from an older version of this site.</p>
+                                    <p class="small text-muted">Open a file to see what it is. If you leave it, nothing changes: the file stays in your vault and no page shows it. Delete it only if you do not need it. Only you see this.</p>
                                     <% unusedVaultFiles.forEach(function(v) { %>
                                         <h6 class="mt-3"><i class="fas fa-lock"></i> <%= v.vault %></h6>
                                         <% if (v.locked) { %>
