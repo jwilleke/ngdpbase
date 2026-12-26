@@ -34,7 +34,7 @@ async function pluginHtml(grants: string[] = ['admin-system', 'admin-read']): Pr
   };
   return NotificationsPlugin.execute!({
     engine, pageName: 'n', linkGraph: {}, formatters, query: {}, userContext: { username: 'jim' }, basePath: '/admin/notifications', csrfToken: 'csrf'
-  } as never, { scope: 'all', showStats: true, showClearAll: true }) as Promise<string>;
+  }, { scope: 'all', showStats: true, showClearAll: true }) as Promise<string>;
 }
 
 const renderAdmin = async (over: Record<string, unknown> = {}) => ejs.renderFile(path.join(VIEWS, 'admin-notifications.ejs'), {
@@ -59,7 +59,7 @@ describe('#3059 admin-notifications shows the plugin, with the coloured boxes as
     const doc = new JSDOM(await renderAdmin()).window.document;
     const clears = doc.querySelectorAll('button[data-notifications-clear-all]');
     expect(clears).toHaveLength(1);
-    expect(clears[0].compareDocumentPosition(doc.querySelector('[data-notification]')!) & 4).toBeTruthy();
+    expect(clears[0].compareDocumentPosition(doc.querySelector('[data-notification]')) & 4).toBeTruthy();
     expect(doc.querySelector('.card-footer')).toBeNull();
   });
 

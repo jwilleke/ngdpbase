@@ -41,7 +41,7 @@ function setup(page: NotificationPage, grants: string[] = ['admin-system', 'admi
 
 const render = async (html: string) => new JSDOM(html).window.document;
 const run = (ctx: unknown, params: Record<string, string | number | boolean> = {}) =>
-  NotificationsPlugin.execute!(ctx as never, { scope: 'all', showStats: true, showClearAll: true, ...params }) as Promise<string>;
+  NotificationsPlugin.execute!(ctx, { scope: 'all', showStats: true, showClearAll: true, ...params }) as Promise<string>;
 
 describe('NotificationsPlugin (#3059)', () => {
   test('the coloured boxes are links to a server-side filter, one is marked active, and there is no Types box', async () => {

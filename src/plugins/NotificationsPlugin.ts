@@ -37,7 +37,7 @@ const READ_ONLY_TITLE = 'Requires the \'admin-system\' permission — this accou
 
 function flag(value: unknown, fallback: boolean): boolean {
   if (value === undefined || value === '') return fallback;
-  return value === true || String(value).toLowerCase() === 'true';
+  return value === true || (typeof value === 'string' && value.toLowerCase() === 'true');
 }
 
 const NotificationsPlugin: SimplePlugin = {
@@ -61,7 +61,7 @@ const NotificationsPlugin: SimplePlugin = {
     const statusAsked = String(query['status'] ?? params.status ?? 'active').toLowerCase();
     const status = (STATUSES as readonly string[]).includes(statusAsked) ? statusAsked as NotificationFilter : 'active';
     const pageAsked = f.parsePageParam(query['page'] ?? params.page);
-    const pageSize = f.parsePageSizeParam(params.pageSize, 25);
+    const pageSize = f.parsePageSizeParam(typeof params.pageSize === 'boolean' ? undefined : params.pageSize, 25);
 
     const result = await reader.queryNotifications(subject, { scope: asked, status, page: pageAsked, pageSize });
 
@@ -77,7 +77,7 @@ const NotificationsPlugin: SimplePlugin = {
     const parts: string[] = [`<div class="notifications-plugin" data-notifications${flag(params.autoRefresh, false) ? ' data-refresh-seconds="30"' : ''}>`];
 
     if (flag(params.showStats, true)) {
-      const box = (label: string, key: NotificationFilter, tone: 'primary' | 'success' | 'warning' | 'info') => ({
+      const box = (label: string, key: NotificationFilter, tone: 'primary' | 'success' | 'warning' | 'info'): Record<string, unknown> => ({
         label, value: result.counts[key], tone, active: result.status === key, href: `${basePath}?status=${key}&page=1`
       });
       parts.push(f.formatStatFilters([

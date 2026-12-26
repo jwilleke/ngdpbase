@@ -158,6 +158,8 @@ const mockSearchManager = {
   removePageFromIndex: vi.fn()
 };
 
+// The Notifications plugin as the admin page runs it (#3059).
+const mockPluginExecute = vi.fn(async () => '<div data-notifications></div>');
 const mockNotificationManager = {
   getNotifications: vi.fn().mockReturnValue([]),
   getAllNotifications: vi.fn().mockReturnValue([]),
@@ -239,7 +241,7 @@ vi.mock('../../WikiEngine', () => {
   const MockEngine = vi.fn().mockImplementation(function () {
     return {
       getManager: vi.fn((name: string) => {
-        if (name === 'PluginManager') return TEST_PLUGIN_MANAGER;
+        if (name === 'PluginManager') return { ...TEST_PLUGIN_MANAGER, execute: mockPluginExecute };
         const managers: Record<string, unknown> = {
           ConfigurationManager: mockConfigManager,
           CatalogManager: mockCatalogManager,
@@ -661,7 +663,7 @@ describe('WikiRoutes — coverage batch 16', () => {
     });
 
     test('returns 500 on error', async () => {
-      mockNotificationManager.getAllNotifications.mockImplementation(() => { throw new Error('Manager error'); });
+      mockPluginExecute.mockRejectedValueOnce(new Error('Plugin error'));
       const res = await request(app).get('/admin/notifications');
       expect(res.status).toBe(500);
     });

@@ -44,7 +44,7 @@ describe('NotificationManager.queryNotifications and counts (#3059)', () => {
   beforeEach(async () => {
     dir = path.join(__dirname, 'temp', `q-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     await fs.mkdir(dir, { recursive: true });
-    manager = new NotificationManager(engineFor(dir, { jim: ['admin-system', 'admin-read'] }) as never);
+    manager = new NotificationManager(engineFor(dir, { jim: ['admin-system', 'admin-read'] }));
     await manager.initialize({});
     store = (manager as unknown as { notifications: Map<string, Notification> }).notifications;
   });
@@ -137,7 +137,7 @@ describe('NotificationManager.dismissNotifications (#3059)', () => {
   beforeEach(async () => {
     dir = path.join(__dirname, 'temp', `d-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     await fs.mkdir(dir, { recursive: true });
-    manager = new NotificationManager(engineFor(dir, {}) as never);
+    manager = new NotificationManager(engineFor(dir, {}));
     await manager.initialize({});
     store = (manager as unknown as { notifications: Map<string, Notification> }).notifications;
   });

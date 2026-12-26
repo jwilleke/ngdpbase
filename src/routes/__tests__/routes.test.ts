@@ -339,7 +339,7 @@ vi.mock('../../WikiEngine', () => {
   const MockEngine = vi.fn().mockImplementation(function () {
     return {
       getManager: vi.fn((name) => {
-        if (name === 'PluginManager') return TEST_PLUGIN_MANAGER;
+        if (name === 'PluginManager') return { ...TEST_PLUGIN_MANAGER, execute: vi.fn(async () => '<div data-notifications></div>') };
         const mockManagers = {
           UserManager: mockUserManager,
           PolicyDecisionPoint: mockPolicyDecisionPoint,
