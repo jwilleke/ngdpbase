@@ -17,6 +17,7 @@ import apiRoutes from '../routes/api';
 import type CalendarDataManager from '../managers/CalendarDataManager';
 import FormsDataManager from '../../forms/managers/FormsDataManager';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { mintedSubject, sessionStub } from '../../../dist/src/test-support/sessionStub.js';
 
 const who = vi.hoisted(() => ({ permissions: new Set<string>() }));
 vi.mock('../../../dist/src/context/ApiContext', async () => {
@@ -65,7 +66,7 @@ const data = (extra: Record<string, string> = {}) => ({
   location: 'Clubhouse', description: 'Budget and elections', ...extra
 });
 const submit = (formId: string, fields: Record<string, string> = data(), body: Record<string, unknown> = fields) =>
-  handlers.get(formId)({ submittedBy: 'ann', submitterName: 'Ann', data: fields }, { engine: {}, req: { body }, decider: null });
+  handlers.get(formId)({ submittedBy: 'ann', submitterName: 'Ann', data: fields }, { engine: {}, req: { body, userContext: mintedSubject() }, decider: null });
 const stored = (calendarId: string) => manager.query({ calendarId });
 
 /** A start of the add-on; `forms` stands in for the forms add-on's manager, `managePermission` for association-events' setting. */
@@ -232,6 +233,7 @@ describe('the add-event form handler', () => {
   test('a new event shows in the calendar\'s list route', async () => {
     await submit(FORM);
     const app = express();
+    app.use(sessionStub());
     app.use(express.json());
     app.use('/api/calendar', apiRoutes(engine as never, { calendars: CALENDARS }, buildAddonHost('calendar', {})));
     const res = await request(app).get('/api/calendar/events').query({ calendarId: 'association-events' });
