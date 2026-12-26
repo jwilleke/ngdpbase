@@ -18,7 +18,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import SharedFolderManager, { SharedFolderRefusedError } from '../SharedFolderManager';
 import { SHARED_FOLDERS_KEY_ENV } from '../../utils/sharedFoldersKey';
-import { isSealedBytes, openBytes } from '../../utils/privateStoreCrypto';
+import { isSealedBytes, openBytes, sealBytes } from '../../utils/privateStoreCrypto';
 
 const admin = { username: 'ann', roles: ['admin'], isAuthenticated: true, signIn: { aal: 2 } } as never;
 const rita = { username: 'rita', roles: ['editor'], isAuthenticated: true } as never;
@@ -218,9 +218,12 @@ describe('folderEncryption and sealFolder (#3100)', () => {
       for (const key of handed) expect(key.every((b) => b === 0)).toBe(true);
 
       handed.length = 0;
+      // A file sealed with another key makes the seal itself throw, after the key was fetched.
       fs.rmSync(storeJson());
-      fs.writeFileSync(storeJson(), '{ not json');
+      put('u2.md', 'in the clear');
+      fs.writeFileSync(path.join(folderDir(), 'u3.md'), sealBytes(randomBytes(32), Buffer.from('another key')));
       await expect(m.sealFolder(admin, 'finance')).rejects.toThrow();
+      expect(handed.length).toBeGreaterThan(0);
       for (const key of handed) expect(key.every((b) => b === 0)).toBe(true);
     });
 

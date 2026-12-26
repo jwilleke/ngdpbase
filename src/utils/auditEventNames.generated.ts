@@ -209,6 +209,8 @@ export const AUDIT_EVENT = {
   SHARED_FOLDER_READ: 'shared-folder-read',
   /** An administrator removed an empty shared folder (#3066): which folder and who. Its place and its key are removed; recorded before anything is removed, which cannot proceed without it */
   SHARED_FOLDER_REMOVE: 'shared-folder-remove',
+  /** An administrator encrypted the files of a shared folder that were not encrypted (#3100): which folder and who. The folder's own key is used and no key is made; recorded before any file is changed, which cannot proceed without it */
+  SHARED_FOLDER_SEAL: 'shared-folder-seal',
   /** The organization's 12 recovery words for shared folders were made and saved (#2124): the admin who was shown them, and which set (an id, never the words). Recorded before the words are saved, which cannot proceed without it */
   SHARED_FOLDER_WORDS_CREATE: 'shared-folder-words-create',
   /** An administrator discarded the organization's shared-folders recovery words before the admin shown them confirmed saving them (#2124): who, which set (an id) and who it was shown to. Recorded before the words are removed, which cannot proceed without it */

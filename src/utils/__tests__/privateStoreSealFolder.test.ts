@@ -182,7 +182,7 @@ describe('sealFolderInPlace (#3100)', () => {
           await change();
         }
         return out;
-      }) as never);
+      }));
     };
 
     test.each([
@@ -217,7 +217,7 @@ describe('sealFolderInPlace (#3100)', () => {
         refused = await io.writeText(path.join(root, 'u9.md'), 'late').catch((e: unknown) => e);
       }
       return out;
-    }) as never);
+    }));
     await seal();
     vi.restoreAllMocks();
     expect(String(refused)).toMatch(/being encrypted, try again in a minute/);
@@ -288,7 +288,7 @@ describe('sweepSealLeftovers (#3100): a crash never costs the only copy', () => 
   test('a stale .sealing-* is removed whether or not the folder is there', async () => {
     await put(FOLDER, 'live');
     await put(`${FOLDER}.sealing-1-2-aabbccdd`, 'staging');
-    await put(`other.sealing-1-2-aabbccdd`, 'staging of a folder that is gone');
+    await put('other.sealing-1-2-aabbccdd', 'staging of a folder that is gone');
     await sweepSealLeftovers(pagesDir, layout);
     expect(await beside(owners)).toEqual([FOLDER]);
   });

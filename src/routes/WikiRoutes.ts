@@ -94,6 +94,7 @@ import type UpgradeCheckManager from '../managers/UpgradeCheckManager.js';
 import type { OpenUpgradeItem } from '../managers/UpgradeCheckManager.js';
 import { UPGRADE_INTRO, UPGRADE_LIST_HEADING, UPGRADE_READ_ONLY, upgradeEmpty, upgradeHeading, upgradeListLead, upgradeNotice, upgradeResult, type UpgradeResultKey } from '../upgradeChecks/wording.js';
 import { SharedFolderRefusedError, SharedFoldersUnavailableError, SharedFolderWordsMismatchError } from '../managers/SharedFolderManager.js';
+import type { FolderEncryption } from '../managers/SharedFolderManager.js';
 import { recordRecoveryWordsExport, recoveryWordsFilename, recoveryWordsSheet, recoveryWordsText, type RecoveryWordsExport, type RecoveryWordsSet } from '../utils/recoveryWordsFile.js';
 import type { ApprovedApp, OidcManager } from '../managers/OidcManager.js';
 import { effectiveAal } from '../utils/policyAttributes.js';
@@ -11737,7 +11738,12 @@ ${panes}
       }
       // #3075: each folder says whether it is encrypted; an unreadable store.json answers false.
       const encrypted: Record<string, boolean> = {};
-      for (const { name } of list) encrypted[name] = folders ? await folders.isEncrypted(name) : false;
+      // #3100: and how it stands (Encrypted, Needs attention, Not encrypted) with how many files are not encrypted.
+      const encryption: Record<string, FolderEncryption> = {};
+      for (const { name } of list) {
+        encrypted[name] = folders ? await folders.isEncrypted(name) : false;
+        encryption[name] = folders ? await folders.folderEncryption(name) : { state: 'not-encrypted', plaintextFiles: 0, unreadable: false };
+      }
       const commonData = await this.getCommonTemplateData(req);
       res.setHeader('Cache-Control', 'no-store');
       return res.render('admin-shared-folders', {
@@ -11745,6 +11751,7 @@ ${panes}
         title: 'Shared folders',
         folders: list,
         encrypted,
+        encryption,
         roles: folders?.grantableRoles() ?? [],
         unavailable: folders ? folders.unavailableReason() : 'Shared folders are not available on this site',
         wordsConfirmed: folders ? await folders.recoveryWordsConfirmed() : false,
@@ -11820,6 +11827,29 @@ ${panes}
       return back('success', `Shared folder '${name}' is removed.`);
     } catch (err: unknown) {
       return back('error', this.sharedFolderMessage(req, err, 'The shared folder could not be removed. Try again in a moment.'));
+    }
+  }
+
+  /**
+   * POST /admin/shared-folders/:folder/encrypt — encrypt the files of a shared
+   * folder that are not encrypted (#3100, epic #3064). `admin-system`, which
+   * SharedFolderManager.sealFolder asks again; it records `shared-folder-seal`
+   * before any file changes. No `config-manage` step-up: it writes no
+   * configuration. A refusal (no key, already encrypted, a record that cannot be
+   * read, files changed while it ran) comes back as the message, with nothing changed.
+   */
+  async adminSharedFolderEncrypt(req: Request, res: Response) {
+    const back = (key: 'success' | 'error', message: string): void => res.redirect(`/admin/shared-folders?${key}=${encodeURIComponent(message)}`);
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'admin-system', req, res, 'page'))) return;
+      const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
+      if (!folders || !wikiContext.userContext) return back('error', 'Shared folders are not available on this site');
+      const name = req.params.folder ?? '';
+      const { files } = await folders.sealFolder(wikiContext.userContext, name);
+      return back('success', `Shared folder '${name}' is encrypted: ${files} ${files === 1 ? 'file was' : 'files were'} encrypted.`);
+    } catch (err: unknown) {
+      return back('error', this.sharedFolderMessage(req, err, 'The shared folder could not be encrypted. Try again in a moment.'));
     }
   }
 
@@ -20651,6 +20681,7 @@ ${panes}
     app.post('/admin/shared-folders', (req: Request, res: Response) => void this.adminSharedFoldersMake(req, res));
     app.post('/admin/shared-folders/:folder/access', (req: Request, res: Response) => void this.adminSharedFolderAccess(req, res));
     app.post('/admin/shared-folders/:folder/remove', (req: Request, res: Response) => void this.adminSharedFolderRemove(req, res));
+    app.post('/admin/shared-folders/:folder/encrypt', (req: Request, res: Response) => void this.adminSharedFolderEncrypt(req, res));
     app.get('/admin/configuration', (req: Request, res: Response) =>
       this.adminConfiguration(req, res)
     );
