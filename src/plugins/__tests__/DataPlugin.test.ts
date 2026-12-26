@@ -65,7 +65,7 @@ const DUES: AddonDataSource = {
   })
 };
 
-const headers = (html: string): string[] => [...html.matchAll(/<th>([^]*?)<\/th>/g)].map((m) => m[1] as string);
+const headers = (html: string): string[] => [...html.matchAll(/<th>([^]*?)<\/th>/g)].map((m) => m[1]);
 const rows = (html: string): string[][] =>
   html.split('<tr>').slice(1).map((chunk) => chunk.split('</tr>')[0] ?? '')
     .map((row) => row.split('</td>').slice(0, -1).map((cell) => cell.slice(cell.indexOf('>', cell.indexOf('<td')) + 1)))
@@ -85,7 +85,7 @@ describe('DataPlugin', () => {
         ? { getProperty: (key: string, fallback: unknown) => (key === 'ngdpbase.managers.plugin-manager.search-paths' ? [path.resolve(__dirname, '..')] : fallback) }
         : null)
     };
-    const manager = new PluginManager(engine as never);
+    const manager = new PluginManager(engine);
     await manager.initialize();
     expect(manager.getPluginNames()).toContain('DataPlugin');
     const html = await manager.execute('Data', 'P', { source: 'acct.dues' }, { userContext: VIEWER });
@@ -181,7 +181,7 @@ describe('DataPlugin', () => {
         name: 'evil',
         read: async () => ({
           columns: [{ key: 'a', label: hostile }, { key: 'b', label: 'B' }],
-          rows: [{ a: hostile, b: `"><img src=x onerror=alert(1)>` }]
+          rows: [{ a: hostile, b: '"><img src=x onerror=alert(1)>' }]
         })
       });
       for (const format of ['table', 'list']) {
@@ -308,6 +308,20 @@ describe('DataPlugin', () => {
       });
       expect(await run(h, { source: 'acct.many', format: 'count', max: 5 })).toContain('1,234');
     });
+  });
+
+  test('count of no rows is 0, not "Nothing to show."', async () => {
+    const h = harness();
+    h.registry.register('acct', { name: 'none', read: async () => ({ columns: [], rows: [] }) });
+    expect(await run(h, { source: 'acct.none', format: 'count' })).toBe('0');
+  });
+
+  test('a max that is not a positive whole number is a message, and the source is not read', async () => {
+    const h = harness();
+    const read = vi.fn(async () => ({ columns: [], rows: [] }));
+    h.registry.register('acct', { name: 'dues', read });
+    expect(await run(h, { source: 'acct.dues', max: 'lots' })).toContain('"max"');
+    expect(read).not.toHaveBeenCalled();
   });
 
   test('an unknown format is a message naming the formats there are', async () => {

@@ -19,6 +19,8 @@
  *   neither act for a user nor be the system job at the page door;
  * - `setEnabledForPerson` sets this add-on's own per-person switch (#1963),
  *   bound to its slug, so it can never set another add-on's;
+ * - `registerDataSource` (#2074) registers rows core's `[{Data}]` plugin shows, under this add-on's slug,
+ *   and only the names its manifest's `dataSources` declares;
  * - `registerShim`, `registerReceiver` and `registerExportSource` (#1979, #2174,
  *   ICE) register into the import and export engine under this add-on's slug,
  *   and only the names its manifest declares;
@@ -63,6 +65,7 @@ import { addonAuditEventName } from './auditEventNames.js';
 import { auditDeclarationsFrom } from './auditRegistry.js';
 import logger from './logger.js';
 import type { IceExportSource, IceReceiver, IceShim } from '../ice/types.js';
+import type { AddonDataSource, DataSourceRegistry } from './dataSources.js';
 import type { AddonReviews, ReviewHandler } from '../types/Request.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import type { JobDefinition, JobRunContext } from '../managers/BackgroundJobManager.js';
@@ -211,6 +214,17 @@ export interface AddonHost {
    */
   readonly registerExportSource: (source: IceExportSource) => string;
   /**
+   * #2074: register a data source — rows core's `[{Data source='<slug>.<name>'}]`
+   * plugin shows as a table, list or count, so you write no display code. Id
+   * `<slug>.<source.name>`; refused when the manifest's `dataSources` does not
+   * name it. You return columns and rows, never HTML: core escapes every
+   * value. `read(viewer, params)` is yours: return only what that viewer may
+   * see, because the page cache key is not an access check. Name the manager
+   * topics it reads in `dependsOn`; a source that names none keeps its pages
+   * out of the cache. Returns the source's id.
+   */
+  readonly registerDataSource: (source: AddonDataSource) => string;
+  /**
    * #2737: `BackgroundJobManager.registerJob`, for this add-on. A run the
    * server starts (a scheduled slot, origin `schedule` or `boot`) gets `ctx`
    * stamped as this add-on's, as `systemContext` is: it still acts as its job
@@ -232,8 +246,8 @@ export type MaintenanceSpec = Parameters<BackgroundJobManager['registerMaintenan
 /** BackgroundJobManager, as the host reaches it (#2737). */
 type JobRegistry = Pick<BackgroundJobManager, 'registerJob' | 'registerMaintenance' | 'getRegisteredJobIds'>;
 
-/** What the host may register for an add-on: the shim, receiver and export source names its manifest declares (#1979, #2174). */
-export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'exportSources'>;
+/** What the host may register for an add-on: the shim, receiver, export source and data source names its manifest declares (#1979, #2174, #2074). */
+export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'exportSources' | 'dataSources'>;
 
 /** RequestManager, as the host reaches it (#2072). */
 interface ReviewDoor extends AddonReviews {
@@ -291,14 +305,19 @@ export function buildAddonHost(
   addonDefaults: Record<string, unknown>,
   setEnabledForPerson: PersonSwitchSetter = noPersonSwitch,
   engine?: Parameters<typeof systemContext>[0],
-  manifest?: AddonIceDeclaration | null
+  manifest?: AddonIceDeclaration | null,
+  dataSources?: DataSourceRegistry
 ): AddonHost {
   const declared = addonDeclaredAuditEvents(addonDefaults);
 
   const names = (list: unknown): ReadonlySet<string> =>
     new Set(Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : []);
-  const iceDeclared = { shim: names(manifest?.shims), receiver: names(manifest?.receivers), exportSource: names(manifest?.exportSources) };
-  const iceRegistry = (what: 'shim' | 'receiver' | 'exportSource', name: unknown): IceRegistry => {
+  const iceDeclared = {
+    shim: names(manifest?.shims), receiver: names(manifest?.receivers), exportSource: names(manifest?.exportSources),
+    dataSource: names(manifest?.dataSources)
+  };
+  /** One check for every door: the manifest names what this add-on may register. */
+  const refuseUndeclaredName = (what: keyof typeof iceDeclared, name: unknown): void => {
     const allowed = iceDeclared[what];
     if (typeof name !== 'string' || !allowed.has(name)) {
       const message =
@@ -307,6 +326,9 @@ export function buildAddonHost(
       logger.error(`[addons] ${message}`);
       throw new Error(message);
     }
+  };
+  const iceRegistry = (what: 'shim' | 'receiver' | 'exportSource', name: unknown): IceRegistry => {
+    refuseUndeclaredName(what, name);
     const registry = engine?.getManager('ImportManager') as Partial<IceRegistry> | null | undefined;
     const method = what === 'shim' ? 'registerShim' : what === 'receiver' ? 'registerReceiver' : 'registerExportSource';
     if (typeof registry?.[method] !== 'function') {
@@ -458,6 +480,11 @@ export function buildAddonHost(
     registerShim: (shim: IceShim) => iceRegistry('shim', shim?.name).registerShim(slug, shim),
     registerReceiver: (receiver: IceReceiver) => iceRegistry('receiver', receiver?.name).registerReceiver(slug, receiver),
     registerExportSource: (source: IceExportSource) => iceRegistry('exportSource', source?.name).registerExportSource(slug, source),
+    registerDataSource: (source: AddonDataSource) => {
+      refuseUndeclaredName('dataSource', source?.name);
+      if (!dataSources) throw new Error('registerDataSource is not available: this host was built without a site\'s data source registry');
+      return dataSources.register(slug, source);
+    },
     registerJob: (def: JobDefinition) => jobRegistry(def?.id).registerJob({ ...def, run: (progress, ctx) => def.run(progress, asAddonRun(ctx)) }),
     registerMaintenance: (spec: MaintenanceSpec) => jobRegistry(spec?.id).registerMaintenance({ ...spec, run: (ctx) => spec.run(asAddonRun(ctx)) }),
     resolveEgressPolicy,

@@ -31,7 +31,7 @@ describe('DataSourceRegistry', () => {
 
   test('refuses a source with no read function', () => {
     const registry = new DataSourceRegistry();
-    expect(() => registry.register('mine', { name: 'rows' } as never)).toThrow(/read\(\)/);
+    expect(() => registry.register('mine', { name: 'rows' })).toThrow(/read\(\)/);
   });
 
   test('refuses a second source with the same id', () => {
