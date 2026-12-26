@@ -356,3 +356,54 @@ describe('referenceLinkRanges (#1491)', () => {
     expect(referenceLinkRanges('[^1]: https://x.example')).toEqual([]);
   });
 });
+
+describe('an escaped [[{...}] in a %%table-striped cell (#3062)', () => {
+  let parser;
+
+  beforeEach(async () => {
+    const engine = createMockEngine();
+    parser = new MarkupParser(engine);
+    parser.domVariableHandler = new DOMVariableHandler(engine);
+    await parser.domVariableHandler.initialize();
+    parser.domPluginHandler = new DOMPluginHandler(engine);
+    await parser.domPluginHandler.initialize();
+    parser.domLinkHandler = new DOMLinkHandler(engine);
+    await parser.domLinkHandler.initialize();
+  });
+
+  const render = (content: string): Promise<string> => parser.parseWithDOMExtraction(content, { pageName: 'TestPage' });
+  const bodyRows = (html: string): string[] => html.match(/<tr>(?:(?!<\/tr>)[\s\S])*?<td[\s\S]*?<\/tr>/g) ?? [];
+  const cellCount = (row: string): number => (row.match(/<td/g) ?? []).length;
+  const stripTags = (html: string): string => html.replace(/<[^>]*>/g, '');
+
+  test('a [[{$time}] row has three cells and shows [{$time}] as text', async () => {
+    const html = await render('%%table-striped\n|| Variable || Usage || Value ||\n| Time: | [[{$time}] | [{$username}] |\n| Name: | `[{$time}]` | [{$username}] |\n/%');
+    const rows = bodyRows(html);
+
+    expect(rows).toHaveLength(2);
+    expect(rows.map(cellCount)).toEqual([3, 3]);
+    const usage = (row: string): string => stripTags(row.match(/<td[^>]*>[\s\S]*?<\/td>/g)?.[1] ?? '');
+    expect(usage(rows[0])).toBe('[{$time}]');
+    expect(usage(rows[1])).toBe('[{$time}]');
+  });
+
+  test('[Text|Page] still protects its pipe in a cell beside an escape', async () => {
+    const html = await render('%%table-striped\n|| A || B || C ||\n| [HomePage|TestPage] | [[{$time}] | x |\n/%');
+    const rows = bodyRows(html);
+
+    expect(rows.map(cellCount)).toEqual([3]);
+  });
+
+  test('the SystemInfo page table renders eight rows of three cells, Usage shown literally', async () => {
+    const { readFileSync } = await import('node:fs');
+    const page = readFileSync(new URL('../../../required-pages/699f3c44-62c8-4697-9847-b38dbb5468a2.md', import.meta.url), 'utf8');
+    const table = page.match(/%%table-striped[\s\S]*?\n\/%/)?.[0] ?? '';
+    const rows = bodyRows(await render(table));
+
+    expect(rows.map(cellCount)).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
+    for (const row of rows) {
+      const usage = stripTags(row.match(/<td[^>]*>[\s\S]*?<\/td>/g)?.[1] ?? '');
+      expect(usage).toMatch(/^\[\{\$?\w+\}\]$/);
+    }
+  });
+});

@@ -90,6 +90,12 @@ describe('JSPWikiPreprocessor', () => {
       expect(result).toContain('Age');
     });
 
+    test('a bare table with a [[{$x}] escape keeps three cells per row (#3062)', async () => {
+      const result = await run('|| Variable || Usage || Value ||\n| Time: | [[{$time}] | [{$time}] |');
+      const row = result.match(/<tbody>[\s\S]*?<\/tbody>/)?.[0] ?? '';
+      expect((row.match(/<td/g) ?? []).length).toBe(3);
+    });
+
     test('converts data row | cell | to <td>', async () => {
       const content = '| Alice | 30 |';
       const result = await run(content);
