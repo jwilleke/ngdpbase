@@ -139,8 +139,13 @@
         return params.toString();
     };
 
-    /** Count, and the menus a search answer fills (`facets`); null for a search that failed. */
+    /**
+     * Count, and the menus a search answer fills (`facets`); null for a search
+     * that failed. The density is applied again, since a page may draw its
+     * results below the bar, after this script first ran.
+     */
     WikiSearchBar.setResult = function (root, data) {
+        applyDensity(root, root.getAttribute('data-density') === 'compact' ? 'compact' : 'comfortable');
         var total = data && typeof data.total === 'number' ? data.total : 0;
         var count = root.querySelector('[data-sb-count]');
         if (count) count.textContent = 'Count: ' + total.toLocaleString('en-US') + (data && data.capped ? '+' : '');

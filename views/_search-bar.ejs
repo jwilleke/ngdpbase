@@ -54,7 +54,7 @@ var _sbResults = typeof results !== 'undefined' ? results : '';
         <div class="sb-menus d-flex flex-wrap align-items-center gap-1" data-sb-menus>
             <% _sb.menus.forEach(function (m) {
                  var fixed = m.options.some(function (o) { return o.default; }); %>
-            <select class="form-select form-select-sm w-auto" aria-label="<%= m.label %>"
+            <select class="form-select form-select-sm" aria-label="<%= m.label %>"
                     data-sb-key="<%= m.key %>"<% if (m.param) { %> data-sb-param="<%= m.param %>"<% } %><% if (m.facet) { %> data-sb-facet="<%= m.facet %>"<% } %><% if (m.legacy) { %> data-sb-legacy="<%= m.legacy.join(' ') %>"<% } %><% if (fixed) { %> data-sb-fixed<% } %>>
                 <% if (!fixed) { %><option value=""><%= m.label %></option><% } %>
                 <% m.options.forEach(function (o) { %>
@@ -70,7 +70,7 @@ var _sbResults = typeof results !== 'undefined' ? results : '';
     </div>
 </div>
 <style>
-.sb-strip .form-select { max-width: 12rem; }
+.sb-strip .form-select { width: auto; max-width: 10rem; padding-right: 2.25rem; text-overflow: ellipsis; }
 /* The Filters button folds the menus away on a phone; d-flex would otherwise keep them shown. */
 .sb-menus[hidden] { display: none !important; }
 @media (max-width: 575.98px) {
