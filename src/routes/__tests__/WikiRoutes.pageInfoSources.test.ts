@@ -23,6 +23,7 @@ import { actor } from '../../test-support/actors';
 import { vaultCategories } from '../../test-support/vaults';
 import { DEFAULT_PRIVATE_STORE, formatPrivatePageName } from '../../utils/privateStorePath';
 import { pageUrl } from '../../utils/pageUrl';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 const STAT_TIME = new Date('2001-02-03T04:05:06.000Z');
 const BASE_URL = 'https://wiki.example.org/';
@@ -93,7 +94,7 @@ describe('GET /api/page-metadata/:page reports each value from its source (#2304
     await provider.initialize();
 
     const pageManager = {
-      provider,
+      getCurrentPageProvider: keyedProvider(provider),
       readPage: vi.fn(async (name: string, ctx: unknown) => {
         const page = await provider.getPage(name, ctx);
         return page ? { ok: true, value: page } : { ok: false, refusal: 'not-found' };

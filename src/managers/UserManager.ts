@@ -1597,6 +1597,21 @@ class UserManager extends BaseManager {
       .map(publicRecord);
   }
 
+  /**
+   * The usernames a name typed by a reader names (#2302): every account whose
+   * display name or username is exactly `name`, any case. The search bar shows
+   * display names only, so `author:"Jim Willeke"` is resolved here; a closed
+   * account is kept, since the pages it wrote still name it. Nothing is shown
+   * from this: a search only narrows results the reader may already open.
+   */
+  async usernamesNamed(name: string): Promise<string[]> {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    return (await this.getUsers())
+      .filter((u) => u.username.toLowerCase() === wanted || (u.displayName ?? '').trim().toLowerCase() === wanted)
+      .map((u) => u.username);
+  }
+
   async getUser(username: string): Promise<Omit<User, 'password'> | undefined> {
     if (!this.provider) {
       throw new Error('Provider not initialized');

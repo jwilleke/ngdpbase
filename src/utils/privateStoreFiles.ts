@@ -26,6 +26,7 @@ import {
   type PrivateStoreLayoutOverrides
 } from './privateStorePath.js';
 import { dekFor } from './privateStoreUnlock.js';
+import { StoreBeingSealedError, isBeingSealed } from './storeSealLock.js';
 import type { ActorContext } from '../context/ActorContext.js';
 
 export interface StoreFileIO {
@@ -47,7 +48,12 @@ export const PLAIN_FILE_IO: StoreFileIO = {
   writeBytes: (file, bytes) => writeFileAtomic(file, bytes)
 };
 
-function sealedFileIO(dek: Buffer): StoreFileIO {
+/**
+ * The I/O of a store sealed with `dek`. Exported for the one path that seals
+ * a whole vault in place (#3089), which holds the new DEK before any session
+ * does; everything else asks {@link storeFileIO}.
+ */
+export function sealedFileIO(dek: Buffer): StoreFileIO {
   return {
     sealed: true,
     async readText(file, encoding = 'utf8') {
@@ -85,13 +91,52 @@ export async function storeFileIO(ctx: ActorContext | undefined, args: {
 }): Promise<StoreFileIO> {
   const { state } = await readVaultSealState(args.pagesDirectory, args.owner, args.store, args.layout);
   refuseUnsealedVault(args.owner, args.store, state);
-  if (state === 'plain') return PLAIN_FILE_IO;
+  // The shared plain I/O stays the shared object unless this store is being sealed right now, so a plain store is still told by identity.
+  if (state === 'plain') return isBeingSealed(args.pagesDirectory, args.owner, args.store, args.layout) ? refuseWritesWhileSealing(PLAIN_FILE_IO, args) : PLAIN_FILE_IO;
   const dek = dekFor(ctx, args.owner, args.store);
   assertEncryptedStoreWritable({ encrypt: true, dek });
-  return sealedFileIO(dek as Buffer);
+  return refuseWritesWhileSealing(sealedFileIO(dek as Buffer), args);
+}
+
+/**
+ * `io`, but a write is refused while the store is being sealed in place
+ * (#3100): one landing between the seal's copy and its swap would be lost.
+ * Reads go on. The seal's own writes use the I/O directly, not this.
+ */
+function refuseWritesWhileSealing(io: StoreFileIO, args: {
+  pagesDirectory: string;
+  owner: string;
+  store: string;
+  layout: PrivateStoreLayout;
+}): StoreFileIO {
+  const guard = (): void => {
+    if (isBeingSealed(args.pagesDirectory, args.owner, args.store, args.layout)) throw new StoreBeingSealedError(args.store);
+  };
+  return {
+    sealed: io.sealed,
+    readText: (file, encoding) => io.readText(file, encoding),
+    readBytes: (file) => io.readBytes(file),
+    async writeText(file, text, encoding) {
+      guard();
+      return io.writeText(file, text, encoding);
+    },
+    async writeBytes(file, bytes) {
+      guard();
+      return io.writeBytes(file, bytes);
+    }
+  };
 }
 
 const unsealedReadsReported = new Set<string>();
+
+/**
+ * Forget that `owner`'s `store` was reported as unreadable (#3089): once the
+ * owner seals it, a later problem with it is reported again rather than
+ * swallowed by the once-per-vault rule below.
+ */
+export function forgetUnsealedReadReport(owner: string, store: string): void {
+  unsealedReadsReported.delete(`${owner}/${store}`);
+}
 
 /**
  * Read one text file of `owner`'s `store` synchronously, as this context may:

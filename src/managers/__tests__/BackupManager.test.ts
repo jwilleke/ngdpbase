@@ -86,7 +86,8 @@ describe('BackupManager', () => {
       });
       const manager = new BackupManager(mockEngine);
       await manager.initialize();
-      const ctx = { ...jobContextFromSchedule('system', 'FREQ=DAILY;BYHOUR=2;BYMINUTE=0 slot 2026-09-08T02:00:00.000Z'), signal: new AbortController().signal, slot: null, resume: null, checkpoint: () => undefined } as JobRunContext;
+      const { markJobContext } = await import('../../context/coreMint');
+      const ctx = markJobContext({ ...jobContextFromSchedule('system', 'FREQ=DAILY;BYHOUR=2;BYMINUTE=0 slot 2026-09-08T02:00:00.000Z'), signal: new AbortController().signal, slot: null, resume: null, checkpoint: () => undefined }) as JobRunContext;
       await registered.at(-1)!.run(() => undefined, ctx);
       const created = logAuditEvent.mock.calls.map((c) => c[0]).find((e) => e.eventType === 'backup-create');
       expect(created).toMatchObject({ user: 'system', metadata: { origin: 'schedule' } });

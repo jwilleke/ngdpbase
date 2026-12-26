@@ -1,0 +1,17 @@
+<%# #3098: whether the vault or shared folder a page lives in is encrypted on disk, in the words /my/vaults uses
+    (views/my-list.ejs). `storeEncryption` is { status, label, link } from src/utils/storeEncryptionStatus.ts; `link`
+    is set only when this viewer can fix Needs attention there. Every value is escaped. %>
+<%
+  const _enc = storeEncryption;
+  const _encClass = _enc.status === 'encrypted' ? 'bg-success'
+                  : _enc.status === 'not-encrypted' ? 'bg-secondary'
+                  : 'bg-warning text-dark';
+  const _encIcon = _enc.status === 'encrypted' ? 'fa-lock'
+                 : _enc.status === 'not-encrypted' ? 'fa-lock-open'
+                 : 'fa-triangle-exclamation';
+%>
+<% if (_enc.link) { %>
+<a class="badge <%= _encClass %> ms-1 text-decoration-none" data-store-badge="<%= _enc.status %>" href="<%= _enc.link %>" style="font-size:0.6em;vertical-align:middle;" title="Where this page is stored"><i class="fas <%= _encIcon %>"></i> <%= _enc.label %></a>
+<% } else { %>
+<span class="badge <%= _encClass %> ms-1" data-store-badge="<%= _enc.status %>" style="font-size:0.6em;vertical-align:middle;" title="Where this page is stored"><i class="fas <%= _encIcon %>"></i> <%= _enc.label %></span>
+<% } %>

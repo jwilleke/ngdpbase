@@ -108,7 +108,7 @@ describe('my-list.ejs, listKind vaults (#2245)', () => {
     expect(doc.querySelector('.card-header .badge')?.textContent?.trim()).toBe('5');
   });
 
-  test('the three badge states: Encrypted, Not encrypted, and Not encrypted with a warning', async () => {
+  test('three plain statuses: Encrypted, Not encrypted, and Needs attention, with what to do next (#3089)', async () => {
     const doc = await renderMyList(locals);
     const badge = (id: string) => doc.querySelector(`section[data-vault="${id}"] [data-vault-badge]`)?.textContent?.trim();
     const warning = (id: string) => doc.querySelector(`section[data-vault="${id}"] [data-vault-warning]`)?.textContent?.replace(/\s+/g, ' ').trim();
@@ -119,10 +119,26 @@ describe('my-list.ejs, listKind vaults (#2245)', () => {
     expect(badge('notes')).toBe('Not encrypted');
     expect(warning('notes')).toBeUndefined();
 
-    expect(badge('default')).toBe('Not encrypted');
-    expect(warning('default')).toBe('This site says default should be encrypted, but it is not. It has not been opened yet, so there is no key to encrypt it with.');
-    expect(badge('journal')).toBe('Not encrypted');
-    expect(warning('journal')).toBe('This site says journal should be encrypted, but it is not. Its stored copy is not encrypted, so an administrator needs to resolve it.');
+    expect(badge('default')).toBe('Needs attention');
+    expect(badge('medical')).toBe('Needs attention');
+    expect(warning('default')).toBe('This site keeps default encrypted, and it is not yet. Open it to encrypt what is in it.');
+    expect(badge('journal')).toBe('Needs attention');
+    expect(warning('journal')).toBe('This site keeps journal encrypted, and it is not yet, so it stays closed. Encrypt it to open it again.');
+    // No jargon in what the owner reads.
+    expect(doc.body.textContent).not.toMatch(/store\.json|DEK|mismatch|unopened/);
+  });
+
+  test('one button on each vault that is not encrypted or needs opening, and none on an encrypted one (#3089)', async () => {
+    const doc = await renderMyList(locals);
+    const buttons = (id: string) => [...doc.querySelectorAll(`section[data-vault="${id}"] a[data-vault-encrypt]`)]
+      .map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+
+    expect(buttons('capture')).toEqual([]);
+    expect(buttons('phr')).toEqual([]);
+    expect(buttons('notes')).toEqual([['Encrypt this vault', '/stores/notes?encrypt=1']]);
+    expect(buttons('journal')).toEqual([['Encrypt this vault', '/stores/journal?encrypt=1']]);
+    expect(buttons('default')).toEqual([['Open and encrypt', '/stores/default']]);
+    expect(buttons('medical')).toEqual([['Open and encrypt', '/stores/medical']]);
   });
 
   test('a page name is escaped, never markup', async () => {
@@ -175,5 +191,50 @@ describe('my-vault-links.ejs (#2245)', () => {
     const details = doc.querySelector('input[name="scope"][value="whole"]')?.closest('details');
     expect(details?.querySelector('summary')?.textContent?.trim()).toBe('Share a whole vault');
     expect(details?.hasAttribute('open')).toBe(false);
+  });
+});
+
+describe('admin-stores.ejs, every user\'s vaults (#3089)', () => {
+  const vaults = [
+    { owner: 'admin', vault: 'default', state: 'unopened' },
+    { owner: 'admin', vault: 'notes', state: 'plain' },
+    { owner: 'admin', vault: 'phr', state: 'sealed' },
+    { owner: 'molly', vault: 'default', state: 'mismatch' },
+    { owner: 'molly', vault: 'notes', state: 'plain' }
+  ];
+
+  async function renderAdmin(currentUser: string): Promise<Document> {
+    const html = await ejs.renderFile(path.join(VIEWS, 'admin-stores.ejs'), {
+      ...CHROME, title: 'Private Stores', kinds: [], vaults, currentUser
+    });
+    return new JSDOM(html).window.document;
+  }
+
+  const row = (doc: Document, owner: string, vault: string) => doc.querySelector(`tr[data-vault-row="${owner}/${vault}"]`);
+
+  test('shows a plain status for every user\'s vault', async () => {
+    const doc = await renderAdmin('admin');
+    const status = (owner: string, vault: string) => row(doc, owner, vault)?.querySelector('[data-vault-badge]')?.textContent?.trim();
+    expect(status('admin', 'default')).toBe('Needs attention');
+    expect(status('admin', 'notes')).toBe('Not encrypted');
+    expect(status('admin', 'phr')).toBe('Encrypted');
+    expect(status('molly', 'default')).toBe('Needs attention');
+    expect(status('molly', 'notes')).toBe('Not encrypted');
+  });
+
+  test('a button only on the signed-in owner\'s own vaults; other users\' vaults are read-only', async () => {
+    const doc = await renderAdmin('admin');
+    const buttons = (owner: string, vault: string) => [...(row(doc, owner, vault)?.querySelectorAll('a[data-vault-encrypt]') ?? [])]
+      .map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+    expect(buttons('admin', 'default')).toEqual([['Open and encrypt', '/stores/default']]);
+    expect(buttons('admin', 'notes')).toEqual([['Encrypt this vault', '/stores/notes?encrypt=1']]);
+    expect(buttons('admin', 'phr')).toEqual([]);
+    expect(buttons('molly', 'default')).toEqual([]);
+    expect(buttons('molly', 'notes')).toEqual([]);
+    expect(row(doc, 'molly', 'default')?.textContent).toContain('Only molly can encrypt it');
+
+    const other = await renderAdmin('molly');
+    expect(other.querySelector('tr[data-vault-row="admin/notes"] a[data-vault-encrypt]')).toBeNull();
+    expect(other.querySelector('tr[data-vault-row="molly/notes"] a[data-vault-encrypt]')?.getAttribute('href')).toBe('/stores/notes?encrypt=1');
   });
 });

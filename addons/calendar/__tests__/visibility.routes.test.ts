@@ -27,6 +27,7 @@ import request from 'supertest';
 import apiRoutes from '../routes/api';
 import CalendarDataManager from '../managers/CalendarDataManager';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { sessionStub } from '../../../dist/src/test-support/sessionStub.js';
 
 const host = () => buildAddonHost('calendar', {});
 
@@ -98,6 +99,7 @@ beforeEach(async () => {
     createRouter: () => express.Router()
   };
   app = express();
+  app.use(sessionStub());
   app.use(express.json());
   app.use('/api/calendar', apiRoutes(engine as never, CONFIG, host()));
 });

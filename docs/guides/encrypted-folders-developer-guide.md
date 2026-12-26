@@ -33,7 +33,7 @@ Never print or paste a key, a recovery word, `.env` or `keys.json` into an issue
 1. The page's kind. A page is in a `system-category`. If it is private, it goes in the vault of that kind. Only an entry with a `privatestore` has a vault.
 2. The kind's `encrypt` flag. `general` and `capture` ship with `encrypt: false` (`config/app-default-config.json`). `encrypt: true` means the pages are always private.
 3. The vault's `store.json`. It says whether this one copy is sealed. The flag says whether it must be.
-4. The add-on that declares a kind. `journal` is declared by the journal add-on with `encrypt: false`. The add-on's value stands. A site value for `encrypt` is ignored with a warning ([system-category.md](../system-category.md#system-categories-that-add-ons-bring)).
+4. The add-on that declares a kind. `journal` is declared by the journal add-on with `encrypt: "site"`: its vault is sealed exactly when the site's default vault is (`ngdpbase.system-category.general.encrypt`), so a site that encrypts everything gets sealed journal vaults for new users. An add-on that declares `encrypt: true` keeps it. A site value for an add-on's `encrypt` is ignored with a warning ([system-category.md](../system-category.md#system-categories-that-add-ons-bring)).
 
 The site's config can set `encrypt` only on the site's own entries. Setting it to `true` closes the existing plaintext vaults of that kind. That is the operator's decision, not a default.
 
@@ -48,11 +48,11 @@ A shared folder skips steps 2 to 4. `createFolder` writes `store.json` with `enc
 | `plain` | No | none, or `encrypt` not true | Allowed, in the clear |
 | `sealed` | Either | `encrypt: true` | Allowed, sealed with the vault's key. Refused when this session does not hold the key |
 | `unopened` | Yes | none | Refused with `SealedVaultRefusedError`. A synchronous page lookup reads nothing and logs one warning |
-| `mismatch` | Yes | there, but not sealed (or unreadable) | Refused, the same way. An administrator resolves it |
+| `mismatch` | Yes | there, but not sealed (or unreadable) | Refused, the same way, until the owner seals it from its door ([#3089](https://github.com/jwilleke/ngdpbase/issues/3089)) |
 
 A fifth case is not a state: a `sealed` vault that holds a file in the clear. `findPlaintextInSealedVaults` finds these by the first bytes of each file. The vault keeps working.
 
-At startup `PageManager` calls `findUnsealedVaults` and `findPlaintextInSealedVaults`. If it finds anything it logs an error, marks the dashboard and notifies admins. It moves, seals and deletes nothing. The files stay where they are, and an administrator decides.
+At startup `PageManager` calls `findUnsealedVaults` and `findPlaintextInSealedVaults`. If it finds anything it logs an error, marks the dashboard and notifies admins. It moves, seals and deletes nothing. The dashboard item links to `/admin/stores`, and each owner encrypts their vault from its door with the Encrypt button on `/my/vaults` (`sealStoreInPlace`, [#3089](https://github.com/jwilleke/ngdpbase/issues/3089); see [private-stores.md](../private-stores.md#sealing-a-vault-in-place)).
 
 ### Opening a vault
 
@@ -78,7 +78,8 @@ A refused reader gets the same 404 as a folder that is not there.
 
 | Page | Who | Shows | Does not show |
 | --- | --- | --- | --- |
-| `/my/vaults` | The user | Each vault, its pages and a badge: Encrypted, or Not encrypted with a note when a sealed kind is `unopened` or `mismatch` | Shared folders |
+| `/my/vaults` | The user | Each vault, its pages and a badge: Encrypted, Not encrypted (a plain kind) or Needs attention (a sealed kind `unopened` or `mismatch`), a note when a sealed kind is `unopened` or `mismatch`, and one Encrypt button on each vault that is not encrypted | Shared folders |
+| A vault or shared-folder page, and its Page Information | Whoever may read the page | The same badge in the page header, and a Store row (Vault or Shared folder) with an Encryption row | Anything for a page the viewer cannot read |
 | `/stores/<kind>` | The user | The vault door: password, then 12 words | |
 | `/admin/backup` | Admin | The organisation words, the shared-folders key, `.env` and key downloads, the form to make a folder | |
 | `/admin/shared-folders` | Admin | Each folder, who may read and file, other policies in force, a form to make a folder | An Encrypted label |
@@ -112,13 +113,12 @@ How to check, without reading a secret:
 
 Each gap below belongs to [jwilleke/ngdpbase#3064](https://github.com/jwilleke/ngdpbase/issues/3064), "Encrypt existing vault files, and let a site encrypt the journal vault".
 
-- __Existing files cannot be encrypted.__ Turning `encrypt` on for a kind does not convert files already there. They stay in the clear, and the vault is closed until an administrator moves or removes them.
+- __Existing files are encrypted by their owner.__ Turning `encrypt` on for a kind does not convert files already there. They stay in the clear, and the vault is closed until its owner encrypts it from its door ([#3089](https://github.com/jwilleke/ngdpbase/issues/3089)). Files in the clear inside a vault that is already sealed ([#1836](https://github.com/jwilleke/ngdpbase/issues/1836)) are not converted.
 - __No per-folder label.__ `/admin/shared-folders` and `/shared/<name>` do not say that a folder is encrypted.
 - __No prompt at folder creation.__ An admin who makes a folder is not asked, and not told, that it is encrypted.
 - __Shared folders are always encrypted and cannot be removed.__ There is no switch and no delete.
 - __No menu link to `/shared`.__ The list is reachable by its address, and by the breadcrumb on a folder page.
 - __Two create flows.__ `/create` has no shared-folder choice. A shared folder has its own New page box.
-- __The journal vault is not encrypted by a site.__ The journal add-on declares `encrypt: false` and the site's value is ignored.
 
 ## Code map
 
