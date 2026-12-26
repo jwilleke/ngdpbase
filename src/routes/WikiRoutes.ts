@@ -14137,6 +14137,7 @@ ${panes}
       // Get system notifications
       let notifications: unknown[] = [];
       let totalNotificationCount = 0;
+      let activeNotificationCount = 0;
       try {
         const notificationManager = this.engine.getManager(
           'NotificationManager'
@@ -14144,6 +14145,8 @@ ${panes}
         const allNotifications = notificationManager.getAllNotifications();
         notifications = allNotifications.slice(-10); // Show last 10 on dashboard
         totalNotificationCount = allNotifications.length; // Pass true total for "View All" button
+        // #3103: the badge counts the Active box on /admin/notifications (the same stateOf), not the 10 listed
+        activeNotificationCount = notificationManager.getStats().active;
       } catch (error: unknown) {
         logger.error(
           'Error fetching notifications for admin dashboard:',
@@ -14333,6 +14336,7 @@ ${panes}
         requiredPagesSyncNeeded,
         notifications: notifications,
         totalNotificationCount: totalNotificationCount,
+        activeNotificationCount: activeNotificationCount,
         // #1906: the toggle's state is the admin switch in engine.maintenance,
         // the state the gate enforces; the reasons are every reason the site
         // is in maintenance mode, for administrators only.
@@ -21148,7 +21152,14 @@ ${panes}
       if (ids.length > NOTIFICATIONS_MAX_PAGE_SIZE) {
         return res.redirect(this.notificationReturnTo(req, list, 'error', `Dismiss at most ${NOTIFICATIONS_MAX_PAGE_SIZE} notifications at once. Nothing was dismissed.`));
       }
-      const count = await this.engine.getManager('NotificationManager').dismissNotifications(ids, currentUser);
+      // #3103: only ids in the caller's own open list, as /my/notifications does (#3059)
+      const notificationManager = this.engine.getManager('NotificationManager');
+      const own = new Set((await notificationManager.getUserNotifications(currentUser)).map((n) => n.id));
+      const wanted = ids.filter((id) => own.has(id));
+      if (wanted.length === 0) {
+        return res.redirect(this.notificationReturnTo(req, list, 'error', 'None of the ticked notifications are open for you. Nothing was dismissed.'));
+      }
+      const count = await notificationManager.dismissNotifications(wanted, currentUser);
       return res.redirect(this.notificationReturnTo(req, list, 'success', `Dismissed ${count} notification${count === 1 ? '' : 's'} for you`));
     } catch (err: unknown) {
       logger.error('Error dismissing the selected notifications:', err);
