@@ -23557,6 +23557,15 @@ ${description}
   }
 
   /**
+   * Whether the caller may edit media metadata (#3110). The media lists use
+   * it to show the Edit and Block actions on each card; PATCH
+   * /media/api/item/:id checks asset-edit again before writing.
+   */
+  private async callerCanEditMedia(wikiContext: WikiContext): Promise<boolean> {
+    return !!wikiContext.userContext && (await wikiContext.hasPermission('asset-edit'));
+  }
+
+  /**
    * GET /media
    * Media home page — groups items by year.
    * Stub: returns a "not yet available" page when MediaManager is not registered.
@@ -23604,6 +23613,7 @@ ${description}
       return res.render('media-year', {
         ...commonData,
         wikiContext,
+        canEditMedia: await this.callerCanEditMedia(wikiContext),
         year,
         items,
         sort,
@@ -23637,6 +23647,7 @@ ${description}
       return res.render('media-keyword', {
         ...commonData,
         wikiContext,
+        canEditMedia: await this.callerCanEditMedia(wikiContext),
         keyword,
         items,
         sort,
@@ -23777,6 +23788,7 @@ ${description}
       return res.render('media-search', {
         ...commonData,
         wikiContext,
+        canEditMedia: await this.callerCanEditMedia(wikiContext),
         query,
         items: page.results,
         sort,
