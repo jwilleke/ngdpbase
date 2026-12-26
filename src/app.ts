@@ -62,6 +62,7 @@ import type { StrongerSignInWays } from './managers/AuthManager.js';
 import { OIDC_INTERACTION_PREFIX, OIDC_MOUNT, type OidcManager } from './managers/OidcManager.js';
 import { registerOidcRoutes } from './routes/OidcRoutes.js';
 import { pidLockPath } from './utils/pidLock.js';
+import { markRequestSubject } from './context/coreMint.js';
 
 // Project root — reliable because PM2/server.sh always run from the project directory.
 // __dirname would resolve to dist/src/ after compilation, so it cannot be used for
@@ -979,7 +980,7 @@ void (async (): Promise<void> => {
           // #1762 slice 4: a session acting for someone carries the represented
           // person's subject, rebuilt from the live grant on every request; a
           // dead grant drops it back to `self`. AuthManager builds it, here only.
-          req.userContext = await authManagerForRoles?.subjectActingFor?.(req, self) ?? self;
+          req.userContext = markRequestSubject(await authManagerForRoles?.subjectActingFor?.(req, self) ?? self);
           if (req.userContext.viaProxy) res.locals.actingFor = { name: req.userContext.username };
           // #1762 slice 7: the header's person picker, only for someone a live grant lets act for another.
           const actingForChoices = authManagerForRoles?.actingForChoices?.(req);
@@ -987,11 +988,11 @@ void (async (): Promise<void> => {
           if (actingForChoices && actingForChoices.grants.length > 0) res.locals.actingForPicker = { ...actingForChoices, returnTo: req.method === 'GET' ? req.originalUrl : '/' };
           logger.info(`[SESSION] Restored session for user: ${sessionContext.username}${req.userContext.viaProxy ? ` acting for ${req.userContext.username}` : ''}`);
         } else {
-          req.userContext = { ...pip.anonymousSubject(), ipAddress: req.ip };
+          req.userContext = markRequestSubject({ ...pip.anonymousSubject(), ipAddress: req.ip });
           logger.info('[SESSION] User not found or inactive, treating as Anonymous');
         }
       } else {
-        req.userContext = { ...pip.anonymousSubject(), ipAddress: req.ip };
+        req.userContext = markRequestSubject({ ...pip.anonymousSubject(), ipAddress: req.ip });
         logger.info('[SESSION] Restored session for user: Anonymous');
       }
       next();
