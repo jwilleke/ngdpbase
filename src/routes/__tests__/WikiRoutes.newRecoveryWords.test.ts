@@ -286,6 +286,55 @@ describe('make new recovery words while signed in (#1925)', () => {
     });
   });
 
+  describe('a per-user cap on starting and finishing new words (#1925, CodeQL js/missing-rate-limiting)', () => {
+    const asUser = (username: string) => ({ ...subject, username });
+    const startAs = async (username: string): Promise<Res> => {
+      const res = newRes();
+      await routes.myRecoveryWordsPrepare(req({ password: 'right-pw' }, asUser(username)), res);
+      return res;
+    };
+    const finishAs = async (username: string): Promise<Res> => {
+      const res = newRes();
+      await routes.myRecoveryWordsConfirm(req({ ...TICK }, asUser(username)), res);
+      return res;
+    };
+
+    test('the 6th start by one user in the window is a 429 with Retry-After, before the password is checked', async () => {
+      for (let i = 0; i < 5; i++) expect((await startAs('rita')).status).not.toHaveBeenCalledWith(429);
+      const authenticate = (routes as unknown as { engine: { getManager: (n: string) => { authenticate: ReturnType<typeof vi.fn> } } }).engine.getManager('AuthManager').authenticate;
+      authenticate.mockClear();
+      const res = await startAs('rita');
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.set).toHaveBeenCalledWith('Retry-After', expect.stringMatching(/^\d+$/));
+      expect(res.render).not.toHaveBeenCalled();
+      expect(authenticate).not.toHaveBeenCalled();
+    });
+
+    test('another user is not held up by the first user\'s starts', async () => {
+      for (let i = 0; i < 6; i++) await startAs('rita');
+      const res = await startAs('sam');
+      expect(res.status).not.toHaveBeenCalledWith(429);
+      expect(step(res)).toBe('no-keys');
+    });
+
+    test('the 6th finish by one user in the window is a 429 with Retry-After, and nothing is written', async () => {
+      for (let i = 0; i < 5; i++) expect((await finishAs('rita')).status).not.toHaveBeenCalledWith(429);
+      const res = await finishAs('rita');
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.set).toHaveBeenCalledWith('Retry-After', expect.stringMatching(/^\d+$/));
+      expect(res.render).not.toHaveBeenCalled();
+      expect(res.redirect).not.toHaveBeenCalled();
+      expect(await onDisk()).toEqual(created.envelope);
+    });
+
+    test('another user is not held up by the first user\'s finishes', async () => {
+      for (let i = 0; i < 6; i++) await finishAs('rita');
+      const res = await finishAs('sam');
+      expect(res.status).not.toHaveBeenCalledWith(429);
+      expect(res.redirect).toHaveBeenCalledWith('/my/vaults/recovery-words');
+    });
+  });
+
   test('cancel forgets the waiting words; the old words keep working', async () => {
     const { words } = await prepare();
     await routes.myRecoveryWordsCancel(req(), newRes());
