@@ -15,7 +15,7 @@ const common = {
   user: null,
   csrfToken: 't',
   locals: { cspNonce: 'n' },
-  pageName: '', jsonForScript: (v: unknown) => JSON.stringify(v ?? null).replace(/</g, '\u003c'),
+  pageName: '', jsonForScript: (v: unknown) => JSON.stringify(v ?? null).replace(/</g, '\\u003c'),
   pageUrl: (n: string) => '/view/' + encodeURIComponent(n),
   lockedUnless: () => '',
   currentUser: { username: 'ann', displayName: 'Ann', roles: ['reader'], isAuthenticated: true }
