@@ -209,7 +209,7 @@ describe('#2738 a job context is one core made', () => {
   const keyed = { keyHandle: 'h', actor: 'a', grantId: 'g', scopes: [] } as never;
 
   test('a literal with origin and requestedAt is not a job context', () => {
-    expect(isJobContext({ username: 'alice', origin: 'request', requestedAt: new Date().toISOString() } as never)).toBe(false);
+    expect(isJobContext({ username: 'alice', origin: 'request', requestedAt: new Date().toISOString() })).toBe(false);
   });
 
   test('every constructor core has makes one', () => {
