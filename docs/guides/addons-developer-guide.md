@@ -263,6 +263,7 @@ Every enabled addon that does not load sends admins a notification at the most s
 - a `minVersion` newer than the core;
 - an import that throws, or a module with no `register()`;
 - `register()` throwing, which includes a database you open there failing its migrations or its integrity check;
+- a dependency whose installed version is outside the range it declares, or an add-on that needs one of those refused add-ons (#2002; only those add-ons are refused);
 - a dependency that is not installed or not enabled (then no addon loads);
 - an enabled addon that was never found, such as one whose install failed.
 
@@ -560,7 +561,7 @@ module.exports = {
   version: '1.0.0',
   description: 'What this add-on does',
   author: 'Your Name',
-  dependencies: [],           // names of other add-ons that must load first
+  dependencies: [],           // other add-ons that must load first: slugs, or { slug: 'semver range' }
   optionalDependencies: [],   // load these first if installed and enabled; never required
 
   async register(engine, config, host) {
@@ -2065,6 +2066,25 @@ module.exports = {
   }
 };
 ```
+
+### Version ranges
+
+Say which versions of the other add-on yours works with by giving an object of slug to [semver range](https://github.com/npm/node-semver#ranges) instead of a list. A plain slug list means any version, and both forms work in `dependencies` and `optionalDependencies`:
+
+```javascript
+module.exports = {
+  name: 'association',
+  dependencies: { accommodation: '^1', governance: '>=2.1 <3' },
+  optionalDependencies: { forms: '^1' }
+};
+```
+
+The range is checked against the `version` in the dependency's `package.json` at startup (its module `version` when the `package.json` has none).
+
+- A required dependency outside its range, a range that is not valid semver, or an installed version that is missing or not a version, refuses your add-on only: it does not load, `/admin/addons` shows the reason (`needs accommodation ^1, found 2.0.0`), and admins get the load-failure notification. Every enabled add-on that needs yours is refused in turn, with the reason `needs association, which did not load: …`.
+- An optional dependency outside its range, or with an invalid one, is skipped with a warning in the log: your add-on still loads, without the load-first ordering.
+- A prerelease installed version (`1.5.0-rc.1`) meets only a range that names a prerelease, such as `>=1.5.0-0 <2`, as in npm.
+- A dependency that is not installed is not a version problem: it is the existing startup error below.
 
 An optional dependency never blocks disabling the add-on it names. A cycle is still an error, whether it runs through `dependencies` or `optionalDependencies`.
 
