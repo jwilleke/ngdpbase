@@ -36,6 +36,10 @@ describe('jspwiki-ordered-lists: # lists', () => {
     expect(sourceOnly('# First\n## Nested\n# Second')).toBe('1. First\n  1. Nested\n1. Second');
   });
 
+  it('writes a ## with no text as an empty numbered item, as the import always did', () => {
+    expect(sourceOnly('A\n\n##\n\nB')).toBe('A\n\n  1. \n\nB');
+  });
+
   it('reads # without a space after it', () => {
     expect(sourceOnly('#First')).toBe('1. First');
   });
@@ -89,13 +93,17 @@ describe('jspwiki-star-bullets: *text bullets', () => {
     expect(jspwiki('*text* here')).toBe('- text* here');
   });
 
+  it('writes a line of stars with no text as an empty bullet, as the import always did', () => {
+    expect(jspwiki('A\n\n**\n\nB')).toBe('A\n\n  - \n\nB');
+  });
+
   it('reads **text and *** text as nested bullets', () => {
     expect(jspwiki('* a\n**b\n*** c')).toBe('- a\n  - b\n    - c');
   });
 
-  it('leaves a star inside code and a thematic break alone', () => {
-    const body = '```\n*x*\n```\n\n* * *\n\n***';
-    expect(jspwiki(body)).toBe('```\n*x*\n```\n\n* * *\n\n***');
+  it('leaves a star inside code and a spaced thematic break alone', () => {
+    const body = '```\n*x*\n```\n\n* * *';
+    expect(jspwiki(body)).toBe(body);
   });
 
   it('running it twice changes nothing more', () => {
@@ -133,19 +141,18 @@ describe('jspwiki-tilde-escapes: ~', () => {
     ['~#1 is not a list', '\\#1 is not a list'],
     ['~* not a list', '\\* not a list'],
     ['~!not heading', '\\!not heading'],
-    ["~__not bold~__", '\\_\\_not bold\\_\\_'],
+    ['~__not bold~__', '\\_\\_not bold\\_\\_'],
     ["~''x~''", "\\'\\'x\\'\\'"],
     ['~~x', '\\~x'],
     ['~----', '\\-\\-\\-\\-'],
     ['~%%foo test~%%', '\\%\\%foo test\\%\\%'],
-    ['a~ b', 'a b'],
-    ['The page ~ASamplePage is not a link', 'The page ASamplePage is not a link']
+    ['This is not a ~HyperLink.', 'This is not a HyperLink.']
   ])('%s', (input, expected) => {
     expect(sourceOnly(input)).toBe(expected);
   });
 
   it('leaves a ~ that escapes nothing, the ~ of a table escape and anything inside code', () => {
-    const body = 'a ~x b | c~| d `~[x]`\n\n```\n~[a]\n```\n\n[a~|b|Main]';
+    const body = 'a ~x b | c~| d ~ !x 1~\\\\2 `~[x]`\n\n```\n~[a]\n```\n\n[a~|b|Main]';
     expect(sourceOnly(body)).toBe(body);
   });
 

@@ -278,6 +278,27 @@ function hello() {
       const result = converter.convert('[#1] This is a footnote');
       expect(result.content).toBe('[^1]: This is a footnote');
     });
+
+    it('warns about a footnote reference with no definition (#1343)', () => {
+      const result = converter.convert('See note[1] and note[2]\n\n[#1] only the first');
+      expect(result.warnings.map(w => w.detail)).toContain('Footnote references without definitions: 2');
+    });
+
+    it('does not turn a [1] inside {{{ }}} into a footnote (#1343)', () => {
+      expect(converter.convert('{{{\nlist[1]\n}}}').content).toBe('```\nlist[1]\n```');
+    });
+  });
+
+  describe('~ escapes (#1343)', () => {
+    it('writes ~[Name] as the link escape and warns', () => {
+      const result = converter.convert('show ~[NotALink] here');
+      expect(result.content).toBe('show [[NotALink] here');
+      expect(result.warnings.map(w => w.detail)).toContain('JSPWiki ~ escapes converted - verify no unintended links');
+    });
+
+    it('drops the ~ before a CamelCase word, as before', () => {
+      expect(converter.convert('This is not a ~HyperLink.').content).toBe('This is not a HyperLink.');
+    });
   });
 
   describe('SET attributes extraction', () => {
