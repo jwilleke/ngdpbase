@@ -24,6 +24,7 @@ import WikiRoutes from '../WikiRoutes';
 import { actor } from '../../test-support/actors';
 import { pageUrl } from '../../utils/pageUrl';
 import { jsonForScript } from '../../utils/jsonForScript';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const PAGE = 'PCSK9';
@@ -78,7 +79,7 @@ describe('GET /diff/:page renders Compare Versions (#2319)', () => {
     await provider.initialize();
 
     const pageManager = {
-      provider,
+      getCurrentPageProvider: keyedProvider(provider),
       readVersionHistory: vi.fn(async (name: string, c: unknown) => {
         const value = await provider.getVersionHistory(name, c);
         return { ok: true, value, metadata: { uuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } };

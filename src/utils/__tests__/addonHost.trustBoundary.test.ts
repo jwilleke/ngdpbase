@@ -110,7 +110,7 @@ describe('#2739 an add-on cannot reach the page provider', () => {
   const setup = () => {
     const savePage = vi.fn();
     const deletePage = vi.fn();
-    const pm = new PageManager({ getManager: () => null } as never);
+    const pm = new PageManager({ getManager: () => null });
     (pm as unknown as { provider: unknown }).provider = { savePage, deletePage };
     const eng = { getManager: (n: string) => (n === 'PageManager' ? pm : (engine as { getManager: (n: string) => unknown }).getManager(n)) } as never;
     const host = buildAddonHost('ledger', {}, undefined, eng);
@@ -122,7 +122,7 @@ describe('#2739 an add-on cannot reach the page provider', () => {
     const pm = (eng as { getManager: (n: string) => PageManager }).getManager('PageManager');
     expect(pm.getCurrentPageProvider()).toBeNull();
     expect((pm as unknown as Record<string, () => unknown>)['getCurrent' + 'PageProvider']()).toBeNull();
-    expect(pm.getCurrentPageProvider({ purpose: CORE_PAGE_PROVIDER_KEY.purpose } as never)).toBeNull();
+    expect(pm.getCurrentPageProvider({ purpose: CORE_PAGE_PROVIDER_KEY.purpose })).toBeNull();
   });
 
   test('no value on the host opens it: the host does not carry the core key', () => {

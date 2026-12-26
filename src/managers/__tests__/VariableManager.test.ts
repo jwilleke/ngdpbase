@@ -521,7 +521,7 @@ describe('#2739 the page variables read the provider with the core key', () => {
     return {
       getManager: vi.fn((name: string) =>
         name === 'PageManager' ? { getCurrentPageProvider: (key?: unknown) => (key === CORE_PAGE_PROVIDER_KEY ? provider : null) } : null)
-    } as unknown as WikiEngine;
+    };
   }
 
   test('[{$totalpages}] counts the pages', async () => {
