@@ -425,4 +425,93 @@ describe('GET /diff/:page renders Compare Versions (#2319)', () => {
     expect(dom.window.document.querySelectorAll('#unifiedDiff .diff-line-filler').length).toBe(0);
     expect(lines(dom, 'deleted')).toEqual(['B']);
   });
+  // #2418: a diff against a version the page does not have was a 500, and the
+  // error page itself threw because views/error.ejs read `error.status` with no `error`.
+  describe('a version that does not exist (#2418)', () => {
+    async function saveTwo(): Promise<void> {
+      await provider.savePage(PAGE, 'first body', fm, ctx as never);
+      await sleep(15);
+      await provider.savePage(PAGE, 'second body with more words', fm, ctx as never);
+    }
+
+    test('v2 past the newest version is a 404 that names the version and the count', async () => {
+      await saveTwo();
+      const res = await request(appFor()).get(`/diff/${PAGE}?v1=1&v2=99`);
+
+      expect(res.status).toBe(404);
+      expect(res.text).toContain(`Version 99 does not exist for &#34;${PAGE}&#34;. The page has 2 versions.`);
+      expect(res.text).toContain('Error 404');
+      expect(res.text).toContain('Not Found:');
+      expect(res.text).not.toContain('ReferenceError');
+    });
+
+    test('v1 that does not exist is named, not v2', async () => {
+      await saveTwo();
+      const res = await request(appFor()).get(`/diff/${PAGE}?v1=7&v2=2`);
+
+      expect(res.status).toBe(404);
+      expect(res.text).toContain('Version 7 does not exist');
+      expect(res.text).not.toContain('Version 2 does not exist');
+    });
+
+    test('a version missing from a history with a gap is a 404 even when it is under the newest number', async () => {
+      await saveTwo();
+      const entry = (version: number) => ({ version, author: 'ada', timestamp: new Date().toISOString(), changeType: 'update' as const, contentSize: 1, compressed: false });
+      vi.spyOn(provider, 'getVersionHistory').mockResolvedValue([entry(3), entry(1)]);
+
+      const res = await request(appFor()).get(`/diff/${PAGE}?v1=1&v2=2`);
+
+      expect(res.status).toBe(404);
+      expect(res.text).toContain('Version 2 does not exist');
+    });
+
+    test('two versions that exist still compare', async () => {
+      await saveTwo();
+      const res = await request(appFor()).get(`/diff/${PAGE}?v1=1&v2=2`);
+      expect(res.status).toBe(200);
+    });
+
+    test('a page that is not there stays a 404 saying so', async () => {
+      const res = await request(appFor()).get('/diff/NoSuchPage?v1=1&v2=2');
+      expect(res.status).toBe(404);
+      expect(res.text).toContain('Error 404');
+    });
+
+    test('invalid version numbers are a 400 that renders the error page', async () => {
+      const res = await request(appFor()).get(`/diff/${PAGE}?v1=abc&v2=2`);
+      expect(res.status).toBe(400);
+      expect(res.text).toContain('Invalid version numbers');
+      expect(res.text).toContain('Error 400');
+    });
+
+    test('views/error.ejs renders when a route passes no `error` at all', async () => {
+      const app = appFor();
+      app.get('/__no-error-var', (_req, res) => {
+        res.status(400).render('error', { user: null, appName: 'ngdpbase', message: 'Plain message' });
+      });
+      app.get('/__no-error-var-with-title', (_req, res) => {
+        res.status(400).render('error', { user: null, appName: 'ngdpbase', title: 'A title', message: 'Plain message' });
+      });
+
+      const bare = await request(app).get('/__no-error-var');
+      expect(bare.status).toBe(400);
+      expect(bare.text).toContain('Plain message');
+      expect(bare.text).not.toContain('ReferenceError');
+
+      const titled = await request(app).get('/__no-error-var-with-title');
+      expect(titled.status).toBe(400);
+      expect(titled.text).toContain('A title');
+    });
+
+    test('views/error.ejs still renders a 500 handler that passes a string `error`', async () => {
+      const app = appFor();
+      app.get('/__string-error', (_req, res) => {
+        res.status(500).render('error', { user: null, appName: 'ngdpbase', title: 'Server Error', currentUser: null, message: 'Error comparing versions', error: 'boom' });
+      });
+
+      const res = await request(app).get('/__string-error');
+      expect(res.status).toBe(500);
+      expect(res.text).toContain('Error comparing versions');
+    });
+  });
 });
