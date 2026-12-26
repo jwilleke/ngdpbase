@@ -7,6 +7,8 @@
 
 /** Every permission core declares. Addons generate their own union. */
 export type CorePermission =
+  /** Delete your own account, with your profile page and what the site holds about you (#2007). Every signed-in role except demo-admin and executive. Asks for a fresh sign-in, and a token, an app, a share link or a proxy never carries it. Administrators delete other people's accounts with user-delete */
+  | 'account-delete'
   /** Change what protects your own account — password, email, sign-in methods (passkeys), vault takeout and import, approving a device (#1525). Granted wherever profile-manage is; asks for a fresh sign-in, because the entry carries "step-up": true (#1638) */
   | 'account-security'
   /** View administration screens (read-only, no changes) */
@@ -104,6 +106,7 @@ export type CorePermission =
 
 /** The same list at runtime, for a check that has to iterate. */
 export const CORE_PERMISSIONS: readonly CorePermission[] = [
+  'account-delete',
   'account-security',
   'admin-read',
   'admin-roles',
