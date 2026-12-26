@@ -132,8 +132,8 @@ describe('make new recovery words while signed in (#1925)', () => {
 
   test('typed back with the tick: audited first, the recovery wrap replaced, the confirmation recorded for the new set', async () => {
     const { words } = await prepare();
-    let diskWhenAudited: UserKeyEnvelope | undefined;
-    audit.logAuditEvent.mockImplementation(async () => { diskWhenAudited = await onDisk(); return 'id'; });
+    const diskWhenAudited: unknown[] = [];
+    audit.logAuditEvent.mockImplementation(async () => { diskWhenAudited.push(await onDisk()); return 'id'; });
 
     const res = newRes();
     await routes.myRecoveryWordsConfirm(req({ ...typedFrom(words), ...TICK }), res);
@@ -143,7 +143,7 @@ describe('make new recovery words while signed in (#1925)', () => {
     expect(unwrapKekWithMnemonic(after, words.join(' ')).equals(created.kek)).toBe(true);
     expect(() => unwrapKekWithMnemonic(after, created.mnemonic)).toThrow();
     // The record came first: the old set was still on disk when it was written.
-    expect(diskWhenAudited).toEqual(created.envelope);
+    expect(diskWhenAudited).toEqual([created.envelope]);
     expect(replaces()).toEqual([expect.objectContaining({
       user: 'molly',
       action: 'vault-recovery-words-replace',

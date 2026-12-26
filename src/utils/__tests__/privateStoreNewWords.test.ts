@@ -219,8 +219,8 @@ describe('a new set of recovery words while signed in (#1925)', () => {
   describe('audit, written before the replace (on-failure: refuse)', () => {
     test('the event carries the old and new set ids, and runs while the old set is still on disk', async () => {
       const shown = words(await prepare());
-      let diskDuringAudit: UserKeyEnvelope | undefined;
-      audit.mockImplementation(async () => { diskDuringAudit = await onDisk(); });
+      const diskDuringAudit: unknown[] = [];
+      audit.mockImplementation(async () => { diskDuringAudit.push(await onDisk()); });
 
       const saved = await save(shown);
 
@@ -229,7 +229,7 @@ describe('a new set of recovery words while signed in (#1925)', () => {
       expect(event.oldWordsId).toBe(recoveryWordsId(created.envelope));
       if (saved.status === 'saved') expect(event.newWordsId).toBe(saved.wordsId);
       expect(Object.keys(event).sort()).toEqual(['newWordsId', 'oldWordsId']);
-      expect(diskDuringAudit).toEqual(created.envelope);
+      expect(diskDuringAudit).toEqual([created.envelope]);
     });
 
     test('a refused record refuses the replace: nothing is written and the old words keep working', async () => {
