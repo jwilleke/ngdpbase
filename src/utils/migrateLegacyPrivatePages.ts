@@ -7,6 +7,7 @@ import path from 'path';
 import logger from './logger.js';
 import { vaultMustBeSealed } from './privateStoreFiles.js';
 import {
+  isValidStoreId,
   parsePrivatePageRel,
   privatePageFilePath,
   privateUserCatalogFiles,
@@ -119,7 +120,8 @@ async function findPrivatePageRel(
     if (!userEnt.isDirectory()) continue;
     const stores = await fs.readdir(path.join(privateRoot, userEnt.name), { withFileTypes: true });
     for (const storeEnt of stores) {
-      if (!storeEnt.isDirectory()) continue;
+      // #3089: only vault folders, never a seal's staging or pre-seal copy.
+      if (!storeEnt.isDirectory() || !isValidStoreId(storeEnt.name)) continue;
       const candidate = path.join(privateRoot, userEnt.name, storeEnt.name, `${uuid}.md`);
       if (await fs.pathExists(candidate)) {
         return parsePrivatePageRel(path.relative(pagesDirectory, candidate).split(path.sep), L);
