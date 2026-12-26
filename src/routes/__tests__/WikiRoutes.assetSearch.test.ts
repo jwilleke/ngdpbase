@@ -1640,10 +1640,15 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
         if (action === 'search-user') return Boolean(ctx?.username);
         return true;
       };
+      // A query narrows what the store hands back, as the real store's metadata match does.
+      type Query = { query?: string };
+      const match = <T extends { filename: string }>(files: T[], q: Query = {}) => files.filter((f) => !q.query || f.filename.includes(q.query));
       const attachments = {
-        sharedPoolAssetRecords: vi.fn(async () => [publicFile]),
-        readableVaultAssetRecords: vi.fn(async (ctx: { username?: string }) => vaults[ctx?.username ?? ''] ?? []),
-        readableFolderAssetRecords: vi.fn(async (ctx: { username?: string }) => folders[ctx?.username ?? ''] ?? [])
+        sharedPoolAssetRecords: vi.fn(async (q?: Query) => match([publicFile], q)),
+        readableVaultAssetRecords: vi.fn(async (ctx: { username?: string }, q?: Query) =>
+          (vaults[ctx?.username ?? ''] ?? []).map((v) => ({ ...v, files: match(v.files as typeof publicFile[], q) }))),
+        readableFolderAssetRecords: vi.fn(async (ctx: { username?: string }, q?: Query) =>
+          (folders[ctx?.username ?? ''] ?? []).map((f) => ({ ...f, files: match(f.files as typeof publicFile[], q) })))
       };
       const managers: Record<string, unknown> = {
         AssetService: assetService,
@@ -1685,6 +1690,11 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       const found = await runReal(s);
       expect(found).toEqual(['local:mv1', 'local:pub1', 'local:sf1']);
       expect(s.assetService.search).not.toHaveBeenCalled();
+    });
+
+    it('a signed-out visitor gets no file hits, though asset-read is granted to them: /files is for signed-in readers', async () => {
+      const anonymous = { authenticated: false, isAuthenticated: false, username: 'Anonymous', roles: ['anonymous'] };
+      expect(await runReal(setupReal(anonymous), { q: 'notice' })).toEqual([]);
     });
 
     it('a reader without asset-read gets no file hits', async () => {
