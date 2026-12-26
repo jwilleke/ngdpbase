@@ -86,21 +86,21 @@ describe('a write refused at permitted() with no page name is recorded (#2276)',
   test('a refused footnote JSON request is still answered 403 (the answer is unchanged)', async () => {
     const { routes } = makeEngine();
     const r = res();
-    await routes.addFootnote(req(READER) as never, r as never);
+    await routes.addFootnote(req(READER), r);
     expect(r.status).toHaveBeenCalledWith(403);
   });
 
   test('a refused signed-out footnote request is recorded too, and still a 401', async () => {
     const { routes, recordPageRefusal } = makeEngine();
     const r = res();
-    await routes.addFootnote(req(ANON) as never, r as never);
+    await routes.addFootnote(req(ANON), r);
     expect(r.status).toHaveBeenCalledWith(401);
     expect(recordPageRefusal).toHaveBeenCalledTimes(1);
   });
 
   test('the PDP is asked for the deciding policy without a resource, as hasPermission asks', async () => {
     const { routes, decide, recordPageRefusal } = makeEngine({ policyIds: ['verify-deny-page-writes'] });
-    await routes.addFootnote(req(READER) as never, res() as never);
+    await routes.addFootnote(req(READER), res());
     const asked = decide.mock.calls.map((c) => c[1]);
     expect(asked).toContainEqual({ action: 'page-edit' });
     const call = recordPageRefusal.mock.calls[0];
@@ -112,34 +112,34 @@ describe('a write refused at permitted() with no page name is recorded (#2276)',
     const { routes, recordPageRefusal } = makeEngine();
     const pm = (routes as unknown as { engine: { getManager: (n: string) => { getPage: ReturnType<typeof vi.fn> } } }).engine.getManager('PageManager');
     pm.getPage.mockResolvedValue(null);
-    await routes.editPage(req(READER) as never, res() as never);
+    await routes.editPage(req(READER), res());
     expect(recordPageRefusal).toHaveBeenCalledTimes(1);
     expect(pageAndAction(recordPageRefusal.mock.calls[0])).toEqual(['', 'page-create']);
   });
 
   test('a refused version restore is recorded against the page', async () => {
     const { routes, recordPageRefusal } = makeEngine();
-    await routes.restorePageVersion(req(READER) as never, res() as never);
+    await routes.restorePageVersion(req(READER), res());
     expect(recordPageRefusal).toHaveBeenCalledTimes(1);
     expect(pageAndAction(recordPageRefusal.mock.calls[0])).toEqual(['TestPage', 'page-edit']);
   });
 
   test('an allowed footnote request records no refusal', async () => {
     const { routes, recordPageRefusal } = makeEngine({ permit: true });
-    await routes.addFootnote(req(READER) as never, res() as never);
+    await routes.addFootnote(req(READER), res());
     expect(recordPageRefusal).not.toHaveBeenCalled();
   });
 
   test('a step-up refusal (the person holds the permission) records nothing', async () => {
     const { routes, recordPageRefusal } = makeEngine({ holds: true });
-    await routes.addFootnote(req(READER) as never, res() as never);
+    await routes.addFootnote(req(READER), res());
     expect(recordPageRefusal).not.toHaveBeenCalled();
   });
 
   test('a refused permission that is not a page write records nothing here', async () => {
     const { routes, recordPageRefusal } = makeEngine();
     const r = res();
-    const ok = await routes.permitRequest(req(READER) as never, r as never, 'profile-manage' as never, 'json' as never);
+    const ok = await routes.permitRequest(req(READER), r, 'profile-manage', 'json');
     expect(ok).toBe(false);
     expect(recordPageRefusal).not.toHaveBeenCalled();
   });
@@ -160,14 +160,14 @@ describe('the bare page-edit user-keyword routes record their refusal (#2276)', 
   test('a signed-out request is recorded too (no signed-in person is not a free pass)', async () => {
     const { routes, recordPageRefusal } = makeEngine();
     const r = res();
-    await routes.userKeywordCreateSubmit(req(ANON) as never, r as never);
+    await routes.userKeywordCreateSubmit(req(ANON), r);
     expect(r.status).toHaveBeenCalledWith(403);
     expect(recordPageRefusal).toHaveBeenCalledTimes(1);
   });
 
   test('an allowed request records no refusal', async () => {
     const { routes, recordPageRefusal } = makeEngine({ permit: true });
-    await routes.userKeywordCreateSubmit(req(READER, { body: {} }) as never, res() as never);
+    await routes.userKeywordCreateSubmit(req(READER, { body: {} }), res());
     expect(recordPageRefusal).not.toHaveBeenCalled();
   });
 });
@@ -177,8 +177,8 @@ describe('the reason is the deciding policy (#2276)', () => {
     const { routes, recordPageRefusal } = makeEngine({ policyIds: ['verify-deny-page-writes'] });
     const r = res();
     await routes.savePage(
-      req(READER, { params: { page: 'TestPage' }, body: { title: 'TestPage', content: '# T', categories: '', userKeywords: '', 'system-category': 'general', 'author-lock-present': '1' } }) as never,
-      r as never
+      req(READER, { params: { page: 'TestPage' }, body: { title: 'TestPage', content: '# T', categories: '', userKeywords: '', 'system-category': 'general', 'author-lock-present': '1' } }),
+      r
     );
     expect(recordPageRefusal).toHaveBeenCalledTimes(1);
     expect(recordPageRefusal.mock.calls[0][3]).toBe('verify-deny-page-writes');
@@ -187,8 +187,8 @@ describe('the reason is the deciding policy (#2276)', () => {
   test('with no policy named the reason stays capability_deny', async () => {
     const { routes, recordPageRefusal } = makeEngine({ policyIds: [] });
     await routes.savePage(
-      req(READER, { params: { page: 'TestPage' }, body: { title: 'TestPage', content: '# T', categories: '', userKeywords: '', 'system-category': 'general', 'author-lock-present': '1' } }) as never,
-      res() as never
+      req(READER, { params: { page: 'TestPage' }, body: { title: 'TestPage', content: '# T', categories: '', userKeywords: '', 'system-category': 'general', 'author-lock-present': '1' } }),
+      res()
     );
     expect(recordPageRefusal.mock.calls[0][3]).toBe('capability_deny');
   });
