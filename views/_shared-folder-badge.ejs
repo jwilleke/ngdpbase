@@ -1,0 +1,6 @@
+<%# #3075: whether a shared folder is encrypted, in the words /my/vaults uses (views/my-list.ejs). `encrypted` is a boolean. %>
+<% if (encrypted) { %>
+<span class="badge bg-success" data-folder-badge="encrypted"><i class="fas fa-lock"></i> Encrypted</span>
+<% } else { %>
+<span class="badge bg-secondary" data-folder-badge="not-encrypted"><i class="fas fa-lock-open"></i> Not encrypted</span>
+<% } %>

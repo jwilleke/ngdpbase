@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.64.0] - 2026-12-25
+
+### Added
+
+- __#3076 (#3082)__: one Create Page dialog with a Where does it go list, covering the public option, the reader's vault, and each shared folder the reader may file in.
+- __#3075 (#3081)__: Encrypted status for each shared folder, and a menu link to `/shared`.
+- __#3078 (#3080)__: the media scanner flags a space in a file extension at scan time.
+- __#3066 (#3068)__: a site can turn shared folders off, and an admin can remove an empty shared folder.
+- __#1969 (#3047)__: a person can choose how documents are delivered, on `/profile`, and an administrator can choose it for another person.
+
+### Fixed
+
+- __#3084 (#3085)__: the Alpine Docker image includes `perl`, so `exiftool-vendored` media indexing works in Docker and Kubernetes, and CI smoke-tests those runtime tools.
+- __#3077 (#3079)__: the media index stores the video codec trimmed, with a script for existing entries.
+- __#3063 (#3069)__: media search results link to the item page, with a Back button.
+- __#3035 (#3040)__: credentials with no sign-in level fail closed, and bearer credentials are held to `TOKEN_ROUTE_MAP`.
+
+### Changed
+
+- __#3065 (#3067, #3073)__: the encrypted-folders developer guide, plus four wording fixes from review.
+
 ## [5.63.0] - 2026-12-24
 
 ### Added

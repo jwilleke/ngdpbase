@@ -8,6 +8,21 @@
 
             <form id="createForm" action="/create" method="POST">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <%# #3076: one dialog for every place a page can go. The list holds the public option for a reader who may
+                    create a public page, the reader's vault, and each shared folder the reader may file in; each says whether
+                    what is kept there is encrypted. The server asks again for what is chosen. %>
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <label for="destination" style="font-weight:bold;">Where does it go? <%- include('_help-icon', { slug: 'page-private', label: 'Where a new page goes' }) %></label>
+                        <select id="destination" name="destination" class="form-control" required data-testid="create-destination">
+                            <% (typeof destinations !== 'undefined' ? destinations : []).forEach(function (d) { %>
+                                <option value="<%= d.value %>" data-encrypted="<%= d.encrypted ? 'true' : 'false' %>" data-label="<%= d.label %>" <%= d.value === selectedDestination ? 'selected' : '' %>><%= d.label %> (<%= d.encrypted ? 'Encrypted' : 'Not encrypted' %>)</option>
+                            <% }); %>
+                        </select>
+                        <small class="form-text text-muted">"Not encrypted" pages are stored as plain files. "Encrypted" pages are sealed on disk.</small>
+                    </div>
+                </div>
+
                 <!-- Page Name and Template on same row -->
                 <div class="row mb-3">
                     <div class="col-md-6">
@@ -79,15 +94,6 @@
                             </label>
                         </div>
                     </div>
-                    <div class="col-md-3" id="privateFlagColumn">
-                        <label style="font-weight:bold;">Private: <%- include('_help-icon', { slug: 'page-private', label: 'Private Page' }) %></label>
-                        <div class="form-check mt-2">
-                            <input class="form-check-input" type="checkbox" name="private" id="privateFlag" value="true">
-                            <label class="form-check-label" for="privateFlag" title="Only you can open this page — it is kept in your private store">
-                                <i class="fas fa-eye-slash"></i> Private
-                            </label>
-                        </div>
-                    </div>
                 </div>
 
                 <!-- Audience (view access) -->
@@ -136,30 +142,39 @@
 
 <%# #1468: the title rule, from utils/pageTitleRule via titleRule — never retyped here. %>
 <script type="application/json" id="ngdpTitleRule"><%- jsonForScript(typeof titleRule !== 'undefined' ? titleRule : null) %></script>
+<script type="application/json" id="ngdpVaultStatus"><%- jsonForScript(typeof vaultStatus !== 'undefined' ? vaultStatus : null) %></script>
 <script type="application/json" id="ngdpPrivateStart"><%- jsonForScript(typeof privateStart !== 'undefined' ? privateStart : null) %></script>
 <script nonce="<%= locals.cspNonce %>">
-    // #1504: the Private box starts as the chosen system-category says, and is
-    // hidden for one with no vault. It only sets the start; the person can
-    // still change it before creating the page — unless they may only create
-    // private pages (#1539, `locked`): then it stays ticked. The server asks
-    // again for the real page either way.
+    // #3076: the destination list says what each place is. The vault option's
+    // words follow the chosen system-category (each has its own vault), and it
+    // is off for a category with no vault the person may create in. A shared
+    // folder takes no system-category: its place gives it one, so the control
+    // is turned off and is not sent. The server asks again for the real page.
     (function () {
         const starts = JSON.parse(document.getElementById('ngdpPrivateStart').textContent || 'null');
+        const vaults = JSON.parse(document.getElementById('ngdpVaultStatus').textContent || 'null') || {};
         const category = document.getElementById('systemCategory');
-        const box = document.getElementById('privateFlag');
-        const column = document.getElementById('privateFlagColumn');
-        if (!starts || !category || !box || !column) return;
-        let locked = false;
+        const destination = document.getElementById('destination');
+        if (!destination) return;
+        const vaultOption = destination.querySelector('option[value="vault"]');
+        const word = (encrypted) => (encrypted ? 'Encrypted' : 'Not encrypted');
         function apply() {
-            const s = starts[category.value] || { can: true, start: false };
-            locked = !!s.locked;
-            column.style.display = s.can ? '' : 'none';
-            box.checked = s.can && s.start;
-            box.title = locked ? 'You can create pages only in your own vaults' : '';
+            const category_ = category ? category.value : '';
+            if (vaultOption) {
+                const status = vaults[category_];
+                const s = (starts && starts[category_]) || { can: !!status };
+                vaultOption.disabled = !(status && s.can);
+                vaultOption.textContent = vaultOption.dataset.label + ' (' + word(!!(status && status.encrypted)) + ')';
+                if (vaultOption.disabled && destination.value === 'vault') {
+                    const first = Array.from(destination.options).find((o) => !o.disabled);
+                    if (first) destination.value = first.value;
+                }
+            }
+            if (category) category.disabled = destination.value.indexOf('shared:') === 0;
         }
         apply();
-        category.addEventListener('change', apply);
-        box.addEventListener('click', function (e) { if (locked) e.preventDefault(); });
+        destination.addEventListener('change', apply);
+        if (category) category.addEventListener('change', apply);
     })();
 
     // Form submission validation for system-category and user-keywords.
@@ -180,7 +195,8 @@
         }
 
         // Validate system-category (should always be present)
-        const systemCategory = document.getElementById('systemCategory').value;
+        const categoryField = document.getElementById('systemCategory');
+        const systemCategory = categoryField.disabled ? 'shared' : categoryField.value;
         if (!systemCategory) {
             e.preventDefault();
             showPageMessage('error', 'Choose a system category before creating the page.');
