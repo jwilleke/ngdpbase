@@ -77,8 +77,8 @@
                         <td><code><%= v.vault %></code></td>
                         <td>
                             <% if (v.state === 'sealed') { %><span class="badge bg-success" data-vault-badge="encrypted"><i class="fas fa-lock"></i> Encrypted</span>
-                            <% } else if (v.state === 'unopened') { %><span class="badge bg-warning text-dark" data-vault-badge="needs-opening">Needs opening</span>
-                            <% } else { %><span class="badge <%= v.state === 'plain' ? 'bg-secondary' : 'bg-warning text-dark' %>" data-vault-badge="not-encrypted">Not encrypted</span><% } %>
+                            <% } else if (v.state === 'plain') { %><span class="badge bg-secondary" data-vault-badge="not-encrypted">Not encrypted</span>
+                            <% } else { %><span class="badge bg-warning text-dark" data-vault-badge="needs-attention">Needs attention</span><% } %>
                         </td>
                         <td>
                             <% if (v.state === 'sealed') { %>
