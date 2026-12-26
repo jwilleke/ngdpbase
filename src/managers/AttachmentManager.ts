@@ -1707,11 +1707,11 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * folder: the folders `sharedFolderStores` opens (`shared-folder-read`),
    * and nothing from one whose key cannot be used.
    */
-  async readableFolderAssetRecords(ctx: ActorContext): Promise<Array<{ folder: string; files: AssetRecord[] }>> {
+  async readableFolderAssetRecords(ctx: ActorContext, query: AssetQuery = {}): Promise<Array<{ folder: string; files: AssetRecord[] }>> {
     if (!this.attachmentProvider) return [];
     const out: Array<{ folder: string; files: AssetRecord[] }> = [];
     for (const location of await this.sharedFolderStores(ctx)) {
-      out.push({ folder: location.store, files: await this.attachmentProvider.searchFilesInStore(location, {}) });
+      out.push({ folder: location.store, files: await this.attachmentProvider.searchFilesInStore(location, query) });
     }
     return out;
   }
@@ -1722,10 +1722,10 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * public file the same way. Whether the requester may read the pool is the
    * caller's question (`asset-read`).
    */
-  async sharedPoolAssetRecords(): Promise<AssetRecord[]> {
+  async sharedPoolAssetRecords(query: AssetQuery = {}): Promise<AssetRecord[]> {
     const provider = this.attachmentProvider as unknown as Partial<AssetProvider> | null;
     if (!provider || typeof provider.search !== 'function') return [];
-    return (await provider.search({ pageSize: Number.MAX_SAFE_INTEGER })).results;
+    return (await provider.search({ ...query, pageSize: Number.MAX_SAFE_INTEGER })).results;
   }
 
   /**

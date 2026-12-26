@@ -1,6 +1,7 @@
 import BaseManager from './BaseManager.js';
 import logger from '../utils/logger.js';
 import LocaleUtils from '../utils/LocaleUtils.js';
+import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from './ConfigurationManager.js';
 import type PageManager from './PageManager.js';
@@ -231,7 +232,7 @@ class VariableManager extends BaseManager {
     this.registerVariable('totalpages', (_context) => {
       const pageManager = this.engine.getManager<PageManager>('PageManager');
       if (pageManager) {
-        const provider = pageManager.getCurrentPageProvider();
+        const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
         // pageCache is a protected property not on the public interface
         const providerWithCache = provider as { pageCache?: Map<string, unknown> } | null;
         if (providerWithCache?.pageCache) {
@@ -307,7 +308,7 @@ class VariableManager extends BaseManager {
    */
   private getPageProviderInfo(): { name?: string; description?: string } | null {
     const pageManager = this.engine.getManager<PageManager>('PageManager');
-    const provider = pageManager?.getCurrentPageProvider?.() as
+    const provider = pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY) as
       { getProviderInfo?: () => { name?: string; description?: string } } | null | undefined;
     if (!provider?.getProviderInfo) {
       return null;

@@ -13,6 +13,8 @@
  *   dropped only when it is empty, as JSPWiki does; otherwise it is a cell.
  * - A delimiter inside `[...]` belongs to a wiki link (`[Text|Page]`), not
  *   to the table.
+ * - `[[{` is the escape for a plugin or variable (`[[{$x}]` shows `[{$x}]`)
+ *   and holds one `[`, not two, so it is balanced by its one `]` (#3062).
  */
 
 export interface JspwikiTableRow {
@@ -33,7 +35,8 @@ export function parseJspwikiTableRow(line: string): JspwikiTableRow {
 
 /**
  * Split text on a delimiter, except inside `[...]` bracket groups: the pipe
- * in `[wiki link|PageName]` is not a cell boundary.
+ * in `[wiki link|PageName]` is not a cell boundary. The escape `[[{` counts
+ * as one open bracket, so `[[{$x}]` does not hold the next delimiter (#3062).
  */
 export function splitCellsBracketAware(text: string, delimiter: string): string[] {
   const cells: string[] = [];
@@ -42,6 +45,12 @@ export function splitCellsBracketAware(text: string, delimiter: string): string[
   let i = 0;
 
   while (i < text.length) {
+    if (text.startsWith('[[{', i)) {
+      bracketDepth++;
+      current += '[[{';
+      i += 3;
+      continue;
+    }
     if (text[i] === '[') {
       bracketDepth++;
       current += text[i];

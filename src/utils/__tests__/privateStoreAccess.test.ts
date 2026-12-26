@@ -3,6 +3,7 @@
  * docs/private-stores.md, Access.
  */
 import { mayActInPrivateContainer } from '../privateStoreAccess';
+import { markJobContext } from '../../context/coreMint';
 
 const share = (issuer: string, resources: Array<{ type: string; pattern: string }> = []) => ({
   username: '',
@@ -21,13 +22,13 @@ describe('mayActInPrivateContainer', () => {
   });
 
   test('a job acting for the owner passes; a system job does not', () => {
-    const job = (username: string) => ({ username, origin: 'request', requestedAt: '2026-09-15T00:00:00Z' }) as never;
+    const job = (username: string) => markJobContext({ username, origin: 'request', requestedAt: '2026-09-15T00:00:00Z' }) as never;
     expect(mayActInPrivateContainer(job('alice'), 'alice')).toBe(true);
     expect(mayActInPrivateContainer(job('System'), 'alice')).toBe(false);
   });
 
   test('a job an add-on minted never passes, whoever it names (#2259)', () => {
-    const job = (username: string) => ({ username, origin: 'boot', requestedAt: '2026-09-15T00:00:00Z', addon: 'ledger' }) as never;
+    const job = (username: string) => markJobContext({ username, origin: 'boot', requestedAt: '2026-09-15T00:00:00Z', addon: 'ledger' }) as never;
     expect(mayActInPrivateContainer(job('alice'), 'alice')).toBe(false);
   });
 

@@ -165,4 +165,25 @@ describe('UserManager#searchUsers()', () => {
     expect(results.map(u => u.username)).toContain('alice');
     expect(results.map(u => u.username)).not.toContain('bob');
   });
+
+  // #2302: the search bar's Author and Editor menus show display names, so a
+  // typed name is turned into the accounts it names. Exact, any case; a
+  // closed account still named the pages it wrote.
+  describe('usernamesNamed()', () => {
+    test('matches a display name or a username exactly, in any case', async () => {
+      expect(await manager.usernamesNamed('alice smith')).toEqual(['alice']);
+      expect(await manager.usernamesNamed('  CAROL ')).toEqual(['carol']);
+      expect(await manager.usernamesNamed('Dave Brown')).toEqual(['dave']);
+    });
+
+    test('a part of a name, or no name, matches nobody', async () => {
+      expect(await manager.usernamesNamed('Smith')).toEqual([]);
+      expect(await manager.usernamesNamed('')).toEqual([]);
+    });
+
+    test('two accounts with one display name are both named', async () => {
+      mockProvider.getAllUsers.mockResolvedValue(new Map([...users, makeUser({ username: 'alice2', displayName: 'Alice Smith' })].map(u => [u.username, u])));
+      expect((await manager.usernamesNamed('Alice Smith')).sort()).toEqual(['alice', 'alice2']);
+    });
+  });
 });

@@ -15,6 +15,7 @@ import path from 'node:path';
 import BackgroundJobManager, { type JobDefinition, type JobRunContext } from '../BackgroundJobManager';
 import FileJobStateProvider from '../../providers/FileJobStateProvider';
 import { CATCH_UP_ALL_CAP } from '../../utils/jobSlots';
+import { markJobContext } from '../../context/coreMint';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -556,7 +557,7 @@ describe('checkpoints (#1716)', () => {
 });
 
 describe('what an administrator does (#1718)', () => {
-  const admin = { username: 'jim', origin: 'request' as const, requestedAt: '2026-10-09T12:00:00.000Z', reason: 'admin' };
+  const admin = markJobContext({ username: 'jim', origin: 'request' as const, requestedAt: '2026-10-09T12:00:00.000Z', reason: 'admin' });
 
   test('the list shows each job, its slots and its history', async () => {
     const t = job();
@@ -701,7 +702,7 @@ describe('maintenance jobs (#1721)', () => {
 });
 
 describe('runs started by hand survive a restart (#1746)', () => {
-  const jim = { username: 'jim', origin: 'request' as const, requestedAt: '2026-10-09T09:00:00.000Z' };
+  const jim = markJobContext({ username: 'jim', origin: 'request' as const, requestedAt: '2026-10-09T09:00:00.000Z' });
 
   /** An on-demand job: records what each run was handed. */
   function handJob(overrides: Partial<JobDefinition> = {}) {

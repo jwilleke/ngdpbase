@@ -32,7 +32,9 @@ import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
 import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type AuditEventSink } from '../utils/auditEvents.js';
-import { UNKNOWN_UPLOADER, type AssetRecord } from '../types/Asset.js';
+import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
+import { matchesMimeCategory } from '../utils/mimeCategory.js';
+import { fileSearchBound } from '../utils/fileSearchDates.js';
 import type { FileInventory, FilePlace, FileRecord, PlaceEntry } from '../types/File.js';
 import { pageUrl } from '../utils/pageUrl.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
@@ -144,22 +146,93 @@ class FileManager extends BaseManager {
   }
 
   private async readable(ctx: ActorContext): Promise<FileRecord[]> {
+    return (await this.readablePairs(ctx)).map((p) => p.file);
+  }
+
+  /** Every readable public and vault file with the stored record it came from, newest first. */
+  private async readablePairs(ctx: ActorContext): Promise<Array<{ file: FileRecord; asset: AssetRecord }>> {
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
     if (!attachments || !ctx) return [];
-    const out: FileRecord[] = [];
+    const out: Array<{ file: FileRecord; asset: AssetRecord }> = [];
     if (await this.mayReadPublic(ctx)) {
       const category = this.defaultCategory();
       for (const asset of await attachments.sharedPoolAssetRecords()) {
-        out.push(FileManager.toFileRecord(asset, { kind: 'public' }, await this.ownerOf(asset.author), category));
+        out.push({ file: FileManager.toFileRecord(asset, { kind: 'public' }, await this.ownerOf(asset.author), category), asset });
       }
     }
     for (const v of await attachments.readableVaultAssetRecords(ctx)) {
       const category = this.vaultCategory(v.vault);
       for (const asset of v.files) {
-        out.push(FileManager.toFileRecord(asset, { kind: 'vault', owner: v.owner, vault: v.vault }, v.owner, category));
+        out.push({ file: FileManager.toFileRecord(asset, { kind: 'vault', owner: v.owner, vault: v.vault }, v.owner, category), asset });
       }
     }
-    return out.sort((a, b) => (b.dateCreated ?? '').localeCompare(a.dateCreated ?? ''));
+    return out.sort((a, b) => (b.file.dateCreated ?? '').localeCompare(a.file.dateCreated ?? ''));
+  }
+
+  /**
+   * One search over every file `ctx` may read (#1857): the public place,
+   * the requester's own vaults and the shared folders they may read, through
+   * the same read rules {@link list} applies, with no new rule. Each hit is
+   * the file record and the stored asset record it came from, so a caller
+   * that shows asset rows keeps their shape.
+   *
+   * `text` matches any part of the file name, title, description, keywords,
+   * media type or owner, any case, and a PDF's own text. `type` is `file`, or
+   * the start of a media type; `page` finds no file. `since` and `until` compare
+   * the date the file was created, both ends included; a date alone as
+   * `until` runs to the end of that day (UTC). `owner` may be several
+   * usernames, any of which matches; `keywords` keeps a file carrying any of
+   * them, any case (#2302). Newest first.
+   */
+  async search(
+    ctx: ActorContext,
+    filter: { text?: string; type?: string; category?: string; owner?: string | string[]; keywords?: string[]; since?: string; until?: string; place?: FilePlace; mimeCategory?: NonNullable<AssetQuery['mimeCategory']> } = {}
+  ): Promise<Array<{ file: FileRecord; asset: AssetRecord }>> {
+    if (!ctx || filter.type === 'page') return [];
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    if (!attachments) return [];
+    const pairs = await this.readablePairs(ctx);
+    const folders = await attachments.readableFolderAssetRecords(ctx);
+    for (const f of folders) {
+      const place: FilePlace = { kind: 'shared-folder', folder: f.folder };
+      for (const asset of f.files) pairs.push({ file: FileManager.toFileRecord(asset, place, await this.ownerOf(asset.author), null), asset });
+    }
+    const text = (filter.text ?? '').trim().toLowerCase();
+    // Metadata and a PDF's own text, as the store matches them: the ids it finds, among files already readable.
+    let storeHits: Set<string> | null = null;
+    if (text) {
+      const query: AssetQuery = { query: filter.text?.trim() };
+      const found = [
+        ...(await attachments.sharedPoolAssetRecords(query)),
+        ...(await attachments.readableVaultAssetRecords(ctx, query)).flatMap((v) => v.files),
+        ...(await attachments.readableFolderAssetRecords(ctx, query)).flatMap((f) => f.files)
+      ];
+      storeHits = new Set(found.map((a) => a.id));
+    }
+    const since = fileSearchBound(filter.since, 'start');
+    const until = fileSearchBound(filter.until, 'end');
+    const type = (filter.type ?? '').toLowerCase();
+    const owners = new Set((Array.isArray(filter.owner) ? filter.owner : [filter.owner ?? '']).map((o) => o.toLowerCase()).filter(Boolean));
+    const keywords = (filter.keywords ?? []).map((k) => k.toLowerCase()).filter(Boolean);
+    const hits = pairs.filter(({ file }) => {
+      if (filter.place && !samePlace(file.place, filter.place)) return false;
+      if (type && type !== 'file' && !file.encodingFormat.toLowerCase().startsWith(type)) return false;
+      if (filter.category && file.systemCategory !== filter.category) return false;
+      if (owners.size > 0 && !owners.has((file.owner ?? '').toLowerCase())) return false;
+      if (keywords.length > 0 && !(file.keywords ?? []).some((k) => keywords.includes(k.toLowerCase()))) return false;
+      if (filter.mimeCategory && !matchesMimeCategory(file.encodingFormat, filter.mimeCategory)) return false;
+      if (since !== null || until !== null) {
+        const created = file.dateCreated ? Date.parse(file.dateCreated) : NaN;
+        if (Number.isNaN(created) || (since !== null && created < since) || (until !== null && created > until)) return false;
+      }
+      if (text) {
+        const haystack = [file.filename, file.name, file.description, ...(file.keywords ?? []), file.encodingFormat, file.owner]
+          .filter(Boolean).join('\n').toLowerCase();
+        if (!haystack.includes(text) && !storeHits?.has(file.id)) return false;
+      }
+      return true;
+    });
+    return hits.sort((a, b) => (b.file.dateCreated ?? '').localeCompare(a.file.dateCreated ?? ''));
   }
 
   // ── The read side of /files (#2150) ──────────────────────────────────────
