@@ -200,6 +200,7 @@ import {
   type PrivateStoreLayout
 } from '../utils/privateStorePath.js';
 import { pageUrl, type PageAction } from '../utils/pageUrl.js';
+import { storeEncryptionStatus, type StoreEncryptionStatus } from '../utils/storeEncryptionStatus.js';
 import { FORBIDDEN_TITLE_CHARS, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { createUserKeys, mnemonicWordCount, newPasskeyPrfSalt, recoveryWordsId } from '../utils/privateStoreCrypto.js';
 import type { Article } from '../types/Schema.js';
@@ -3747,6 +3748,8 @@ ${panes}
         // social-meta gate needs the same answer, and calling the helper twice
         // per render would double a page-index lookup for no benefit.
         pageIsPrivate: _pageIsPrivate,
+        // #3098: the badge for a vault or shared-folder page (null for any other); canView passed above.
+        storeEncryption: await this.storeEncryptionOf(req, pageName),
         versionInfo,
         lastModified: metadata?.lastModified,
         referringPages: [], // TODO: Implement backlink detection
@@ -21688,6 +21691,28 @@ ${panes}
   }
 
   /**
+   * Whether the vault or shared folder `pageName` lives in is encrypted on
+   * disk (#3098), for the page view's badge and Page Information. Null for an
+   * ordinary page and when the answer cannot be given. The caller has already
+   * let this viewer read the page; this reads store.json only.
+   */
+  private async storeEncryptionOf(req: Request, pageName: string): Promise<StoreEncryptionStatus | null> {
+    const parsed = parsePrivatePageName(pageName);
+    if (!parsed) return null;
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const pagesDirectory = configManager.getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+      const layout = privateStoreLayoutFromConfig((key, def) => configManager.getProperty(key, def));
+      // Only the shared-folders link is for admins, and only it needs asking.
+      const isAdmin = isSharedFolderOwner(parsed.owner) ? await this.createWikiContext(req).hasPermission('admin-system') : false;
+      return await storeEncryptionStatus(pageName, { pagesDirectory, layout }, { username: req.userContext?.username, mayOpenAdminView: isAdmin });
+    } catch (err: unknown) {
+      logger.debug('Store encryption status not available:', getErrorMessage(err));
+      return null;
+    }
+  }
+
+  /**
    * Get page metadata in a user-friendly format
    */
   async getPageMetadata(req: Request, res: Response) {
@@ -21833,6 +21858,10 @@ ${panes}
         version: versionInfo ? `v${versionInfo.currentVersion} of ${versionInfo.totalVersions}` : metadata.version || null,
         versionInfo: versionInfo, // Include full version info for advanced use
         status: metadata.status || 'published',
+
+        // #3098: the store's encryption on disk, for a vault or shared-folder page; null otherwise.
+        // Computed after readPage let this viewer read the page, so it reveals nothing about one they cannot.
+        storeEncryption: await this.storeEncryptionOf(req, pageName),
 
         // Schema.org data if present
         schemaType: metadata.schemaType || null,

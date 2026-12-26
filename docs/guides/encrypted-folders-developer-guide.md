@@ -79,6 +79,7 @@ A refused reader gets the same 404 as a folder that is not there.
 | Page | Who | Shows | Does not show |
 | --- | --- | --- | --- |
 | `/my/vaults` | The user | Each vault, its pages and a badge: Encrypted, Not encrypted (a plain kind) or Needs attention (a sealed kind `unopened` or `mismatch`), a note when a sealed kind is `unopened` or `mismatch`, and one Encrypt button on each vault that is not encrypted | Shared folders |
+| A vault or shared-folder page, and its Page Information | Whoever may read the page | The same badge in the page header, and a Store row (Vault or Shared folder) with an Encryption row | Anything for a page the viewer cannot read |
 | `/stores/<kind>` | The user | The vault door: password, then 12 words | |
 | `/admin/backup` | Admin | The organisation words, the shared-folders key, `.env` and key downloads, the form to make a folder | |
 | `/admin/shared-folders` | Admin | Each folder, who may read and file, other policies in force, a form to make a folder | An Encrypted label |
