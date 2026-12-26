@@ -24,6 +24,7 @@ import AuditManager, { AuditQueryForbiddenError } from '../AuditManager';
 import logger from '../../utils/logger';
 import type { WikiEngine } from '../../types/WikiEngine';
 import { MaintenanceState } from '../../utils/maintenanceState';
+import { markJobContext } from '../../context/coreMint';
 
 function makeConfigManager(overrides: Record<string, unknown> = {}, declared: Record<string, unknown> = {}) {
   return {
@@ -869,7 +870,7 @@ describe('#1537 restore on a database-provider site', () => {
 
 describe('credentialAddEntries (#2721)', () => {
   const boot = (over: Record<string, unknown> = {}) =>
-    ({ username: 'system', origin: 'boot', requestedAt: '2026-12-09T00:00:00.000Z', reason: 'backfill (#2721)', ...over }) as never;
+    markJobContext({ username: 'system', origin: 'boot', requestedAt: '2026-12-09T00:00:00.000Z', reason: 'backfill (#2721)', ...over }) as never;
   const added = (credentialId: string, label: string, how?: string) => ({
     eventType: 'user-edit', action: 'credential-add', resource: 'ann', metadata: { credentialId, kind: 'email', label, ...(how ? { how } : {}) }
   });

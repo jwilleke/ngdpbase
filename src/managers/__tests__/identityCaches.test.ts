@@ -24,7 +24,8 @@ describe('Identity manager caches (#620 Option B)', () => {
   const PERMIT_ALL = { decide: vi.fn(async () => ({ permit: true, applicable: true, reason: 'test' })) };
   // #2018: the lookups take a context too. These tests are about the caches, so
   // they read as core does: the system context (no PIP here, so the principal is 'system').
-  const SYS = { username: 'system', origin: 'boot' as const, requestedAt: new Date(0).toISOString(), reason: 'test: identity caches' };
+  // Made after the modules are reset: the mark lives in the module instance the managers under test import (#2738).
+  let SYS: never;
 
   const makeConfig = (overrides: Record<string, unknown> = {}) => ({
     getProperty: vi.fn((key: string, defaultValue: unknown) => {
@@ -48,6 +49,8 @@ describe('Identity manager caches (#620 Option B)', () => {
     RoleManager = (await import('../RoleManager')).default;
     IdentityManager = (await import('../IdentityManager')).default;
     OrganizationManager = (await import('../OrganizationManager')).default;
+    const { markJobContext } = await import('../../context/coreMint');
+    SYS = markJobContext({ username: 'system', origin: 'boot' as const, requestedAt: new Date(0).toISOString(), reason: 'test: identity caches' }) as never;
   });
 
   afterEach(async () => {

@@ -17,6 +17,7 @@ import PageManager, { PageAudienceRefusedError } from '../PageManager';
 import IdentityManager from '../IdentityManager';
 import logger from '../../utils/logger';
 import { ALLOWING_PDP, ALLOWING_PIP, withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
+import { markJobContext } from '../../context/coreMint';
 
 type Meta = Record<string, unknown>;
 interface Info { title: string; uuid: string; filePath: string; metadata: Meta }
@@ -461,7 +462,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
       ['a token', refused({ viaToken: { kind: 'token', id: 't1' } })],
       ['a share', refused({ viaShare: { kind: 'share', id: 's1' } })],
       ['a proxy', refused({ viaProxy: { kind: 'proxy', grantId: 'g1', actor: 'ann', scopes: [] } })],
-      ['a system job', refused({ origin: 'scheduler', requestedAt: '2026-11-23T10:00:00.000Z' })],
+      ['a system job', markJobContext(refused({ origin: 'scheduler', requestedAt: '2026-11-23T10:00:00.000Z' }))],
       ['a caller who is not signed in', refused({ isAuthenticated: false })],
       ['the system principal', { username: 'system', roles: ['admin'], isAuthenticated: true }]
     ];

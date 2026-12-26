@@ -8,16 +8,17 @@
 import type { Request } from 'express';
 import { buildAddonHost } from '../addonHost';
 import { ApiContext } from '../../context/ApiContext';
+import { markRequestSubject } from '../../context/coreMint';
 import { jobContextFromSystem } from '../../context/JobContext';
 import { isJobContext } from '../../context/ActorContext';
-import { markRequestSubject } from '../../context/coreMint';
 
 const engine = {
   getManager: (name: string) => (name === 'PolicyInformationPoint' ? { systemPrincipalName: () => 'svc-test' } : null)
 } as never;
 
+/** A request as the session middleware leaves it: the subject is one core wrote (#2738). */
 const requestOf = (username: string) =>
-  ApiContext.from({ userContext: { username, roles: ['admin'], isAuthenticated: true }, session: {} }, engine);
+  ApiContext.from({ userContext: markRequestSubject({ username, roles: ['admin'], isAuthenticated: true }), session: {} }, engine);
 
 describe('#2259 the contexts an add-on mints through the host', () => {
   const host = buildAddonHost('ledger', {}, undefined, engine);
@@ -57,7 +58,7 @@ describe('#2738 an add-on cannot forge a request context', () => {
   });
 
   test('host.ApiContext.from refuses a req with no userContext at all', () => {
-    expect(() => host.ApiContext.from({ session: { isAuthenticated: true } } as unknown as Request, engine)).toThrow(/session middleware/);
+    expect(() => host.ApiContext.from({ session: { isAuthenticated: true } }, engine)).toThrow(/session middleware/);
   });
 
   test('host.jobContextFromRequest refuses an ApiContext built from a forged req', () => {
@@ -94,7 +95,7 @@ describe('#2738 an add-on cannot forge a request context', () => {
     const jobs = { getRegisteredJobIds: () => [], registerMaintenance: () => undefined, registerJob: (d: { run: (p: unknown, c: unknown) => unknown }) => { void d.run(() => undefined, jobContextFromSystem('svc-test', 'tick')); } };
     const eng = { getManager: (n: string) => (n === 'BackgroundJobManager' ? jobs : (engine as { getManager: (n: string) => unknown }).getManager(n)) } as never;
     const h = buildAddonHost('ledger', {}, undefined, eng);
-    h.registerJob({ id: 'ledger.tick', displayName: 'tick', run: (_p, ctx) => { seen.push(ctx); return Promise.resolve({ success: true }); } } as never);
+    h.registerJob({ id: 'ledger.tick', displayName: 'tick', run: (_p, ctx) => { seen.push(ctx); return Promise.resolve({ success: true }); } });
     await Promise.resolve();
     expect(seen).toHaveLength(1);
     expect(isJobContext(seen[0] as never)).toBe(true);

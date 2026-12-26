@@ -112,7 +112,8 @@ describe('AddonsManager — host passed to register (#1813)', () => {
     const ctx = await import('../../context/ApiContext');
     const actor = await import('../../context/ActorContext');
     const http = await import('../../http/guardedFetch');
-    expect(host.ApiContext).toBe(ctx.ApiContext);
+    // #2738: the host's ApiContext is core's class behind a guard on `from`: the same prototype, so instanceof agrees.
+    expect(host.ApiContext.prototype).toBe(ctx.ApiContext.prototype);
     expect(host.ApiError).toBe(ctx.ApiError);
     expect(host.sendApiError).toBe(ctx.sendApiError);
     expect(host.actorOf).toBe(actor.actorOf);
