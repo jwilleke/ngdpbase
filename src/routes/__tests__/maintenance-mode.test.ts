@@ -12,6 +12,7 @@ import request from 'supertest';
 import path from 'path';
 import WikiRoutes from '../WikiRoutes';
 import { readDoor } from './__fixtures__/pageReadDoor';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 // Mock LocaleUtils
 vi.mock('../../utils/LocaleUtils', () => ({
@@ -59,9 +60,9 @@ vi.mock('../../WikiEngine', () => {
     readChromePage: vi.fn().mockResolvedValue(null),
     getPageContent: vi.fn().mockResolvedValue('# Test Page'),
     getPageMetadata: vi.fn().mockResolvedValue({ title: 'TestPage' }),
-    provider: {
+    getCurrentPageProvider: keyedProvider({
       getVersionHistory: vi.fn().mockResolvedValue([])
-    }
+    })
   };
 
   const mockRenderingManager = {

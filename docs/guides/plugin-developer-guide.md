@@ -1,7 +1,7 @@
 ---
 name: Plugin developer guide
 description: How to write a page plugin, from [{PluginName}] markup and PluginContext to formatters, caching, viewer-scoped reads and tests
-dateModified: 2026-12-24
+dateModified: 2026-12-26
 category: guides
 relatedModules: [PluginManager, CacheManager, MarkupParser]
 ---
@@ -117,7 +117,7 @@ New plugins should use the shared names so pages behave the same across plugins:
 | `formatStatFilters(stats, options)` | Summary cards that filter |
 | `formatPaginationLinks(currentPage, totalPages, pageName, queryParam = 'page')`, `formatPaginationNav(...)` | The shared pagination control; `''` for a single page |
 
-A paginated plugin reads the page from the query string first, then the parameter: `parsePageParam(context.query?.['page'] ?? opts.page)`, as [RecentChangesPlugin](../../src/plugins/RecentChangesPlugin.ts), [IndexPlugin](../../src/plugins/IndexPlugin.ts) and [UndefinedPagesPlugin](../../src/plugins/UndefinedPagesPlugin.ts) do.
+A paginated plugin reads the page from the query string first, then the parameter: `parsePageParam(context.query?.['page'] ?? opts.page)`, as [RecentChangesPlugin](../../src/plugins/RecentChangesPlugin.ts), [IndexPlugin](../../src/plugins/IndexPlugin.ts) and [UndefinedPagesPlugin](../../src/plugins/UndefinedPagesPlugin.ts) do. [NotificationsPlugin](../plugins/NotificationsPlugin.md) is the example with `formatStatFilters` boxes as server-side filters, a per-viewer list and forms that post to routes, with its parameters (`scope`, `status`, `page`, `pageSize`, `showStats`, `showClearAll`, `autoRefresh`) in its reference.
 
 ### Dates, money, durations and text
 

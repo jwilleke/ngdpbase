@@ -15,6 +15,7 @@ import { limitsLeftByUpgrade, type AccessLimits } from '../utils/legacyPageAcces
 import { adminsAreRoleAdmin, backUpBeforeRewrite, clipText, CouldNotTellError, exactReplacement, failureForLog, readSignInDone, withReplacement, writeSignInDone, type Replacement, type SiteFacts } from '../utils/upgradeLeftovers.js';
 import BaseManager, { BackupData, type ManagerStats, type ManagerStatus } from './BaseManager.js';
 import logger from '../utils/logger.js';
+import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
 import { WikiEngine } from '../types/WikiEngine.js';
 import { PageProvider, ProviderInfo, RecentChangesOptions, RecentChangeEntry, GetPagesByCreatorOptions, PagesScanOptions, StoreDeletedEntry, StoreRestoreResult } from '../types/Provider.js';
 import { WikiPage, PageFrontmatter } from '../types/Page.js';
@@ -64,7 +65,7 @@ import { PRIVATE_LINK_MIGRATION, recordStoreMigration, storeMigrationDone } from
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import { rewriteLegacyVaultUrls, VAULT_URL_MIGRATION } from '../utils/vaultUrlRewrite.js';
 import { forgetUnsealedReadReport, storeFileIO } from '../utils/privateStoreFiles.js';
-import { findPlaintextInSealedVaults, findUnsealedVaults } from '../utils/privateStoreDoor.js';
+import { findPlaintextInSealedVaults, findUnsealedVaults, sweepSealLeftovers } from '../utils/privateStoreDoor.js';
 import { normaliseTitle, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { buildStoreTakeout, type Takeout } from '../utils/privateStoreExport.js';
 import { listStoreIds } from '../utils/privateStoreTakeout.js';
@@ -820,6 +821,9 @@ class PageManager extends BaseManager implements CatalogSource {
       throw error;
     }
 
+    // #3100: a seal that stopped part-way (a crash between its two renames) leaves a `.sealing-*` or `.pre-seal-*` folder beside the
+    // vault. Put the original back or remove the stale copy before anything reads or reports on the vaults. Never throws.
+    await this.sweepSealLeftoversAtStart(configManager);
     await this.reportUnsealedVaults(configManager);
 
     // Slice 4 of #755 (#772) — register as a CatalogSource so CatalogManager
@@ -831,6 +835,21 @@ class PageManager extends BaseManager implements CatalogSource {
       catalog.registerSource(this);
     } else {
       logger.warn('📄 CatalogManager not available at initialize — skipping CatalogSource registration');
+    }
+  }
+
+  /** Start-up sweep of the folders an interrupted in-place seal left (#3100); see `sweepSealLeftovers`. */
+  private async sweepSealLeftoversAtStart(configManager: ConfigurationManager): Promise<void> {
+    try {
+      const pagesDirectory = configManager.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+      if (!pagesDirectory) return;
+      const layout = privateStoreLayoutFromConfig((key, fallback) => configManager.getProperty(key, fallback));
+      const { removed, restored } = await sweepSealLeftovers(pagesDirectory, layout);
+      if (removed.length > 0 || restored.length > 0) {
+        logger.warn(`📄 An encryption that stopped part-way was cleaned up: ${restored.length} folder(s) put back as they were, ${removed.length} leftover folder(s) removed (#3100)`);
+      }
+    } catch (error) {
+      logger.error('📄 Could not clean up after an interrupted encryption', error);
     }
   }
 
@@ -1772,16 +1791,26 @@ class PageManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * Get the current page provider instance
+   * Get the current page provider instance, for core only (#2739)
    *
-   * @returns {PageProvider} The active provider instance
+   * The provider writes and deletes pages without the page write door, and an
+   * add-on holds this same manager through `engine.getManager`. So it is
+   * handed out only for `CORE_PAGE_PROVIDER_KEY`, which `host` does not carry;
+   * any other caller gets `null`.
+   *
+   * @param key - `CORE_PAGE_PROVIDER_KEY`, compared by identity
+   * @returns {PageProvider} The active provider instance, or null without the key
    *
    * @example
-   * const provider = pageManager.getCurrentPageProvider();
+   * const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
    * const info = provider.getProviderInfo();
    * console.log('Using:', info.name);
    */
-  getCurrentPageProvider(): PageProvider | null {
+  getCurrentPageProvider(key?: unknown): PageProvider | null {
+    if (key !== CORE_PAGE_PROVIDER_KEY) {
+      logger.warn('[PageManager] getCurrentPageProvider refused: caller has no core key (#2739)');
+      return null;
+    }
     return this.provider;
   }
 

@@ -1,6 +1,9 @@
-<%# #3075: whether a shared folder is encrypted, in the words /my/vaults uses (views/my-list.ejs). `encrypted` is a boolean. %>
-<% if (encrypted) { %>
+<%# #3075, #3100: how a shared folder stands, in the words /my/vaults uses (views/my-list.ejs) plus Needs attention from #3064. `state` is 'encrypted', 'needs-attention' or 'not-encrypted'; `encrypted` (a boolean) is the older form and is read when `state` is not given. %>
+<% const folderState = locals.state || (encrypted ? 'encrypted' : 'not-encrypted'); %>
+<% if (folderState === 'encrypted') { %>
 <span class="badge bg-success" data-folder-badge="encrypted"><i class="fas fa-lock"></i> Encrypted</span>
+<% } else if (folderState === 'needs-attention') { %>
+<span class="badge bg-warning text-dark" data-folder-badge="needs-attention"><i class="fas fa-exclamation-triangle"></i> Needs attention</span>
 <% } else { %>
 <span class="badge bg-secondary" data-folder-badge="not-encrypted"><i class="fas fa-lock-open"></i> Not encrypted</span>
 <% } %>
