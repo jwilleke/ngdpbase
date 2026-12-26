@@ -153,6 +153,7 @@ import { buildRobotsTxt } from '../utils/buildRobotsTxt.js';
 import { buildRssXml, rssRoutePath } from '../utils/buildRssFeed.js';
 import { buildLlmsTxt } from '../utils/buildLlmsTxt.js';
 import { getSuggestedKeywordSets, type RecentPageKeywords, type KeywordSetSuggestion } from '../utils/suggestedKeywords.js';
+import { getMediaKeywordSuggestions } from '../utils/mediaKeywordSuggestions.js';
 import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCollide, type KeywordFormStat } from '../utils/keywordNormalizer.js';
 import {
   kekFor,
@@ -23999,6 +24000,15 @@ ${description}
   }
 
   /**
+   * Whether the caller may edit media metadata (#3110). The media lists use
+   * it to show the Edit and Block actions on each card; PATCH
+   * /media/api/item/:id checks asset-edit again before writing.
+   */
+  private async callerCanEditMedia(wikiContext: WikiContext): Promise<boolean> {
+    return !!wikiContext.userContext && (await wikiContext.hasPermission('asset-edit'));
+  }
+
+  /**
    * GET /media
    * Media home page — groups items by year.
    * Stub: returns a "not yet available" page when MediaManager is not registered.
@@ -24046,6 +24056,7 @@ ${description}
       return res.render('media-year', {
         ...commonData,
         wikiContext,
+        canEditMedia: await this.callerCanEditMedia(wikiContext),
         year,
         items,
         sort,
@@ -24079,6 +24090,7 @@ ${description}
       return res.render('media-keyword', {
         ...commonData,
         wikiContext,
+        canEditMedia: await this.callerCanEditMedia(wikiContext),
         keyword,
         items,
         sort,
@@ -24160,12 +24172,23 @@ ${description}
         : [];
       // #883 one-click keyword sets, previously page-only for no reason other
       // than the widget having been copied rather than shared.
-      const keywordSetSuggestions = canEdit
-        ? await this.getSuggestedKeywordSetsForUser(
+      // #3102: the media dialog suggests individual keywords from media items
+      // (most-used first) and then from the author's recent pages, deduped.
+      let keywordSetSuggestions: KeywordSetSuggestion[] = [];
+      if (canEdit) {
+        const currentKeywords = item?.metadata?.keywords ?? [];
+        const pageSuggestions = await this.getSuggestedKeywordSetsForUser(
           req.userContext,
-          Array.isArray(item?.metadata?.keywords) ? item.metadata.keywords as string[] : []
-        )
-        : [];
+          Array.isArray(currentKeywords) ? currentKeywords as string[] : []
+        );
+        let mediaCounts: Record<string, number> = {};
+        try {
+          mediaCounts = await mediaManager.getAllKeywordCounts();
+        } catch (err) {
+          logger.warn('[media] media keyword counts unavailable for suggestions:', err);
+        }
+        keywordSetSuggestions = getMediaKeywordSuggestions(mediaCounts, pageSuggestions, currentKeywords);
+      }
       // #1098: a container no browser decodes gets its poster frame and a
       // download rather than a <video> element that would show controls and
       // then do nothing. Computed here rather than in the template so the
@@ -24219,6 +24242,7 @@ ${description}
       return res.render('media-search', {
         ...commonData,
         wikiContext,
+        canEditMedia: await this.callerCanEditMedia(wikiContext),
         query,
         items: page.results,
         sort,
