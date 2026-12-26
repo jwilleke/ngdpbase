@@ -95,6 +95,38 @@ describe('#2302 the search bar in the picker on /search', () => {
     expect(doc.getElementById('ap-results')!.textContent).toContain('Budget');
   });
 
+  it('an older search that answers late does not overwrite a newer one', async () => {
+    const html = await ejs.renderFile(PICKER, {
+      locals: { cspNonce: 'n' },
+      jsonForScript: (v: unknown) => JSON.stringify(v ?? '').replace(/</g, '\\u003c'),
+      assetPickerMode: 'page', assetPickerBar: bar()
+    });
+    const dom = new JSDOM('<!doctype html><body>' + html + '</body>', { runScripts: 'outside-only', url: 'https://site.test/search' });
+    const w = dom.window as unknown as Record<string, any>;
+    const pending: Array<(total: number) => void> = [];
+    w.csrfFetch = () => new Promise((resolve) => {
+      pending.push((total: number) => resolve({ ok: true, json: async () => ({ success: true, results, total, facets }) }));
+    });
+    w.fetch = w.csrfFetch;
+    w.WikiPagination = new Proxy({}, { get: () => () => {} });
+    w.history.replaceState = () => {};
+    w.matchMedia = () => ({ matches: false, addEventListener: () => {} });
+    dom.window.eval(BAR_JS);
+    for (const s of Array.from(dom.window.document.querySelectorAll('script'))) {
+      if (s.textContent && s.textContent.includes('_apRow')) dom.window.eval(s.textContent);
+    }
+    const doc = dom.window.document;
+    const source = doc.querySelector('select[data-sb-key="source"]');
+    source.value = 'pages';
+    source.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    expect(pending.length).toBe(2);
+    pending[1](5);
+    await new Promise(r => setTimeout(r, 20));
+    pending[0](152);
+    await new Promise(r => setTimeout(r, 20));
+    expect(doc.querySelector('[data-sb-count]').textContent).toBe('Count: 5');
+  });
+
   it('a person who chose Compact sees one line per result', async () => {
     const { doc } = await render({ assetPickerMode: 'page', assetPickerBar: bar('compact') });
     expect(doc.getElementById('ap-results-wrap')!.classList.contains('search-compact')).toBe(true);

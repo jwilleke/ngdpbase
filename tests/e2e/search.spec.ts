@@ -158,7 +158,9 @@ test.describe('Search', () => {
       const author = menu(page, 'author');
       await expect(author.locator('option')).not.toHaveCount(1, { timeout: 10000 });
       const name = (await author.locator('option').nth(1).getAttribute('value')) ?? '';
+      const answered = page.waitForResponse((r) => r.url().includes('/api/assets/search') && r.url().includes('author='));
       await author.selectOption(name);
+      await answered;
       await expect(page).toHaveURL(/author%3A/);
       await expect(page.locator('[data-sb-input]')).toHaveValue(new RegExp('author:'));
       await expect(count(page)).not.toHaveText('Count: 0', { timeout: 10000 });
