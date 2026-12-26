@@ -624,6 +624,8 @@ describe('WikiRoutes — coverage batch 4', () => {
 
     test('renders diff when provider has compareVersions', async () => {
       mockPageManager.provider = {
+        // The route checks both versions are in the history before it compares (#2418).
+        getVersionHistory: vi.fn().mockResolvedValue([{ version: 2 }, { version: 1 }]),
         compareVersions: vi.fn().mockResolvedValue({
           v1: { version: 1, content: 'old' },
           v2: { version: 2, content: 'new' },

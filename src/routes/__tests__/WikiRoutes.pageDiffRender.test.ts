@@ -81,6 +81,8 @@ describe('GET /diff/:page renders Compare Versions (#2319)', () => {
     const pageManager = {
       getCurrentPageProvider: keyedProvider(provider),
       readVersionHistory: vi.fn(async (name: string, c: unknown) => {
+        // The real door answers a page that is not there with a refusal, not a throw (#1622).
+        if (!(await provider.pageExists(name, c))) return { ok: false, refusal: 'not-found' };
         const value = await provider.getVersionHistory(name, c);
         return { ok: true, value, metadata: { uuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' } };
       }),

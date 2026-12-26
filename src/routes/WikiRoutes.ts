@@ -23036,52 +23036,44 @@ ${panes}
       const v1 = parseInt(req.query.v1 as string);
       const v2 = parseInt(req.query.v2 as string);
 
-      // Create WikiContext for this request
-      const wikiContext = this.createWikiContext(req, {
-        context: WikiContext.CONTEXT.DIFF,
-        pageName: pageName,
-        response: res
-      });
-
+      // #2418: every refusal below goes through renderError, which passes the
+      // error page its `error.status`, title and message.
       if (isNaN(v1) || isNaN(v2) || v1 < 1 || v2 < 1) {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(400).render('error', {
-          ...templateData,
-          message: 'Invalid version numbers. Please provide valid v1 and v2 parameters.'
-        });
+        return this.renderError(req, res, 400, 'Bad Request', 'Invalid version numbers. Please provide valid v1 and v2 parameters.');
       }
 
       const pageManager = this.engine.getManager('PageManager');
 
       if (!pageManager) {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(500).render('error', {
-          ...templateData,
-          message: 'PageManager not available'
-        });
+        return this.renderError(req, res, 500, 'Server Error', 'PageManager not available');
       }
 
       const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.compareVersions !== 'function') {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(501).render('error', {
-          ...templateData,
-          message: 'Page versioning is not enabled. Please configure VersioningFileProvider.'
-        });
+        return this.renderError(req, res, 501, 'Not Implemented', 'Page versioning is not enabled. Please configure VersioningFileProvider.');
       }
 
       // #1622: the page door decides page-read. A page this caller may not
       // read is the same 404 as one that does not exist — the diff is the
       // page's content, and this route used to show it to anyone.
+      const history = await pageManager.readVersionHistory(pageName, req.userContext);
+      if (!history.ok) {
+        return this.renderError(req, res, 404, 'Not Found', `Page "${pageName}" not found`);
+      }
+      // #2418: both versions must be in the history. A count alone misses a gap,
+      // and the provider throws on a version it does not have, which was a 500.
+      const present = new Set(history.value.map(entry => entry.version));
+      const missing = [v1, v2].find(v => !present.has(v));
+      if (missing !== undefined) {
+        const count = history.value.length;
+        return this.renderError(req, res, 404, 'Not Found',
+          `Version ${missing} does not exist for "${pageName}". The page has ${count} ${count === 1 ? 'version' : 'versions'}.`);
+      }
       const read = await pageManager.readVersionDiff(pageName, v1, v2, req.userContext);
       if (!read.ok) {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(404).render('error', {
-          ...templateData,
-          message: `Page "${pageName}" not found`
-        });
+        return this.renderError(req, res, 404, 'Not Found', `Page "${pageName}" not found`);
       }
       const pageMetadata = read.metadata;
       const comparison: IComparisonResult = { ...read.value };
@@ -23108,13 +23100,7 @@ ${panes}
 
     } catch (error: unknown) {
       logger.error(`Error rendering page diff: ${getErrorMessage(error)}`);
-      const wikiContext = this.createWikiContext(req, { response: res });
-      const templateData = this.getTemplateDataFromContext(wikiContext);
-      res.status(500).render('error', {
-        ...templateData,
-        message: 'Error comparing versions',
-        error: getErrorMessage(error)
-      });
+      return this.renderError(req, res, 500, 'Server Error', 'Error comparing versions');
     }
   }
 
