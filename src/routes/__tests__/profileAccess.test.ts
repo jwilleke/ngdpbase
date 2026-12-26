@@ -3,6 +3,9 @@
  * table keyed by event type, with a generic fallback; the view and the page
  * come from the query, never trusted as given.
  */
+import path from 'node:path';
+import ejs from 'ejs';
+import { JSDOM } from 'jsdom';
 import { accessHref, accessOffsetOf, accessPageData, accessViewOf, describeAccess, ACCESS_PAGE_SIZE } from '../profileAccess';
 
 const row = (extra: Record<string, unknown>) => ({
@@ -62,15 +65,51 @@ describe('describeAccess', () => {
 describe('accessPageData', () => {
   test('counts the rows shown and offers next and previous only where there are some', () => {
     const results = [row({ user: 'ann' }), row({ user: 'bob' })];
-    const first = accessPageData('jim', { results, total: 60, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: true } as never, 'normal');
+    const first = accessPageData('jim', { results, total: 60, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: true }, 'normal');
     expect(first).toMatchObject({ view: 'normal', total: 60, from: 1, to: 2, prevHref: null, nextHref: '/profile/access?page=2', otherViewHref: '/profile/access?view=all' });
     expect(first.rows).toHaveLength(2);
-    const second = accessPageData('jim', { results, total: 60, limit: ACCESS_PAGE_SIZE, offset: ACCESS_PAGE_SIZE, hasMore: false } as never, 'all');
+    const second = accessPageData('jim', { results, total: 60, limit: ACCESS_PAGE_SIZE, offset: ACCESS_PAGE_SIZE, hasMore: false }, 'all');
     expect(second).toMatchObject({ from: ACCESS_PAGE_SIZE + 1, prevHref: '/profile/access?view=all', nextHref: null, otherViewHref: '/profile/access' });
   });
 
   test('no rows is an empty page with nothing to count', () => {
-    expect(accessPageData('jim', { results: [], total: 0, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false } as never, 'normal'))
+    expect(accessPageData('jim', { results: [], total: 0, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'normal'))
       .toMatchObject({ rows: [], total: 0, from: 0, to: 0, prevHref: null, nextHref: null });
+  });
+});
+
+describe('views/profile-access.ejs (#1825)', () => {
+  const render = async (data: ReturnType<typeof accessPageData>): Promise<Document> => {
+    const html = await ejs.renderFile(path.join(__dirname, '..', '..', '..', 'views', 'profile-access.ejs'), { title: 't', ...data },
+      { includer: (o: string) => (o === 'header' || o === 'footer' ? { template: '' } : undefined) });
+    return new JSDOM(html).window.document;
+  };
+
+  test('a page of Normal names who did what, marks a refusal, and offers the other view and the next page', async () => {
+    const page = accessPageData('jim', {
+      results: [row({ user: 'ann', eventType: 'authorization-deny', result: 'deny', reason: 'not permitted' }), row({ actor: 'bob', metadata: { delegated: 'proxy' } })],
+      total: 40, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: true
+    }, 'normal');
+    const doc = await render(page);
+    const cells = [...doc.querySelectorAll('tbody tr')].map((tr) => tr.textContent?.replace(/\s+/g, ' ').trim());
+    expect(cells).toHaveLength(2);
+    expect(cells[0]).toContain('ann');
+    expect(cells[0]).toContain('tried to open Lab results');
+    expect(cells[0]).toContain('Refused');
+    expect(cells[1]).toContain('bob, acting for you');
+    expect(doc.body.textContent).toContain('Showing 1 to 2 of 40');
+    expect(doc.querySelector('a[href="/profile/access?view=all"]')).not.toBeNull();
+    expect(doc.querySelector('a[href="/profile/access?page=2"]')).not.toBeNull();
+  });
+
+  test('an empty list says nothing is recorded, not an empty table', async () => {
+    const doc = await render(accessPageData('jim', { results: [], total: 0, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'all'));
+    expect(doc.querySelector('table')).toBeNull();
+    expect(doc.body.textContent).toContain('Nothing recorded yet');
+  });
+
+  test('a row\'s text is escaped, not run', async () => {
+    const doc = await render(accessPageData('jim', { results: [row({ user: '<img src=x onerror=alert(1)>' })], total: 1, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'normal'));
+    expect(doc.querySelector('tbody img')).toBeNull();
   });
 });

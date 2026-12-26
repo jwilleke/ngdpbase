@@ -1,0 +1,55 @@
+<%- include('header', { pageName: '' }) %>
+<%# #1825 — who has read or changed what you own, from the audit log. Read-only; nothing here is deleted by either view. %>
+<div class="container-fluid">
+  <div class="row justify-content-center">
+    <div class="col-lg-9">
+      <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <h4 class="mb-0"><i class="fas fa-eye"></i> Who has read or changed your data</h4>
+          <a class="btn btn-sm btn-outline-secondary" href="/profile">Back to your profile</a>
+        </div>
+        <div class="card-body">
+          <p class="small text-muted">
+            <% if (view === 'all') { %>
+              Every entry the audit log holds about your data, including what you did yourself.
+              <a href="<%= otherViewHref %>">Show only what other people did</a>.
+            <% } else { %>
+              What other people, share links and system jobs did to your data, and attempts that were refused. What you did yourself is left out.
+              <a href="<%= otherViewHref %>">Show everything, including your own actions</a>.
+            <% } %>
+            This is only what the site recorded. Reads are not recorded unless the site records them, so this list can be shorter than what happened. Nothing is deleted by either view.
+          </p>
+          <% if (rows.length === 0) { %>
+            <div class="alert alert-info mb-0" role="status">Nothing recorded yet.</div>
+          <% } else { %>
+            <p class="small mb-2" aria-live="polite">Showing <%= from %> to <%= to %> of <%= total %>.</p>
+            <div class="table-responsive">
+              <table class="table table-sm align-middle">
+                <thead>
+                  <tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr>
+                </thead>
+                <tbody>
+                  <% rows.forEach((row) => { %>
+                    <tr>
+                      <td class="text-nowrap small"><time datetime="<%= row.when %>"><%= row.when ? new Date(row.when).toLocaleString() : '' %></time></td>
+                      <td><%= row.who %></td>
+                      <td>
+                        <%= row.what %>
+                        <% if (row.refused) { %><span class="badge bg-warning text-dark ms-1">Refused</span><% if (row.reason) { %> <span class="small text-muted">(<%= row.reason %>)</span><% } %><% } %>
+                      </td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+            <nav class="d-flex justify-content-between" aria-label="Pages of the list">
+              <% if (prevHref) { %><a class="btn btn-sm btn-outline-primary" href="<%= prevHref %>">Newer</a><% } else { %><span></span><% } %>
+              <% if (nextHref) { %><a class="btn btn-sm btn-outline-primary" href="<%= nextHref %>">Older</a><% } %>
+            </nav>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<%- include('footer') %>

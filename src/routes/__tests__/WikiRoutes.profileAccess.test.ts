@@ -22,7 +22,7 @@ describe('/profile/access (#1825)', () => {
   let askedAs: Array<{ person: string; options: Record<string, unknown>; caller: { username?: string } }>;
 
   const log = (extra: Record<string, unknown>) =>
-    provider.logAuditEvent({ eventType: 'page-read', action: 'page-read', result: 'success', severity: 'low', ...extra } as never);
+    provider.logAuditEvent({ eventType: 'page-read', action: 'page-read', result: 'success', severity: 'low', ...extra });
 
   beforeEach(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ngdp-profile-access-'));
@@ -42,7 +42,7 @@ describe('/profile/access (#1825)', () => {
     const audit = {
       searchEntriesAbout: (person: string, options: Record<string, unknown>, caller: { username?: string }) => {
         askedAs.push({ person, options, caller });
-        return provider.searchEntriesAbout(person, options as never);
+        return provider.searchEntriesAbout(person, options);
       }
     };
     const managers: Record<string, unknown> = { AuditManager: audit };
@@ -57,7 +57,7 @@ describe('/profile/access (#1825)', () => {
     app.use((req: Request, res: Response, next: NextFunction) => {
       (req as unknown as { userContext: unknown }).userContext = { username: req.get('x-test-user') ?? 'jim', isAuthenticated: true, roles: ['reader'] };
       // The page's locals as JSON: the test reads what a person would be shown.
-      res.render = ((view: string, locals: Record<string, unknown>) => { res.json({ view, ...locals }); }) as never;
+      res.render = ((view: string, locals: Record<string, unknown>) => { res.json({ ...locals, template: view }); }) as never;
       next();
     });
     app.get('/profile/access', (req, res) => { void routes.profileAccessPage(req, res); });
@@ -80,7 +80,8 @@ describe('/profile/access (#1825)', () => {
   test('the default view is Normal: other people\'s access to the signed-in person\'s data, not their own and not another person\'s', async () => {
     await seed();
     const res = await request(app).get('/profile/access').expect(200);
-    expect(res.body.view).toBe('profile-access');
+    expect(res.body.template).toBe('profile-access');
+    expect(res.body.view).toBe('normal');
     expect(res.body.title).toBeTruthy();
     expect(res.body.rows.map((r: { what: string }) => r.what).sort()).toEqual(['viewed by-proxy', 'viewed by-share']);
     expect(res.body.total).toBe(2);

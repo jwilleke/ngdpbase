@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 const log = (p: FileAuditProvider, extra: Record<string, unknown>) =>
-  p.logAuditEvent({ eventType: 'page-read', action: 'page-read', result: 'success', severity: 'low', ...extra } as never);
+  p.logAuditEvent({ eventType: 'page-read', action: 'page-read', result: 'success', severity: 'low', ...extra });
 const names = (page: { results: Array<{ resource?: string }> }): string[] => page.results.map((r) => r.resource ?? '').sort();
 
 describe('FileAuditProvider.searchEntriesAbout, the access view (#1825)', () => {
