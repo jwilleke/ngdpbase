@@ -195,8 +195,8 @@ describe('#3090 a site can turn encryption on for the journal vault (#2243)', ()
     };
     const { merged, problems } = mergeWithAddonLayer(
       shipped,
-      [addon] as unknown as Parameters<typeof mergeWithAddonLayer>[1],
-      { [SC]: { general: { encrypt: false }, healthlog: { encrypt: false } } } as never
+      [addon],
+      { [SC]: { general: { encrypt: false }, healthlog: { encrypt: false } } }
     );
     const entry = (merged[SC] as Record<string, Record<string, unknown>>).healthlog;
     expect(entry.encrypt).toBe(true);
@@ -220,8 +220,8 @@ describe('#3090 "site" is a value of a non-default entry\'s encrypt only', () =>
   test('an add-on whose entry is the default one, or declares encrypt "site" on a default entry, is refused at load', () => {
     const { problems } = mergeWithAddonLayer(
       shipped,
-      [{ slug: 'odd', dir: '/nonexistent/odd', enabled: true, defaults: { [SC]: { odd: { label: 'odd', encrypt: 'site', storageLocation: { defaultstore: 'pages/', privatestore: 'pages/vaults/{user}/odd/' }, default: true } } } }] as unknown as Parameters<typeof mergeWithAddonLayer>[1],
-      {} as never
+      [{ slug: 'odd', dir: '/nonexistent/odd', enabled: true, defaults: { [SC]: { odd: { label: 'odd', encrypt: 'site', storageLocation: { defaultstore: 'pages/', privatestore: 'pages/vaults/{user}/odd/' }, default: true } } } }],
+      {}
     );
     expect(problems.join('\n')).toMatch(/odd.*refused/);
   });
