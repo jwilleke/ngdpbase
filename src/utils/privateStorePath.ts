@@ -44,6 +44,7 @@
 
 import path from 'path';
 import { privateAsBoolean } from './pageFrontmatter.js';
+import { SITE_ENCRYPT } from './systemCategoryRules.js';
 
 export type PrivateStoreLayoutFiles = {
   userkeys: string;
@@ -162,7 +163,11 @@ export interface SystemCategoryVault {
   root: string;
   vaultId: string;
   isDefault: boolean;
-  /** Whether a copy of this vault is sealed: the entry's own `encrypt`. */
+  /**
+   * Whether a copy of this vault is sealed: the entry's own `encrypt`, or for
+   * `"site"` (#3090) the default system-category's, resolved here so every
+   * reader gets a boolean.
+   */
   encrypt: boolean;
 }
 
@@ -170,11 +175,19 @@ export interface SystemCategoryVault {
 export function systemCategoryVaults(categories: unknown): SystemCategoryVault[] {
   if (!categories || typeof categories !== 'object') return [];
   const vaults: SystemCategoryVault[] = [];
+  // #3090: `"site"` follows the default system-category's own `encrypt`, which
+  // is a boolean and nothing else (the default entry cannot say "site").
+  const defaultEntry = Object.values(categories as Record<string, unknown>)
+    .find((entry) => (entry as { default?: unknown } | null)?.default === true) as { encrypt?: unknown } | undefined;
+  const defaultEncrypt = defaultEntry?.encrypt === true;
   for (const [key, entry] of Object.entries(categories as Record<string, unknown>)) {
     const e = entry as { default?: unknown; encrypt?: unknown; storageLocation?: { privatestore?: unknown } } | null;
     const parsed = parsePrivatestore(e?.storageLocation?.privatestore);
+    const isDefault = e?.default === true;
     // `encrypt` is read as the boolean it is and nothing else: a string "true" is not a switch.
-    if (parsed) vaults.push({ key, ...parsed, isDefault: e?.default === true, encrypt: e?.encrypt === true });
+    // `"site"` is the one word: the site's default setting, on a non-default entry.
+    const encrypt = e?.encrypt === SITE_ENCRYPT && !isDefault ? defaultEncrypt : e?.encrypt === true;
+    if (parsed) vaults.push({ key, ...parsed, isDefault, encrypt });
   }
   return vaults;
 }
