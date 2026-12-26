@@ -57,12 +57,12 @@ export function systemCategoryValueProblems(key: string, entry: unknown): System
   }
   if (e.encrypt === SITE_ENCRYPT && e.default === true) {
     problems.push({
-      message: `system-category '${key}': encrypt must be true or false, got ${JSON.stringify(e.encrypt)}; "site" means the default system-category's setting, and this is the default system-category`,
+      message: `system-category '${key}': encrypt must be true or false, got ${JSON.stringify(e.encrypt)} ("site" follows the default system-category's setting, so the default system-category cannot use it)`,
       readAs: 'it is read as false, so the vault is not sealed'
     });
   } else if (e.encrypt !== undefined && typeof e.encrypt !== 'boolean' && e.encrypt !== SITE_ENCRYPT) {
     problems.push({
-      message: `system-category '${key}': encrypt must be true, false or "site", got ${JSON.stringify(e.encrypt)}`,
+      message: `system-category '${key}': encrypt must be true or false, got ${JSON.stringify(e.encrypt)}`,
       readAs: 'it is read as false, so the vault is not sealed'
     });
   }
