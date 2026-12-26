@@ -279,3 +279,30 @@ describe('the views (#1557)', () => {
     expect(src).toContain('/my/notifications');
   });
 });
+
+describe('POST /admin/notifications/dismiss-selected (#3103)', () => {
+  const JIM_ADMIN = { username: 'jim', isAuthenticated: true, roles: ['admin'] };
+
+  function adminRoutes(open: Array<Record<string, unknown>>) {
+    const { routes, notificationManager } = makeRoutes({ open });
+    vi.spyOn(routes, 'createWikiContext').mockReturnValue({ userContext: JIM_ADMIN, hasPermission: async () => true } as never);
+    return { routes, notificationManager };
+  }
+
+  test('dismisses only the ticked notices that are in the caller\'s own open list', async () => {
+    const res = createRes();
+    const { routes, notificationManager } = adminRoutes([NEW, OLD]);
+    await routes.adminDismissSelectedNotifications(createReq(JIM_ADMIN, { body: { ids: ['n-new', 'theirs'] } }), res);
+    expect(notificationManager.getUserNotifications).toHaveBeenCalledWith(expect.objectContaining({ username: 'jim' }));
+    expect(notificationManager.dismissNotifications).toHaveBeenCalledWith(['n-new'], expect.objectContaining({ username: 'jim' }));
+  });
+
+  test('ids that are all outside the caller\'s list dismiss nothing and say so', async () => {
+    const res = createRes();
+    const { routes, notificationManager } = adminRoutes([NEW]);
+    await routes.adminDismissSelectedNotifications(createReq(JIM_ADMIN, { body: { ids: ['theirs'] } }), res);
+    expect(notificationManager.dismissNotifications).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(res.redirect.mock.calls[0][0] as string)).toContain('error');
+  });
+});
