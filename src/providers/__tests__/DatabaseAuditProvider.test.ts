@@ -533,6 +533,9 @@ describe('the access view over the entries about a person (#1825)', () => {
     }
     // Ann still sees what is about her: her own refused attempt names Jim\'s record, and she is its user.
     expect(names(await provider.searchEntriesAbout('ann', { view: 'all' }))).toEqual(['refused-ann']);
+    // Ann's refused attempt on Jim's record is Jim's to see in Normal, and is her own action in hers (the issue's check).
+    expect(names(await provider.searchEntriesAbout('ann', { view: 'normal' }))).toEqual([]);
+    expect(names(await provider.searchEntriesAbout('jim', { view: 'normal' }))).toContain('refused-ann');
     // Jim sees the proxy row.
     expect(names(await provider.searchEntriesAbout('jim', { view: 'normal' }))).toContain('by-proxy');
     await provider.close();

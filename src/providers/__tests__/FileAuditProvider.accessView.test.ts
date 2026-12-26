@@ -89,6 +89,8 @@ describe('FileAuditProvider.searchEntriesAbout, the access view (#1825)', () => 
       expect(names(ann)).not.toContain('by-proxy');
     }
     expect(names(await p.searchEntriesAbout('ann', { view: 'all' }))).toEqual(['ann-own']);
+    // Her own rows are her own actions: Normal lists none of them for her.
+    expect(names(await p.searchEntriesAbout('ann', { view: 'normal' }))).toEqual([]);
     await p.close();
   });
 });
