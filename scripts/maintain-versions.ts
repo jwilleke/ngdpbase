@@ -33,6 +33,7 @@
 import '../src/bootstrap-env.js';
 import fs from 'fs-extra';
 import path from 'path';
+import { CORE_PAGE_PROVIDER_KEY } from '../src/context/corePageProviderKey.js';
 
 // Parse command line arguments
 const args = process.argv.slice(2);
@@ -159,7 +160,7 @@ async function loadProvider() {
     const engine = new WikiEngine();
     await engine.initialize();
 
-    const provider = engine.getManager('PageManager')?.provider;
+    const provider = engine.getManager('PageManager')?.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
     if (!provider || provider.constructor.name !== 'VersioningFileProvider') {
       printError('VersioningFileProvider is not configured');

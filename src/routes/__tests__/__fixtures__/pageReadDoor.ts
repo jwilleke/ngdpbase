@@ -14,6 +14,8 @@
  * Everything is looked up when called, so a test that swaps a mock after the
  * door is attached still gets what it set.
  */
+import { CORE_PAGE_PROVIDER_KEY } from '../../../context/corePageProviderKey';
+
 type AnyFn = (...args: never[]) => unknown;
 interface PageManagerMock {
   getPage?: AnyFn;
@@ -21,6 +23,7 @@ interface PageManagerMock {
   getPageMetadata?: AnyFn;
   pageExists?: AnyFn;
   provider?: Record<string, unknown> | null;
+  getCurrentPageProvider?: (key: unknown) => unknown;
 }
 interface EngineMock {
   getManager: (name: string) => unknown;
@@ -84,7 +87,9 @@ export function readDoor(pm: PageManagerMock, engine: EngineMock) {
     if (!(await mayRead(engine, id, ctx, metadata))) return { ok: false, refusal: 'denied' };
     return { ok: true, name: id, metadata, value: null };
   };
-  const provider = (): Record<string, unknown> => pm.provider ?? {};
+  // #2739: a mock may hand its provider out only for the core key, as the real manager does.
+  const provider = (): Record<string, unknown> =>
+    (pm.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY) as Record<string, unknown> | null | undefined) ?? pm.provider ?? {};
   return {
     readPage: async (id: string, ctx: unknown) => decide(id, ctx),
     readVersionHistory: async (id: string, ctx: unknown, limit?: number) => {

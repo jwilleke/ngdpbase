@@ -212,4 +212,20 @@ describe('the owner\'s search merges their own private stores (#1458)', () => {
     );
     expect(names(other)).toEqual(['Welcome']);
   });
+
+  // #2302: author and editor narrow the private rows too, so author:<other>
+  // never brings back the requester's own private pages.
+  test('an author or editor filter narrows the private rows, and the rows carry who wrote them', async () => {
+    await pageManager.savePage(DIARY, 'The apricot harvest was thin.', { uuid: UUID, author: 'molly', editor: 'molly' }, MOLLY);
+
+    const mine = await searchManager.advancedSearchWithContext({ userContext: MOLLY }, { query: 'apricot', author: 'molly' });
+    expect(mine.find((r) => r.name === DIARY)?.metadata).toMatchObject({ author: 'molly', editor: 'molly' });
+
+    const byJim = await searchManager.advancedSearchWithContext({ userContext: MOLLY }, { query: 'apricot', author: 'jim' });
+    expect(names(byJim)).not.toContain(DIARY);
+    const editedByJim = await searchManager.advancedSearchWithContext({ userContext: MOLLY }, { query: 'apricot', editor: 'jim' });
+    expect(names(editedByJim)).not.toContain(DIARY);
+    const editedByMolly = await searchManager.advancedSearchWithContext({ userContext: MOLLY }, { query: 'apricot', editor: ['jim', 'molly'] });
+    expect(names(editedByMolly)).toContain(DIARY);
+  });
 });

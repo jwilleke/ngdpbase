@@ -34,6 +34,7 @@
 import type { JobSubject, AgentTokenGrant, ProxyClaim } from '../managers/UserManager.js';
 import type { ShareGrant } from '../types/Share.js';
 import { effectiveAal, toAal } from '../utils/policyAttributes.js';
+import { isCoreMinted, markJobContext } from './coreMint.js';
 
 /**
  * Where the work came from.
@@ -148,9 +149,9 @@ export function jobContextFromRequest(
   identity: RequestIdentity | null | undefined,
   now: Date = new Date()
 ): JobContext {
-  return {
+  return markJobContext({
     username: identity?.username ?? ANONYMOUS_USERNAME,
-    origin: 'request',
+    origin: 'request' as const,
     ...aalOf(identity),
     ...(identity?.viaToken ? { viaToken: identity.viaToken } : {}),
     ...(identity?.viaShare ? { viaShare: identity.viaShare } : {}),
@@ -159,7 +160,7 @@ export function jobContextFromRequest(
     // A context an add-on's host minted stays the add-on's when work is derived from it (#2259).
     ...(typeof identity?.addon === 'string' ? { addon: identity.addon } : {}),
     requestedAt: now.toISOString()
-  };
+  });
 }
 
 /**
@@ -193,7 +194,10 @@ function proxyClaimForJob(claim: ProxyClaim): ProxyClaim {
  * handle into a job or onto disk.
  */
 export function withoutKeyHandle(ctx: JobContext): JobContext {
-  return ctx.viaProxy?.keyHandle === undefined ? ctx : { ...ctx, viaProxy: proxyClaimForJob(ctx.viaProxy) };
+  if (ctx.viaProxy?.keyHandle === undefined) return ctx;
+  const copy = { ...ctx, viaProxy: proxyClaimForJob(ctx.viaProxy) };
+  // The copy is core's own only when what it was copied from was (#2738): stripping a handle must not turn a literal into a context.
+  return isCoreMinted(ctx) ? markJobContext(copy) : copy;
 }
 
 /**
@@ -212,7 +216,7 @@ export function jobContextFromRequestWithReason(
   reason: string,
   now: Date = new Date()
 ): JobContext {
-  return { ...jobContextFromRequest(identity, now), reason };
+  return markJobContext({ ...jobContextFromRequest(identity, now), reason });
 }
 
 /**
@@ -221,7 +225,7 @@ export function jobContextFromRequestWithReason(
  * origin says so, and the reason is the command's own.
  */
 export function jobContextFromOperator(username: string, reason: string, now: Date = new Date()): JobContext {
-  return { username, origin: 'operator', reason, requestedAt: now.toISOString() };
+  return markJobContext({ username, origin: 'operator', reason, requestedAt: now.toISOString() });
 }
 
 /**
@@ -241,12 +245,12 @@ export function jobContextFromOperator(username: string, reason: string, now: Da
  * a context to pass, including code that runs with no request at all.
  */
 export function jobContextFromSystem(systemPrincipal: string, reason: string, now: Date = new Date()): JobContext {
-  return {
+  return markJobContext({
     username: systemPrincipal,
-    origin: 'boot',
+    origin: 'boot' as const,
     requestedAt: now.toISOString(),
     reason
-  };
+  });
 }
 
 /**
@@ -258,12 +262,12 @@ export function jobContextFromSystem(systemPrincipal: string, reason: string, no
  * Like every job it carries no key, so an encrypted vault stays closed to it.
  */
 export function jobContextForOwner(owner: string, reason: string, now: Date = new Date()): JobContext {
-  return { username: owner, origin: 'boot', requestedAt: now.toISOString(), reason };
+  return markJobContext({ username: owner, origin: 'boot', requestedAt: now.toISOString(), reason });
 }
 
 /** As {@link jobContextFromSystem}, for work started by a timer rather than at boot. */
 export function jobContextFromSchedule(systemPrincipal: string, reason: string, now: Date = new Date()): JobContext {
-  return { ...jobContextFromSystem(systemPrincipal, reason, now), origin: 'schedule' };
+  return markJobContext({ ...jobContextFromSystem(systemPrincipal, reason, now), origin: 'schedule' });
 }
 
 /**
