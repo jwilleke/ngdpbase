@@ -33,7 +33,7 @@ Never print or paste a key, a recovery word, `.env` or `keys.json` into an issue
 1. The page's kind. A page is in a `system-category`. If it is private, it goes in the vault of that kind. Only an entry with a `privatestore` has a vault.
 2. The kind's `encrypt` flag. `general` and `capture` ship with `encrypt: false` (`config/app-default-config.json`). `encrypt: true` means the pages are always private.
 3. The vault's `store.json`. It says whether this one copy is sealed. The flag says whether it must be.
-4. The add-on that declares a kind. `journal` is declared by the journal add-on with `encrypt: false`. The add-on's value stands. A site value for `encrypt` is ignored with a warning ([system-category.md](../system-category.md#system-categories-that-add-ons-bring)).
+4. The add-on that declares a kind. `journal` is declared by the journal add-on with `encrypt: "site"`: its vault is sealed exactly when the site's default vault is (`ngdpbase.system-category.general.encrypt`), so a site that encrypts everything gets sealed journal vaults for new users. An add-on that declares `encrypt: true` keeps it. A site value for an add-on's `encrypt` is ignored with a warning ([system-category.md](../system-category.md#system-categories-that-add-ons-bring)).
 
 The site's config can set `encrypt` only on the site's own entries. Setting it to `true` closes the existing plaintext vaults of that kind. That is the operator's decision, not a default.
 
@@ -118,7 +118,6 @@ Each gap below belongs to [jwilleke/ngdpbase#3064](https://github.com/jwilleke/n
 - __Shared folders are always encrypted and cannot be removed.__ There is no switch and no delete.
 - __No menu link to `/shared`.__ The list is reachable by its address, and by the breadcrumb on a folder page.
 - __Two create flows.__ `/create` has no shared-folder choice. A shared folder has its own New page box.
-- __The journal vault is not encrypted by a site.__ The journal add-on declares `encrypt: false` and the site's value is ignored.
 
 ## Code map
 
