@@ -11,6 +11,7 @@
  */
 
 import WikiRoutes from '../WikiRoutes';
+import FileManager from '../../managers/FileManager';
 import { ContactRefusedError } from '../../utils/contactAccess';
 import { createMockWikiContext } from './__fixtures__/createMockWikiContext';
 import type { Request } from 'express';
@@ -1505,8 +1506,8 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
   // #1857: the local-file half of "All sources" is FileManager.search's; the
   // media library and add-on providers stay on AssetService.
   describe('all-sources branch: files through FileManager.search (#1857)', () => {
-    const editor = { authenticated: true, username: 'ed', roles: ['editor'] };
-    const reader = { authenticated: true, username: 'molly', roles: ['reader'] };
+    const editor = { authenticated: true, isAuthenticated: true, username: 'ed', roles: ['editor'] };
+    const reader = { authenticated: true, isAuthenticated: true, username: 'molly', roles: ['reader'] };
     const localRow = { id: 'f1', providerId: 'local', filename: 'minutes.pdf', encodingFormat: 'application/pdf', thumbnailUrl: undefined, metadata: {}, insertSnippet: "[{ATTACH src='minutes.pdf'}]", keywords: [], mentions: [] };
     const folderRow = { ...localRow, id: 'f2', filename: 'board.txt', encodingFormat: 'text/plain' };
     const photoRow = { id: 'm1', providerId: 'media-library', filename: 'beach.jpg', encodingFormat: 'image/jpeg', metadata: { year: 2024 }, keywords: [], mentions: [] };
@@ -1547,11 +1548,13 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       expect(s.fileManager.search).toHaveBeenCalledWith(expect.objectContaining({ username: 'ed' }), expect.objectContaining({ text: 'board' }));
     });
 
-    it('a reader without asset-upload gets no file row and FileManager is not asked', async () => {
+    // #3120: asset-read, not asset-upload, lets a reader see the files FileManager gives them;
+    // the media library and add-on providers stay behind asset-upload.
+    it('a reader with asset-read and no asset-upload gets FileManager\'s file rows and no media-library row', async () => {
       const s = setup(reader);
       const { body } = await run(s, {});
-      expect(keys(body)).toEqual(['page:Welcome', 'user:alice']);
-      expect(s.fileManager.search).not.toHaveBeenCalled();
+      expect(keys(body)).toEqual(['page:Welcome', 'user:alice', 'local:f2']);
+      expect(s.fileManager.search).toHaveBeenCalledWith(expect.objectContaining({ username: 'molly' }), expect.anything());
       expect(s.asset.search).not.toHaveBeenCalled();
     });
 
@@ -1600,6 +1603,102 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       const s = setup(editor, { files: false });
       const { body } = await run(s, {});
       expect(keys(body)).toEqual(['page:Welcome', 'user:alice', 'local:f1', 'media-library:m1']);
+    });
+  });
+
+  // #3120: every reader sees the files they may read in "All sources", as
+  // FileManager.search answers for them: the public place, their own vaults
+  // and the shared folders they may read. A real FileManager over a stand-in
+  // AttachmentManager that answers per reader, as the real one does.
+  describe('all-sources branch: file hits for a reader with asset-read (#3120)', () => {
+    const molly = { authenticated: true, isAuthenticated: true, username: 'molly', roles: ['reader'] };
+    const bob = { authenticated: true, isAuthenticated: true, username: 'bob', roles: ['reader'] };
+    const asset = (id: string, filename: string, author: string) => ({
+      id, providerId: 'local', filename, encodingFormat: 'application/pdf', keywords: [], mentions: [],
+      url: `/attachments/${id}`, author, metadata: {}
+    });
+    const publicFile = asset('pub1', 'notice.pdf', 'jim');
+    const mollyVaultFile = asset('mv1', 'molly-lab.pdf', 'molly');
+    const bobVaultFile = asset('bv1', 'bob-lab.pdf', 'bob');
+    const folderFile = asset('sf1', 'board-minutes.pdf', 'jim');
+    const vaults: Record<string, Array<{ owner: string; vault: string; files: unknown[] }>> = {
+      molly: [{ owner: 'molly', vault: 'default', files: [mollyVaultFile] }],
+      bob: [{ owner: 'bob', vault: 'default', files: [bobVaultFile] }]
+    };
+    const folders: Record<string, Array<{ folder: string; files: unknown[] }>> = {
+      molly: [{ folder: 'executive', files: [folderFile] }]
+    };
+
+    function setupReal(userContext: Record<string, unknown>, opts: { assetRead?: boolean } = {}) {
+      const assetRead = opts.assetRead ?? true;
+      const mediaRow = { id: 'm1', providerId: 'media-library', filename: 'beach.jpg', encodingFormat: 'image/jpeg', metadata: {}, keywords: [], mentions: [] };
+      const addonRow = { id: 'x1', providerId: 'some-addon', filename: 'addon.pdf', encodingFormat: 'application/pdf', metadata: {}, keywords: [], mentions: [] };
+      const assetService = makeAssetService(makeAssetPage([mediaRow, addonRow] as never));
+      const permits = (ctx: { username?: string } | null | undefined, action: string): boolean => {
+        if (action === 'asset-upload') return false;
+        if (action === 'asset-read') return assetRead;
+        if (action === 'search-user') return Boolean(ctx?.username);
+        return true;
+      };
+      // A query narrows what the store hands back, as the real store's metadata match does.
+      type Query = { query?: string };
+      const match = <T extends { filename: string }>(files: T[], q: Query = {}) => files.filter((f) => !q.query || f.filename.includes(q.query));
+      const attachments = {
+        sharedPoolAssetRecords: vi.fn(async (q?: Query) => match([publicFile], q)),
+        readableVaultAssetRecords: vi.fn(async (ctx: { username?: string }, q?: Query) =>
+          (vaults[ctx?.username ?? ''] ?? []).map((v) => ({ ...v, files: match(v.files as typeof publicFile[], q) }))),
+        readableFolderAssetRecords: vi.fn(async (ctx: { username?: string }, q?: Query) =>
+          (folders[ctx?.username ?? ''] ?? []).map((f) => ({ ...f, files: match(f.files as typeof publicFile[], q) })))
+      };
+      const managers: Record<string, unknown> = {
+        AssetService: assetService,
+        AttachmentManager: attachments,
+        PolicyDecisionPoint: { permits: async (ctx: { username?: string }, action: string) => permits(ctx, action) }
+      };
+      const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
+      managers.FileManager = new FileManager(engine);
+      const routes = new WikiRoutes(engine);
+      routes.createWikiContext = vi.fn((req: Request) => {
+        const uc = (req as { userContext?: { username?: string } | null }).userContext;
+        return createMockWikiContext({ userContext: uc as never }, { engine, mockPolicyDecisionPoint: { permits: (_u: string, action: string) => permits(uc, action) } });
+      });
+      return { routes, assetService, userContext };
+    }
+    const runReal = async (s: ReturnType<typeof setupReal>, query: Record<string, string> = {}) => {
+      const res = makeRes();
+      await s.routes.assetSearch(makeReq({ userContext: s.userContext, query }), res);
+      const body = res.json.mock.calls[0]?.[0] as { success: boolean; results: Array<{ providerId: string; id: string }> };
+      return body.results.filter((r) => r.providerId !== 'page' && r.providerId !== 'user').map((r) => `${r.providerId}:${r.id}`).sort();
+    };
+
+    it('a reader with asset-read and no asset-upload finds a public file', async () => {
+      expect(await runReal(setupReal(molly), { q: 'notice' })).toEqual(['local:pub1']);
+    });
+
+    it('a reader finds a file in their own vault, and never one in another person\'s vault', async () => {
+      expect(await runReal(setupReal(molly), { q: 'lab' })).toEqual(['local:mv1']);
+      expect(await runReal(setupReal(bob), { q: 'lab' })).toEqual(['local:bv1']);
+    });
+
+    it('a reader finds a file in a shared folder they may read; a reader not in the folder does not', async () => {
+      expect(await runReal(setupReal(molly), { q: 'minutes' })).toEqual(['local:sf1']);
+      expect(await runReal(setupReal(bob), { q: 'minutes' })).toEqual([]);
+    });
+
+    it('a reader with asset-read and no asset-upload gets no media-library or add-on hits', async () => {
+      const s = setupReal(molly);
+      const found = await runReal(s);
+      expect(found).toEqual(['local:mv1', 'local:pub1', 'local:sf1']);
+      expect(s.assetService.search).not.toHaveBeenCalled();
+    });
+
+    it('a signed-out visitor gets no file hits, though asset-read is granted to them: /files is for signed-in readers', async () => {
+      const anonymous = { authenticated: false, isAuthenticated: false, username: 'Anonymous', roles: ['anonymous'] };
+      expect(await runReal(setupReal(anonymous), { q: 'notice' })).toEqual([]);
+    });
+
+    it('a reader without asset-read gets no file hits', async () => {
+      expect(await runReal(setupReal(molly, { assetRead: false }))).toEqual([]);
     });
   });
 });

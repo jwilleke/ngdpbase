@@ -41,6 +41,8 @@ interface Setup {
   vaultExport?: string[];
   /** Shared-folder permissions the policy decision permits for every folder. */
   folderGrants?: string[];
+  /** When set, a FileManager whose search finds these file ids (bytes from `files`). */
+  fileSearch?: string[];
 }
 
 async function setup(opts: Setup = {}) {
@@ -112,6 +114,12 @@ async function setup(opts: Setup = {}) {
     },
     AuditManager: { logAuditEvent: async (e: Record<string, unknown>) => { audits.push(e); return true; } }
   };
+  if (opts.fileSearch) {
+    const ids = opts.fileSearch;
+    managers['FileManager'] = {
+      search: async () => ids.map(id => ({ file: { id }, asset: { id, providerId: 'local', filename: id, name: id, encodingFormat: 'image/jpeg' } }))
+    };
+  }
   const engine = { getManager: (name: string) => managers[name] ?? null };
   managers['BackgroundJobManager'] = new BackgroundJobManager(engine);
   const im = new ImportManager(engine);
@@ -259,6 +267,22 @@ describe('search export — media-library files', () => {
   test('a search for the site\'s own files only does not bring in the media library', async () => {
     const { im } = await setup({ found: [], files: { 'photo.jpg': JPG }, media: { 'holiday.jpg': JPG } });
     expect((await exportZip(im, ref({ types: 'local' }))).names).toEqual(['photo.jpg']);
+  });
+});
+
+// #3120: All sources shows a reader the files FileManager.search gives them, with
+// asset-read; the export lists the same files. The media library stays behind asset-upload.
+describe('search export — files for a reader with asset-read and no asset-upload (#3120)', () => {
+  test('All sources exports the files FileManager finds, each still checked by the download rule, and no media-library file', async () => {
+    const { im } = await setup({
+      found: ['Alpha'],
+      files: { 'notice.jpg': JPG, 'board.jpg': JPG, 'secret.jpg': JPG },
+      readableFiles: ['notice.jpg', 'board.jpg'],
+      fileSearch: ['notice.jpg', 'board.jpg', 'secret.jpg'],
+      media: { 'holiday.jpg': JPG },
+      grants: ['page-export', 'search-page', 'asset-read', 'search-user']
+    });
+    expect((await exportZip(im)).names).toEqual(['Alpha.md', 'board.jpg', 'notice.jpg']);
   });
 });
 
