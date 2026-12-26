@@ -2266,10 +2266,21 @@ class PageManager extends BaseManager implements CatalogSource {
    * that states no audience is not checked here — the routes ask the full
    * page decision before they call the door.
    *
+   * Not on a page in a vault or a shared folder (#3141): its container
+   * decides who may be there, and the audience grants and refuses nothing,
+   * exactly as on the read path.
+   *
    * @throws PageAudienceRefusedError when the audience leaves `ctx` out
    */
   private async assertAudienceAdmits(pageName: string, metadata: PageFrontmatter | null | undefined, ctx: ActorContext): Promise<void> {
     if (!audiencePrincipals(metadata)) return;
+    // #3141: a page in a vault (or a shared folder) is governed by its
+    // container, not by frontmatter audience — the read path skips Tier 1
+    // there (walkPageTiers, docs/private-stores.md). Enforcing it here
+    // locked a vault owner out of saving their own page once its audience
+    // left them out. Who may write is still decided by the container rule
+    // and the write decision that follow.
+    if (parsePrivatePageName(pageName)) return;
     const pip = this.engine.getManager<PolicyInformationPoint>('PolicyInformationPoint');
     if (pip && await pip.audienceAdmits(ctx, metadata)) return;
     logger.warn(`[PageManager] write to ${nameForLog(pageName, metadata)} refused: ${actorOf(ctx).user} is outside its audience (#1964)`);
