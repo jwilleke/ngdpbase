@@ -9,7 +9,7 @@
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
-import WikiRoutes from '../WikiRoutes';
+import WikiRoutes, { newWordsFinishRateLimiter, newWordsStartRateLimiter } from '../WikiRoutes';
 import { privateUserKeysPath } from '../../utils/privateStorePath';
 import { clearPendingWords } from '../../utils/privateStoreDoor';
 import { clearUnlockedPrivateStores } from '../../utils/privateStoreUnlock';
@@ -105,6 +105,8 @@ describe('make new recovery words while signed in (#1925)', () => {
   });
 
   afterEach(async () => {
+    newWordsStartRateLimiter.reset();
+    newWordsFinishRateLimiter.reset();
     clearPendingWords();
     clearUnlockedPrivateStores();
     await fs.remove(testDir);

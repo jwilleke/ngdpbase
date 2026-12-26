@@ -845,6 +845,21 @@ export const passkeyClientErrorRateLimiter = new SimpleRateLimiter({ max: 10, wi
  */
 export const storeSealRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
 
+/**
+ * Per-owner limiter for `POST /my/vaults/recovery-words` (#1925). Each start
+ * checks the password and runs the key derivation, so a signed-in owner may
+ * not start new words without limit. 5 in 15 minutes is well past anyone
+ * making new words for themselves. Exported so tests can call `.reset()`.
+ */
+export const newWordsStartRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
+/**
+ * Per-owner limiter for `POST /my/vaults/recovery-words/confirm` (#1925): one
+ * finish, plus the retries a miss allows, fits well inside 5 in 15 minutes.
+ * Exported so tests can call `.reset()`.
+ */
+export const newWordsFinishRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
 /** A value from a request, made one short line for a log or an audit record (#2779). */
 function oneLine(value: unknown, max: number): string {
   // eslint-disable-next-line no-control-regex -- control characters are what is being removed
@@ -12149,6 +12164,12 @@ ${panes}
     try {
       const who = await this.newWordsRequest(req, res);
       if (!who) return;
+      const limit = newWordsStartRateLimiter.consume(who.username);
+      if (!limit.allowed) {
+        const seconds = Math.ceil(limit.retryAfterMs / 1000);
+        res.set('Retry-After', String(seconds));
+        return res.status(429).send(`Too many attempts to make new recovery words. Try again in ${seconds}s. Nothing was changed.`);
+      }
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       if (!(await this.verifyPasswordAgain(req, who.username, password))) {
         return await this.renderNewWords(req, res, { step: 'password', error: 'That password is not correct. Nothing was changed.' });
@@ -12197,6 +12218,12 @@ ${panes}
     try {
       const who = await this.newWordsRequest(req, res);
       if (!who) return;
+      const limit = newWordsFinishRateLimiter.consume(who.username);
+      if (!limit.allowed) {
+        const seconds = Math.ceil(limit.retryAfterMs / 1000);
+        res.set('Retry-After', String(seconds));
+        return res.status(429).send(`Too many attempts to finish new recovery words. Try again in ${seconds}s. Nothing was changed.`);
+      }
       if (!hasNewRecoveryWordsWaiting(who.handle, who.username)) return res.redirect('/my/vaults/recovery-words');
       const document = await this.recoveryWordsDocument();
       const saved = WikiRoutes.recoveryWordsSaved(req.body ?? {}, document);
