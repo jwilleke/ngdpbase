@@ -30,6 +30,7 @@ import { jobContextFromRequest, jobContextFromRequestWithReason } from '../conte
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
+import { fileSearchBound } from '../utils/fileSearchDates.js';
 import { carriesCeiling } from '../utils/proxyClaim.js';
 import { sharedLinkRows, sharedLinkCounts } from '../utils/sharedLinkRows.js';
 import { mayEnterVaultAtDoor, type VaultDecider } from '../utils/privateStoreAccess.js';
@@ -18128,6 +18129,16 @@ ${panes}
    *   sort     — sort field: "date" (default) or "caption"
    *   order    — sort direction: "asc" (default) or "desc"
    *
+   * All sources only (#1857), the file filters; owner, since, until and
+   * category leave only files, and `type` other than "page" drops pages and users:
+   *   type     — "page", "file", or the start of a media type ("image",
+   *              "application/pdf"); anything but "page" or "file" narrows files
+   *   category — the system category of the file ("general", "phr")
+   *   owner    — the username of the file's owner
+   *   since    — files created on or after this date (YYYY-MM-DD or ISO 8601)
+   *   until    — files created on or before it; a date alone runs to the end of that day
+   * since and until compare the date the file was created (dateCreated), both ends included.
+   *
    * Response: { success, results, total, hasMore }
    *
    * Requires editor, contributor, or admin role.
@@ -18157,6 +18168,14 @@ ${panes}
       // filters by item.year. Hoisted (like mimeCategory) so the all-sources
       // branch and the single-type asset branch share one parse.
       const year = req.query.year ? parseInt(req.query.year as string, 10) || undefined : undefined;
+      // #1857: the file filters of "All sources". `type` is `page`, `file` or the
+      // start of a media type; owner, since, until and category only mean
+      // something for a file, so one of them leaves files only.
+      const typeFilter = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '';
+      const categoryFilter = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+      const ownerFilter = typeof req.query.owner === 'string' ? req.query.owner.trim() : '';
+      const sinceFilter = typeof req.query.since === 'string' ? req.query.since.trim() : '';
+      const untilFilter = typeof req.query.until === 'string' ? req.query.until.trim() : '';
 
       // #742: "All sources" (types absent or `all`) aggregates pages, users,
       // and the asset stores instead of 403'ing non-editors and returning
@@ -18167,6 +18186,15 @@ ${panes}
       // Placed before the editor gate so readers get page hits — the core
       // reported gap. Single-type branches below are untouched.
       if (typesParam === '' || typesParam === 'all') {
+        for (const [name, value] of [['since', sinceFilter], ['until', untilFilter]] as const) {
+          if (value && fileSearchBound(value, name === 'since' ? 'start' : 'end') === null) {
+            return res.status(400).json({ success: false, error: `${name} must be a date as YYYY-MM-DD or an ISO 8601 time` });
+          }
+        }
+        const fileOnlyFilter = Boolean(categoryFilter || ownerFilter || sinceFilter || untilFilter);
+        // Pages and people have no media type, owner or creation date: any of these leaves them out.
+        const pagesAndUsers = !fileOnlyFilter && (typeFilter === '' || typeFilter === 'page');
+        const wantFiles = typeFilter !== 'page';
         const fetchLimit = Math.max(200, offset + pageSize);
         const merged: Record<string, unknown>[] = [];
         let anyCapped = false;
@@ -18185,7 +18213,7 @@ ${panes}
         // pages/users — when one is set, "All sources" narrows to files only.
         // #1059: search-page gates the page source; a caller lacking it gets
         // no page hits, silently — same shape as the users branch below.
-        if (!mimeCategory && !year && searchManager?.advancedSearchWithContext
+        if (pagesAndUsers && !mimeCategory && !year && searchManager?.advancedSearchWithContext
           && await wikiContext.hasPermission('search-page')) {
           const hits = await searchManager.advancedSearchWithContext(wikiContext, {
             query,
@@ -18219,7 +18247,7 @@ ${panes}
               username: string; displayName?: string; profilePage?: string; avatar?: string; createdAt?: string;
             }>>;
           };
-          if (!mimeCategory && !year && canSearchUsers && wikiContext.userContext && userManager?.searchUsers) {
+          if (pagesAndUsers && typeFilter !== 'page' && !mimeCategory && !year && canSearchUsers && wikiContext.userContext && userManager?.searchUsers) {
             const users = await userManager.searchUsers(query, { limit: fetchLimit, activeOnly: true }, wikiContext.userContext);
             if (users.length >= fetchLimit) anyCapped = true;
             for (const u of users) {
@@ -18244,26 +18272,56 @@ ${panes}
 
         // Attachments + media — editor asset surface only (same role gate the
         // single-type asset branch enforces). Skipped silently for readers.
+        // #1857: the local files come from FileManager.search, one door with the
+        // read rules of /files; the media library and add-on providers stay on
+        // AssetService. The asset-upload gate is unchanged. No FileManager, and
+        // AssetService's local rows stay as before.
         const assetService = this.engine.getManager('AssetService');
-        if (assetService && (await wikiContext.hasPermission('asset-upload'))) {
+        const fileManager = this.engine.getManager('FileManager') as {
+          search?: (ctx: unknown, filter: Record<string, unknown>) => Promise<Array<{ asset: Record<string, unknown> }>>;
+        } | null;
+        const useFileManager = typeof fileManager?.search === 'function';
+        if (wantFiles && (assetService || useFileManager) && (await wikiContext.hasPermission('asset-upload'))) {
           const userRoles = wikiContext.userContext?.roles ?? [];
           const acctName = wikiContext.userContext?.username ?? '';
-          const assetPage = await assetService.search({
-            query,
-            types: undefined,
-            mimeCategory,
-            year,
-            pageSize: fetchLimit,
-            offset: 0,
-            sort: sort ?? 'date',
-            order,
-            wikiContext,
-            userRoles,
-            username: acctName
-          }, wikiContext.userContext);
-          const assetResults = assetPage?.results ?? [];
-          if (assetResults.length >= fetchLimit) anyCapped = true;
-          for (const r of assetResults) merged.push(r as unknown as Record<string, unknown>);
+          // A media type narrows the other providers' rows too; a file-only filter leaves none of them.
+          const fitsType = (r: Record<string, unknown>): boolean =>
+            !typeFilter || typeFilter === 'file' || (typeof r.encodingFormat === 'string' ? r.encodingFormat : '').toLowerCase().startsWith(typeFilter);
+          if (assetService && !fileOnlyFilter) {
+            const assetPage = await assetService.search({
+              query,
+              types: undefined,
+              mimeCategory,
+              year,
+              pageSize: fetchLimit,
+              offset: 0,
+              sort: sort ?? 'date',
+              order,
+              wikiContext,
+              userRoles,
+              username: acctName
+            }, wikiContext.userContext);
+            const assetResults = assetPage?.results ?? [];
+            if (assetResults.length >= fetchLimit) anyCapped = true;
+            for (const r of assetResults) {
+              const row = r as unknown as Record<string, unknown>;
+              if (useFileManager && row.providerId === 'local') continue;
+              if (fitsType(row)) merged.push(row);
+            }
+          }
+          if (useFileManager && fileManager?.search) {
+            const hits = await fileManager.search(wikiContext.userContext, {
+              text: query,
+              ...(typeFilter ? { type: typeFilter } : {}),
+              ...(categoryFilter ? { category: categoryFilter } : {}),
+              ...(ownerFilter ? { owner: ownerFilter } : {}),
+              ...(sinceFilter ? { since: sinceFilter } : {}),
+              ...(untilFilter ? { until: untilFilter } : {}),
+              ...(mimeCategory ? { mimeCategory } : {})
+            });
+            if (hits.length >= fetchLimit) anyCapped = true;
+            for (const h of hits.slice(0, fetchLimit)) merged.push(h.asset);
+          }
         }
 
         // De-dupe defensively by providerId+id (sources are disjoint
