@@ -111,8 +111,10 @@
                                         <script type="application/json" id="mediaKeywordsPool"><%- jsonForScript(typeof keywordPool !== 'undefined' ? keywordPool : (typeof userKeywords !== 'undefined' ? userKeywords : [])) %></script>
                                         <script type="module" src="/js/keyword-typeahead.js"></script>
                                         <%# #1053: one-click keyword sets (#883), previously page-only. %>
+                                        <%# #3102: individual keywords from media items first, then recent pages. %>
                                         <%- include('_suggested-keywords', {
                                           targetInputId: 'mediaEditKeywords',
+                                          suggestLabel: 'Suggested from your media and pages:',
                                           keywordSetSuggestions: (typeof keywordSetSuggestions !== 'undefined' ? keywordSetSuggestions : [])
                                         }) %>
                                     </div>
