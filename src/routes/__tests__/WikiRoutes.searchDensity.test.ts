@@ -26,7 +26,7 @@ function setup(updateUser = vi.fn(async (_u: string, _fn: unknown, _ctx: unknown
 
 async function put(routes: WikiRoutes, userContext: unknown, body: unknown) {
   const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
-  await routes.updateSearchDensity({ userContext, body, headers: {}, query: {} } as unknown as Request, res as never);
+  await routes.updateSearchDensity({ userContext, body, headers: {}, query: {} }, res);
   return res;
 }
 

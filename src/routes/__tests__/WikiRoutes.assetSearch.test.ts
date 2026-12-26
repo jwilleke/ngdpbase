@@ -1766,7 +1766,7 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       };
       const assetService = makeAssetService(makeAssetPage([{ id: 'm1', providerId: 'media-library', encodingFormat: 'image/jpeg', metadata: {} }] as never));
       const managers: Record<string, unknown> = {
-        SearchManager: search, FileManager: fileManager, UserManager: users, IdentityManager: identities, AssetService: assetService
+        SearchManager: search, FileManager: fileManager, UserManager: users, IdentityManager: identities, AssetService: assetService, PageManager: {}
       };
       const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
       const routes = new WikiRoutes(engine);
