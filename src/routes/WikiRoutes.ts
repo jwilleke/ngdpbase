@@ -245,6 +245,7 @@ import type { ReviewRequest } from '../types/Request.js';
 /** A request id as RequestManager makes them (a UUID); anything else is never put in a URL (#2072). */
 const REVIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import { ContactDetailsInvalidError, ContactLinkRefused } from '../managers/IdentityManager.js';
+import { ACCESS_PAGE_SIZE, accessOffsetOf, accessPageData, accessViewOf } from './profileAccess.js';
 import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDetailsCardFromForm, contactDetailsFromForm, type ContactDetailsCard } from './profileContactDetails.js';
 import { isEmail, isUuid } from '../types/guards.js';
 import { ACCOUNTLESS_PERSON_PREFIX } from '../utils/username.js';
@@ -8107,6 +8108,42 @@ ${panes}
       res.render('profile-totp', { ...commonData, title: 'Add an authenticator app', qrSvg: offer.qrSvg, seed: offer.seed, error });
     } catch (err) {
       res.redirect(`/profile?error=${encodeURIComponent((err as Error).message)}`);
+    }
+  }
+
+  /**
+   * GET /profile/access — who read or changed what the signed-in person owns (#1825),
+   * from core's audit log. Normal (the default) leaves out their own actions;
+   * `?view=all` adds them. Read-only; nothing is deleted by either view. The list
+   * is the person's own: the manager asks the PDP (`profile-manage`) and the
+   * provider filters before paging, so the counts match the page.
+   */
+  async profileAccessPage(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    const user = wikiContext.userContext;
+    const view = accessViewOf(req.query.view);
+    const offset = accessOffsetOf(req.query.page);
+    try {
+      const audit = this.engine.getManager('AuditManager') as {
+        searchEntriesAbout: (
+          person: string,
+          options: { limit?: number; offset?: number; view?: 'normal' | 'all' },
+          caller: unknown
+        ) => Promise<Parameters<typeof accessPageData>[1]>;
+      } | null;
+      if (!audit) throw new Error('The audit log is not running');
+      const found = await audit.searchEntriesAbout(user.username, { limit: ACCESS_PAGE_SIZE, offset, view }, user);
+      const commonData = await this.getCommonTemplateData(req);
+      res.set('Cache-Control', 'no-store');
+      res.render('profile-access', { ...commonData, title: 'Who has read or changed your data', ...accessPageData(user.username, found, view) });
+    } catch (err) {
+      if (err instanceof AuditQueryForbiddenError) {
+        await this.renderError(req, res, 403, 'Access Denied', 'You do not have permission to see this.');
+        return;
+      }
+      logger.error(`[profile] Could not read the access view of ${user.username}:`, err);
+      await this.renderError(req, res, 500, 'Access list unavailable', 'The audit log could not be read. The error has been logged.');
     }
   }
 
@@ -20797,6 +20834,7 @@ ${panes}
     app.get('/contact', (req: Request, res: Response) => this.contactPage(req, res));
     app.post('/contact', (req: Request, res: Response) => this.processContact(req, res));
     app.get('/profile', (req: Request, res: Response) => this.profilePage(req, res));
+    app.get('/profile/access', (req: Request, res: Response) => void this.profileAccessPage(req, res)); // #1825
     app.post('/profile', (req: Request, res: Response) => this.updateProfile(req, res));
     app.post('/profile/contact-details', (req: Request, res: Response) => void this.updateOwnContactDetails(req, res));
     app.get('/account/email/confirm', (req: Request, res: Response) => void this.emailChangeConfirmPage(req, res));
