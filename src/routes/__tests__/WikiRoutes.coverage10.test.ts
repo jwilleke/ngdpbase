@@ -628,14 +628,14 @@ describe('WikiRoutes — coverage batch 10', () => {
       expect(params).toMatchObject({ scope: 'all', showStats: true, showClearAll: true, autoRefresh: true });
       expect(ctx).toMatchObject({ basePath: '/admin/notifications', csrfToken: 'test-csrf-token', query: { status: 'expired', page: '2', scope: 'mine' } });
       expect(ctx.userContext.username).toBe('adminuser');
-      const view = renders.find((r) => r.view === 'admin-notifications')!;
+      const view = renders.find((r) => r.view === 'admin-notifications');
       expect(view.data.notificationsHtml).toBe('<div data-notifications-stub></div>');
       expect(res.headers['cache-control']).toBe('private, no-store');
     });
   });
 
   describe('#3059 POST /admin/notifications/dismiss-selected', () => {
-    const post = (body: unknown) => request(app).post('/admin/notifications/dismiss-selected').type('form').send(body as object);
+    const post = (body: unknown) => request(app).post('/admin/notifications/dismiss-selected').type('form').send(body);
 
     test('403 without admin-system, and nothing is dismissed', async () => {
       mockPolicyDecisionPoint.permits.mockResolvedValue(false);

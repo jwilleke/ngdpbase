@@ -57,6 +57,8 @@ const NotificationsPlugin: SimplePlugin = {
     const subject = context.userContext as ActorContext | undefined;
     const reader = context.engine?.getManager?.('NotificationManager') as NotificationReader | undefined;
     if (!subject || !reader?.queryNotifications) return '<p class="text-muted">Notifications are not available.</p>';
+    // A page anyone may read can embed this plugin; broadcast notices are not for a signed-out visitor.
+    if ((subject as { isAuthenticated?: boolean }).isAuthenticated === false) return '<p class="text-muted">Sign in to see your notifications.</p>';
 
     const asked = String(params.scope ?? query['scope'] ?? 'mine').toLowerCase() === 'all' ? 'all' : 'mine';
     const statusAsked = String(query['status'] ?? params.status ?? 'active').toLowerCase();

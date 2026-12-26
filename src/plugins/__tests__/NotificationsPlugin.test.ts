@@ -44,6 +44,14 @@ const run = (ctx: unknown, params: Record<string, string | number | boolean> = {
   NotificationsPlugin.execute!(ctx, { scope: 'all', showStats: true, showClearAll: true, ...params }) as Promise<string>;
 
 describe('NotificationsPlugin (#3059)', () => {
+  test('a signed-out viewer on a wiki page is shown no notices and the manager is never asked', async () => {
+    const { context, queryNotifications } = setup(pageOf([row('a')]));
+    const html = await run(context({}, { userContext: { username: 'anonymous', roles: ['anonymous'], isAuthenticated: false } }), { scope: 'mine' });
+    expect(html).toContain('Sign in to see your notifications');
+    expect(html).not.toContain('Title a');
+    expect(queryNotifications).not.toHaveBeenCalled();
+  });
+
   test('the coloured boxes are links to a server-side filter, one is marked active, and there is no Types box', async () => {
     const { context } = setup(pageOf([row('a')]));
     const doc = await render(await run(context({ status: 'expired' })));
