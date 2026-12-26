@@ -200,6 +200,20 @@ describe('FileManager.search: one search over every file a user may read (#1857)
     expect(await names(MOLLY, { text: 'application/pdf' })).toEqual(['report.pdf']);
   });
 
+  // #2302: the search bar's Author resolves one name to every account it names, and its Keyword narrows files too.
+  test('owner may be several usernames, and keywords narrow to files carrying one of them', async () => {
+    const report = await put(MOLLY, PUBLIC, PDF, 'report.pdf', 'application/pdf');
+    await put(BOB, PUBLIC, TXT, 'notes.txt', 'text/plain');
+    await put(ADMIN, PUBLIC, PNG, 'map.png', 'image/png');
+    await provider.updateMetadata(report.identifier, { keywords: ['Budget', 'board'] });
+
+    expect(await names(MOLLY, { owner: ['bob', 'MOLLY'] })).toEqual(['notes.txt', 'report.pdf']);
+    expect(await names(MOLLY, { owner: [] })).toEqual(['map.png', 'notes.txt', 'report.pdf']);
+    expect(await names(MOLLY, { keywords: ['budget'] })).toEqual(['report.pdf']);
+    expect(await names(MOLLY, { keywords: ['nothing', 'board'] })).toEqual(['report.pdf']);
+    expect(await names(MOLLY, { keywords: ['nothing'] })).toEqual([]);
+  });
+
   test('a PDF\'s own text is found under the same rules, and an empty text lists everything readable', async () => {
     await put(MOLLY, PUBLIC, await pdfWithPages(['Quarterly zyxwvutsr reconciliation notes for the board']), 'minutes.pdf', 'application/pdf');
     await put(MOLLY, PUBLIC, TXT, 'other.txt', 'text/plain');
