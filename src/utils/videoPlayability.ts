@@ -70,6 +70,10 @@ const UNPLAYABLE_VIDEO_CODECS: readonly string[] = [
   'apch', 'apcn', 'apcs', 'apco', 'ap4h', 'ap4x', // ProRes CompressorIDs
   'dnxhd', 'dnxhr',
   'mjpeg',
+  // DV (#3063): older camcorders wrote DV video into .mov files. ExifTool
+  // reports it as CompressorID "dvc " (trailing space) and ffprobe as
+  // "dvvideo"; no browser decodes DV.
+  'dvc', 'dvvideo',
   'cinepak',
   'wmv1', 'wmv2', 'wmv3', 'wvc1'
 ];
