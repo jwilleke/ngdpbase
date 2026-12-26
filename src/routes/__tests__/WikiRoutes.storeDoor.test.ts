@@ -5,12 +5,12 @@
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
-import WikiRoutes from '../WikiRoutes';
-import { privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
+import WikiRoutes, { storeSealRateLimiter } from '../WikiRoutes';
+import { privateStoreRoot, privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
 import { clearUnlockedPrivateStores, dekFor, kekFor } from '../../utils/privateStoreUnlock';
 import { clearPendingWords } from '../../utils/privateStoreDoor';
 import { vaultKindCategories } from '../../test-support/vaults';
-import { recoveryWordsId } from '../../utils/privateStoreCrypto';
+import { isSealedBytes, openBytes, recoveryWordsId } from '../../utils/privateStoreCrypto';
 
 type Res = {
   render: ReturnType<typeof vi.fn>;
@@ -51,8 +51,8 @@ describe('store door routes (#1414)', () => {
   /** The tick and the wording's version a confirm form sends (#1928). */
   const TICK = { saved: 'on', 'words-document': 'recovery-words', 'words-version': '1' };
 
-  const req = (kind: string, body: Record<string, unknown> = {}, userContext: Record<string, unknown> = subject) =>
-    ({ params: { kind }, body: { _csrf: 't', ...body }, userContext, ip: '203.0.113.7', get: () => undefined, session: {} }) as never;
+  const req = (kind: string, body: Record<string, unknown> = {}, userContext: Record<string, unknown> = subject, query: Record<string, unknown> = {}) =>
+    ({ params: { kind }, query, body: { _csrf: 't', ...body }, userContext, ip: '203.0.113.7', get: () => undefined, session: {} }) as never;
 
   const renderedStep = (res: Res) => (res.render.mock.calls.at(-1)?.[1] as { step?: string } | undefined)?.step;
   const renderedWords = (res: Res) => (res.render.mock.calls.at(-1)?.[1] as { words?: string[] } | undefined)?.words ?? [];
@@ -91,6 +91,7 @@ describe('store door routes (#1414)', () => {
   });
 
   afterEach(async () => {
+    storeSealRateLimiter.reset();
     clearPendingWords();
     clearUnlockedPrivateStores();
     await fs.remove(testDir);
@@ -353,6 +354,113 @@ describe('store door routes (#1414)', () => {
     expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'vault'))).toBe(false);
     expect(audit.logAuditEvent).not.toHaveBeenCalled();
   });
+
+  describe('sealing a vault that holds files in the clear (#3089)', () => {
+    /** A page and its history, written in the clear before the vault was sealed. */
+    const writePlainPages = async (store: string) => {
+      const root = privateStoreRoot(pagesDir, 'molly', store);
+      await fs.outputFile(path.join(root, 'u1.md'), 'secret body');
+      await fs.outputFile(path.join(root, 'versions', 'u1', 'v1.md'), 'first secret draft');
+      return root;
+    };
+    const sealedOnDisk = async (root: string, dek: Buffer) => {
+      for (const [rel, text] of [['u1.md', 'secret body'], [path.join('versions', 'u1', 'v1.md'), 'first secret draft']]) {
+        const bytes = await fs.readFile(path.join(root, rel));
+        expect(isSealedBytes(bytes)).toBe(true);
+        expect(openBytes(dek, bytes).toString('utf8')).toBe(text);
+      }
+    };
+    const typedBack = (words: string[]) => Object.fromEntries(words.map((w, i) => [`word${i + 1}`, w]));
+
+    test('a sealed kind never opened, with files: its door offers to encrypt them, and after the words every file is sealed', async () => {
+      const root = await writePlainPages('vault');
+      let res = newRes();
+      await routes.storeDoorPage(req('vault'), res);
+      expect(renderedStep(res)).toBe('seal');
+
+      res = newRes();
+      await routes.storeDoorSeal(req('vault', { password: 'right-pw' }), res);
+      expect(renderedStep(res)).toBe('words');
+      // Nothing changes on disk until the words come back.
+      expect(await fs.readFile(path.join(root, 'u1.md'), 'utf8')).toBe('secret body');
+      expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'vault'))).toBe(false);
+    });
+
+    test('the words flow seals what is there, keys and all, and the session can read it at once', async () => {
+      const root = await writePlainPages('vault');
+      let res = newRes();
+      await routes.storeDoorSeal(req('vault', { password: 'right-pw' }), res);
+      const words = renderedWords(res);
+      res = newRes();
+      await routes.storeDoorConfirm(req('vault', { ...typedBack(words), ...TICK }), res);
+      expect(renderedStep(res)).toBe('done');
+
+      expect(await fs.readJson(storeMetaPath(pagesDir, 'molly', 'vault'))).toMatchObject({ encrypt: true });
+      const dek = dekFor(subject, 'molly', 'vault') as Buffer;
+      expect(dek).toBeDefined();
+      await sealedOnDisk(root, dek);
+      expect(audit.logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+        eventType: 'store-create',
+        metadata: expect.objectContaining({ store: 'vault', encrypt: true, keyCreated: true, sealedInPlace: true })
+      }));
+    });
+
+    test('walking through the door of a sealed kind that holds files never writes a sealed store.json over them', async () => {
+      await writePlainPages('vault');
+      const res = newRes();
+      await routes.storeDoorEnter(req('vault', { password: 'right-pw' }), res);
+      expect(res.redirect).toHaveBeenCalledWith('/stores/vault');
+      expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'vault'))).toBe(false);
+    });
+
+    test('an owner whose key is unlocked seals a plain vault from its door with their password, and reads it at once', async () => {
+      // A sealed vault first, so this session holds the owner's key.
+      let res = newRes();
+      await routes.storeDoorEnter(req('vault', { password: 'right-pw' }), res);
+      await routes.storeDoorConfirm(req('vault', { ...typedBack(renderedWords(res)), ...TICK }), newRes());
+      await routes.storeDoorEnter(req('default'), newRes());
+      const root = await writePlainPages('default');
+
+      res = newRes();
+      await routes.storeDoorPage(req('default', {}, subject, { encrypt: '1' }), res);
+      expect(renderedStep(res)).toBe('seal');
+
+      res = newRes();
+      await routes.storeDoorSeal(req('default', { password: 'wrong' }), res);
+      expect(renderedStep(res)).toBe('seal');
+      expect(await fs.readFile(path.join(root, 'u1.md'), 'utf8')).toBe('secret body');
+
+      res = newRes();
+      await routes.storeDoorSeal(req('default', { password: 'right-pw' }), res);
+      expect(renderedStep(res)).toBe('sealed');
+      expect(await fs.readJson(storeMetaPath(pagesDir, 'molly', 'default'))).toMatchObject({ kind: 'default', encrypt: true });
+      await sealedOnDisk(root, dekFor(subject, 'molly', 'default') as Buffer);
+    });
+
+    test('more than 5 seal attempts in 15 minutes by one owner is a 429 with Retry-After, before the password is checked', async () => {
+      const root = await writePlainPages('default');
+      for (let i = 0; i < 5; i++) storeSealRateLimiter.consume('molly');
+      const res = newRes();
+      await routes.storeDoorSeal(req('default', { password: 'right-pw' }), res);
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.set).toHaveBeenCalledWith('Retry-After', expect.stringMatching(/^\d+$/));
+      expect(res.render).not.toHaveBeenCalled();
+      expect(await fs.readFile(path.join(root, 'u1.md'), 'utf8')).toBe('secret body');
+      expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'default'))).toBe(false);
+    });
+
+    test('a vault that is already encrypted is not sealed again', async () => {
+      let res = newRes();
+      await routes.storeDoorEnter(req('vault', { password: 'right-pw' }), res);
+      await routes.storeDoorConfirm(req('vault', { ...typedBack(renderedWords(res)), ...TICK }), newRes());
+      const before = await fs.readJson(storeMetaPath(pagesDir, 'molly', 'vault'));
+
+      res = newRes();
+      await routes.storeDoorSeal(req('vault', { password: 'right-pw' }), res);
+      expect(res.redirect).toHaveBeenCalledWith('/stores/vault');
+      expect(await fs.readJson(storeMetaPath(pagesDir, 'molly', 'vault'))).toEqual(before);
+    });
+  });
 });
 
 describe('GET /admin/stores (#1414)', () => {
@@ -390,6 +498,13 @@ describe('GET /admin/stores (#1414)', () => {
     ]);
     // `recovery` is a setting, never a kind.
     expect(data.kinds.some(k => k.id === 'recovery')).toBe(false);
+    // #3089: and every user's vaults with a plain status; the view offers a button only on the viewer's own.
+    expect((data as unknown as { vaults: unknown }).vaults).toEqual([
+      { owner: 'jim', vault: 'default', state: 'plain' },
+      { owner: 'molly', vault: 'default', state: 'plain' },
+      { owner: 'molly', vault: 'yourphr', state: 'mismatch' }
+    ]);
+    expect((data as unknown as { currentUser: unknown }).currentUser).toBe('root');
     await fs.remove(testDir);
   });
 });
