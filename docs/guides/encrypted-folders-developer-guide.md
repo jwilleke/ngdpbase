@@ -1,18 +1,25 @@
 ---
 name: Encrypted folders developer guide
 description: What is encrypted on a site and with which key — vaults per kind, shared folders, the states a vault can be in, who may read and file, where an owner or admin looks today, what to save, and the known gaps
-dateModified: 2026-12-25
+dateModified: 2026-12-26
 category: guides
 relatedModules: [SharedFolderManager, PageManager, AttachmentManager, ConfigurationManager, PolicyInformationPoint]
 ---
 
 # Encrypted folders developer guide
 
-Two systems seal files on disk. They look alike and are not the same system. This page says what each one holds, which key opens it, where a person can see it today, and what is missing. Every claim was read from the source on the default branch on 2026-12-25. A claim that could not be confirmed in code is marked "not verified".
+Two systems seal files on disk. They look alike and are not the same system. This page says what each one holds, which key opens it, where a person can see it today, and what is missing. Every claim was read from the source on the default branch on 2026-12-26. A claim that could not be confirmed in code is marked "not verified".
 
 The designs are [private-stores.md](../private-stores.md), [system-category.md](../system-category.md) and [shared-folders.md](../planning/shared-folders.md). The storage rules for add-ons are in the [storage guide](storage-developer-guide.md).
 
 Never print or paste a key, a recovery word, `.env` or `keys.json` into an issue, a log, a PR or a chat.
+
+## Definitions (plain English)
+
+- __Vault__ — a user's personal private space. Only that user can unlock it, with their password, an enrolled passkey, or their 12 personal recovery words. Even a site admin cannot read an encrypted vault. Each kind of page, such as general pages, captures or the journal, has its own vault, and each kind may be encrypted or not encrypted.
+- __Shared folder__ — a locked folder shared by a group. It is always encrypted, protected by the site's organisation key and 12 organisation recovery words. The server opens it automatically for anyone whose role or policy allows them to read or add pages there, so users never enter a separate folder key.
+
+In one line: vaults are private to one person; shared folders are encrypted for a group by permission.
 
 ## The two systems side by side
 
@@ -37,7 +44,7 @@ Never print or paste a key, a recovery word, `.env` or `keys.json` into an issue
 
 The site's config can set `encrypt` only on the site's own entries. Setting it to `true` closes the existing plaintext vaults of that kind. That is the operator's decision, not a default.
 
-A shared folder skips steps 2 to 4. `createFolder` writes `store.json` with `encrypt: true`, and no code path in `SharedFolderManager` removes a folder or turns that off.
+A shared folder skips steps 2 to 4. `createFolder` writes `store.json` with `encrypt: true`, and no code path turns that off. An admin can remove a folder, but only while it is empty (`removeFolder`, #3066).
 
 ## The states a vault can be in
 
@@ -58,12 +65,12 @@ At startup `PageManager` calls `findUnsealedVaults` and `findPlaintextInSealedVa
 
 A user opens a sealed vault at `/stores/<kind>`. The first time, when the user has no key yet, the door asks for their password, makes the user's random key, wraps it by the password and by 12 recovery words it shows. Nothing is written until they type the words back. Then `commitStoreCopy` writes the user's key file and `store.json`, in that order, each written only if it does not exist, so neither can be overwritten. When the user's key is already unlocked in the session, the door creates the copy at once, with no words step; so does an unencrypted kind (`docs/private-stores.md`, "The door").
 
-Files made before the door was opened are not converted. There is no "encrypt existing files" step. See [the gaps](#known-gaps-as-of-2026-12-25).
+Files made before the door was opened are not converted. There is no "encrypt existing files" step. See [the gaps](#known-gaps-and-agreed-direction).
 
 ## The shared-folder life cycle
 
 1. __Words first.__ An admin makes the 12 organisation words on Admin → Backup and types them back to confirm. `createFolderKey` refuses until they are confirmed, so no folder key is ever protected by words nobody saved.
-2. __Shipped folders.__ `default` and `executive` (`SHIPPED_SHARED_FOLDERS`) are made once the words are confirmed. `ensureShippedFoldersAtBoot` makes any that are missing at every start. It is best effort: a failure is logged and start-up goes on.
+2. __Shipped folders.__ `default` and `executive` (`SHIPPED_SHARED_FOLDERS`) are made once the words are confirmed. `ensureShippedFoldersAtBoot` makes any that are missing at every start, unless the site turned shared folders off (`ngdpbase.shared-folders.enabled: false`, #3066). It is best effort: a failure is logged and start-up goes on.
 3. __A new folder.__ An admin makes one on `/admin/shared-folders` (or on Admin → Backup). `createFolder` records `shared-folder-create`, makes the folder key in `keys.json`, then writes the folder's `store.json`. The name is lower-case letters, digits and single hyphens.
 4. __Who may read and file.__ These are two permissions, `shared-folder-read` and `shared-folder-file`. A policy scopes each to `shared/<name>`.
    - `shared-folder-default`: every signed-in user (role `vault-owner`) may read and file in `default`.
@@ -81,12 +88,14 @@ A refused reader gets the same 404 as a folder that is not there.
 | `/my/vaults` | The user | Each vault, its pages and a badge: Encrypted, or Not encrypted with a note when a sealed kind is `unopened` or `mismatch` | Shared folders |
 | `/stores/<kind>` | The user | The vault door: password, then 12 words | |
 | `/admin/backup` | Admin | The organisation words, the shared-folders key, `.env` and key downloads, the form to make a folder | |
-| `/admin/shared-folders` | Admin | Each folder, who may read and file, other policies in force, a form to make a folder | An Encrypted label |
-| `/shared` | A signed-in user | The folders that user may open | An Encrypted label. No menu link points here (not verified for add-on menus) |
-| `/shared/<name>` | A reader | The folder's pages, and a New page box if they may file | An Encrypted label |
-| `/create` | A user | The new page form, with a Private box that follows the chosen kind | A shared-folder choice |
+| `/admin/shared-folders` | Admin | Each folder with an Encrypted or Not encrypted badge, who may read and file, other policies in force, a form to make a folder, and a button to remove an empty folder (#3066, #3075) | One summary of every user's vaults |
+| `/shared` | A signed-in user | The folders that user may open, each with an Encrypted or Not encrypted badge. The header menu links here (#3075) | |
+| `/shared/<name>` | A reader | The folder's pages, an Encrypted or Not encrypted badge, and a New page link to `/create?folder=<name>` if they may file (#3075, #3076) | |
+| `/create` | A user | One Create Page form with a "Where does it go?" list of the user's vaults and the shared folders they may file in, each marked Encrypted or Not encrypted, going straight to the editor (#3076) | |
 
-A folder an admin makes is encrypted with no prompt and no choice. Shared folders have their own New page box on `/shared/<name>`, so there are two ways to start a page.
+A folder an admin makes is encrypted with no prompt and no choice. Jim dropped that prompt (requirement 9 of #3064): a site decides once, with `ngdpbase.shared-folders.enabled`.
+
+No page yet shows one summary of what is encrypted across vaults and shared folders, and no page offers to encrypt files that are still in the clear. See [the agreed direction](#agreed-direction-jim-2026-12-26).
 
 ## Keys, words and backups
 
@@ -108,17 +117,33 @@ How to check, without reading a secret:
 - Open `/admin/shared-folders` as an admin. A folder listed there has a key and a place.
 - Restore a backup on a scratch site with the saved `.env` and read a page from `default`. This was not run for this guide.
 
-## Known gaps as of 2026-12-25
+## Known gaps and agreed direction
 
 Each gap below belongs to [jwilleke/ngdpbase#3064](https://github.com/jwilleke/ngdpbase/issues/3064), "Encrypt existing vault files, and let a site encrypt the journal vault".
 
-- __Existing files cannot be encrypted.__ Turning `encrypt` on for a kind does not convert files already there. They stay in the clear, and the vault is closed until an administrator moves or removes them.
-- __No per-folder label.__ `/admin/shared-folders` and `/shared/<name>` do not say that a folder is encrypted.
-- __No prompt at folder creation.__ An admin who makes a folder is not asked, and not told, that it is encrypted.
-- __Shared folders are always encrypted and cannot be removed.__ There is no switch and no delete.
-- __No menu link to `/shared`.__ The list is reachable by its address, and by the breadcrumb on a folder page.
-- __Two create flows.__ `/create` has no shared-folder choice. A shared folder has its own New page box.
-- __The journal vault is not encrypted by a site.__ The journal add-on declares `encrypt: false` and the site's value is ignored.
+### Still missing as of 2026-12-26
+
+- __Existing files cannot be encrypted.__ Turning `encrypt` on for a kind does not convert files already there. They stay in the clear, and the vault is closed until an administrator moves or removes them. Tracked in [#3089](https://github.com/jwilleke/ngdpbase/issues/3089).
+- __No plain status for vaults that need attention.__ `/my/vaults` shows Encrypted or Not encrypted, with a warning when a sealed kind is `unopened` or `mismatch`. There is no Needs attention badge, and no admin page shows every user's vaults. Tracked in [#3089](https://github.com/jwilleke/ngdpbase/issues/3089).
+- __No encryption summary.__ No page shows, in one place, which vault kinds and shared folders are encrypted and whether what is on disk matches.
+- __The journal vault is not encrypted by a site.__ The journal add-on declares `encrypt: false` and the site's value is ignored. Tracked in [#3090](https://github.com/jwilleke/ngdpbase/issues/3090); [PR #3093](https://github.com/jwilleke/ngdpbase/pull/3093) is open and not merged.
+
+### Closed since 2026-12-25
+
+- __Per-folder label and menu link__ (#3075, PR #3081): `/admin/shared-folders`, `/shared` and `/shared/<name>` show an Encrypted or Not encrypted badge, and the header menu links to `/shared`.
+- __Shared folders can be turned off and removed__ (#3066, PR #3068): `ngdpbase.shared-folders.enabled: false` stops shared folders, and an admin can remove an empty folder.
+- __One create flow__ (#3076, PR #3082): `/create` has the "Where does it go?" list, and `/shared/<name>` links to it.
+
+### Agreed direction (Jim, 2026-12-26)
+
+Jim approved this direction for #3064. None of it is built yet.
+
+- __Encryption Summary.__ A read-only page that shows what is in force now, in the style of the Security Policy Summary on `/admin/roles`. It sits on `/admin/roles` beside that summary, or on a sibling page linked from `/admin/roles`, `/admin/shared-folders` and `/admin/backup`.
+  - __Personal vaults, by page kind:__ the kind, its policy (Encrypted or Not encrypted, noting when an add-on fixes it), and its actual state on disk (OK, or a clear warning when a vault is unopened, mismatched, or still holds unencrypted files).
+  - __Shared folders:__ one status line for the site key and the organisation recovery words (Ready, Needs setup or Degraded), then each folder with its encryption (Encrypted), who can read it and who can add pages.
+- __The same summary for users.__ `/my/vaults` shows the same plain-English summary and status for each of the user's own vaults.
+- __The same badges everywhere.__ `/my/vaults`, `/shared`, `/shared/<name>` and `/admin/shared-folders` use three badges: __Encrypted__, __Not encrypted__, and __Needs attention__ when what is on disk does not match the policy or still holds unencrypted files.
+- __Encrypt existing files, by whoever holds the key.__ When a vault or shared folder still holds unencrypted files, the page offers to encrypt them. For a vault, the offer goes to __the user__ on `/my/vaults`, because only the user holds their vault key. For a shared folder, the offer goes to __an admin__, who uses the organisation key.
 
 ## Code map
 
