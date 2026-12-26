@@ -2,7 +2,7 @@
  * Behaviour for the Notifications plugin (#3059). Plain progressive enhancement:
  * the list, filters, pagination and forms all work without it.
  *  - "Select this page" ticks or clears every checkbox on the page.
- *  - A button with data-confirm asks before it submits.
+ *  - A button with data-confirm asks before it submits: confirm-submit.js (loaded by the layout) does that.
  *  - A list with data-refresh-seconds reloads itself, unless a notice is ticked.
  */
 (function () {
@@ -18,14 +18,9 @@
     });
   });
 
-  document.addEventListener('click', function (event) {
-    var button = event.target && event.target.closest ? event.target.closest('[data-confirm]') : null;
-    if (!button || !button.closest('[data-notifications]')) return;
-    if (!window.confirm(button.getAttribute('data-confirm'))) event.preventDefault();
-  });
-
-  var root = document.querySelector('[data-notifications][data-refresh-seconds]');
-  if (root) {
+  function startRefresh() {
+    var root = document.querySelector('[data-notifications][data-refresh-seconds]');
+    if (!root) return;
     var seconds = parseInt(root.getAttribute('data-refresh-seconds'), 10);
     if (seconds > 0) {
       setInterval(function () {
@@ -33,4 +28,8 @@
       }, seconds * 1000);
     }
   }
+
+  // Loaded from <head>: wait until the list has been parsed.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startRefresh);
+  else startRefresh();
 })();

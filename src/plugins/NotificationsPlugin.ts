@@ -81,7 +81,7 @@ const NotificationsPlugin: SimplePlugin = {
 
     if (flag(params.showStats, true)) {
       const box = (label: string, key: NotificationFilter, tone: 'primary' | 'success' | 'warning' | 'info'): StatFilter => ({
-        label, value: result.counts[key], tone, active: result.status === key, href: `${basePath}?status=${key}&page=1`
+        label, value: result.counts[key], tone, active: result.status === key, href: `${basePath}?status=${key}${keepScope}&page=1`
       });
       parts.push(f.formatStatFilters([
         box('All', 'all', 'primary'), box('Active', 'active', 'success'),
