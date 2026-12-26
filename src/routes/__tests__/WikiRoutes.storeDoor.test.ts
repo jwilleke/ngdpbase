@@ -5,7 +5,7 @@
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
-import WikiRoutes from '../WikiRoutes';
+import WikiRoutes, { storeSealRateLimiter } from '../WikiRoutes';
 import { privateStoreRoot, privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
 import { clearUnlockedPrivateStores, dekFor, kekFor } from '../../utils/privateStoreUnlock';
 import { clearPendingWords } from '../../utils/privateStoreDoor';
@@ -91,6 +91,7 @@ describe('store door routes (#1414)', () => {
   });
 
   afterEach(async () => {
+    storeSealRateLimiter.reset();
     clearPendingWords();
     clearUnlockedPrivateStores();
     await fs.remove(testDir);
@@ -434,6 +435,18 @@ describe('store door routes (#1414)', () => {
       expect(renderedStep(res)).toBe('sealed');
       expect(await fs.readJson(storeMetaPath(pagesDir, 'molly', 'default'))).toMatchObject({ kind: 'default', encrypt: true });
       await sealedOnDisk(root, dekFor(subject, 'molly', 'default') as Buffer);
+    });
+
+    test('more than 5 seal attempts in 15 minutes by one owner is a 429 with Retry-After, before the password is checked', async () => {
+      const root = await writePlainPages('default');
+      for (let i = 0; i < 5; i++) storeSealRateLimiter.consume('molly');
+      const res = newRes();
+      await routes.storeDoorSeal(req('default', { password: 'right-pw' }), res);
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.set).toHaveBeenCalledWith('Retry-After', expect.stringMatching(/^\d+$/));
+      expect(res.render).not.toHaveBeenCalled();
+      expect(await fs.readFile(path.join(root, 'u1.md'), 'utf8')).toBe('secret body');
+      expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'default'))).toBe(false);
     });
 
     test('a vault that is already encrypted is not sealed again', async () => {
