@@ -22,6 +22,7 @@ import {
   isValidStoreId,
   parsePrivateStoreRel,
   privateUserDir,
+  storeMetaPath,
   type PrivateStoreLayout,
   type PrivateStoreLayoutOverrides
 } from './privateStorePath.js';
@@ -107,6 +108,21 @@ export function forgetUnsealedReadReport(owner: string, store: string): void {
   unsealedReadsReported.delete(`${owner}/${store}`);
 }
 
+/** True when `metaFile` exists but is not a JSON object (unparseable, null, an array, a scalar). */
+function storeMetaIsUnreadable(metaFile: string): boolean {
+  if (!fs.existsSync(metaFile)) return false;
+  const meta: unknown = fs.readJsonSync(metaFile, { throws: false });
+  return !meta || typeof meta !== 'object' || Array.isArray(meta);
+}
+
+/** Said once per store, naming the owner and store, never a page. */
+function reportUnreadableStoreMeta(owner: string, store: string): void {
+  const said = `${owner}/${store}`;
+  if (unsealedReadsReported.has(said)) return;
+  unsealedReadsReported.add(said);
+  logger.warn(`[private-store] not read: ${owner}'s store '${store}' has a store.json that cannot be read, so it stays closed (#3118)`);
+}
+
 /**
  * Read one text file of `owner`'s `store` synchronously, as this context may:
  * plain for a store that is not encrypted, opened with the store DEK when it
@@ -117,7 +133,8 @@ export function forgetUnsealedReadReport(owner: string, store: string): void {
  *
  * A vault of a sealed kind that is not itself sealed (#1834) reads as nothing
  * too, with a warning: its files, if any, were written in the clear and are
- * not served as if they were sealed.
+ * not served as if they were sealed. So does any store, of any kind, whose
+ * `store.json` exists but cannot be read as an object (#3118).
  */
 export function readStoreTextSync(ctx: ActorContext | undefined, args: {
   pagesDirectory: string;
@@ -137,7 +154,16 @@ export function readStoreTextSync(ctx: ActorContext | undefined, args: {
     }
     return null;
   }
-  if (state === 'plain') return fs.readFileSync(args.file, 'utf8');
+  if (state === 'plain') {
+    // A `store.json` that is there but cannot be read as an object is not a plain
+    // copy (#3118): its page index may be sealed bytes, and handing those to
+    // JSON.parse is a 500. Closed, like a vault in the same state.
+    if (storeMetaIsUnreadable(storeMetaPath(args.pagesDirectory, args.owner, args.store, args.layout))) {
+      reportUnreadableStoreMeta(args.owner, args.store);
+      return null;
+    }
+    return fs.readFileSync(args.file, 'utf8');
+  }
   const dek = dekFor(ctx, args.owner, args.store);
   if (!dek) return null;
   return openBytes(dek, fs.readFileSync(args.file)).toString('utf8');
