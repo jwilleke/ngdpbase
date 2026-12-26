@@ -148,8 +148,13 @@ const mockNotificationManager = {
   getAllNotifications: vi.fn().mockReturnValue([]),
   getStats: vi.fn().mockReturnValue({ total: 0, active: 0, expired: 0, byType: {}, byLevel: {} }),
   dismissNotification: vi.fn().mockResolvedValue(true),
+  dismissNotifications: vi.fn().mockResolvedValue(2),
   clearAllActive: vi.fn().mockResolvedValue(5)
 };
+
+// #3059: the notification pages render the Notifications plugin; the plugin has its own tests.
+const mockPluginManager = { ...TEST_PLUGIN_MANAGER, execute: vi.fn().mockResolvedValue('<div data-notifications-stub></div>') };
+const renders: Array<{ view: string; data: Record<string, unknown> }> = [];
 
 const mockBackgroundJobManager = {
   registerJob: vi.fn(),
@@ -210,7 +215,7 @@ vi.mock('../../WikiEngine', () => {
   const MockEngine = vi.fn().mockImplementation(function () {
     return {
       getManager: vi.fn((name: string) => {
-        if (name === 'PluginManager') return TEST_PLUGIN_MANAGER;
+        if (name === 'PluginManager') return mockPluginManager;
         const managers: Record<string, unknown> = {
           ConfigurationManager: mockConfigManager,
           PageManager: mockPageManager,
@@ -331,7 +336,10 @@ function resetMocks() {
   mockNotificationManager.getAllNotifications.mockReturnValue([]);
   mockNotificationManager.getStats.mockReturnValue({ total: 0, active: 0, expired: 0, byType: {}, byLevel: {} });
   mockNotificationManager.dismissNotification.mockResolvedValue(true);
+  mockNotificationManager.dismissNotifications.mockResolvedValue(2);
   mockNotificationManager.clearAllActive.mockResolvedValue(5);
+  mockPluginManager.execute.mockResolvedValue('<div data-notifications-stub></div>');
+  renders.length = 0;
 
   mockBackgroundJobManager.registerJob.mockImplementation(() => {});
   mockBackgroundJobManager.enqueue.mockResolvedValue('run-123');
@@ -355,7 +363,8 @@ function buildApp() {
   appInstance.set('views', path.join(__dirname, '../views'));
 
   appInstance.use((_req: express.Request, res: express.Response, next: express.NextFunction) => {
-    res.render = (_view: string, _data: unknown, cb?: (err: Error | null, str?: string) => void) => {
+    res.render = (view: string, data: unknown, cb?: (err: Error | null, str?: string) => void) => {
+      renders.push({ view, data: (data ?? {}) as Record<string, unknown> });
       if (cb) cb(null, '<html>stub</html>');
       else res.send('<html>stub</html>');
     };
@@ -605,6 +614,97 @@ describe('WikiRoutes — coverage batch 10', () => {
     test('renders 200 for admin user', async () => {
       const res = await request(app).get('/admin/notifications');
       expect(res.status).toBe(200);
+    });
+  });
+
+  // ── #3059: one Notifications plugin, bulk dismiss, returnTo ─────────────────────
+
+  describe('#3059 GET /admin/notifications renders the Notifications plugin', () => {
+    test('asks for the whole list with the boxes, Clear All Active and the viewer\'s context, from the query', async () => {
+      const res = await request(app).get('/admin/notifications?status=expired&page=2&scope=mine');
+      expect(res.status).toBe(200);
+      const [name, , params, ctx] = mockPluginManager.execute.mock.calls[0];
+      expect(name).toBe('Notifications');
+      expect(params).toMatchObject({ scope: 'all', showStats: true, showClearAll: true, autoRefresh: true });
+      expect(ctx).toMatchObject({ basePath: '/admin/notifications', csrfToken: 'test-csrf-token', query: { status: 'expired', page: '2', scope: 'mine' } });
+      expect(ctx.userContext.username).toBe('adminuser');
+      const view = renders.find((r) => r.view === 'admin-notifications')!;
+      expect(view.data.notificationsHtml).toBe('<div data-notifications-stub></div>');
+      expect(res.headers['cache-control']).toBe('private, no-store');
+    });
+  });
+
+  describe('#3059 POST /admin/notifications/dismiss-selected', () => {
+    const post = (body: unknown) => request(app).post('/admin/notifications/dismiss-selected').type('form').send(body as object);
+
+    test('403 without admin-system, and nothing is dismissed', async () => {
+      mockPolicyDecisionPoint.permits.mockResolvedValue(false);
+      const res = await post({ _csrf: 'test-csrf-token', ids: ['a'] });
+      expect(res.status).toBe(403);
+      expect(mockNotificationManager.dismissNotifications).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['one box ticked (a string)', 'a', ['a']],
+      ['several boxes ticked (an array)', ['a', 'b', 'a'], ['a', 'b']],
+      ['a stray non-string', [{ x: 1 }, 'b'], ['b']]
+    ])('%s is normalised to a list of ids', async (_label, ids, expected) => {
+      const res = await post({ _csrf: 'test-csrf-token', ids });
+      expect(res.status).toBe(302);
+      expect(mockNotificationManager.dismissNotifications).toHaveBeenCalledWith(expected, expect.objectContaining({ username: 'adminuser' }));
+      expect(res.headers.location).toContain('/admin/notifications');
+      expect(res.headers.location).toContain('success=');
+    });
+
+    test('no box ticked dismisses nothing and says so', async () => {
+      const res = await post({ _csrf: 'test-csrf-token' });
+      expect(res.status).toBe(302);
+      expect(mockNotificationManager.dismissNotifications).not.toHaveBeenCalled();
+      expect(res.headers.location).toContain('error=');
+    });
+
+    test('more ids than a page may carry is refused whole', async () => {
+      const ids = Array.from({ length: 101 }, (_v, i) => `n${i}`);
+      const res = await post({ _csrf: 'test-csrf-token', ids });
+      expect(mockNotificationManager.dismissNotifications).not.toHaveBeenCalled();
+      expect(res.headers.location).toContain('error=');
+    });
+
+    test('returns to the page it was posted from, and an off-site returnTo falls back to the list', async () => {
+      const back = await post({ _csrf: 'test-csrf-token', ids: 'a', returnTo: '/admin/notifications?status=all&page=3' });
+      const url = new URL(back.headers.location, 'http://x');
+      expect(url.pathname).toBe('/admin/notifications');
+      expect(url.searchParams.get('status')).toBe('all');
+      expect(url.searchParams.get('page')).toBe('3');
+      const off = await post({ _csrf: 'test-csrf-token', ids: 'a', returnTo: 'https://evil.example/x' });
+      expect(new URL(off.headers.location, 'http://x').pathname).toBe('/admin/notifications');
+    });
+  });
+
+  describe('#3059 the other admin notification posts return to the page they came from', () => {
+    test('Dismiss on one notice returns to returnTo, not /admin', async () => {
+      const res = await request(app).post('/admin/notifications/notif-1/dismiss').type('form')
+        .send({ _csrf: 'test-csrf-token', returnTo: '/admin/notifications?status=active&page=2' });
+      const url = new URL(res.headers.location, 'http://x');
+      expect(url.pathname).toBe('/admin/notifications');
+      expect(url.searchParams.get('page')).toBe('2');
+    });
+
+    test('Dismiss with no returnTo lands on the list, not /admin', async () => {
+      const res = await request(app).post('/admin/notifications/notif-1/dismiss').set('x-csrf-token', 'test-csrf-token');
+      expect(new URL(res.headers.location, 'http://x').pathname).toBe('/admin/notifications');
+    });
+
+    test('Clear All Active with a valid returnTo redirects there; an external one falls back to the list', async () => {
+      const ok = await request(app).post('/admin/notifications/clear-all').type('form')
+        .send({ _csrf: 'test-csrf-token', returnTo: '/admin/notifications?status=active' });
+      expect(new URL(ok.headers.location, 'http://x').pathname).toBe('/admin/notifications');
+      expect(new URL(ok.headers.location, 'http://x').searchParams.get('status')).toBe('active');
+      expect(ok.headers.location).toContain('success');
+      const off = await request(app).post('/admin/notifications/clear-all').type('form')
+        .send({ _csrf: 'test-csrf-token', returnTo: '//evil.example/' });
+      expect(new URL(off.headers.location, 'http://x').pathname).toBe('/admin/notifications');
+      expect(off.headers.location).not.toContain('evil');
     });
   });
 
