@@ -18,7 +18,7 @@
   "ngdpbase.addons.journal.dailyReminderUsers": [],
   "ngdpbase.addons.journal.exportEnabled": true,
   "ngdpbase.addons.journal.showStreakLeaderboard": false,
-  "_comment_system_category": "#1507 — the journal's own system-category and vault, pages/vaults/{user}/journal/, declared here rather than in core config. Core reads this entry live whether the add-on is on or off (#1559), so journal pages and vaults stay reachable when it is turned off. owner, encrypt, defaultPrivate and shareMaxDays are the journal's declaration: a site's app-custom-config.json cannot change them (it gets a warning). Values unchanged from the entry core shipped before #1507.",
+  "_comment_system_category": "#1507 — the journal's own system-category and vault, pages/vaults/{user}/journal/, declared here rather than in core config. Core reads this entry live whether the add-on is on or off (#1559), so journal pages and vaults stay reachable when it is turned off. owner, encrypt, defaultPrivate and shareMaxDays are the journal's declaration: a site's app-custom-config.json cannot change them (it gets a warning). #3090 (#2243): encrypt is \"site\", so a new journal vault is sealed exactly when the site's default vault is, ngdpbase.system-category.general.encrypt, which the site sets in app-custom-config.json; there is no per-journal choice. Other values unchanged from the entry core shipped before #1507.",
   "ngdpbase.system-category": {
     "journal": {
       "label": "journal",
@@ -31,7 +31,7 @@
         "privatestore": "pages/vaults/{user}/journal/"
       },
       "defaultPrivate": "choice",
-      "encrypt": false,
+      "encrypt": "site",
       "shareMaxDays": 15,
       "page-badge": {
         "color": "bg-info",

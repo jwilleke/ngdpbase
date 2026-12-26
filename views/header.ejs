@@ -278,6 +278,10 @@
                             <% if (_isPriv) { %>
                                 <span class="badge bg-warning text-dark ms-1" style="font-size:0.6em;vertical-align:middle;" title="Private page">(Private)</span>
                             <% } %>
+                            <%# #3098: encrypted on disk or not, for a vault or shared-folder page. %>
+                            <% if (typeof storeEncryption !== 'undefined' && storeEncryption) { %>
+                                <%- include('_store-encryption-badge', { storeEncryption: storeEncryption }) %>
+                            <% } %>
                             <% if (_catBadge) { %>
                                 <span class="badge <%= _catBadge.color %> ms-1" style="font-size:0.6em;vertical-align:middle;" title="<%= _catBadge.title %>">(<%= _catBadge.label %>)</span>
                             <% } %>
@@ -1097,6 +1101,22 @@
             }).join('');
         }
 
+        // #3098: the store a vault or shared-folder page lives in, and whether it is encrypted on
+        // disk. Nothing for any other page. Every value is escaped; the link exists only when this
+        // viewer can fix Needs attention there.
+        function storeEncryptionRows(info) {
+            if (!info || typeof info !== 'object') return '';
+            const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            const type = info.storeType === 'shared-folder' ? 'Shared folder' : 'Vault';
+            const cls = info.status === 'encrypted' ? 'bg-success' : info.status === 'not-encrypted' ? 'bg-secondary' : 'bg-warning text-dark';
+            const words = esc(info.label);
+            const badge = info.link
+                ? `<a class="badge ${cls} text-decoration-none" data-store-badge="${esc(info.status)}" href="${esc(info.link)}">${words}</a>`
+                : `<span class="badge ${cls}" data-store-badge="${esc(info.status)}">${words}</span>`;
+            return `<tr><td><strong>Store:</strong></td><td>${type}</td></tr>`
+                + `<tr><td><strong>Encryption:</strong></td><td>${badge}</td></tr>`;
+        }
+
         // Generate custom metadata display
         function formatCustomMetadata(customData) {
             if (!customData || Object.keys(customData).length === 0) return '';
@@ -1133,6 +1153,7 @@
                                         <tr><td><strong>UUID:</strong></td><td><code class="small">${metadata.uuid || 'Not available'}</code></td></tr>
                                         <tr><td><strong>Filesystem Name:</strong></td><td><code class="small">${metadata.filesystemName || 'Not available'}</code></td></tr>
                                         <tr><td><strong>System Category:</strong></td><td><span class="badge bg-primary">${metadata.category}</span></td></tr>
+                                        ${storeEncryptionRows(metadata.storeEncryption)}
                                         <tr><td><strong>Status:</strong></td><td><span class="badge bg-success">${metadata.status}</span></td></tr>
                                         <tr><td><strong>URL:</strong></td><td><small>${pageInfoUrl(metadata)}</small></td></tr>
                                     </table>

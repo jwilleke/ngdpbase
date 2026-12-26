@@ -1,7 +1,8 @@
 <%- include('header', { pageName: '' }) %>
 <%
   // #1414 — the store door. One template, one step at a time:
-  // ready | intro-plain | intro-sealed | words | confirm | exhausted | done | closed
+  // ready | intro-plain | intro-sealed | seal | sealed | words | confirm | exhausted | done | closed
+  // (#3089: seal and sealed encrypt a vault that already holds files, where it stands.)
   const doorUrl = '/stores/' + encodeURIComponent(storeKind.id);
   const _label = (typeof storeLabel !== 'undefined' && storeLabel) ? storeLabel : '';
   const storeName = storeKind.id === 'default' ? 'your private pages' : (_label ? _label : 'the "' + storeKind.id + '" store');
@@ -66,6 +67,37 @@
                 <button type="submit" class="btn btn-primary">Create it</button>
               </form>
             <% } %>
+
+          <% } else if (step === 'seal') { %>
+            <%# #3089: encrypt the files already in this vault, where they are. %>
+            <% if (typeof sealReason !== 'undefined' && sealReason === 'mismatch') { %>
+              <p>This site keeps <%= storeName %> encrypted, and it is not yet, so it stays closed. Encrypt it to open it again.</p>
+            <% } else if (typeof sealReason !== 'undefined' && sealReason === 'unopened') { %>
+              <p>This site keeps <%= storeName %> encrypted, and it is not yet. Open it to encrypt what is in it.</p>
+            <% } else { %>
+              <p>The pages in <%= storeName %> are kept in the clear. Encrypting them means only you can read them, with your password.</p>
+            <% } %>
+            <p>Everything in it is encrypted where it is, in one step. If anything goes wrong, it is left exactly as it was.</p>
+            <% if (typeof newKey !== 'undefined' && newKey) { %>
+              <p>
+                You will be shown <strong><%= wordCount %> recovery words</strong> once. They are the only way back into
+                it if you forget your password — nobody at this site can recover it for you.
+                Have a pen and paper, or somewhere safe to keep them, ready before you continue.
+              </p>
+            <% } %>
+            <form method="post" action="<%= doorUrl %>/seal" autocomplete="off">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="mb-3">
+                <label for="seal-password" class="form-label">Your password</label>
+                <input type="password" class="form-control" id="seal-password" name="password" required autocomplete="current-password">
+                <div class="form-text">Asked again because it protects the key that encrypts it.</div>
+              </div>
+              <button type="submit" class="btn btn-primary" data-vault-encrypt-submit>Encrypt it</button>
+            </form>
+
+          <% } else if (step === 'sealed') { %>
+            <p><%= storeName.charAt(0).toUpperCase() + storeName.slice(1) %> is encrypted. Only you can read it, with your password.</p>
+            <a class="btn btn-primary" href="<%= landing %>">Open it</a>
 
           <% } else if (step === 'words') { %>
             <div class="alert alert-danger" role="alert">

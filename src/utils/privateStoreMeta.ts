@@ -122,7 +122,7 @@ export class SealedVaultRefusedError extends Error {
   ) {
     super(reason === 'unopened'
       ? `Vault '${store}' is encrypted and has not been opened yet: open it at /stores/${store} first.`
-      : `Vault '${store}' should be encrypted, but its stored copy is not, so it stays closed until an administrator resolves it.`);
+      : `Vault '${store}' should be encrypted, and it is not yet, so it stays closed: its owner encrypts it at /stores/${store}.`);
     this.name = 'SealedVaultRefusedError';
   }
 }
@@ -139,7 +139,7 @@ export function refuseUnsealedVault(owner: string, store: string, state: VaultSe
     throw new SealedVaultRefusedError(owner, store, 'unopened');
   }
   if (state === 'mismatch') {
-    logger.error(`[private-store] refused: ${owner}'s vault '${store}' is sealed by its kind but its store.json is not sealed — not read or written (#1834)`);
+    logger.error(`[private-store] refused: ${owner}'s vault '${store}' is sealed by its kind but its store.json is not sealed — not read or written; the owner encrypts it at /stores/${store} (#1834, #3089)`);
     throw new SealedVaultRefusedError(owner, store, 'mismatch');
   }
 }

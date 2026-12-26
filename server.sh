@@ -89,15 +89,101 @@ _get_app_name() {
 APP_NAME="$(_get_app_name)"
 unset _FAST_CFG _DEFAULT_CFG _get_app_name
 
-# Function to ensure PM2 daemon is healthy (only one running)
-ensure_single_pm2_daemon() {
-  local daemon_count=$(pgrep -f "PM2.*God Daemon" | wc -l | tr -d ' ')
-  if [ "$daemon_count" -gt 1 ]; then
-    echo "⚠️  Multiple PM2 daemons detected ($daemon_count). Killing all..."
-    pkill -9 -f "PM2.*God Daemon" 2>/dev/null || true
-    sleep 1
-    echo "   Restarting PM2 daemon..."
+# PM2 daemons, scoped to one PM2_HOME (#3091). Several users, or several PM2_HOMEs, can each run
+# a daemon on one host (a shared PM2_HOME owned by a service account, a personal ~/.pm2). Nothing
+# here counts, signals or kills a daemon by a host-wide pattern: a daemon is ours to manage only
+# when its process title names the active PM2_HOME. PM2 titles its daemon
+# `PM2 vX.Y.Z: God Daemon (<PM2_HOME>)`. Any other daemon is reported with its pid and owner and
+# left alone.
+
+# The active PM2_HOME: from the environment or .env (sourced above), else PM2's own default.
+_pm2_active_home() {
+  local home="${PM2_HOME:-$HOME/.pm2}"
+  echo "${home%/}"
+}
+
+_proc_alive() { ps -p "$1" > /dev/null 2>&1; }
+_proc_args() { ps -p "$1" -o args= 2>/dev/null || true; }
+_proc_user() { ps -p "$1" -o user= 2>/dev/null | tr -d ' ' || true; }
+_proc_uid() { ps -p "$1" -o uid= 2>/dev/null | tr -d ' ' || true; }
+
+# True when pid $1 is a daemon of PM2_HOME $2.
+_is_pm2_daemon_of() {
+  case "$(_proc_args "$1")" in
+    *"God Daemon ($2)"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The pid in $1/pm2.pid, when the file is readable, holds a number, and that process is a daemon
+# of $1. Prints nothing otherwise.
+_pm2_pid_from_file() {
+  local pid_file="$1/pm2.pid" pid
+  [ -r "$pid_file" ] || return 0
+  pid=$(tr -d '[:space:]' < "$pid_file" 2>/dev/null || true)
+  case "$pid" in
+    '' | *[!0-9]*) return 0 ;;
+  esac
+  if _proc_alive "$pid" && _is_pm2_daemon_of "$pid" "$1"; then
+    echo "$pid"
   fi
+}
+
+# Pids (one per line) of the daemons of PM2_HOME $1.
+_pm2_home_daemon_pids() {
+  local pid
+  for pid in $(pgrep -f "PM2.*God Daemon" 2>/dev/null || true); do
+    _is_pm2_daemon_of "$pid" "$1" && echo "$pid"
+  done
+}
+
+# Pids (one per line) of PM2 daemons whose PM2_HOME is not $1, whoever owns them.
+_pm2_other_daemon_pids() {
+  local pid
+  for pid in $(pgrep -f "PM2.*God Daemon" 2>/dev/null || true); do
+    _is_pm2_daemon_of "$pid" "$1" || echo "$pid"
+  done
+}
+
+_pm2_warn_other_daemons() {
+  local pid
+  for pid in $(_pm2_other_daemon_pids "$1"); do
+    echo "⚠️  Note: another PM2 daemon (pid $pid, user $(_proc_user "$pid")) is running with a different PM2_HOME; leaving it alone."
+  done
+}
+
+# Function to ensure PM2 daemon is healthy (only one running for the active PM2_HOME).
+# Only a stale duplicate of this PM2_HOME's daemon that this user owns is stopped.
+ensure_single_pm2_daemon() {
+  local home live pids pid count my_uid stopped=""
+  home=$(_pm2_active_home)
+  pids=$(_pm2_home_daemon_pids "$home")
+  count=$(echo "$pids" | grep -c . || true)
+  if [ "$count" -gt 1 ]; then
+    live=$(_pm2_pid_from_file "$home")
+    if [ -z "$live" ]; then
+      echo "⚠️  $count PM2 daemons for PM2_HOME $home, and $home/pm2.pid does not name a live one; leaving them alone. Run: ./server.sh unlock"
+    else
+      my_uid=$(id -u)
+      for pid in $pids; do
+        [ "$pid" = "$live" ] && continue
+        if [ "$(_proc_uid "$pid")" = "$my_uid" ]; then
+          echo "⚠️  Stopping stale duplicate PM2 daemon (pid $pid) for PM2_HOME $home"
+          kill "$pid" 2>/dev/null || true
+          stopped="$stopped $pid"
+        else
+          echo "⚠️  Stale duplicate PM2 daemon (pid $pid, user $(_proc_user "$pid")) for PM2_HOME $home is owned by another user; leaving it alone."
+        fi
+      done
+      if [ -n "$stopped" ]; then
+        sleep 1
+        for pid in $stopped; do
+          _proc_alive "$pid" && kill -9 "$pid" 2>/dev/null || true
+        done
+      fi
+    fi
+  fi
+  _pm2_warn_other_daemons "$home"
 }
 
 # Detect if running in container (Docker/K8s)
@@ -685,16 +771,22 @@ case "${1:-}" in
     echo "========================"
     echo ""
 
-    # Check for multiple PM2 daemons (common issue)
-    DAEMON_COUNT=$(pgrep -f "PM2.*God Daemon" 2>/dev/null | wc -l | tr -d ' ')
+    # Check for multiple PM2 daemons of this PM2_HOME (common issue). A daemon of another
+    # PM2_HOME or user is not a duplicate: it is named, and never touched (#3091).
+    PM2_HOME_ACTIVE=$(_pm2_active_home)
+    DAEMON_COUNT=$(_pm2_home_daemon_pids "$PM2_HOME_ACTIVE" | grep -c . || true)
     if [ "$DAEMON_COUNT" -gt 1 ]; then
-      echo "⚠️  WARNING: $DAEMON_COUNT PM2 daemons running (should be 1)"
+      echo "⚠️  WARNING: $DAEMON_COUNT PM2 daemons running for this PM2_HOME (should be 1)"
       echo "    Run: ./server.sh unlock"
       echo ""
     elif [ "$DAEMON_COUNT" -eq 0 ]; then
       echo "ℹ️  PM2 daemon not running"
       echo ""
     fi
+    for _other in $(_pm2_other_daemon_pids "$PM2_HOME_ACTIVE"); do
+      echo "ℹ️  Another PM2 daemon (pid $_other, user $(_proc_user "$_other")) uses a different PM2_HOME; not touched"
+    done
+    unset _other
 
     # Check PID file
     if [ -f "$PID_FILE" ]; then
@@ -787,14 +879,28 @@ case "${1:-}" in
     echo "   Stopping all ngdpbase processes..."
     kill_all_ngdpbase
 
-    # 2. Kill PM2 daemon entirely (unlock is a nuclear option — intentional)
-    DAEMON_COUNT=$(pgrep -f "PM2.*God Daemon" 2>/dev/null | wc -l | tr -d ' ')
-    if [ "$DAEMON_COUNT" -gt 0 ]; then
-      echo "   Killing $DAEMON_COUNT PM2 daemon(s)..."
+    # 2. Kill this PM2_HOME's daemon (unlock is a nuclear option — intentional). Only the
+    #    daemon of the active PM2_HOME, and only one this user owns: never a pattern kill, so a
+    #    daemon of another user or another PM2_HOME survives (#3091).
+    PM2_HOME_ACTIVE=$(_pm2_active_home)
+    DAEMON_PIDS=$(_pm2_home_daemon_pids "$PM2_HOME_ACTIVE")
+    if [ -n "$DAEMON_PIDS" ]; then
+      echo "   Killing $(echo "$DAEMON_PIDS" | grep -c .) PM2 daemon(s) of PM2_HOME $PM2_HOME_ACTIVE..."
       npx --no pm2 delete all 2>/dev/null || true
       npx --no pm2 kill 2>/dev/null || true
-      pkill -9 -f "PM2.*God Daemon" 2>/dev/null || true
+      sleep 1
+      MY_UID=$(id -u)
+      for _pid in $DAEMON_PIDS; do
+        _proc_alive "$_pid" || continue
+        if [ "$(_proc_uid "$_pid")" = "$MY_UID" ]; then
+          kill -9 "$_pid" 2>/dev/null || true
+        else
+          echo "   ⚠️  PM2 daemon (pid $_pid, user $(_proc_user "$_pid")) is owned by another user; leaving it alone."
+        fi
+      done
+      unset _pid
     fi
+    _pm2_warn_other_daemons "$PM2_HOME_ACTIVE"
 
     # 3. Kill any remaining node processes from this directory
     echo "   Killing any remaining Node processes..."
