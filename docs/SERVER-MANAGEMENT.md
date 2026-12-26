@@ -216,10 +216,12 @@ unlock_server() {
   # 1. Run comprehensive kill (stops PM2 apps, kills processes, cleans PIDs)
   kill_all_ngdpbase
 
-  # 2. Delete all PM2 apps then kill daemon
+  # 2. Delete all PM2 apps then kill the daemon of the active PM2_HOME. Only a daemon whose
+  #    process title names this PM2_HOME, and only one this user owns, is ever signalled;
+  #    another user's or another PM2_HOME's daemon is left alone (#3091).
   npx --no pm2 delete all 2>/dev/null || true
   npx --no pm2 kill 2>/dev/null || true
-  pkill -9 -f "PM2.*God Daemon" 2>/dev/null || true
+  # kill -9 only the pids of "God Daemon (<PM2_HOME>)" that are still alive, never a pkill -f
 
   # 3. Kill any remaining node processes from this directory
   pgrep -f "node.*$SCRIPT_DIR" | xargs kill -9 2>/dev/null || true
@@ -404,6 +406,22 @@ these reasons, each printed as one line under the checkout's name:
 | `skip: could not fetch origin/master to check for local commits` | The fetch before the ahead check failed. |
 | `skip: cannot compare with origin/master, so local commits could not be ruled out` | `origin/master` does not exist in the checkout after the fetch, or `git rev-list` failed. |
 | `skip: N commit(s) ahead of origin/master` | The branch has commits that are not on `refs/remotes/origin/master`. The full ref name is used, so a local branch or tag named `origin/master` cannot hide them. |
+
+### PM2 daemons of other users or other PM2_HOMEs
+
+Several PM2 daemons can run on one host: the service account's shared daemon and a personal
+`~/.pm2` daemon of any user. `server.sh start`, `status` and `unlock` manage only the daemon of
+the active PM2_HOME: `PM2_HOME` from the environment or `.env`, else `$HOME/.pm2`. PM2 titles its
+daemon `PM2 vX.Y.Z: God Daemon (<PM2_HOME>)`, and that title, with `<PM2_HOME>/pm2.pid`, is how
+`server.sh` tells the daemon of the active home from any other (#3091).
+
+- One daemon for the active home, or none: nothing is printed and nothing is stopped.
+- A second daemon for the active home that `pm2.pid` does not name, owned by the user running
+  `server.sh`: `start` stops it and keeps the one in `pm2.pid`. When another user owns it, or
+  `pm2.pid` names no live daemon, `server.sh` warns and stops nothing.
+- A daemon of another PM2_HOME, whoever owns it: reported with its pid and owner, never signalled.
+- `unlock` runs `pm2 delete all` and `pm2 kill`, then `kill -9` only the pids of the active home's
+  daemon that are still alive and owned by the current user. It never runs a host-wide `pkill`.
 
 ### Under the service account (no sudo)
 
