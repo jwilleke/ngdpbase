@@ -40,7 +40,7 @@ In one line: vaults are private to one person; shared folders are encrypted for 
 1. The page's kind. A page is in a `system-category`. If it is private, it goes in the vault of that kind. Only an entry with a `privatestore` has a vault.
 2. The kind's `encrypt` flag. `general` and `capture` ship with `encrypt: false` (`config/app-default-config.json`). `encrypt: true` means the pages are always private.
 3. The vault's `store.json`. It says whether this one copy is sealed. The flag says whether it must be.
-4. The add-on that declares a kind. `journal` is declared by the journal add-on with `encrypt: false`. The add-on's value stands. A site value for `encrypt` is ignored with a warning ([system-category.md](../system-category.md#system-categories-that-add-ons-bring)).
+4. The add-on that declares a kind. `journal` is declared by the journal add-on with `encrypt: "site"`: its vault is sealed exactly when the site's default vault is (`ngdpbase.system-category.general.encrypt`), so a site that encrypts everything gets sealed journal vaults for new users. An add-on that declares `encrypt: true` keeps it. A site value for an add-on's `encrypt` is ignored with a warning ([system-category.md](../system-category.md#system-categories-that-add-ons-bring)).
 
 The site's config can set `encrypt` only on the site's own entries. Setting it to `true` closes the existing plaintext vaults of that kind. That is the operator's decision, not a default.
 
@@ -126,13 +126,13 @@ Each gap below belongs to [jwilleke/ngdpbase#3064](https://github.com/jwilleke/n
 - __Existing files cannot be encrypted.__ Turning `encrypt` on for a kind does not convert files already there. They stay in the clear, and the vault is closed until an administrator moves or removes them. Tracked in [#3089](https://github.com/jwilleke/ngdpbase/issues/3089).
 - __No plain status for vaults that need attention.__ `/my/vaults` shows Encrypted or Not encrypted, with a warning when a sealed kind is `unopened` or `mismatch`. There is no Needs attention badge, and no admin page shows every user's vaults. Tracked in [#3089](https://github.com/jwilleke/ngdpbase/issues/3089).
 - __No encryption summary.__ No page shows, in one place, which vault kinds and shared folders are encrypted and whether what is on disk matches.
-- __The journal vault is not encrypted by a site.__ The journal add-on declares `encrypt: false` and the site's value is ignored. Tracked in [#3090](https://github.com/jwilleke/ngdpbase/issues/3090); [PR #3093](https://github.com/jwilleke/ngdpbase/pull/3093) is open and not merged.
 
 ### Closed since 2026-12-25
 
 - __Per-folder label and menu link__ (#3075, PR #3081): `/admin/shared-folders`, `/shared` and `/shared/<name>` show an Encrypted or Not encrypted badge, and the header menu links to `/shared`.
 - __Shared folders can be turned off and removed__ (#3066, PR #3068): `ngdpbase.shared-folders.enabled: false` stops shared folders, and an admin can remove an empty folder.
 - __One create flow__ (#3076, PR #3082): `/create` has the "Where does it go?" list, and `/shared/<name>` links to it.
+- __The journal vault follows the site's encryption setting__ (#3090, PR #3093): the journal add-on declares `encrypt: "site"`, so a new journal vault is sealed exactly when the site's default vault is.
 
 ### Agreed direction (Jim, 2026-12-26)
 
