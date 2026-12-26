@@ -285,7 +285,7 @@ describe('POST /admin/notifications/dismiss-selected (#3103)', () => {
 
   function adminRoutes(open: Array<Record<string, unknown>>) {
     const { routes, notificationManager } = makeRoutes({ open });
-    vi.spyOn(routes, 'createWikiContext').mockReturnValue({ userContext: JIM_ADMIN, hasPermission: async () => true } as never);
+    vi.spyOn(routes, 'createWikiContext').mockReturnValue({ userContext: JIM_ADMIN, hasPermission: async () => true });
     return { routes, notificationManager };
   }
 
