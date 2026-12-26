@@ -215,7 +215,7 @@ describe('#1920 job vault pass: who may grant', () => {
     expect(grantJobVaultPass(molly.subject, { runId: 'run-1', vaults: [] })).toMatchObject({ ok: false, reason: 'no-vaults' });
   });
 
-  test("a run id another person holds a pass for cannot be taken over", () => {
+  test('a run id another person holds a pass for cannot be taken over', () => {
     const molly = signIn('molly', 'h-molly');
     const jim = signIn('jim', 'h-jim');
     grantJobVaultPass(molly.subject, { runId: 'run-1', vaults: ['yourphr'] });
@@ -289,7 +289,7 @@ describe('#1920 job vault pass: it ends with the session', () => {
     expect(dekFor(jobFor('molly', 'run-1'), 'molly', 'yourphr')).toBeUndefined();
   });
 
-  test("a pass whose granting bag lost the vault opens nothing", () => {
+  test('a pass whose granting bag lost the vault opens nothing', () => {
     const molly = signIn('molly', 'h-molly');
     grantJobVaultPass(molly.subject, { runId: 'run-1', vaults: ['yourphr'] });
     // The bag is rebuilt without the DEK, as a locked session would be.
