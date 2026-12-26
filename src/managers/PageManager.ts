@@ -64,7 +64,7 @@ import { PRIVATE_LINK_MIGRATION, recordStoreMigration, storeMigrationDone } from
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import { rewriteLegacyVaultUrls, VAULT_URL_MIGRATION } from '../utils/vaultUrlRewrite.js';
 import { forgetUnsealedReadReport, storeFileIO } from '../utils/privateStoreFiles.js';
-import { findPlaintextInSealedVaults, findUnsealedVaults } from '../utils/privateStoreDoor.js';
+import { findPlaintextInSealedVaults, findUnsealedVaults, sweepSealLeftovers } from '../utils/privateStoreDoor.js';
 import { normaliseTitle, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { buildStoreTakeout, type Takeout } from '../utils/privateStoreExport.js';
 import { listStoreIds } from '../utils/privateStoreTakeout.js';
@@ -820,6 +820,9 @@ class PageManager extends BaseManager implements CatalogSource {
       throw error;
     }
 
+    // #3100: a seal that stopped part-way (a crash between its two renames) leaves a `.sealing-*` or `.pre-seal-*` folder beside the
+    // vault. Put the original back or remove the stale copy before anything reads or reports on the vaults. Never throws.
+    await this.sweepSealLeftoversAtStart(configManager);
     await this.reportUnsealedVaults(configManager);
 
     // Slice 4 of #755 (#772) — register as a CatalogSource so CatalogManager
@@ -831,6 +834,21 @@ class PageManager extends BaseManager implements CatalogSource {
       catalog.registerSource(this);
     } else {
       logger.warn('📄 CatalogManager not available at initialize — skipping CatalogSource registration');
+    }
+  }
+
+  /** Start-up sweep of the folders an interrupted in-place seal left (#3100); see `sweepSealLeftovers`. */
+  private async sweepSealLeftoversAtStart(configManager: ConfigurationManager): Promise<void> {
+    try {
+      const pagesDirectory = configManager.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+      if (!pagesDirectory) return;
+      const layout = privateStoreLayoutFromConfig((key, fallback) => configManager.getProperty(key, fallback));
+      const { removed, restored } = await sweepSealLeftovers(pagesDirectory, layout);
+      if (removed.length > 0 || restored.length > 0) {
+        logger.warn(`📄 An encryption that stopped part-way was cleaned up: ${restored.length} folder(s) put back as they were, ${removed.length} leftover folder(s) removed (#3100)`);
+      }
+    } catch (error) {
+      logger.error('📄 Could not clean up after an interrupted encryption', error);
     }
   }
 

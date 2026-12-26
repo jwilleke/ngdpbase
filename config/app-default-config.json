@@ -2342,6 +2342,13 @@
         "on-failure": "refuse"
       }
     },
+    "shared-folder-seal": {
+      "description": "An administrator encrypted the files of a shared folder that were not encrypted (#3100): which folder and who. The folder's own key is used and no key is made; recorded before any file is changed, which cannot proceed without it",
+      "grantable": false,
+      "audit": {
+        "on-failure": "refuse"
+      }
+    },
     "shared-folder-access-change": {
       "description": "An administrator changed who may read and who may file in a shared folder on the Shared folders screen (#2126): which folder, who, and the roles before and after for each. Recorded once the folder's policies are written; a failed write is recorded as a failure, with the error, and a record that cannot be written puts the policies back",
       "grantable": false,
