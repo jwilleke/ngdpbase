@@ -826,6 +826,14 @@ export const exportStartRateLimiter = new SimpleRateLimiter({ max: 20, windowMs:
  */
 export const passkeyClientErrorRateLimiter = new SimpleRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
 
+/**
+ * Per-owner limiter for `POST /stores/:kind/seal` (#3089). Each attempt checks
+ * the password again and, when it is right, rewrites every file in the vault.
+ * 5 in 15 minutes is well past anyone sealing their own vaults. Exported so
+ * tests can call `.reset()`.
+ */
+export const storeSealRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
 /** A value from a request, made one short line for a log or an audit record (#2779). */
 function oneLine(value: unknown, max: number): string {
   // eslint-disable-next-line no-control-regex -- control characters are what is being removed
@@ -11213,6 +11221,12 @@ ${panes}
       const door = await this.storeDoorRequest(req, res);
       if (!door) return;
       const { username, handle, kind, pagesDirectory, layout } = door;
+      const limit = storeSealRateLimiter.consume(username);
+      if (!limit.allowed) {
+        const seconds = Math.ceil(limit.retryAfterMs / 1000);
+        res.set('Retry-After', String(seconds));
+        return res.status(429).send(`Too many attempts to encrypt a vault. Try again in ${seconds}s. Nothing was changed.`);
+      }
       if (!(await vaultCanBeSealed(pagesDirectory, username, kind.id, layout))) {
         return res.redirect(`/stores/${encodeURIComponent(kind.id)}`);
       }
