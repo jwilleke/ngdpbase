@@ -34,6 +34,7 @@ describe('AddonsManager: dependency version ranges (#2002)', () => {
     if (spec.minVersion) pkg.ngdpbase = { minVersion: spec.minVersion };
     await fs.writeJson(path.join(dir, 'package.json'), pkg);
     const module = {
+      version: spec.version,
       dependencies: spec.dependencies,
       optionalDependencies: spec.optionalDependencies
     };
