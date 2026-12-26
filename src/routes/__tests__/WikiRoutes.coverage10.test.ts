@@ -146,6 +146,7 @@ const mockSearchManager = {
 const mockNotificationManager = {
   getNotifications: vi.fn().mockReturnValue([]),
   getAllNotifications: vi.fn().mockReturnValue([]),
+  getUserNotifications: vi.fn().mockResolvedValue([{ id: 'a' }, { id: 'b' }]),
   getStats: vi.fn().mockReturnValue({ total: 0, active: 0, expired: 0, byType: {}, byLevel: {} }),
   dismissNotification: vi.fn().mockResolvedValue(true),
   dismissNotifications: vi.fn().mockResolvedValue(2),
@@ -333,6 +334,7 @@ function resetMocks() {
   mockUserManager.getSession.mockResolvedValue(null);
 
   mockNotificationManager.getNotifications.mockReturnValue([]);
+  mockNotificationManager.getUserNotifications.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
   mockNotificationManager.getAllNotifications.mockReturnValue([]);
   mockNotificationManager.getStats.mockReturnValue({ total: 0, active: 0, expired: 0, byType: {}, byLevel: {} });
   mockNotificationManager.dismissNotification.mockResolvedValue(true);

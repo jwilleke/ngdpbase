@@ -217,4 +217,13 @@ describe('NotificationsPlugin (#3059)', () => {
     const { context } = setup(pageOf([row('a')]));
     expect((await render(await run(context(), { showStats: false }))).querySelector('[data-stat-filters]')).toBeNull();
   });
+
+  test('a notice with an unreadable date renders a dash and does not throw (#3103)', async () => {
+    const bad = row('bad', { createdAt: new Date('not a date'), expiresAt: new Date('also not a date') });
+    const { context } = setup(pageOf([bad, row('good')]));
+    const doc = await render(await run(context()));
+    expect(doc.querySelector('[data-notification="bad"]')?.textContent).toContain('Title bad');
+    expect(doc.querySelector('[data-notification="bad"] small')?.textContent).toContain('—');
+    expect(doc.querySelector('[data-notification="good"] small')?.textContent).toContain('2026-12-20 10:00 UTC');
+  });
 });
