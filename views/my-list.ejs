@@ -46,6 +46,12 @@
                 (#1834): sealed, plain, or a kind that must be encrypted whose
                 copy is not (unopened or mismatch). #3089: plain words only,
                 and one button on each vault that is not encrypted. %>
+            <%# #1925: one key protects every encrypted vault, so one link makes a new set of recovery words for all. %>
+            <% if (items.some(function(v) { return v.state === 'sealed'; })) { %>
+              <p class="mb-4">
+                <a class="btn btn-sm btn-outline-secondary" data-new-recovery-words href="/my/vaults/recovery-words"><i class="fas fa-key"></i> Make new recovery words</a>
+              </p>
+            <% } %>
             <% items.forEach(function(vault) { %>
               <section class="mb-4" data-vault="<%= vault.id %>">
                 <h5 class="d-flex align-items-center gap-2">
