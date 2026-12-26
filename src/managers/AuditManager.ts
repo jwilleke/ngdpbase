@@ -236,6 +236,7 @@ interface BaseAuditProvider {
   getProviderInfo(): ProviderInfo;
   searchEntriesAbout?(person: string, options: { limit?: number; offset?: number; ownerId?: string }): Promise<AuditSearchResults>;
   findRecordById?(id: string): Promise<Record<string, unknown> | null>;
+  credentialAddRead?(resource?: string): Promise<{ results: unknown[]; truncated: boolean; oldestTimestamp: string | null }>;
 }
 
 /**
@@ -762,10 +763,9 @@ class AuditManager extends BaseManager {
     if (!this.provider) throw new Error('Audit provider not initialized');
     const entries = new Map<string, { label: string | null; how: string | null }>();
     if (!username) return entries;
-    const found = await this.provider.searchAuditLogs(
-      { eventType: AUDIT_EVENT.USER_EDIT, action: 'credential-add', resource: username },
-      { limit: 10000 }
-    );
+    // #2736: the provider reads the live log and its archives, not only the window it keeps in memory.
+    if (!this.provider.credentialAddRead) throw new Error('The audit provider cannot read the credential-add entries');
+    const found = await this.provider.credentialAddRead(username);
     for (const entry of found.results ?? []) {
       const metadata = (entry as { metadata?: { credentialId?: unknown; label?: unknown; how?: unknown } }).metadata;
       if (typeof metadata?.credentialId !== 'string' || entries.has(metadata.credentialId)) continue;
@@ -775,6 +775,25 @@ class AuditManager extends BaseManager {
       });
     }
     return entries;
+  }
+
+  /**
+   * How far back the audit log reaches, for the start-up backfill (#2736):
+   * whether it may be missing entries (`truncated`: empty, or a file could not
+   * be read) and the oldest record it holds. A credential made before that
+   * instant has no entry left to find, so the backfill reads its editable label
+   * as unresolved. The window only, never an entry; the boot job's door, like
+   * {@link credentialAddEntries}. A log that cannot be read throws, so "could
+   * not look" is never read as a complete log.
+   */
+  async credentialAddWindow(ctx: ActorContext): Promise<{ truncated: boolean; oldestTimestamp: string | null }> {
+    if (!isJobContext(ctx) || ctx.origin !== 'boot' || ctx.viaToken || ctx.viaShare || ctx.viaProxy) {
+      throw new AuditQueryForbiddenError('How far back the audit log reaches is read by the start-up job only (#2736)');
+    }
+    if (!this.provider) throw new Error('Audit provider not initialized');
+    if (!this.provider.credentialAddRead) throw new Error('The audit provider cannot say how far back its log reaches');
+    const { truncated, oldestTimestamp } = await this.provider.credentialAddRead();
+    return { truncated, oldestTimestamp };
   }
 
   /**

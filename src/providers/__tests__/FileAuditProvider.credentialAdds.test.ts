@@ -124,7 +124,7 @@ describe('FileAuditProvider.credentialAddRead (#2736)', () => {
     await provider.credentialAddRead();
     const reads = readFileSpy.mock.calls.filter((c) => String(c[0]).endsWith('audit.log')).length;
     expect(reads).toBeLessThanOrEqual(1);
-    await provider.logAuditEvent({ eventType: 'user-edit', action: 'credential-add', resource: 'ann', user: 'ann', result: 'success', metadata: { credentialId: 'fresh', label: 'x' } } as never);
+    await provider.logAuditEvent({ eventType: 'user-edit', action: 'credential-add', resource: 'ann', user: 'ann', result: 'success', metadata: { credentialId: 'fresh', label: 'x' } });
     expect(ids(await provider.credentialAddRead('ann'))).toEqual(['a4', 'fresh']);
     await provider.close();
   });

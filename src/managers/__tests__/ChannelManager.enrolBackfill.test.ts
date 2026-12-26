@@ -494,7 +494,7 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     });
 
     test('a row made at the oldest instant, or later, is inside the window: a missing entry is read as before', async () => {
-      rows = [row('r1', 'ann', FACTOR, OLDEST), row('r2', 'bo', FACTOR, AFTER)];
+      rows = [row('r1', 'ann', FACTOR, OLDEST), row('r2', 'bo', FACTOR, '2026-12-10T00:00:00.000Z')];
       auditWindow = { truncated: false, oldestTimestamp: OLDEST };
       await build();
       expect(granted.map((g) => g.subject)).toEqual(['r1', 'r2']);

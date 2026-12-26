@@ -13,7 +13,7 @@ import logger from '../utils/logger.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import { AuditEvent } from '../types/index.js';
 import type { ProviderDurability } from './BaseProvider.js';
-import type { AuditReport } from './BaseAuditProvider.js';
+import type { AuditReport, CredentialAddRead } from './BaseAuditProvider.js';
 import { refusesOnFailure, refuseOnFailureEventTypes } from '../utils/auditRegistry.js';
 import { attributedTo, scheduleContext, systemContext } from '../context/bootActions.js';
 import type { JobContext } from '../context/JobContext.js';
@@ -541,6 +541,66 @@ class FileAuditProvider extends BaseAuditProvider {
       }
     }
     return null;
+  }
+
+  /** Every `credential-add` entry on disk, bucketed by account, with the window the files cover. */
+  private credentialAddIndex: { signature: string; byAccount: Map<string, AuditEvent[]>; truncated: boolean; oldestTimestamp: string | null } | null = null;
+
+  /**
+   * The `credential-add` entries of one account from the live log and every
+   * archive, not only the last 1000 lines held in memory, with the oldest
+   * record read (#2736). `truncated` when no record could be read or a file
+   * could not be; a log that is cut at its far end shows as an oldest
+   * timestamp later than the row it should hold. The files are read once and
+   * kept while their names, sizes and times stay the same, so a pass over many
+   * accounts reads each archive once. The queue is flushed first so a record
+   * accepted this start is in the read.
+   */
+  override async credentialAddRead(resource?: string): Promise<CredentialAddRead> {
+    if (!this.config) throw new Error('FileAuditProvider is not initialized');
+    await this.flush();
+    const names = await this.auditFileNames();
+    const stats = await Promise.all(names.map(async (name) => {
+      const st = await fs.stat(path.join(this.config!.logDirectory, name)).catch(() => null);
+      return `${name}:${st ? `${st.size}:${st.mtimeMs}` : 'missing'}`;
+    }));
+    const signature = stats.join('|');
+    if (this.credentialAddIndex?.signature !== signature) {
+      const byAccount = new Map<string, AuditEvent[]>();
+      let truncated = false;
+      let oldestTimestamp: string | null = null;
+      for (const name of names) {
+        let text: string;
+        try {
+          text = await fs.readFile(path.join(this.config.logDirectory, name), 'utf8');
+        } catch (err) {
+          truncated = true;
+          logger.warn(`[FileAuditProvider] Could not read ${name} for the credential-add entries: ${err instanceof Error ? err.message : String(err)}`);
+          continue;
+        }
+        for (const line of text.split('\n')) {
+          if (!line.trim()) continue;
+          let record: Record<string, unknown>;
+          try {
+            record = JSON.parse(line) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          if (oldestTimestamp === null && typeof record.timestamp === 'string') oldestTimestamp = record.timestamp;
+          if (record.eventType !== AUDIT_EVENT.USER_EDIT || record.action !== 'credential-add' || typeof record.resource !== 'string') continue;
+          const bucket = byAccount.get(record.resource) ?? [];
+          bucket.push(record as unknown as AuditEvent);
+          byAccount.set(record.resource, bucket);
+        }
+      }
+      this.credentialAddIndex = { signature, byAccount, truncated: truncated || oldestTimestamp === null, oldestTimestamp };
+    }
+    const index = this.credentialAddIndex;
+    return {
+      results: resource ? [...(index.byAccount.get(resource) ?? [])].reverse() : [],
+      truncated: index.truncated,
+      oldestTimestamp: index.oldestTimestamp
+    };
   }
 
   /**
