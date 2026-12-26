@@ -88,7 +88,7 @@ describe('#2007 slice 1 — POST /profile/delete-account', () => {
   });
 
   test('a refusal is shown on the profile page in the manager\'s words and the session stays', async () => {
-    const { r } = routes(() => Promise.reject(new AccountDeleteRefused('sole-administrator', 'You are the only administrator. Make another account an administrator, then delete this one.')));
+    const { r } = routes(() => { throw new AccountDeleteRefused('sole-administrator', 'You are the only administrator. Make another account an administrator, then delete this one.'); });
     const request = req('ann', { confirmUsername: 'ann' });
     const out = res();
     await r.deleteOwnAccountRoute(request, out);
@@ -108,7 +108,7 @@ describe('#2007 slice 1 — POST /profile/delete-account', () => {
   });
 
   test('a missing or non-text typed name reaches the manager as given, which refuses it', async () => {
-    const { r, userManager } = routes(() => Promise.reject(new AccountDeleteRefused('confirmation', 'Type your username exactly to confirm.')));
+    const { r, userManager } = routes(() => { throw new AccountDeleteRefused('confirmation', 'Type your username exactly to confirm.'); });
     await r.deleteOwnAccountRoute(req('ann', {}), res());
     expect(userManager.deleteOwnAccount).toHaveBeenCalledWith(expect.anything(), '');
   });

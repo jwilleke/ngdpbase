@@ -15,7 +15,7 @@ import UserManager, { AccountDeleteRefused } from '../UserManager';
 import type { PermissionSubject } from '../UserManager';
 
 const ann = (extra: Record<string, unknown> = {}): PermissionSubject =>
-  ({ username: 'ann', isAuthenticated: true, roles: ['reader'], ipAddress: '192.0.2.7', ...extra }) as unknown as PermissionSubject;
+  ({ username: 'ann', isAuthenticated: true, roles: ['reader'], ipAddress: '192.0.2.7', ...extra });
 
 interface Setup {
   accounts?: Array<Record<string, unknown>>;
@@ -70,7 +70,7 @@ function makeManager(setup: Setup = {}) {
     PolicyDecisionPoint: pdp,
     AuditManager: audit
   };
-  const manager = new UserManager({ getManager: (n: string) => managers[n] ?? null } as never);
+  const manager = new UserManager({ getManager: (n: string) => managers[n] ?? null });
   (manager as unknown as { provider: unknown }).provider = provider;
   return { manager, order, events, store, provider, roleManager, auth, pages, identities, pdp };
 }
@@ -180,7 +180,7 @@ describe('UserManager.deleteOwnAccount (#2007)', () => {
 
   test('an administrator deleting someone else keeps the profile page and is unchanged (Jim, 2026-12-22)', async () => {
     const t = makeManager({ accounts: [{ username: 'ann' }] });
-    await t.manager.deleteUser('ann', { username: 'admin', isAuthenticated: true, roles: ['admin'] } as unknown as PermissionSubject);
+    await t.manager.deleteUser('ann', { username: 'admin', isAuthenticated: true, roles: ['admin'] });
     expect(t.pages.deleteUserProfilePages).not.toHaveBeenCalled();
     expect(t.events[0]).toMatchObject({ eventType: 'user-delete', user: 'admin' });
     expect((t.events[0].metadata as Record<string, unknown>).self).toBeUndefined();
