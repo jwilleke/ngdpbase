@@ -294,6 +294,7 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
     var _apTotal  = 0;
     var _apItems  = [];     // current page results (for index-based insert/copy)
     var _apTimer  = null;
+    var _apSeq    = 0;      // #2302: only the newest search may draw its answer
     var _apInsert = <%- _apInsert ? 'true' : 'false' %>;
     var _apPage_  = <%- jsonForScript(_apPageName) %>;  // wiki page name for upload
     // #2302: on /search the search bar holds the query, the menus and the
@@ -438,6 +439,7 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
     }
 
     async function _apSearch(page) {
+        var seq = ++_apSeq;
         _apPage = page;
         var q       = AP_BAR ? '' : qEl.value.trim();
         var src     = AP_BAR ? '' : srcEl.value;
@@ -518,8 +520,10 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
             }
 
             var resp = await csrfFetch('/api/assets/search?' + params.toString());
+            if (seq !== _apSeq) return;
             if (!resp.ok) throw new Error('Search failed (' + resp.status + ')');
             var data = await resp.json();
+            if (seq !== _apSeq) return;
             if (AP_BAR) WikiSearchBar.setResult(AP_BAR, data.success ? data : null);
 
             if (!data.success || !data.results || !data.results.length) {
@@ -556,6 +560,7 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
             }
 
         } catch (err) {
+            if (seq !== _apSeq) return;
             if (AP_BAR) WikiSearchBar.setResult(AP_BAR, null);
             var _apExportBox = document.getElementById('ap-export');
             if (_apExportBox) _apExportBox.style.display = 'none';

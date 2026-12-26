@@ -71,6 +71,8 @@ var _sbResults = typeof results !== 'undefined' ? results : '';
 </div>
 <style>
 .sb-strip .form-select { max-width: 12rem; }
+/* The Filters button folds the menus away on a phone; d-flex would otherwise keep them shown. */
+.sb-menus[hidden] { display: none !important; }
 @media (max-width: 575.98px) {
     .sb-menus { flex-direction: column; align-items: stretch !important; width: 100%; }
     .sb-strip .form-select { max-width: none; width: 100% !important; }
