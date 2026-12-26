@@ -29,6 +29,7 @@ import { ANONYMOUS_SUBJECT, type PermissionSubject, type UserUpdateInput, type U
 import { jobContextFromRequest, jobContextFromRequestWithReason } from '../context/JobContext.js';
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
+import { markRequestSubject } from '../context/coreMint.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
 import { carriesCeiling } from '../utils/proxyClaim.js';
@@ -24431,7 +24432,7 @@ ${description}
 
     // The subject IS the request's identity now. PermissionSubject has no index
     // signature; the request type does — the spread is the widening, nothing else.
-    req.userContext = { ...subject };
+    req.userContext = markRequestSubject({ ...subject });
     res.locals.shareScope = scope;
     res.setHeader('X-Robots-Tag', 'noindex');
     shareManager.recordAccess(token);

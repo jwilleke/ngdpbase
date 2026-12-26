@@ -17,8 +17,9 @@
  */
 import IdentityManager from '../IdentityManager';
 import type { WikiEngine } from '../../types/WikiEngine';
+import { markJobContext } from '../../context/coreMint';
 
-const SYSTEM = { username: 'system', origin: 'boot' as const, requestedAt: '2026-10-26T00:00:00Z', reason: 'test' };
+const SYSTEM = markJobContext({ username: 'system', origin: 'boot' as const, requestedAt: '2026-10-26T00:00:00Z', reason: 'test' });
 const engine = { getManager: () => null } as unknown as WikiEngine;
 
 describe('#2041 IdentityManager references', () => {
