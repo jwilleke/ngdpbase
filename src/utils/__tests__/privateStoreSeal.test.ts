@@ -16,6 +16,7 @@ import {
   createUserKeys,
   isSealedBytes,
   openBytes,
+  sealBytes,
   unwrapDek
 } from '../privateStoreCrypto';
 import { commitStoreCopy, listVaultStatuses, sealStoreInPlace, vaultCanBeSealed } from '../privateStoreDoor';
@@ -167,6 +168,68 @@ describe('sealStoreInPlace (#3089)', () => {
       .rejects.toThrow(/already encrypted/);
     expect(await filesOf(root)).toEqual(before);
     expect(await vaultCanBeSealed(pagesDir, 'molly', 'vault', layout)).toBe(false);
+  });
+
+  test('two seals of one vault at once: one seals it, the other is refused, and every file is sealed once with the winner\'s DEK', async () => {
+    const root = await plainVault(pagesDir, 'molly', 'default', { kind: 'default', encrypt: false });
+    const k = await keys();
+    const call = () => sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout });
+
+    const results = await Promise.allSettled([call(), call()]);
+    const won = results.filter((r): r is PromiseFulfilledResult<{ dek: Buffer; files: number }> => r.status === 'fulfilled');
+    const lost = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect(String(lost[0].reason)).toMatch(/already being encrypted/);
+
+    const dek = won[0].value.dek;
+    for (const [rel, text] of Object.entries(PLAIN_FILES)) {
+      const bytes = await fs.readFile(path.join(root, rel));
+      expect(isSealedBytes(bytes)).toBe(true);
+      expect(openBytes(dek, bytes).toString('utf8')).toBe(text);
+    }
+    expect((await fs.readdir(privateUserDir(pagesDir, 'molly', layout))).sort()).toEqual(['default']);
+  });
+
+  test('once a seal ends, refused or not, the vault can be sealed again', async () => {
+    await plainVault(pagesDir, 'molly', 'default', { kind: 'default', encrypt: false });
+    const k = await keys();
+    const realRename = fs.rename;
+    vi.spyOn(fs, 'rename').mockImplementationOnce((() => Promise.reject(new Error('rename failed'))) as never);
+    await expect(sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout }))
+      .rejects.toThrow('rename failed');
+    vi.mocked(fs.rename).mockImplementation(realRename as never);
+
+    await expect(sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout }))
+      .resolves.toMatchObject({ files: Object.keys(PLAIN_FILES).length });
+  });
+
+  test('the staging and pre-seal folder names carry a random part, so two seals in the same millisecond never share one', async () => {
+    await plainVault(pagesDir, 'molly', 'default', { kind: 'default', encrypt: false });
+    const k = await keys();
+    const realRename = fs.rename;
+    const moved: string[] = [];
+    vi.spyOn(fs, 'rename').mockImplementation(((from: string, to: string) => {
+      moved.push(path.basename(String(from)), path.basename(String(to)));
+      return (realRename as (a: string, b: string) => Promise<void>)(from, to);
+    }));
+    await sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout });
+
+    expect(moved.find((n) => n.includes('.sealing-'))).toMatch(/^default\.sealing-\d+-\d+-[0-9a-f]{8}$/);
+    expect(moved.find((n) => n.includes('.pre-seal-'))).toMatch(/^default\.pre-seal-\d+-\d+-[0-9a-f]{8}$/);
+  });
+
+  test('a vault with a file that is already sealed is refused and left exactly as it was, so nothing is sealed twice', async () => {
+    const root = await plainVault(pagesDir, 'molly', 'default');
+    const k = await keys();
+    const other = unwrapDek(k.kek, (await import('../privateStoreCrypto')).createEncryptedStore(k.kek));
+    await fs.writeFile(path.join(root, 'u3.md'), sealBytes(other, Buffer.from('sealed under another key')));
+    const before = await filesOf(root);
+
+    await expect(sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout }))
+      .rejects.toThrow(/u3\.md is already encrypted/);
+    expect(await filesOf(root)).toEqual(before);
+    expect((await fs.readdir(privateUserDir(pagesDir, 'molly', layout))).sort()).toEqual(['default']);
   });
 
   test('a vault with nothing in it cannot be sealed in place; one with files can', async () => {
