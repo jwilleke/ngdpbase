@@ -31,6 +31,8 @@ interface InstallFormData {
   orgAddressRegion: string;
   orgAddressCountry: string;
   sessionSecret: string;
+  /** Answers to the security decisions, as `decision[<id>]` form fields (#1627). */
+  decisions?: Record<string, unknown>;
 }
 
 /**
@@ -40,6 +42,8 @@ interface InstallResult {
   success: boolean;
   error?: string;
   message?: string;
+  /** What the admin chose to do after install (#1627). */
+  handoff?: { enrolPasskey: boolean };
 }
 
 /**
@@ -54,7 +58,7 @@ interface InstallSessionData {
 /**
  * Form body data
  */
-type InstallFormBody = InstallFormData;
+type InstallFormBody = Omit<InstallFormData, 'decisions'> & { decision?: Record<string, unknown> };
 
 /**
  * Extended Request type with session data
@@ -164,7 +168,9 @@ class InstallRoutes {
           orgAddressLocality: req.body.orgAddressLocality || '',
           orgAddressRegion: req.body.orgAddressRegion || '',
           orgAddressCountry: req.body.orgAddressCountry || '',
-          sessionSecret: req.body.sessionSecret || ''
+          sessionSecret: req.body.sessionSecret || '',
+          // Nested form fields, decision[<id>]; InstallService refuses an id or answer it does not know.
+          decisions: req.body.decision
         };
 
         // Process installation
@@ -188,7 +194,9 @@ class InstallRoutes {
         res.render('install-success', {
           applicationName: installData.applicationName,
           baseURL: installData.baseURL,
-          adminUsername: installData.adminUsername
+          adminUsername: installData.adminUsername,
+          // The admin asked to enrol a passkey now: the page links to it after first sign-in (#1627).
+          enrolPasskey: result.handoff?.enrolPasskey === true
         });
 
       } catch (error: unknown) {

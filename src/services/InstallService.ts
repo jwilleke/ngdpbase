@@ -53,6 +53,12 @@ interface InstallData {
   orgAddressRegion?: string;
   orgAddressCountry?: string;
   sessionSecret?: string;
+  /**
+   * The operator's answers to the setup decisions (#1627), keyed by
+   * {@link INSTALL_DECISIONS} id. A missing or blank answer is a skip: the
+   * step writes nothing and today's default stands.
+   */
+  decisions?: Record<string, unknown>;
 }
 
 interface OrganizationManagerLike {
@@ -71,6 +77,153 @@ interface OrganizationManagerLike {
   }): Promise<unknown>;
   delete(ctx: ActorContext, id: string): Promise<boolean>;
   getInstallOrg(): Promise<{ '@id': string } | null>;
+}
+
+/**
+ * What the setup decisions can read about the site while they are resolved.
+ */
+interface DecisionContext {
+  /** The system-categories as ConfigurationManager serves them: shipped, operator and add-on declared. */
+  categories: Record<string, { storageLocation?: { privatestore?: string } } | undefined>;
+}
+
+/** What one answered decision does: config to write, and what to hand off after install. */
+interface DecisionOutcome {
+  config?: Record<string, unknown>;
+  /** The password minimum length chosen, which the first admin password must meet. */
+  passwordMinLength?: number;
+  handoff?: { enrolPasskey?: boolean };
+}
+
+/**
+ * One security decision the first admin is stepped through (#1627). The form
+ * body, the config write and the later re-run screen all read
+ * {@link INSTALL_DECISIONS}, so a decision is added in one place.
+ *
+ * `resolve` returns null for a skip (blank or missing answer) and throws an
+ * Error naming the problem for an answer it refuses. No step offers a weaker
+ * value than the shipped default: a skip changes nothing.
+ */
+export interface InstallDecision {
+  id: string;
+  /** The question, in the words the form shows. */
+  title: string;
+  /** The trade-off in one or two sentences, in the words the form shows. */
+  summary: string;
+  resolve(answer: unknown, context: DecisionContext): DecisionOutcome | null;
+}
+
+/** The shortest password any form accepts when the setting is missing (#1632); a decision cannot go below it. */
+const PASSWORD_MIN_LENGTH_FLOOR = 6;
+const PASSWORD_MIN_LENGTH_CEILING = 128;
+/** The shortest first admin password the install form takes, whatever the chosen minimum. */
+const ADMIN_PASSWORD_FLOOR = 8;
+
+const SYSTEM_CATEGORY_KEY = 'ngdpbase.system-category';
+
+/** A blank or missing answer: the operator skipped the step. */
+function isSkipped(answer: unknown): boolean {
+  return answer === undefined || answer === null || (typeof answer === 'string' && answer.trim() === '');
+}
+
+/** An on/off answer, or null for a skip; anything else is refused naming the step. */
+function onOff(answer: unknown, step: string): boolean | null {
+  if (isSkipped(answer)) return null;
+  const value = typeof answer === 'string' ? answer.trim().toLowerCase() : '';
+  if (value === 'on' || value === 'true') return true;
+  if (value === 'off' || value === 'false') return false;
+  throw new Error(`${step}: the answer must be on or off`);
+}
+
+/**
+ * The decisions, in the order the form shows them. Each writes an existing
+ * config key; none adds a setting. Backup encryption (#1561) is not here: it
+ * is the NGDPBASE_BACKUP_KEY environment variable, and writing `.env` is a
+ * separate decision.
+ */
+export const INSTALL_DECISIONS: readonly InstallDecision[] = [
+  {
+    id: 'passwordMinLength',
+    title: 'Password minimum length',
+    summary: 'The shortest password anyone may choose. The default is 6; NIST suggests 8 or more. The first admin password must meet it too.',
+    resolve(answer) {
+      if (isSkipped(answer)) return null;
+      const text = String(answer).trim();
+      const length = /^\d+$/.test(text) ? Number(text) : NaN;
+      if (!(length >= PASSWORD_MIN_LENGTH_FLOOR && length <= PASSWORD_MIN_LENGTH_CEILING)) {
+        throw new Error(`Password minimum length must be a whole number from ${PASSWORD_MIN_LENGTH_FLOOR} to ${PASSWORD_MIN_LENGTH_CEILING}`);
+      }
+      return { config: { 'ngdpbase.user.security.password-min-length': length }, passwordMinLength: length };
+    }
+  },
+  {
+    id: 'selfRegistration',
+    title: 'Self-registration',
+    summary: 'On lets visitors ask for an account. Off means only an admin adds people.',
+    resolve(answer) {
+      const on = onOff(answer, 'Self-registration');
+      return on === null ? null : { config: { 'ngdpbase.application.registration': on } };
+    }
+  },
+  {
+    id: 'encrypt',
+    title: 'Private store encryption',
+    summary: 'Encrypts the private pages of a category on disk. If the password and the recovery words are both lost, the data is lost.',
+    resolve(answer, context) {
+      if (isSkipped(answer)) return null;
+      if (typeof answer !== 'object' || Array.isArray(answer)) {
+        throw new Error('Private store encryption: the answer must name a category and on or off');
+      }
+      const chosen: Record<string, { encrypt: boolean }> = {};
+      for (const [category, choice] of Object.entries(answer as Record<string, unknown>)) {
+        const encrypt = onOff(choice, `Private store encryption for ${category}`);
+        if (encrypt === null) continue;
+        // Offered only where the category has a private store; the site's own config says which.
+        if (!Object.hasOwn(context.categories, category) || !context.categories[category]?.storageLocation?.privatestore) {
+          throw new Error(`Private store encryption: ${category} has no private store on this site`);
+        }
+        chosen[category] = { encrypt };
+      }
+      return Object.keys(chosen).length === 0 ? null : { config: { [SYSTEM_CATEGORY_KEY]: chosen } };
+    }
+  },
+  {
+    id: 'adminSecondFactor',
+    title: 'Second factor for the admin',
+    summary: 'Passkey enrolment needs a signed-in admin, so "now" sends the admin to enrol after the first sign-in. "Later" leaves it to the profile page.',
+    resolve(answer) {
+      if (isSkipped(answer)) return null;
+      const value = String(answer).trim().toLowerCase();
+      if (value !== 'now' && value !== 'later') throw new Error('Second factor for the admin: the answer must be now or later');
+      return { handoff: { enrolPasskey: value === 'now' } };
+    }
+  }
+];
+
+/** Everything the answered decisions amount to. */
+interface ResolvedDecisions {
+  config: Record<string, unknown>;
+  passwordMinLength?: number;
+  handoff: { enrolPasskey: boolean };
+}
+
+/** Copy `fragment` over `target`; the system-category entry merges one level down, per category. */
+function mergeDecisionConfig(target: Record<string, unknown>, fragment: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(fragment)) {
+    if (key !== SYSTEM_CATEGORY_KEY) {
+      target[key] = value;
+      continue;
+    }
+    const existing = target[key];
+    const merged: Record<string, unknown> = existing && typeof existing === 'object' && !Array.isArray(existing)
+      ? { ...(existing as Record<string, unknown>) }
+      : {};
+    for (const [category, fields] of Object.entries(value as Record<string, Record<string, unknown>>)) {
+      const current = merged[category];
+      merged[category] = { ...(current && typeof current === 'object' ? current : {}), ...fields };
+    }
+    target[key] = merged;
+  }
 }
 
 /**
@@ -97,6 +250,8 @@ interface InstallationResult {
   newlyCompleted?: string[];
   previouslyCompleted?: string[];
   completedSteps?: string[];
+  /** What the operator chose to do after install; the success page acts on it. */
+  handoff?: { enrolPasskey: boolean };
 }
 
 /**
@@ -244,8 +399,13 @@ class InstallService {
     const alreadyCompleted: string[] = [];
 
     try {
+      // Resolve the setup decisions first: a refused answer stops the install
+      // before anything is written, and a chosen minimum length is what the
+      // first admin password is checked against.
+      const decisions = this.#resolveDecisions(installData.decisions);
+
       // Validate required fields
-      this.#validateInstallData(installData);
+      this.#validateInstallData(installData, decisions.passwordMinLength);
 
       // Every step runs every time (#1410): the config write merges into an
       // existing file and the organization seed is idempotent on filename, so
@@ -258,7 +418,7 @@ class InstallService {
 
       // 1. Write app-custom-config.json
       installSteps.push('writeConfig');
-      await this.#writeCustomConfig(installData);
+      await this.#writeCustomConfig(installData, decisions.config);
 
       // 2. Seed the install's anchor Organization via OrganizationManager (#617).
       installSteps.push('writeOrganization');
@@ -279,7 +439,8 @@ class InstallService {
         success: true,
         message: 'Installation completed successfully',
         newlyCompleted: installSteps,
-        previouslyCompleted: alreadyCompleted
+        previouslyCompleted: alreadyCompleted,
+        handoff: decisions.handoff
       };
     } catch (error) {
       // Log which step failed
@@ -565,9 +726,10 @@ class InstallService {
    *
    * @private
    * @param data - Installation data
+   * @param chosenMinLength - The password minimum length chosen in the setup decisions, if any
    * @throws If validation fails
    */
-  #validateInstallData(data: InstallData): void {
+  #validateInstallData(data: InstallData, chosenMinLength?: number): void {
     const required: (keyof InstallData)[] = [
       'applicationName',
       'baseURL',
@@ -585,9 +747,12 @@ class InstallService {
       }
     }
 
-    // Validate password length
-    if (data.adminPassword.length < 8) {
-      throw new Error('Password must be at least 8 characters long');
+    // Validate password length: 8 at least, and the minimum the operator just
+    // chose when it is higher, so the first admin does not start out breaking
+    // the policy set in the same form (#1627).
+    const requiredLength = Math.max(ADMIN_PASSWORD_FLOOR, chosenMinLength ?? 0);
+    if (data.adminPassword.length < requiredLength) {
+      throw new Error(`Password must be at least ${requiredLength} characters long`);
     }
 
     // Validate password confirmation
@@ -610,12 +775,41 @@ class InstallService {
   }
 
   /**
+   * Turn the operator's answers into config to write and a hand-off (#1627).
+   * Refuses an answer for a decision that does not exist, so a typo is not a
+   * silent skip.
+   *
+   * @private
+   */
+  #resolveDecisions(answers: Record<string, unknown> | undefined): ResolvedDecisions {
+    const resolved: ResolvedDecisions = { config: {}, handoff: { enrolPasskey: false } };
+    if (answers === undefined || answers === null) return resolved;
+    if (typeof answers !== 'object' || Array.isArray(answers)) throw new Error('The setup decisions must be a set of answers');
+    const known = new Set(INSTALL_DECISIONS.map((d) => d.id));
+    for (const id of Object.keys(answers)) {
+      if (!known.has(id)) throw new Error(`Unknown setup decision: ${id}`);
+    }
+    const context: DecisionContext = {
+      categories: (this.configManager.getProperty('ngdpbase.system-category', {}) ?? {}) as DecisionContext['categories']
+    };
+    for (const decision of INSTALL_DECISIONS) {
+      const outcome = decision.resolve(answers[decision.id], context);
+      if (!outcome) continue;
+      if (outcome.config) mergeDecisionConfig(resolved.config, outcome.config);
+      if (outcome.passwordMinLength !== undefined) resolved.passwordMinLength = outcome.passwordMinLength;
+      if (outcome.handoff?.enrolPasskey !== undefined) resolved.handoff.enrolPasskey = outcome.handoff.enrolPasskey;
+    }
+    return resolved;
+  }
+
+  /**
    * Write custom configuration file
    *
    * @private
    * @param data - Installation data
+   * @param decisionConfig - The config the answered setup decisions write (#1627)
    */
-  async #writeCustomConfig(data: InstallData): Promise<void> {
+  async #writeCustomConfig(data: InstallData, decisionConfig: Record<string, unknown> = {}): Promise<void> {
     const customConfigPath = this.configManager.getCustomConfigPath();
 
     await fs.ensureDir(path.dirname(customConfigPath));
@@ -643,6 +837,11 @@ class InstallService {
 
     // Merge with existing config
     Object.assign(customConfig, installationProperties);
+
+    // The decisions' keys, only for the steps the operator answered (#1627).
+    // The system-category entry merges per category so an existing override,
+    // or an entry the operator wrote, is kept.
+    mergeDecisionConfig(customConfig, decisionConfig);
 
     // Write merged config back to file
     await fs.writeJson(customConfigPath, customConfig, { spaces: 2 });

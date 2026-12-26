@@ -16,11 +16,11 @@ vi.mock('../../services/InstallService.js', () => ({
 type Handler = (req: unknown, res: unknown) => Promise<void>;
 
 async function post(body: Record<string, unknown>) {
-  const router = new InstallRoutes({ getManager: () => null } as never).getRouter();
+  const router = new InstallRoutes({ getManager: () => null }).getRouter();
   const layer = (router as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: Handler }> } }> })
     .stack.find((l) => l.route?.path === '/' && l.route.methods.post);
   const res = { render: vi.fn(), redirect: vi.fn() };
-  await layer!.route!.stack[0].handle({ body, session: {} }, res);
+  await layer.route.stack[0].handle({ body, session: {} }, res);
   return res;
 }
 

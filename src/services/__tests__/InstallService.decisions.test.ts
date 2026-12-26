@@ -172,6 +172,14 @@ describe('InstallService setup decisions (#1627)', () => {
     expect(none.handoff).toEqual({ enrolPasskey: false });
   });
 
+  test('answers that are not a set of answers are refused, and nothing is written', async () => {
+    for (const decisions of ['yes', ['passwordMinLength'], { encrypt: 'on' }]) {
+      const result = await install({ decisions });
+      expect(result.success).toBe(false);
+      expect(await fs.pathExists(customConfigPath())).toBe(false);
+    }
+  });
+
   test('an unknown decision is refused rather than ignored', async () => {
     const result = await install({ decisions: { turnOnEverything: 'yes' } });
     expect(result.success).toBe(false);
