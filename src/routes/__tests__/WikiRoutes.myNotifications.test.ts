@@ -62,11 +62,14 @@ function makeRoutes(opts: { open?: Array<Record<string, unknown>>; dismissed?: b
       if (opts.throws) throw new Error('boom');
       return opts.open ?? [];
     }),
-    dismissNotification: vi.fn(async () => opts.dismissed ?? true)
+    dismissNotification: vi.fn(async () => opts.dismissed ?? true),
+    dismissNotifications: vi.fn(async (ids: string[]) => ids.length)
   };
+  // #3059: the page renders the Notifications plugin, which has its own tests.
+  const pluginManager = { ...TEST_PLUGIN_MANAGER, execute: vi.fn(async () => '<div data-notifications-stub></div>') };
   const engine = {
     getManager: vi.fn((name: string) => {
-      if (name === 'PluginManager') return TEST_PLUGIN_MANAGER;
+      if (name === 'PluginManager') return pluginManager;
       if (name === 'NotificationManager') return notificationManager;
       if (name === 'PolicyDecisionPoint') return { permits: vi.fn().mockResolvedValue(opts.permits ?? true) };
       return null;
@@ -74,7 +77,7 @@ function makeRoutes(opts: { open?: Array<Record<string, unknown>>; dismissed?: b
   };
   const routes = new WikiRoutes(engine);
   vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({});
-  return { routes, notificationManager };
+  return { routes, notificationManager, pluginManager };
 }
 
 describe('GET /my/notifications (#1557)', () => {
@@ -86,25 +89,22 @@ describe('GET /my/notifications (#1557)', () => {
     expect(res.render).not.toHaveBeenCalledWith('my-notifications', expect.anything());
   });
 
-  test('lists the requester\'s own open notices, newest first, with the CSRF token', async () => {
+  test('renders the Notifications plugin for the requester\'s own list, with the CSRF token', async () => {
     const res = createRes();
-    const { routes, notificationManager } = makeRoutes({ open: [OLD, NEW] });
-    await routes.myNotificationsPage(createReq(MOLLY, { query: { user: 'someone-else' } }), res);
+    const { routes, pluginManager } = makeRoutes({ open: [OLD, NEW] });
+    await routes.myNotificationsPage(createReq(MOLLY, { query: { user: 'someone-else', scope: 'all', status: 'all' } }), res);
 
-    // The requester's own context; the query's name is never read.
-    expect(notificationManager.getUserNotifications).toHaveBeenCalledWith(expect.objectContaining({ username: 'molly' }));
+    // The requester's own context, scope fixed to their own list; the query's name and scope are never the route's to widen.
+    const [name, , params, ctx] = pluginManager.execute.mock.calls[0];
+    expect(name).toBe('Notifications');
+    expect(params).toMatchObject({ scope: 'mine', showStats: true });
+    expect(params.showClearAll).toBeFalsy();
+    expect(ctx).toMatchObject({ basePath: '/my/notifications', csrfToken: 'tok', query: { status: 'all' } });
+    expect(ctx.userContext).toMatchObject({ username: 'molly' });
     expect(res.render.mock.calls[0][0]).toBe('my-notifications');
-    const view = res.render.mock.calls[0][1] as { items: Array<{ id: string }>; csrfToken: string };
-    expect(view.items.map((n) => n.id)).toEqual(['n-new', 'n-old']);
-    expect(view.csrfToken).toBe('tok');
+    const view = res.render.mock.calls[0][1] as { notificationsHtml: string; csrfToken: string };
+    expect(view.notificationsHtml).toBe('<div data-notifications-stub></div>');
     expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
-  });
-
-  test('a person with no open notices gets an empty list, not an error', async () => {
-    const res = createRes();
-    const { routes } = makeRoutes({ open: [] });
-    await routes.myNotificationsPage(createReq(MOLLY), res);
-    expect((res.render.mock.calls[0][1] as { items: unknown[] }).items).toEqual([]);
   });
 });
 
@@ -134,6 +134,74 @@ describe('POST /my/notifications/:id/dismiss (#1557)', () => {
   });
 });
 
+describe('#3059 dismissing returns to the page it came from', () => {
+  test('one notice: a valid returnTo is kept and the notice flag added; an off-site one falls back to the list', async () => {
+    const { routes } = makeRoutes({ open: [NEW] });
+    const ok = createRes();
+    await routes.myNotificationDismiss(createReq(MOLLY, { params: { id: 'n-new' }, body: { returnTo: '/my/notifications?status=all&page=2' } }), ok);
+    const url = new URL(ok.redirect.mock.calls[0][0], 'http://x');
+    expect([url.pathname, url.searchParams.get('status'), url.searchParams.get('page'), url.searchParams.get('notice')]).toEqual(['/my/notifications', 'all', '2', 'dismissed']);
+    const off = createRes();
+    await routes.myNotificationDismiss(createReq(MOLLY, { params: { id: 'n-new' }, body: { returnTo: 'https://evil.example/' } }), off);
+    expect(off.redirect).toHaveBeenCalledWith('/my/notifications?notice=dismissed');
+  });
+});
+
+describe('POST /my/notifications/dismiss-selected (#3059)', () => {
+  const OTHER = notice('theirs', '2026-12-10T00:00:00.000Z', { targetUsers: ['someone-else'] });
+
+  test('a signed-out visitor is refused and nothing is read', async () => {
+    const res = createRes();
+    const { routes, notificationManager } = makeRoutes({ open: [NEW], permits: false });
+    await routes.myNotificationDismissSelected(createReq(ANONYMOUS_SUBJECT, { body: { ids: ['n-new'] } }), res);
+    expect(notificationManager.getUserNotifications).not.toHaveBeenCalled();
+    expect(notificationManager.dismissNotifications).not.toHaveBeenCalled();
+  });
+
+  test('dismisses only the ticked notices that are in the requester\'s own list', async () => {
+    const res = createRes();
+    const { routes, notificationManager } = makeRoutes({ open: [NEW, OLD] });
+    await routes.myNotificationDismissSelected(createReq(MOLLY, { body: { ids: ['n-new', 'theirs'] } }), res);
+    expect(notificationManager.dismissNotifications).toHaveBeenCalledWith(['n-new'], expect.objectContaining({ username: 'molly' }));
+    expect(res.redirect).toHaveBeenCalledWith('/my/notifications?notice=dismissed');
+  });
+
+  test('one ticked box arrives as a string and is accepted', async () => {
+    const res = createRes();
+    const { routes, notificationManager } = makeRoutes({ open: [NEW] });
+    await routes.myNotificationDismissSelected(createReq(MOLLY, { body: { ids: 'n-new' } }), res);
+    expect(notificationManager.dismissNotifications).toHaveBeenCalledWith(['n-new'], expect.anything());
+  });
+
+  test('a notice outside the requester\'s list is left untouched and nothing is dismissed', async () => {
+    const res = createRes();
+    const { routes, notificationManager } = makeRoutes({ open: [NEW] });
+    await routes.myNotificationDismissSelected(createReq(MOLLY, { body: { ids: ['theirs'] } }), res);
+    expect(notificationManager.dismissNotifications).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith('/my/notifications?notice=not-found');
+    void OTHER;
+  });
+
+  test('no box ticked dismisses nothing; more than a page of ids is refused whole', async () => {
+    const { routes, notificationManager } = makeRoutes({ open: [NEW] });
+    const none = createRes();
+    await routes.myNotificationDismissSelected(createReq(MOLLY, { body: {} }), none);
+    const many = createRes();
+    await routes.myNotificationDismissSelected(createReq(MOLLY, { body: { ids: Array.from({ length: 101 }, (_v, i) => `n${i}`) } }), many);
+    expect(notificationManager.dismissNotifications).not.toHaveBeenCalled();
+    expect(none.redirect).toHaveBeenCalledWith('/my/notifications?notice=not-found');
+    expect(many.redirect).toHaveBeenCalledWith('/my/notifications?notice=error');
+  });
+
+  test('returns to returnTo', async () => {
+    const res = createRes();
+    const { routes } = makeRoutes({ open: [NEW] });
+    await routes.myNotificationDismissSelected(createReq(MOLLY, { body: { ids: ['n-new'], returnTo: '/my/notifications?status=all&page=3' } }), res);
+    const url = new URL(res.redirect.mock.calls[0][0], 'http://x');
+    expect([url.pathname, url.searchParams.get('page'), url.searchParams.get('notice')]).toEqual(['/my/notifications', '3', 'dismissed']);
+  });
+});
+
 describe('the header count (#1557)', () => {
   test('is the length of the requester\'s open list', async () => {
     const { routes } = makeRoutes({ open: [OLD, NEW] });
@@ -157,11 +225,11 @@ describe('the views (#1557)', () => {
   const render = (file: string, data: Record<string, unknown>) =>
     ejs.renderFile(path.join(views, file), data, { views: [views] });
 
-  test('my-notifications.ejs lists each notice with a dismiss form that carries the CSRF token', async () => {
+  test('my-notifications.ejs shows the plugin\'s list and the dismissed notice flag (#3059)', async () => {
     const html = await fs.promises.access(path.join(views, 'my-notifications.ejs')).then(
       () => render('my-notifications.ejs', {
         title: 'Notifications',
-        items: [NEW],
+        notificationsHtml: '<div data-notifications-stub>Title n-new</div>',
         notice: '',
         csrfToken: 'tok',
         currentUser: MOLLY,
@@ -174,13 +242,16 @@ describe('the views (#1557)', () => {
       () => ''
     );
     expect(html).toContain('Title n-new');
-    expect(html).toContain('action="/my/notifications/n-new/dismiss"');
-    expect(html).toContain('name="_csrf" value="tok"');
+    const flagged = await render('my-notifications.ejs', {
+      title: 'Notifications', notificationsHtml: '', notice: 'dismissed', csrfToken: 'tok', currentUser: MOLLY, notificationCount: 0,
+      jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => `/view/${n}`, cspNonce: 'n'
+    });
+    expect(flagged).toContain('Dismissed.');
   });
 
   const headerOf = (data: Record<string, unknown>) => render('my-notifications.ejs', {
     title: 'Notifications',
-    items: [],
+    notificationsHtml: '',
     notice: '',
     csrfToken: 'tok',
     currentUser: MOLLY,
@@ -195,6 +266,9 @@ describe('the views (#1557)', () => {
     expect(elsewhere).toContain('You have 2 open notifications.');
     expect(await headerOf({ notificationCount: 1, currentUrl: '/profile' })).toContain('You have 1 open notification.');
     expect(await headerOf({ notificationCount: 2, currentUrl: '/my/notifications?notice=dismissed' })).not.toContain('data-notification-banner');
+    // #3059: nor on the administrators' list of the same notices
+    expect(await headerOf({ notificationCount: 2, currentUrl: '/admin/notifications?status=all&page=2' })).not.toContain('data-notification-banner');
+    expect(await headerOf({ notificationCount: 2, currentUrl: '/admin' })).toContain('data-notification-banner');
     expect(await headerOf({ notificationCount: 0, currentUrl: '/profile' })).not.toContain('data-notification-banner');
   });
 

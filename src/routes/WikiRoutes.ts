@@ -263,6 +263,8 @@ import type FootnoteManager from '../managers/FootnoteManager.js';
 import { PageNotesTurnedOffError, type PageNotesKind, type PageRef } from '../utils/pageNotes.js';
 import { FootnoteLinkError } from '../utils/footnoteLinks.js';
 import type NotificationManager from '../managers/NotificationManager.js';
+import { NOTIFICATIONS_MAX_PAGE_SIZE } from '../managers/NotificationManager.js';
+import { safeReturnTo } from '../utils/safeReturnTo.js';
 import type PolicyValidator from '../managers/PolicyValidator.js';
 import type RenderingManager from '../managers/RenderingManager.js';
 import type TemplateManager from '../managers/TemplateManager.js';
@@ -272,7 +274,6 @@ import { acceptedSystemCategory } from '../utils/acceptedSystemCategory.js';
 import type VariableManager from '../managers/VariableManager.js';
 import { ApiContext, ApiError, sendApiError } from '../context/ApiContext.js';
 import { safeRedirect } from '../utils/safeRedirect.js';
-import { safeReturnTo } from '../utils/safeReturnTo.js';
 import { stripAclMarkup } from '../parsers/aclMarkup.js';
 import { privateStoreLockedFor } from '../utils/privateStoreLock.js';
 import { LoginThrottle } from '../utils/LoginThrottle.js';
@@ -20864,6 +20865,9 @@ ${panes}
     app.post('/admin/notifications/:id/dismiss', (req: Request, res: Response) =>
       this.adminDismissNotification(req, res)
     );
+    app.post('/admin/notifications/dismiss-selected', (req: Request, res: Response) =>
+      this.adminDismissSelectedNotifications(req, res)
+    );
     app.post('/admin/notifications/clear-all', (req: Request, res: Response) =>
       this.adminClearAllNotifications(req, res)
     );
@@ -21011,6 +21015,7 @@ ${panes}
     app.get('/my/shares', (req: Request, res: Response) => void this.mySharesPage(req, res));
     // #1557: a person's own notices, and dismissing one.
     app.get('/my/notifications', (req: Request, res: Response) => void this.myNotificationsPage(req, res));
+    app.post('/my/notifications/dismiss-selected', (req: Request, res: Response) => void this.myNotificationDismissSelected(req, res));
     app.post('/my/notifications/:id/dismiss', (req: Request, res: Response) => void this.myNotificationDismiss(req, res));
     app.get('/shares', (req: Request, res: Response) => void this.sharesList(req, res));
     app.post('/shares/create', (req: Request, res: Response) => void this.sharesCreate(req, res));
@@ -21040,9 +21045,58 @@ ${panes}
   }
 
   /**
-   * Dismiss a notification (admin only)
+   * Where a notification form returns to (#3059): the validated local `returnTo`
+   * it posted, else `fallback`, with one outcome flag (`success`, `error` or
+   * `notice`) set and the other two removed. An off-site or malformed
+   * `returnTo` is ignored.
+   */
+  private notificationReturnTo(req: Request, fallback: string, flag: 'success' | 'error' | 'notice', value: string): string {
+    const body = req.body as { returnTo?: unknown } | undefined;
+    const target = safeReturnTo(body?.returnTo ?? req.query?.returnTo) ?? fallback;
+    const url = new URL(target, 'http://localhost');
+    for (const key of ['success', 'error', 'notice']) url.searchParams.delete(key);
+    url.searchParams.set(flag, value);
+    return url.pathname + url.search;
+  }
+
+  /**
+   * The ids ticked on a notification list (#3059). A form delivers one ticked
+   * box as a string, several as an array and none as nothing; anything that is
+   * not a non-empty string is dropped, and each id counts once.
+   */
+  private notificationIdsFrom(req: Request): string[] {
+    const raw = (req.body as { ids?: unknown } | undefined)?.ids;
+    const list = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : [];
+    return [...new Set(list.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+  }
+
+  /**
+   * The Notifications plugin's list for a notification page (#3059), run the way
+   * a wiki page runs it: the viewer's own subject, the request's query, and the
+   * path its forms post to. Only strings of the query reach the plugin.
+   */
+  private async renderNotificationsPlugin(
+    req: Request,
+    subject: unknown,
+    basePath: string,
+    params: Record<string, string | number | boolean>
+  ): Promise<string> {
+    const pluginManager = this.engine.getManager<PluginManager>('PluginManager');
+    if (!pluginManager) throw new Error('WikiRoutes: PluginManager is not available for the Notifications plugin');
+    const query = Object.fromEntries(Object.entries(req.query ?? {}).filter(([, v]) => typeof v === 'string'));
+    return pluginManager.execute('Notifications', 'Notifications', params, {
+      userContext: subject,
+      query,
+      basePath,
+      csrfToken: req.session?.csrfToken ?? ''
+    });
+  }
+
+  /**
+   * Dismiss a notification (admin only). Returns to the page it was clicked on (#3059).
    */
   async adminDismissNotification(req: Request, res: Response) {
+    const list = '/admin/notifications';
     try {
       const wikiContext = this.createWikiContext(req);
       const currentUser = wikiContext.userContext;
@@ -21061,22 +21115,51 @@ ${panes}
       const success = await notificationManager.dismissNotification(notificationId, currentUser);
 
       if (success) {
-        return res.redirect('/admin?success=Notification dismissed successfully');
+        return res.redirect(this.notificationReturnTo(req, list, 'success', 'Notification dismissed successfully'));
       } else {
         return res.redirect(
-          '/admin?error=Notification not found or already dismissed'
+          this.notificationReturnTo(req, list, 'error', 'Notification not found or already dismissed')
         );
       }
     } catch (err: unknown) {
       logger.error('Error dismissing notification:', err);
-      return res.redirect('/admin?error=Failed to dismiss notification');
+      return res.redirect(this.notificationReturnTo(req, list, 'error', 'Failed to dismiss notification'));
     }
   }
 
   /**
-   * Clear all notifications (admin only)
+   * Dismiss the ticked notices for the caller (#3059): the same personal
+   * dismissal as the per-notice button, `admin-system` only, at most a page of
+   * ids at once, unknown ids skipped.
+   */
+  async adminDismissSelectedNotifications(req: Request, res: Response) {
+    const list = '/admin/notifications';
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+      if (!currentUser || !(await wikiContext.hasPermission('admin-system'))) {
+        return res.status(403).send('Access denied');
+      }
+      const ids = this.notificationIdsFrom(req);
+      if (ids.length === 0) {
+        return res.redirect(this.notificationReturnTo(req, list, 'error', 'Tick at least one notification to dismiss.'));
+      }
+      if (ids.length > NOTIFICATIONS_MAX_PAGE_SIZE) {
+        return res.redirect(this.notificationReturnTo(req, list, 'error', `Dismiss at most ${NOTIFICATIONS_MAX_PAGE_SIZE} notifications at once. Nothing was dismissed.`));
+      }
+      const count = await this.engine.getManager('NotificationManager').dismissNotifications(ids, currentUser);
+      return res.redirect(this.notificationReturnTo(req, list, 'success', `Dismissed ${count} notification${count === 1 ? '' : 's'} for you`));
+    } catch (err: unknown) {
+      logger.error('Error dismissing the selected notifications:', err);
+      return res.redirect(this.notificationReturnTo(req, list, 'error', 'Failed to dismiss the selected notifications'));
+    }
+  }
+
+  /**
+   * Clear all notifications (admin only). Returns to the page it was clicked on (#3059).
    */
   async adminClearAllNotifications(req: Request, res: Response) {
+    const list = '/admin/notifications';
     try {
       const wikiContext = this.createWikiContext(req);
       const currentUser = wikiContext.userContext;
@@ -21102,17 +21185,17 @@ ${panes}
       // Delete all active notifications from the system
       const clearedCount = await notificationManager.clearAllActive();
 
-      return res.redirect(
-        `/admin?success=Cleared ${clearedCount} notifications successfully`
-      );
+      return res.redirect(this.notificationReturnTo(req, list, 'success', `Cleared ${clearedCount} notifications successfully`));
     } catch (err: unknown) {
       logger.error('Error clearing notifications:', err);
-      return res.redirect('/admin?error=Failed to clear notifications');
+      return res.redirect(this.notificationReturnTo(req, list, 'error', 'Failed to clear notifications'));
     }
   }
 
   /**
-   * Notification management page (admin only)
+   * Notification management page (admin only): the Notifications plugin over
+   * every notice (#3059). The coloured boxes filter on the server, the list is
+   * paginated, and Clear All Active sits above it under the Active filter.
    */
   async adminNotifications(req: Request, res: Response) {
     try {
@@ -21133,39 +21216,15 @@ ${panes}
       }
 
       const commonData = await this.getCommonTemplateData(req);
-      const notificationManager = this.engine.getManager('NotificationManager');
-
-      // Get all notifications with expired ones for management
-      const allNotifications = notificationManager.getAllNotifications(true);
-      const activeNotifications =
-        notificationManager.getAllNotifications(false);
-      const expiredNotifications = allNotifications.filter(
-        (n) => (n as { expiresAt?: Date }).expiresAt && (n as { expiresAt?: Date }).expiresAt! < new Date()
-      );
-
-      // Get notification statistics
-      const stats = notificationManager.getStats();
-
-      // #1304: report-only. This page already filters through its Active / All
-      // / Expired tabs, and a second control over the same three sets is the
-      // two-paginators problem from #1237 in another costume.
-      const notificationStatsHtml = this.formatters.formatStatFilters([
-        { label: 'Total Notifications', value: stats.total, tone: 'primary' },
-        { label: 'Active', value: stats.active, tone: 'success' },
-        { label: 'Expired', value: stats.expired, tone: 'warning' },
-        // byType is optional on the stats shape; the template used to read it
-        // unguarded, which only stayed harmless while nothing evaluated it.
-        { label: 'Types', value: Object.keys(stats.byType ?? {}).length, tone: 'info' }
-      ], { ariaLabel: 'Notification summary' });
+      res.setHeader('Cache-Control', 'private, no-store');
+      const notificationsHtml = await this.renderNotificationsPlugin(req, currentUser, '/admin/notifications', {
+        scope: 'all', showStats: true, showClearAll: true, autoRefresh: true
+      });
 
       res.render('admin-notifications', {
         ...commonData,
         title: 'Notification Management',
-        notificationStatsHtml,
-        allNotifications: allNotifications,
-        activeNotifications: activeNotifications,
-        expiredNotifications: expiredNotifications,
-        stats: stats,
+        notificationsHtml,
         csrfToken: req.session.csrfToken,
         successMessage: req.query.success || null,
         errorMessage: req.query.error || null
@@ -24651,12 +24710,13 @@ ${description}
   }
 
   /**
-   * GET /my/notifications: the signed-in person's own open notices, newest
-   * first, each with a Dismiss button (#1557). The list is asked for the
-   * request's own subject, never a name from the request, so a person sees
-   * only notices addressed to them or to everyone. `profile-manage` is held by
+   * GET /my/notifications: the signed-in person's own notices, newest first,
+   * through the Notifications plugin (#3059): coloured boxes that filter, one
+   * paginated list, a Dismiss per notice and a checkbox for dismissing several.
+   * The plugin is asked for the request's own subject and the `mine` scope
+   * only, never a name or a scope from the request. `profile-manage` is held by
    * every signed-in role and never by anonymous, and refuse() sends a
-   * signed-out visitor to sign in.
+   * signed-out visitor to sign in (#1557).
    */
   async myNotificationsPage(req: Request, res: Response) {
     try {
@@ -24665,14 +24725,12 @@ ${description}
       const subject = wikiContext.userContext;
       if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
       res.setHeader('Cache-Control', 'private, no-store');
-      const open = (await this.engine.getManager('NotificationManager').getUserNotifications(subject))
-        .slice()
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const notificationsHtml = await this.renderNotificationsPlugin(req, subject, '/my/notifications', { scope: 'mine', showStats: true });
       const commonData = await this.getCommonTemplateData(req);
       return res.render('my-notifications', {
         ...commonData,
         title: 'Notifications',
-        items: open,
+        notificationsHtml,
         notice: typeof req.query.notice === 'string' ? req.query.notice : '',
         csrfToken: req.session?.csrfToken || ''
       });
@@ -24686,8 +24744,10 @@ ${description}
    * POST /my/notifications/:id/dismiss: dismiss one notice for the caller only
    * (#1557). A notice that is not in the caller's own open list is not touched,
    * so the route cannot be used to probe or change another person's notices.
+   * Returns to the page it was clicked on (#3059).
    */
   async myNotificationDismiss(req: Request, res: Response) {
+    const list = '/my/notifications';
     try {
       const wikiContext = this.createWikiContext(req);
       if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
@@ -24697,12 +24757,38 @@ ${description}
       const id = req.params.id;
       const mine = (await notificationManager.getUserNotifications(subject)).some((n) => n.id === id);
       if (!mine || !(await notificationManager.dismissNotification(id, subject))) {
-        return res.redirect('/my/notifications?notice=not-found');
+        return res.redirect(this.notificationReturnTo(req, list, 'notice', 'not-found'));
       }
-      return res.redirect('/my/notifications?notice=dismissed');
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'dismissed'));
     } catch (err) {
       logger.error('Error dismissing a notification:', err);
-      return res.redirect('/my/notifications?notice=error');
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'error'));
+    }
+  }
+
+  /**
+   * POST /my/notifications/dismiss-selected: dismiss the ticked notices for the
+   * caller only (#3059). Only ids in the caller's own open list are dismissed,
+   * as for one notice; others are left alone. More than a page of ids is refused whole.
+   */
+  async myNotificationDismissSelected(req: Request, res: Response) {
+    const list = '/my/notifications';
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+      const subject = wikiContext.userContext;
+      if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
+      const ids = this.notificationIdsFrom(req);
+      if (ids.length > NOTIFICATIONS_MAX_PAGE_SIZE) return res.redirect(this.notificationReturnTo(req, list, 'notice', 'error'));
+      const notificationManager = this.engine.getManager('NotificationManager');
+      const own = new Set((await notificationManager.getUserNotifications(subject)).map((n) => n.id));
+      const wanted = ids.filter((id) => own.has(id));
+      if (wanted.length === 0) return res.redirect(this.notificationReturnTo(req, list, 'notice', 'not-found'));
+      await notificationManager.dismissNotifications(wanted, subject);
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'dismissed'));
+    } catch (err) {
+      logger.error('Error dismissing the selected notifications:', err);
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'error'));
     }
   }
 
