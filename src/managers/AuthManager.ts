@@ -94,6 +94,7 @@ import {
 } from '../providers/BaseCredentialsProvider.js';
 import type BaseCredentialsProvider from '../providers/BaseCredentialsProvider.js';
 import { recordAuditEvent, type AuditResult } from '../utils/auditEvents.js';
+import { SimpleRateLimiter } from '../utils/SimpleRateLimiter.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { proxyAttribution } from '../utils/proxyClaim.js';
 import { lackingScopes, requireScopeList, VAULT_PROXY_PERMISSION } from '../utils/delegation.js';
@@ -777,6 +778,13 @@ export const ACCOUNT_SETUP_PATH = '/account/setup';
 /** How many days an invitation link stays usable (#2049); read on every call. */
 export const INVITATION_TTL_KEY = 'ngdpbase.auth.invitation.ttl-days';
 const DEFAULT_INVITATION_TTL_DAYS = 7;
+// shortcut (#1698): constants, not settings. Nothing asked for tuning them, and a setting is one more way to weaken the rule.
+/** No recovery link goes to an email an administrator changed less than this long ago. */
+const RECOVERY_COOLING_OFF_MS = 72 * 3_600_000;
+/** A recovery link works for a day, not the invitation's week: the person is waiting for it. */
+const RECOVERY_LINK_TTL_MS = 24 * 3_600_000;
+/** Recovery links sent per account per hour. */
+const RECOVERY_SENDS_PER_HOUR = 3;
 
 /** An invitation as an administrator sees it (#2049): never the link or its token. */
 export interface InvitationView {
@@ -789,6 +797,8 @@ export interface InvitationView {
   createdAt: string;
   /** RFC 3339: after this the link does nothing. */
   expiresAt: string;
+  /** `recovery` for a link an administrator sent to a person who has an account but cannot sign in (#1698). */
+  purpose?: 'recovery';
 }
 
 /** What sending an invitation came to (#2049); `reason` is plain words for the administrator. */
@@ -796,8 +806,21 @@ export type InviteOutcome =
   | { outcome: 'sent'; invitation: InvitationView }
   | { outcome: 'email-unavailable' | 'send-failed' | 'not-invitable'; reason: string };
 
+/** What sending a recovery link came to (#1698). `retryAfterMs` is set when the account's send limit is the reason. */
+export type RecoveryLinkOutcome =
+  | { outcome: 'sent'; invitation: InvitationView }
+  | { outcome: 'email-unavailable' | 'send-failed' | 'refused'; reason: string; retryAfterMs?: number };
+
+/** What the recovery panel shows an administrator for one account (#1698): never a link or a secret. */
+export interface RecoveryPanel {
+  /** Set when none of the actions are for this account (the administrator's own, or above their role). */
+  refused?: string;
+  credentials: CredentialView[];
+  link: { available: boolean; reason?: string };
+}
+
 /** An invitation row's terms, as its `secret` holds them. */
-interface InvitationTerms { createdBy: string; expiresAt: string }
+interface InvitationTerms { createdBy: string; expiresAt: string; purpose?: 'recovery' }
 
 /** An `invitation` row's view, or null when its terms do not read. */
 function invitationOf(row: CredentialRecord): InvitationView | null {
@@ -805,7 +828,7 @@ function invitationOf(row: CredentialRecord): InvitationView | null {
   try {
     const t = JSON.parse(row.secret) as Partial<InvitationTerms>;
     if (typeof t.createdBy !== 'string' || typeof t.expiresAt !== 'string') return null;
-    return { id: row.id, username: row.username, createdBy: t.createdBy, createdAt: row.createdAt, expiresAt: t.expiresAt };
+    return { id: row.id, username: row.username, createdBy: t.createdBy, createdAt: row.createdAt, expiresAt: t.expiresAt, ...(t.purpose === 'recovery' ? { purpose: 'recovery' as const } : {}) };
   } catch {
     return null;
   }
@@ -3973,14 +3996,14 @@ class AuthManager extends BaseManager {
    * administrator, or null when one can: email set up and working, an
    * explicit site address for the link, and the credentials store open.
    */
-  invitationsUnavailable(): string | null {
+  invitationsUnavailable(noun: 'invitation' | 'recovery link' = 'invitation'): string | null {
     const mail = this.engine.getManager<EmailManager>('EmailManager');
-    if (!mail?.isEnabled()) return 'Email is not set up on this site, so no invitation can be sent.';
-    if (mail.isDeliveryFailing()) return 'Email is not working on this site right now, so no invitation can be sent.';
+    if (!mail?.isEnabled()) return `Email is not set up on this site, so no ${noun} can be sent.`;
+    if (mail.isDeliveryFailing()) return `Email is not working on this site right now, so no ${noun} can be sent.`;
     if (!this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.isBaseUrlExplicit()) {
-      return 'The site\'s own address is not set, so no invitation link can be made.';
+      return `The site's own address is not set, so no ${noun === 'invitation' ? 'invitation link' : noun} can be made.`;
     }
-    if (!this.credentials) return 'The credentials store is not open on this site, so no invitation can be kept.';
+    if (!this.credentials) return `The credentials store is not open on this site, so no ${noun} can be kept.`;
     return null;
   }
 
@@ -4121,12 +4144,12 @@ class AuthManager extends BaseManager {
    * null. Opening the link changes nothing (mail scanners open links): the
    * page's button posts to `useInvitation`, behind the session's CSRF token.
    */
-  async invitationFor(token: unknown): Promise<{ username: string; displayName: string; expiresAt: string } | null> {
+  async invitationFor(token: unknown): Promise<{ username: string; displayName: string; expiresAt: string; purpose?: 'recovery' } | null> {
     const live = await this.liveInvitation(token);
     if (!live) return null;
     const account = await this.engine.getManager<UserManager>('UserManager')?.getUser(live.row.username);
     if (!account || account.isActive === false) return null;
-    return { username: live.row.username, displayName: String(account.displayName || live.row.username), expiresAt: live.invitation.expiresAt };
+    return { username: live.row.username, displayName: String(account.displayName || live.row.username), expiresAt: live.invitation.expiresAt, ...(live.invitation.purpose ? { purpose: live.invitation.purpose } : {}) };
   }
 
   /**
@@ -4149,6 +4172,10 @@ class AuthManager extends BaseManager {
     if (!account || account.isActive === false) return null;
     if (!(await this.requireCredentialsStore().remove(live.row.id))) return null;
     await this.recordInvitationUse(req, live.invitation);
+    // #1698: a recovery link ends every other session of the account before the new one is stamped,
+    // so whoever else was signed in (the person who lost the device, or someone who took it) is out.
+    const recovery = live.invitation.purpose === 'recovery';
+    if (recovery) await this.engine.getManager<UserManager>('UserManager')?.endSessions(live.row.username);
     const result: AuthenticateResult = {
       success: true,
       username: live.row.username,
@@ -4156,6 +4183,8 @@ class AuthManager extends BaseManager {
       factors: [{ provider: 'invitation', ...EMAIL_FACTOR, at: new Date().toISOString() }]
     };
     const completed = await this.completeSignIn(req, result, { method: 'invitation', returnTo: ACCOUNT_SETUP_PATH });
+    // Set after the sign-in, which starts a new session: only this session may replace the password at setup.
+    if (recovery) req.session.recoverySetup = true;
     return completed.next ?? ACCOUNT_SETUP_PATH;
   }
 
@@ -4196,7 +4225,7 @@ class AuthManager extends BaseManager {
       resource: invitation.username,
       resourceType: 'user',
       ...(reason ? { reason } : {}),
-      metadata: { ...who.metadata, invitationId: invitation.id, owner, ownerUser: invitation.username, expiresAt: invitation.expiresAt, createdBy: invitation.createdBy }
+      metadata: { ...who.metadata, invitationId: invitation.id, owner, ownerUser: invitation.username, expiresAt: invitation.expiresAt, createdBy: invitation.createdBy, ...(invitation.purpose ? { purpose: invitation.purpose } : {}) }
     }, (err) => logger.warn(`[AuthManager] Audit record failed for ${eventType} of invitation ${invitation.id}:`, err));
   }
 
@@ -4216,6 +4245,203 @@ class AuthManager extends BaseManager {
       resourceType: 'user',
       metadata: { invitationId: invitation.id, owner, ownerUser: invitation.username, createdBy: invitation.createdBy, userAgent: req.get?.('user-agent') }
     }, (err) => logger.warn(`[AuthManager] Audit record failed for invitation-use of ${invitation.id}:`, err));
+  }
+
+  // ── Administrator recovery (#1698) ────────────────────────────────────
+  //
+  // What an administrator may do for a person locked out of their own
+  // account, and nothing more: end their sessions, remove a lost passkey or
+  // device, or send them a recovery link by email. The link is the #2049
+  // invitation row with `purpose: 'recovery'`; it is emailed to the address on
+  // file and never shown to the administrator, and the person sets their own
+  // new password after it signs them in. An administrator never types a
+  // password for someone else, so nothing here can be turned into taking an
+  // account over. Not on the administrator's own account, and not on an
+  // administrator's account unless the actor is one.
+
+  /** Sends of a recovery link per account (the route has its own limit per administrator, #1698). In memory: a restart resets it. */
+  private recoverySendLimiter = new SimpleRateLimiter({ max: RECOVERY_SENDS_PER_HOUR, windowMs: 3_600_000 });
+
+  /** `user-edit` with a fresh sign-in, as for every change to someone else's account; throws `Permission denied`. */
+  private async requireRecoveryPermission(ctx: PermissionSubject): Promise<void> {
+    const pdp = this.engine.getManager<{ permits(subject: PermissionSubject, action: string): Promise<boolean> }>('PolicyDecisionPoint');
+    if (!pdp || !ctx?.isAuthenticated || !(await pdp.permits(ctx, 'user-edit'))) throw new Error('Permission denied');
+  }
+
+  /** Why the panel's actions are not for this account, in plain words, or null when they are. */
+  private async recoveryScopeRefusal(ctx: PermissionSubject, username: string): Promise<string | null> {
+    if (String(ctx.username).toLowerCase() === String(username).toLowerCase()) {
+      return 'Recovery actions are not available on your own account; use Account security instead.';
+    }
+    if (!(await this.engine.getManager<UserManager>('UserManager')?.getUser(username))) return `There is no account ${username}.`;
+    const roles = this.engine.getManager<{ hasRole(ctx: PermissionSubject, username: string, role: string): Promise<boolean> }>('RoleManager');
+    if (roles && await roles.hasRole(ctx, username, 'admin') && !(await roles.hasRole(ctx, ctx.username, 'admin'))) {
+      return 'Only an administrator can do this for an administrator\'s account.';
+    }
+    return null;
+  }
+
+  /** The reason an administrator typed, trimmed; throws when there is none. */
+  private recoveryReason(reason: unknown): string {
+    const text = typeof reason === 'string' ? reason.trim() : '';
+    if (!text) throw new Error('A reason is required.');
+    return text.slice(0, 500);
+  }
+
+  /** Why no recovery link can go to `username` now, in plain words, or null when one can. */
+  private async recoveryLinkUnavailable(username: string): Promise<string | null> {
+    const unavailable = this.invitationsUnavailable('recovery link');
+    if (unavailable) return unavailable;
+    const account = await this.engine.getManager<UserManager>('UserManager')?.getUser(username);
+    if (!account) return `There is no account ${username}.`;
+    if (account.isActive === false) return 'The account is turned off.';
+    if (account.isExternal) return 'The account signs in through another service, so a link from this site cannot help.';
+    if (typeof account.email !== 'string' || account.email.trim() === '') return 'The account has no email address to send a link to.';
+    const changedAt = Date.parse(String(account.emailChangedByAdminAt ?? ''));
+    if (Number.isFinite(changedAt) && Date.now() - changedAt < RECOVERY_COOLING_OFF_MS) {
+      return 'The email address on this account was changed by an administrator within the last 72 hours, so no recovery link goes to it yet. Ask the person to check the old address, or wait.';
+    }
+    return null;
+  }
+
+  /**
+   * What an administrator sees for a locked-out person (#1698): their
+   * credentials (never secrets), and whether a recovery link can be sent and,
+   * when it cannot, why. Never the link. Reading is not a change, so it asks
+   * that the caller HOLDS `user-edit`, as the credential list does (#1738).
+   * `refused` is set, and nothing else is offered, for the administrator's own
+   * account or one above their role.
+   */
+  async recoveryPanel(ctx: PermissionSubject, username: string): Promise<RecoveryPanel> {
+    const pdp = this.engine.getManager<{ holds(subject: PermissionSubject, action: string): Promise<boolean> }>('PolicyDecisionPoint');
+    if (!pdp || !ctx?.isAuthenticated || !(await pdp.holds(ctx, 'user-edit'))) throw new Error('Permission denied');
+    const refused = await this.recoveryScopeRefusal(ctx, username);
+    if (refused) return { refused, credentials: [], link: { available: false, reason: refused } };
+    const credentials = await this.listCredentials(ctx, username);
+    const reason = await this.recoveryLinkUnavailable(username);
+    return { credentials, link: reason ? { available: false, reason } : { available: true } };
+  }
+
+  /**
+   * End every session of `username` (#1698). The password and every
+   * credential stay. `user-edit` with a fresh sign-in, a typed reason, and
+   * the scope above. Recorded first, as `recovery-sessions-end` (refuse on
+   * failure), so a session is never ended without a record of who and why.
+   */
+  async endSessionsFor(ctx: PermissionSubject, username: string, reason: string): Promise<void> {
+    await this.requireRecoveryPermission(ctx);
+    const why = this.recoveryReason(reason);
+    const refused = await this.recoveryScopeRefusal(ctx, username);
+    if (refused) throw new Error(refused);
+    await this.auditRecovery(AUDIT_EVENT.RECOVERY_SESSIONS_END, ctx, username, why);
+    await this.engine.getManager<UserManager>('UserManager')?.endSessions(username);
+  }
+
+  /**
+   * Remove one of `username`'s credentials for them (#1698): the same
+   * removal as their own (`removeCredential`, so a passkey's vault copy goes
+   * with it and the last way in is kept), under the same scope and with a
+   * typed reason. Recorded first, as `recovery-credential-remove` (refuse on
+   * failure). False when the credential is not theirs or is not a way in.
+   */
+  async removeCredentialFor(ctx: PermissionSubject, username: string, id: string, reason: string): Promise<boolean> {
+    await this.requireRecoveryPermission(ctx);
+    const why = this.recoveryReason(reason);
+    const refused = await this.recoveryScopeRefusal(ctx, username);
+    if (refused) throw new Error(refused);
+    const row = this.requireCredentialsStore().get(id);
+    if (!row || row.username !== username || NOT_SIGN_IN_METHODS.has(row.kind)) return false;
+    // Refused before it is recorded, as removeCredential would: the record says what was done.
+    if ((WAY_IN_KINDS.has(row.kind) || row.kind === 'sms') && !(await this.keepsWayInWithout(username, id))) {
+      throw new Error('This is the last way into the account; send a recovery link instead of removing it');
+    }
+    await this.auditRecovery(AUDIT_EVENT.RECOVERY_CREDENTIAL_REMOVE, ctx, username, why, { credentialId: row.id, kind: row.kind, label: row.label });
+    return this.removeCredential(ctx, username, id);
+  }
+
+  /**
+   * Email `username` a recovery link (#1698). It goes only to the address on
+   * file, is a one-time link that signs them in and sends them to choose a
+   * new password, and is never returned or shown. Refused: on the
+   * administrator's own account or one above their role; with no working
+   * email path (the panel says what to do instead); within 72 hours of an
+   * administrator changing the account's email; past 3 sends an hour for the
+   * account. A new link cancels any earlier unused one. Recorded first, as
+   * `invitation-send` with the typed reason (refuse on failure).
+   */
+  async sendRecoveryLink(ctx: PermissionSubject, username: string, reason: string): Promise<RecoveryLinkOutcome> {
+    await this.requireRecoveryPermission(ctx);
+    const why = this.recoveryReason(reason);
+    const refused = await this.recoveryScopeRefusal(ctx, username);
+    if (refused) return { outcome: 'refused', reason: refused };
+    const unavailable = this.invitationsUnavailable('recovery link');
+    if (unavailable) return { outcome: 'email-unavailable', reason: unavailable };
+    const blocked = await this.recoveryLinkUnavailable(username);
+    if (blocked) return { outcome: 'refused', reason: blocked };
+    const limit = this.recoverySendLimiter.consume(String(username).toLowerCase());
+    if (!limit.allowed) {
+      return { outcome: 'refused', reason: 'Too many recovery links were sent for this account in the last hour. Try again later.', retryAfterMs: limit.retryAfterMs };
+    }
+    await this.sweepInvitations();
+    const account = await this.engine.getManager<UserManager>('UserManager')?.getUser(username);
+    const address = String(account?.email ?? '').trim();
+
+    // A new link cancels any earlier unused one before the new one exists.
+    for (const row of this.invitationRows(username)) await this.endInvitation(ctx, row, 'replaced');
+
+    const token = randomBytes(32).toString('base64url');
+    const now = Date.now();
+    const createdBy = actorOf(ctx).actor ?? actorOf(ctx).user;
+    const terms: InvitationTerms = { createdBy, expiresAt: new Date(now + RECOVERY_LINK_TTL_MS).toISOString(), purpose: 'recovery' };
+    const row: CredentialRecord = {
+      id: randomUUID(), username, kind: 'invitation', subject: invitationTokenHash(token),
+      secret: JSON.stringify(terms), label: '', createdAt: new Date(now).toISOString()
+    };
+    const invitation = invitationOf(row) as InvitationView;
+    const site = this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getApplicationName() ?? 'ngdpbase';
+    const url = `${this.linkBase()}${INVITATION_PATH}?t=${token}`;
+    const until = await this.localTimeFor(username, new Date(terms.expiresAt));
+    const htmlEscape = this.escapeHtml();
+
+    await this.auditInvitation(AUDIT_EVENT.INVITATION_SEND, ctx, invitation, why);
+    await this.requireCredentialsStore().add(row);
+    try {
+      const mail = this.engine.getManager<EmailManager>('EmailManager') as EmailManager;
+      await mail.sendTo(ctx, address, `Get back into your ${site} account`, [
+        `An administrator of ${site} sent this link because you could not sign in to your account ${username}.`,
+        '',
+        'Open this link to sign in once and choose a new password:',
+        '',
+        url,
+        '',
+        `The link works once, until ${until}. Opening it signs out every other session of your account.`,
+        'If you did not ask for help, do not open it, and tell an administrator.'
+      ].join('\n'), [
+        `<p>An administrator of <strong>${htmlEscape(site)}</strong> sent this link because you could not sign in to your account <strong>${htmlEscape(username)}</strong>.</p>`,
+        `<p><a href="${htmlEscape(url)}">Sign in once and choose a new password</a>.</p>`,
+        `<p>The link works once, until ${htmlEscape(until)}. Opening it signs out every other session of your account. If you did not ask for help, do not open it, and tell an administrator.</p>`
+      ].join('\n'));
+    } catch {
+      await this.endInvitation(ctx, row, 'not-sent');
+      return { outcome: 'send-failed', reason: 'The recovery email could not be sent, so no link is waiting.' };
+    }
+    return { outcome: 'sent', invitation };
+  }
+
+  /** A recovery record: `user` who acted, `resource` the account, `reason` what they typed. Refuse on failure. */
+  private async auditRecovery(eventType: AuditEventName, ctx: PermissionSubject, username: string, reason: string, extra: Record<string, unknown> = {}): Promise<void> {
+    const who = actorOf(ctx);
+    await recordAuditEvent(this.engine.getManager('AuditManager'), {
+      eventType,
+      ...who,
+      action: eventType,
+      result: 'success',
+      severity: 'high',
+      resource: username,
+      resourceType: 'user',
+      reason,
+      metadata: { ...who.metadata, ...extra }
+    }, (err) => logger.warn(`[AuthManager] Audit record failed for ${eventType} of ${username}:`, err));
   }
 
   // ── Two-step sign-in (#1523) ──────────────────────────────────────────

@@ -170,6 +170,15 @@ export interface User {
   /** When the password last changed, ISO 8601 (#1592); written only by setPassword(). */
   passwordChangedAt?: string;
 
+  /**
+   * When someone other than the account's own person last changed its email,
+   * ISO 8601 (#1698). An administrator who changes an email cannot then send a
+   * recovery link to it until the cooling-off has passed. Written only by
+   * UserManager when the email is changed for another person; never taken from
+   * a request.
+   */
+  emailChangedByAdminAt?: string;
+
   /** Account creation timestamp (ISO 8601) */
   createdAt: string;
 

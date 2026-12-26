@@ -85,6 +85,12 @@ declare module 'express-session' {
      * they accept (or sign out). Cleared by the acceptance.
      */
     consentPending?: boolean;
+    /**
+     * Set when an administrator-sent recovery link signed this session in
+     * (#1698): the account setup page may then replace the existing password.
+     * Cleared when the new password is saved. Never set by any other sign-in.
+     */
+    recoverySetup?: boolean;
     /** When this session last made a request, epoch ms — kept only while an idle timeout is set (#1546). */
     lastActivity?: number;
     /** When this session signed in, epoch ms: the start of `ngdpbase.session.max-age` (#1767). A re-authentication never moves it. */
