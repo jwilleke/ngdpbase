@@ -308,6 +308,8 @@
   "ngdpbase.search.maxresults": 50,
   "_comment_search_access_filter": "#1962: every page hit is decided by the page access check before the result limit. A search asks the index again for twice as many hits while hidden pages leave the result short; this bounds how many hits one search may decide",
   "ngdpbase.search.access-filter.max-candidates": 5000,
+  "_comment_search_bar_facet_rows": "#2302: the search bar's Author, Editor and Category menus are built from at most this many of the rows the reader may open, read without the menu filters so a chosen value does not hide the others",
+  "ngdpbase.search.bar.facet-rows": 1000,
   "ngdpbase.search.autocomplete.enabled": true,
   "ngdpbase.search.autocomplete.minlength": 2,
   "ngdpbase.search.suggestions.enabled": true,
@@ -2337,6 +2339,13 @@
     },
     "shared-folder-remove": {
       "description": "An administrator removed an empty shared folder (#3066): which folder and who. Its place and its key are removed; recorded before anything is removed, which cannot proceed without it",
+      "grantable": false,
+      "audit": {
+        "on-failure": "refuse"
+      }
+    },
+    "shared-folder-seal": {
+      "description": "An administrator encrypted the files of a shared folder that were not encrypted (#3100): which folder and who. The folder's own key is used and no key is made; recorded before any file is changed, which cannot proceed without it",
       "grantable": false,
       "audit": {
         "on-failure": "refuse"

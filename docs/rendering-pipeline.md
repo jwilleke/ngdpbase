@@ -56,6 +56,7 @@ __Handler Components__ (priority order, highest to lowest):
 
 1. __EscapedSyntaxHandler__ (Priority: 100) - `src/parsers/handlers/EscapedSyntaxHandler.js`
    - Processes `[[{syntax}]` → `[{syntax}]` literal display
+   - Also inside a table cell: the table reader counts `[[{` as one bracket, so the `|` after `[[{$x}]` still ends the cell (#3062)
 2. __WikiTagHandler__ (Priority: 95) - `src/parsers/handlers/WikiTagHandler.js`
    - Handles JSPWiki-style tags and markup
 3. __PluginSyntaxHandler__ (Priority: 90) - `src/parsers/handlers/PluginSyntaxHandler.js`

@@ -17,6 +17,7 @@ import type { PermissionSubject, JobSubject } from '../managers/UserManager.js';
 import { toPermissionSubject, type JobContext } from './JobContext.js';
 import { attributedTo } from './bootActions.js';
 import { proxyAttribution } from '../utils/proxyClaim.js';
+import { isCoreMinted } from './coreMint.js';
 
 export type ActorContext = PermissionSubject | JobContext;
 
@@ -39,8 +40,22 @@ export interface ActorAttribution {
   metadata: Record<string, unknown>;
 }
 
-export function isJobContext(ctx: ActorContext): ctx is JobContext {
+/**
+ * Whether a context has the shape of a job's, minted or not (#2738). Only for
+ * refusals: a context that merely looks like a job's is never given a key, so
+ * a hand-built one cannot pick up what a job is denied.
+ */
+export function hasJobShape(ctx: ActorContext): boolean {
   return 'origin' in ctx && 'requestedAt' in ctx;
+}
+
+/**
+ * Whether this is a job context core made (#2738). The shape alone is not
+ * enough: `{ username, origin, requestedAt }` is a literal anyone can write,
+ * so the context must also be one core minted (`coreMint.ts`).
+ */
+export function isJobContext(ctx: ActorContext): ctx is JobContext {
+  return 'origin' in ctx && 'requestedAt' in ctx && isCoreMinted(ctx);
 }
 
 /**

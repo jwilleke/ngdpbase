@@ -29,7 +29,11 @@ import { ANONYMOUS_SUBJECT, type PermissionSubject, type UserUpdateInput, type U
 import { jobContextFromRequest, jobContextFromRequestWithReason } from '../context/JobContext.js';
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
+import { searchPageBar } from '../utils/searchBarMenus.js';
+import { markRequestSubject } from '../context/coreMint.js';
+import { CORE_PAGE_PROVIDER_KEY, type CorePageProviderKey } from '../context/corePageProviderKey.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
+import { fileSearchBound } from '../utils/fileSearchDates.js';
 import { carriesCeiling } from '../utils/proxyClaim.js';
 import { sharedLinkRows, sharedLinkCounts } from '../utils/sharedLinkRows.js';
 import { mayEnterVaultAtDoor, type VaultDecider } from '../utils/privateStoreAccess.js';
@@ -93,6 +97,7 @@ import type UpgradeCheckManager from '../managers/UpgradeCheckManager.js';
 import type { OpenUpgradeItem } from '../managers/UpgradeCheckManager.js';
 import { UPGRADE_INTRO, UPGRADE_LIST_HEADING, UPGRADE_READ_ONLY, upgradeEmpty, upgradeHeading, upgradeListLead, upgradeNotice, upgradeResult, type UpgradeResultKey } from '../upgradeChecks/wording.js';
 import { SharedFolderRefusedError, SharedFoldersUnavailableError, SharedFolderWordsMismatchError } from '../managers/SharedFolderManager.js';
+import type { FolderEncryption } from '../managers/SharedFolderManager.js';
 import { recordRecoveryWordsExport, recoveryWordsFilename, recoveryWordsSheet, recoveryWordsText, type RecoveryWordsExport, type RecoveryWordsSet } from '../utils/recoveryWordsFile.js';
 import type { ApprovedApp, OidcManager } from '../managers/OidcManager.js';
 import { effectiveAal } from '../utils/policyAttributes.js';
@@ -148,6 +153,7 @@ import { buildRobotsTxt } from '../utils/buildRobotsTxt.js';
 import { buildRssXml, rssRoutePath } from '../utils/buildRssFeed.js';
 import { buildLlmsTxt } from '../utils/buildLlmsTxt.js';
 import { getSuggestedKeywordSets, type RecentPageKeywords, type KeywordSetSuggestion } from '../utils/suggestedKeywords.js';
+import { getMediaKeywordSuggestions } from '../utils/mediaKeywordSuggestions.js';
 import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCollide, type KeywordFormStat } from '../utils/keywordNormalizer.js';
 import {
   kekFor,
@@ -199,6 +205,7 @@ import {
   type PrivateStoreLayout
 } from '../utils/privateStorePath.js';
 import { pageUrl, type PageAction } from '../utils/pageUrl.js';
+import { storeEncryptionStatus, type StoreEncryptionStatus } from '../utils/storeEncryptionStatus.js';
 import { FORBIDDEN_TITLE_CHARS, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { createUserKeys, mnemonicWordCount, newPasskeyPrfSalt, recoveryWordsId } from '../utils/privateStoreCrypto.js';
 import type { Article } from '../types/Schema.js';
@@ -261,6 +268,8 @@ import type FootnoteManager from '../managers/FootnoteManager.js';
 import { PageNotesTurnedOffError, type PageNotesKind, type PageRef } from '../utils/pageNotes.js';
 import { FootnoteLinkError } from '../utils/footnoteLinks.js';
 import type NotificationManager from '../managers/NotificationManager.js';
+import { NOTIFICATIONS_MAX_PAGE_SIZE } from '../managers/NotificationManager.js';
+import { safeReturnTo } from '../utils/safeReturnTo.js';
 import type PolicyValidator from '../managers/PolicyValidator.js';
 import type RenderingManager from '../managers/RenderingManager.js';
 import type TemplateManager from '../managers/TemplateManager.js';
@@ -270,7 +279,6 @@ import { acceptedSystemCategory } from '../utils/acceptedSystemCategory.js';
 import type VariableManager from '../managers/VariableManager.js';
 import { ApiContext, ApiError, sendApiError } from '../context/ApiContext.js';
 import { safeRedirect } from '../utils/safeRedirect.js';
-import { safeReturnTo } from '../utils/safeReturnTo.js';
 import { stripAclMarkup } from '../parsers/aclMarkup.js';
 import { privateStoreLockedFor } from '../utils/privateStoreLock.js';
 import { LoginThrottle } from '../utils/LoginThrottle.js';
@@ -583,10 +591,9 @@ interface IPageManager {
   purgeOwnPrivatePage(ctx: ActorContext, store: string, uuid: string): Promise<boolean>;
   /** At unlock (#1459): a sealed store's expired tombstones go, where the key is. */
   purgeExpiredOwnPrivateTrash(ctx: ActorContext): Promise<number>;
-  getCurrentPageProvider(): IVersioningProvider | null;
+  /** #2739: the provider only for `CORE_PAGE_PROVIDER_KEY`; null for any other caller. */
+  getCurrentPageProvider(key: CorePageProviderKey): IVersioningProvider | null;
   getPageUUID?(identifier: string, ctx: ActorContext): string | null;
-  /** Direct provider reference — prefer getCurrentPageProvider() for new code */
-  provider?: IVersioningProvider | null;
   refreshPageList(): Promise<void>;
   rebuildPageIndex(): Promise<{ pages: number; changed: number; removed: string[]; keptUnscanned: number; historyInRequiredPages: number } | null>;
   /**
@@ -999,6 +1006,12 @@ export const VIEW_PERMISSIONS = [
 ] as const;
 /** Items in the site RSS feed (#2995). */
 const RSS_ITEM_LIMIT = 20;
+
+/** A query parameter as a list of non-blank strings: absent, one value, or repeated (#2302). */
+function queryList(value: unknown): string[] {
+  const list = Array.isArray(value) ? value : [value];
+  return list.filter((v): v is string => typeof v === 'string' && v.trim() !== '').map(v => v.trim());
+}
 
 class WikiRoutes {
   private engine: WikiEngine;
@@ -2772,7 +2785,7 @@ class WikiRoutes {
   ): Promise<ReturnType<typeof selectPublicSitemapEntries>> {
     const baseUrl = configManager.getBaseURL?.() ?? '';
     const pageManager = this.engine.getManager('PageManager');
-    const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+    const provider = pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY);
     // #2285: only VersioningFileProvider keeps a pageIndex. Any other provider
     // (the default FileSystemProvider) is listed through getAllPageInfo(),
     // which every page provider implements and which reads the in-memory
@@ -2869,7 +2882,7 @@ class WikiRoutes {
 
       const entries = await this.selectVerifiedPublicEntries(configManager, ANONYMOUS_SUBJECT, RSS_ITEM_LIMIT);
       const pageManager = this.engine.getManager('PageManager');
-      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const provider = pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY);
       const titles = await this._indexTitles(provider);
 
       const xml = buildRssXml({
@@ -2939,7 +2952,7 @@ class WikiRoutes {
       const baseUrl: string = configManager.getBaseURL?.() ?? '';
       const entries = await this.selectVerifiedPublicEntries(configManager, req.userContext);
       const pageManager = this.engine.getManager('PageManager');
-      const provider = pageManager?.getCurrentPageProvider?.() ?? pageManager?.provider;
+      const provider = pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY);
       const titles = await this._indexTitles(provider);
       const rss = configManager.getRSSConfig?.();
 
@@ -3533,7 +3546,7 @@ ${panes}
 
       // Get version information if versioning is enabled
       let versionInfo = null;
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       if (provider && typeof provider.getVersionHistory === 'function') {
         try {
           // page-door-ignore: the same page, its read decided above by readPage.
@@ -3746,6 +3759,8 @@ ${panes}
         // social-meta gate needs the same answer, and calling the helper twice
         // per render would double a page-index lookup for no benefit.
         pageIsPrivate: _pageIsPrivate,
+        // #3098: the badge for a vault or shared-folder page (null for any other); canView passed above.
+        storeEncryption: await this.storeEncryptionOf(req, pageName),
         versionInfo,
         lastModified: metadata?.lastModified,
         referringPages: [], // TODO: Implement backlink detection
@@ -6204,6 +6219,17 @@ ${panes}
       const pickerYears = await this.getPickerYears();
 
       const canExport = gateContext.userContext?.isAuthenticated === true;
+      // #2302: the search bar. It reads the rest of its state (typed filters,
+      // old bookmarks' types=, tab=, category=, keywords=) from the address.
+      const signedIn = !this.isSignedOut(gateContext);
+      const savedDensity: unknown = gateContext.userContext?.preferences?.['display.searchDensity'];
+      const searchBar = searchPageBar({
+        keywords: pickerKw.userKeywords,
+        q: initQuery,
+        fulltext: initFilters.searchIn.some(s => s === 'all' || s === 'content'),
+        density: signedIn && typeof savedDensity === 'string' ? savedDensity : '',
+        signedIn
+      });
       return res.render('browse-attachments', {
         ...commonData,
         title: 'Search',
@@ -6221,7 +6247,8 @@ ${panes}
         assetPickerUserKeywords:   pickerKw.userKeywords,
         assetPickerSystemKeywords: pickerKw.systemKeywords,
         assetPickerCategories:     pickerKw.categories,
-        assetPickerYears:          pickerYears
+        assetPickerYears:          pickerYears,
+        assetPickerBar:            searchBar
       });
     } catch (err: unknown) {
       logger.error('Error rendering search page:', err);
@@ -10468,6 +10495,13 @@ ${panes}
       );
       // #1734: the Extend button is an affordance — held, not fresh; pressing it asks the door.
       const agentTokensCanExtend = agentTokensEnabled && (await wikiContext.holdsPermission('token-extend'));
+      // #3002: the New token form's Hours field used a hard-coded max of 24.
+      // Give it the bounds mint enforces, so a raised max-ttl-hours can be chosen.
+      const agentTokenTtlBounds = this.engine
+        .getManager<import('../managers/AgentTokenManager.js').default>('AgentTokenManager')
+        ?.ttlHoursBounds?.() ?? { defaultTtlHours: 24, maxTtlHours: 24 };
+      const agentTokenMaxTtlHours = agentTokenTtlBounds.maxTtlHours;
+      const agentTokenDefaultTtlHours = Math.min(agentTokenTtlBounds.defaultTtlHours, agentTokenMaxTtlHours);
 
       // #1517: files in the user's own vaults that no page there uses. Best-effort:
       // a failure leaves the section out rather than the profile.
@@ -10616,6 +10650,8 @@ ${panes}
         vaultRepairError: typeof req.query.vaultRepairError === 'string' ? req.query.vaultRepairError : null,
         agentTokensEnabled, // #946
         agentTokensCanExtend, // #1734
+        agentTokenMaxTtlHours, // #3002
+        agentTokenDefaultTtlHours, // #3002
         captureStartsPrivate: this.captureDefaultPrivatePreference(freshUser?.preferences), // #1504
         user: freshUser || currentUser, // Use fresh user data if available
         permissions: userPermissions,
@@ -11732,7 +11768,12 @@ ${panes}
       }
       // #3075: each folder says whether it is encrypted; an unreadable store.json answers false.
       const encrypted: Record<string, boolean> = {};
-      for (const { name } of list) encrypted[name] = folders ? await folders.isEncrypted(name) : false;
+      // #3100: and how it stands (Encrypted, Needs attention, Not encrypted) with how many files are not encrypted.
+      const encryption: Record<string, FolderEncryption> = {};
+      for (const { name } of list) {
+        encrypted[name] = folders ? await folders.isEncrypted(name) : false;
+        encryption[name] = folders ? await folders.folderEncryption(name) : { state: 'not-encrypted', plaintextFiles: 0, unreadable: false };
+      }
       const commonData = await this.getCommonTemplateData(req);
       res.setHeader('Cache-Control', 'no-store');
       return res.render('admin-shared-folders', {
@@ -11740,6 +11781,7 @@ ${panes}
         title: 'Shared folders',
         folders: list,
         encrypted,
+        encryption,
         roles: folders?.grantableRoles() ?? [],
         unavailable: folders ? folders.unavailableReason() : 'Shared folders are not available on this site',
         wordsConfirmed: folders ? await folders.recoveryWordsConfirmed() : false,
@@ -11815,6 +11857,29 @@ ${panes}
       return back('success', `Shared folder '${name}' is removed.`);
     } catch (err: unknown) {
       return back('error', this.sharedFolderMessage(req, err, 'The shared folder could not be removed. Try again in a moment.'));
+    }
+  }
+
+  /**
+   * POST /admin/shared-folders/:folder/encrypt — encrypt the files of a shared
+   * folder that are not encrypted (#3100, epic #3064). `admin-system`, which
+   * SharedFolderManager.sealFolder asks again; it records `shared-folder-seal`
+   * before any file changes. No `config-manage` step-up: it writes no
+   * configuration. A refusal (no key, already encrypted, a record that cannot be
+   * read, files changed while it ran) comes back as the message, with nothing changed.
+   */
+  async adminSharedFolderEncrypt(req: Request, res: Response) {
+    const back = (key: 'success' | 'error', message: string): void => res.redirect(`/admin/shared-folders?${key}=${encodeURIComponent(message)}`);
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'admin-system', req, res, 'page'))) return;
+      const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
+      if (!folders || !wikiContext.userContext) return back('error', 'Shared folders are not available on this site');
+      const name = req.params.folder ?? '';
+      const { files } = await folders.sealFolder(wikiContext.userContext, name);
+      return back('success', `Shared folder '${name}' is encrypted: ${files} ${files === 1 ? 'file was' : 'files were'} encrypted.`);
+    } catch (err: unknown) {
+      return back('error', this.sharedFolderMessage(req, err, 'The shared folder could not be encrypted. Try again in a moment.'));
     }
   }
 
@@ -13237,6 +13302,41 @@ ${panes}
     }
   }
 
+  /**
+   * PUT /api/user/search-density (#2302) — the search bar's density, kept per
+   * person (Jim, 2026-12-26) under `display.searchDensity`: `comfortable` or
+   * `compact`. Merges that one key into the account as it is now, as
+   * {@link updateDisplayTheme} does; POST /preferences is not used because it
+   * rewrites every display key from a full form. A visitor's choice stays in
+   * their browser, so a signed-out caller is refused.
+   */
+  async updateSearchDensity(req: Request, res: Response) {
+    const wikiContext = this.createWikiContext(req);
+    if (this.isSignedOut(wikiContext)) {
+      logger.warn('search.density.save_failed', { reason: 'signed_out' });
+      return res.status(401).json({ error: 'Sign in to keep a search density' });
+    }
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'json'))) return;
+    const density: unknown = req.body?.density;
+    if (density !== 'comfortable' && density !== 'compact') {
+      logger.warn('search.density.save_failed', { reason: 'bad_value' });
+      return res.status(400).json({ error: 'density must be comfortable or compact' });
+    }
+    try {
+      const currentUser = wikiContext.userContext;
+      const userManager = this.engine.getManager('UserManager');
+      await userManager.updateUser(currentUser.username, (current) => ({
+        preferences: { ...(current.preferences ?? {}), 'display.searchDensity': density }
+      }), currentUser);
+      logger.info('search.density.saved', { density });
+      return res.json({ ok: true, density });
+    } catch (err: unknown) {
+      logger.warn('search.density.save_failed', { reason: 'store_error' });
+      logger.error('Error saving search density:', err);
+      return res.status(500).json({ error: 'Failed to save search density' });
+    }
+  }
+
   // ─── Pinned pages ───────────────────────────────────────────────
 
   /**
@@ -14131,6 +14231,7 @@ ${panes}
       // Get system notifications
       let notifications: unknown[] = [];
       let totalNotificationCount = 0;
+      let activeNotificationCount = 0;
       try {
         const notificationManager = this.engine.getManager(
           'NotificationManager'
@@ -14138,6 +14239,8 @@ ${panes}
         const allNotifications = notificationManager.getAllNotifications();
         notifications = allNotifications.slice(-10); // Show last 10 on dashboard
         totalNotificationCount = allNotifications.length; // Pass true total for "View All" button
+        // #3103: the badge counts the Active box on /admin/notifications (the same stateOf), not the 10 listed
+        activeNotificationCount = notificationManager.getStats().active;
       } catch (error: unknown) {
         logger.error(
           'Error fetching notifications for admin dashboard:',
@@ -14327,6 +14430,7 @@ ${panes}
         requiredPagesSyncNeeded,
         notifications: notifications,
         totalNotificationCount: totalNotificationCount,
+        activeNotificationCount: activeNotificationCount,
         // #1906: the toggle's state is the admin switch in engine.maintenance,
         // the state the gate enforces; the reasons are every reason the site
         // is in maintenance mode, for administrators only.
@@ -17596,7 +17700,7 @@ ${panes}
       // Update page-index.json for each adopted UUID so next restart uses fast init.
       // Access VersioningFileProvider directly via the provider property.
       if (adoptedUuids.length > 0) {
-        const provider = (pageManager as unknown as { provider: { renamePageInIndex?: (o: string, n: string) => Promise<void> } }).provider;
+        const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as { renamePageInIndex?: (o: string, n: string) => Promise<void> } | null;
         if (provider?.renamePageInIndex) {
           for (const { sourceUuid, liveUuid } of adoptedUuids) {
             await provider.renamePageInIndex(liveUuid, sourceUuid).catch((err: unknown) => {
@@ -18111,6 +18215,108 @@ ${panes}
   }
 
   /**
+   * The Source a request to /api/assets/search searched, as the search bar's
+   * signals name it (#2302): `types=page` is Pages; All sources with
+   * `type=file` is Files, with `type=page` Pages, otherwise All. Null for the
+   * single-type asset and people searches, which the bar does not make.
+   */
+  private static searchBarSource(req: Request): 'files' | 'pages' | 'all' | null {
+    const types = typeof req.query.types === 'string' ? req.query.types : '';
+    if (types === 'page') return 'pages';
+    if (types !== '' && types !== 'all') return null;
+    const type = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '';
+    return type === 'file' ? 'files' : type === 'page' ? 'pages' : 'all';
+  }
+
+  /** The search bar's query parameters and the names its signal gives them (#2302): names only, never values. */
+  private static readonly SEARCH_BAR_FILTERS: ReadonlyArray<readonly [string, string]> = [
+    ['q', 'text'], ['author', 'author'], ['editor', 'editor'], ['keywords', 'keyword'], ['category', 'category'],
+    ['owner', 'owner'], ['since', 'since'], ['until', 'until'], ['date', 'date'], ['mimeCategory', 'format'],
+    ['year', 'year'], ['systemKeywords', 'system-keyword'], ['status', 'status']
+  ];
+
+  /**
+   * `search.bar.query` (#2302): one line per search the bar's Sources answer,
+   * naming the filters that were set, never what they were set to.
+   */
+  private logSearchBarQuery(req: Request, source: 'files' | 'pages' | 'all' | null, total: number, capped: boolean): void {
+    if (!source) return;
+    const filters = WikiRoutes.SEARCH_BAR_FILTERS.filter(([param]) => queryList(req.query[param]).length > 0).map(([, name]) => name);
+    const searchIn = queryList(req.query.searchIn);
+    const sortBy = req.query.sort === 'caption' ? (req.query.order === 'desc' ? 'name-desc' : 'name')
+      : req.query.sort === 'date' ? (req.query.order === 'desc' ? 'newest' : 'oldest') : 'none';
+    logger.info('search.bar.query', {
+      source,
+      filters,
+      fulltext: searchIn.includes('all') || searchIn.includes('content'),
+      sort: sortBy,
+      total,
+      capped
+    });
+  }
+
+  /**
+   * The usernames a name typed in the search bar's Author or Editor names
+   * (#2302): `UserManager.usernamesNamed`, a display name or a username. A
+   * name that names no account is passed on as typed, so it finds what a page
+   * stores under it, which is nothing for a display name.
+   */
+  private async usernamesNamed(name: string): Promise<string[]> {
+    const users = this.engine.getManager('UserManager') as { usernamesNamed?: (n: string) => Promise<string[]> } | null;
+    const found = typeof users?.usernamesNamed === 'function' ? await users.usernamesNamed(name) : [];
+    return found.length > 0 ? found : [name];
+  }
+
+  /** How many readable rows the search bar's menus are built from (#2302): `ngdpbase.search.bar.facet-rows`. */
+  private facetRows(): number {
+    const configured = (this.engine.getManager('ConfigurationManager') as { getProperty?: (k: string, d: unknown) => unknown } | null)
+      ?.getProperty?.('ngdpbase.search.bar.facet-rows', 1000);
+    return typeof configured === 'number' && configured > 0 ? configured : 1000;
+  }
+
+  /**
+   * The search bar's Author, Editor and Category menus (#2302), from rows the
+   * reader may open and nothing else: the caller passes only rows the
+   * per-reader doors returned. Author and Editor are display names (Jim,
+   * 2026-11-07: never account names or ids); `value` is what the bar types,
+   * `label` what it shows, and both are the display name, which the server
+   * turns back into accounts with {@link usernamesNamed}. A stored name with no
+   * account (an orphan, a contact) is left out rather than shown as an id.
+   */
+  private async searchFacets(rows: Array<{ author?: unknown; editor?: unknown; category?: unknown }>): Promise<{
+    authors: Array<{ value: string; label: string }>;
+    editors: Array<{ value: string; label: string }>;
+    categories: Array<{ value: string; label: string }>;
+  }> {
+    const identities = this.engine.getManager('IdentityManager') as IdentityManager | null;
+    const users = this.engine.getManager('UserManager') as { getUser?: (u: string) => Promise<{ displayName?: string } | undefined> } | null;
+    const shown = new Map<string, Promise<string | null>>();
+    const displayNameOf = (stored: unknown): Promise<string | null> => {
+      if (typeof stored !== 'string' || !stored || stored.startsWith('orphan:')) return Promise.resolve(null);
+      let name = shown.get(stored);
+      if (!name) {
+        name = (async () => {
+          const username = typeof identities?.usernameOf === 'function'
+            ? await identities.usernameOf(systemContext(this.engine, 'search bar menus: who wrote a page the reader may open (#2302)'), stored)
+            : stored;
+          if (!username || typeof users?.getUser !== 'function') return null;
+          return (await users.getUser(username))?.displayName?.trim() || null;
+        })();
+        shown.set(stored, name);
+      }
+      return name;
+    };
+    const menu = (values: Array<string | null>) => [...new Set(values.filter((v): v is string => Boolean(v)))]
+      .sort((a, b) => a.localeCompare(b))
+      .map(value => ({ value, label: value }));
+    return {
+      authors: menu(await Promise.all(rows.map(r => displayNameOf(r.author)))),
+      editors: menu(await Promise.all(rows.map(r => displayNameOf(r.editor)))),
+      categories: menu(rows.map(r => (typeof r.category === 'string' && r.category.trim() ? r.category.trim() : null)))
+    };
+  }
+
+  /**
    * GET /api/assets/search
    *
    * Unified search across AttachmentManager and MediaManager with pagination.
@@ -18124,11 +18330,22 @@ ${panes}
    *   sort     — sort field: "date" (default) or "caption"
    *   order    — sort direction: "asc" (default) or "desc"
    *
+   * All sources only (#1857), the file filters; owner, since, until and
+   * category leave only files, and `type` other than "page" drops pages and users:
+   *   type     — "page", "file", or the start of a media type ("image",
+   *              "application/pdf"); anything but "page" or "file" narrows files
+   *   category — the system category of the file ("general", "phr")
+   *   owner    — the username of the file's owner
+   *   since    — files created on or after this date (YYYY-MM-DD or ISO 8601)
+   *   until    — files created on or before it; a date alone runs to the end of that day
+   * since and until compare the date the file was created (dateCreated), both ends included.
+   *
    * Response: { success, results, total, hasMore }
    *
    * Requires editor, contributor, or admin role.
    */
   async assetSearch(req: Request, res: Response) {
+    const barSource = WikiRoutes.searchBarSource(req);
     try {
       const wikiContext = this.createWikiContext(req);
 
@@ -18153,120 +18370,214 @@ ${panes}
       // filters by item.year. Hoisted (like mimeCategory) so the all-sources
       // branch and the single-type asset branch share one parse.
       const year = req.query.year ? parseInt(req.query.year as string, 10) || undefined : undefined;
+      // #1857: the file filters of "All sources". `type` is `page`, `file` or the
+      // start of a media type; owner, since and until only mean something for
+      // a file, so one of them leaves files only. #2302: category, keywords and
+      // author mean something for a page and a file alike, and narrow both;
+      // editor means something only for a page (a file keeps no last editor).
+      const typeFilter = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : '';
+      const categoryFilter = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+      const ownerFilter = typeof req.query.owner === 'string' ? req.query.owner.trim() : '';
+      const sinceFilter = typeof req.query.since === 'string' ? req.query.since.trim() : '';
+      const untilFilter = typeof req.query.until === 'string' ? req.query.until.trim() : '';
+      // #2302: the search bar's Author and Editor, typed as a display name.
+      const authorName = typeof req.query.author === 'string' ? req.query.author.trim() : '';
+      const editorName = typeof req.query.editor === 'string' ? req.query.editor.trim() : '';
+      const authors = authorName ? await this.usernamesNamed(authorName) : [];
+      const editors = editorName ? await this.usernamesNamed(editorName) : [];
 
       // #742: "All sources" (types absent or `all`) aggregates pages, users,
       // and the asset stores instead of 403'ing non-editors and returning
       // attachments/media only. Each source keeps its own access rule:
       //   pages       → search-page; SearchManager keeps only pages the reader may open (#1962)
       //   users       → authenticated viewers only (PII; mirrors types=user)
-      //   attach/media → editor asset surface only (unchanged gate)
+      //   files       → asset-read; FileManager.search keeps what this reader may read (#3120)
+      //   media/add-on → editor asset surface only (asset-upload)
       // Placed before the editor gate so readers get page hits — the core
       // reported gap. Single-type branches below are untouched.
       if (typesParam === '' || typesParam === 'all') {
+        for (const [name, value] of [['since', sinceFilter], ['until', untilFilter]] as const) {
+          if (value && fileSearchBound(value, name === 'since' ? 'start' : 'end') === null) {
+            logger.error('search.bar.query_failed', { source: barSource, reason: 'bad_date' });
+            return res.status(400).json({ success: false, error: `${name} must be a date as YYYY-MM-DD or an ISO 8601 time` });
+          }
+        }
+        const keywordsFilter = queryList(req.query.keywords);
+        // #2302: Full text means the same on every Source (#739: titles only unless asked).
+        const searchInAll = queryList(req.query.searchIn);
         const fetchLimit = Math.max(200, offset + pageSize);
-        const merged: Record<string, unknown>[] = [];
-        let anyCapped = false;
 
-        // Pages — advancedSearchWithContext keeps only the pages this reader
-        // may open, decided by PolicyInformationPoint as /view decides it,
-        // before its limit (#1962). Title-default recall per #739 (no category/keyword
-        // filter inputs exist on the all-sources surface).
+        // #2302: one read of every source for this reader, with the menu
+        // filters or without them; the facets are read without them, so a
+        // chosen value does not hide the others, and skip the people and the
+        // media library, which have no author, editor or category.
         const searchManager = this.engine.getManager('SearchManager') as {
           advancedSearchWithContext?: (ctx: unknown, opts: Record<string, unknown>) => Promise<Array<{
             name: string; title?: string; snippet?: string;
-            metadata?: { systemCategory?: string; userKeywords?: string; lastModified?: string };
+            metadata?: { systemCategory?: string; userKeywords?: string; lastModified?: string; author?: string; editor?: string };
           }>>;
         };
-        // #720/#745: a file-format or media-year facet is meaningless for
-        // pages/users — when one is set, "All sources" narrows to files only.
-        // #1059: search-page gates the page source; a caller lacking it gets
-        // no page hits, silently — same shape as the users branch below.
-        if (!mimeCategory && !year && searchManager?.advancedSearchWithContext
-          && await wikiContext.hasPermission('search-page')) {
-          const hits = await searchManager.advancedSearchWithContext(wikiContext, {
-            query,
-            categories: [],
-            userKeywords: [],
-            systemKeywords: [],
-            searchIn: ['title'],
-            maxResults: fetchLimit
-          });
-          if (hits.length >= fetchLimit) anyCapped = true;
-          for (const h of hits) {
-            const md = h.metadata ?? {};
-            const lm = typeof md.lastModified === 'string' ? md.lastModified : undefined;
-            const kw = typeof md.userKeywords === 'string'
-              ? md.userKeywords.split(',').map(s => s.trim()).filter(Boolean)
-              : [];
-            merged.push(this.pageToAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory));
-          }
-        }
+        const assetService = this.engine.getManager('AssetService');
+        const fileManager = this.engine.getManager('FileManager') as {
+          search?: (ctx: unknown, filter: Record<string, unknown>) => Promise<Array<{ file?: { owner?: string; systemCategory?: string | null }; asset: Record<string, unknown> }>>;
+        } | null;
+        const useFileManager = typeof fileManager?.search === 'function';
+        const gather = async (menus: { category: string; keywords: string[]; authors: string[]; editors: string[] }, limit: number, forFacets: boolean) => {
+          const fileOnlyFilter = Boolean(ownerFilter || sinceFilter || untilFilter);
+          const menuFilter = Boolean(menus.category || menus.keywords.length || menus.authors.length || menus.editors.length);
+          // Pages and people have no media type, owner or creation date: any of these leaves them out.
+          const pagesAndUsers = !fileOnlyFilter && (typeFilter === '' || typeFilter === 'page');
+          const wantFiles = typeFilter !== 'page' && menus.editors.length === 0;
+          const merged: Record<string, unknown>[] = [];
+          const people: Array<{ author?: unknown; editor?: unknown; category?: unknown }> = [];
+          let capped = false;
 
-        // Users — authenticated viewers only (profile info is PII; mirrors
-        // the types=user auth gate). Anonymous viewers simply get no users.
-        {
-          // #694 / #1198: any signed-in account may find people. That is a
-          // grant — `search-user` to vault-owner, the role every account is
-          // given, in signed-in-self-service (#2018) — not a session flag, so the same door answers here and at /api/users/search, and
-          // anonymous or a token without the scope is refused by policy.
-          const canSearchUsers = await wikiContext.hasPermission('search-user');
-          const userManager = this.engine.getManager('UserManager') as {
-            searchUsers?: (q: string, opts: { limit?: number; activeOnly?: boolean }, ctx: ActorContext) => Promise<Array<{
-              username: string; displayName?: string; profilePage?: string; avatar?: string; createdAt?: string;
-            }>>;
-          };
-          if (!mimeCategory && !year && canSearchUsers && wikiContext.userContext && userManager?.searchUsers) {
-            const users = await userManager.searchUsers(query, { limit: fetchLimit, activeOnly: true }, wikiContext.userContext);
-            if (users.length >= fetchLimit) anyCapped = true;
-            for (const u of users) {
-              const profile = u.profilePage || u.displayName || u.username;
-              merged.push({
-                id: u.username,
-                providerId: 'user',
-                filename: u.username,
-                name: u.displayName || u.username,
-                description: u.displayName || u.username,
-                keywords: [],
-                encodingFormat: 'application/user',
-                url: '/view/' + encodeURIComponent(profile),
-                thumbnailUrl: u.avatar,
-                mentions: [],
-                metadata: { username: u.username },
-                insertSnippet: '[' + profile + ']'
-              });
+          // Pages — advancedSearchWithContext keeps only the pages this reader
+          // may open, decided by PolicyInformationPoint as /view decides it,
+          // before its limit (#1962). Title-default recall per #739; #2302
+          // forwards Full text and the bar's menus.
+          // #720/#745: a file-format or media-year facet is meaningless for
+          // pages/users — when one is set, "All sources" narrows to files only.
+          // #1059: search-page gates the page source; a caller lacking it gets
+          // no page hits, silently — same shape as the users branch below.
+          if (pagesAndUsers && !mimeCategory && !year && searchManager?.advancedSearchWithContext
+            && await wikiContext.hasPermission('search-page')) {
+            const hits = await searchManager.advancedSearchWithContext(wikiContext, {
+              query,
+              categories: menus.category ? [menus.category] : [],
+              userKeywords: menus.keywords,
+              systemKeywords: [],
+              searchIn: searchInAll.length > 0 ? searchInAll : ['title'],
+              ...(menus.authors.length ? { author: menus.authors } : {}),
+              ...(menus.editors.length ? { editor: menus.editors } : {}),
+              maxResults: limit
+            });
+            if (hits.length >= limit) capped = true;
+            for (const h of hits) {
+              const md = h.metadata ?? {};
+              const lm = typeof md.lastModified === 'string' ? md.lastModified : undefined;
+              const kw = typeof md.userKeywords === 'string'
+                ? md.userKeywords.split(',').map(s => s.trim()).filter(Boolean)
+                : [];
+              merged.push(this.pageToAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory));
+              people.push({ author: md.author, editor: md.editor, category: md.systemCategory });
             }
           }
-        }
 
-        // Attachments + media — editor asset surface only (same role gate the
-        // single-type asset branch enforces). Skipped silently for readers.
-        const assetService = this.engine.getManager('AssetService');
-        if (assetService && (await wikiContext.hasPermission('asset-upload'))) {
-          const userRoles = wikiContext.userContext?.roles ?? [];
-          const acctName = wikiContext.userContext?.username ?? '';
-          const assetPage = await assetService.search({
-            query,
-            types: undefined,
-            mimeCategory,
-            year,
-            pageSize: fetchLimit,
-            offset: 0,
-            sort: sort ?? 'date',
-            order,
-            wikiContext,
-            userRoles,
-            username: acctName
-          }, wikiContext.userContext);
-          const assetResults = assetPage?.results ?? [];
-          if (assetResults.length >= fetchLimit) anyCapped = true;
-          for (const r of assetResults) merged.push(r as unknown as Record<string, unknown>);
-        }
+          // Users — authenticated viewers only (profile info is PII; mirrors
+          // the types=user auth gate). Anonymous viewers simply get no users.
+          if (!forFacets) {
+            // #694 / #1198: any signed-in account may find people. That is a
+            // grant — `search-user` to vault-owner, the role every account is
+            // given, in signed-in-self-service (#2018) — not a session flag, so the same door answers here and at /api/users/search, and
+            // anonymous or a token without the scope is refused by policy.
+            const canSearchUsers = await wikiContext.hasPermission('search-user');
+            const userManager = this.engine.getManager('UserManager') as {
+              searchUsers?: (q: string, opts: { limit?: number; activeOnly?: boolean }, ctx: ActorContext) => Promise<Array<{
+                username: string; displayName?: string; profilePage?: string; avatar?: string; createdAt?: string;
+              }>>;
+            };
+            // #2302: a person has no author, editor, category or keywords, so any menu filter leaves people out.
+            if (pagesAndUsers && !menuFilter && typeFilter !== 'page' && !mimeCategory && !year && canSearchUsers && wikiContext.userContext && userManager?.searchUsers) {
+              const users = await userManager.searchUsers(query, { limit, activeOnly: true }, wikiContext.userContext);
+              if (users.length >= limit) capped = true;
+              for (const u of users) {
+                const profile = u.profilePage || u.displayName || u.username;
+                merged.push({
+                  id: u.username,
+                  providerId: 'user',
+                  filename: u.username,
+                  name: u.displayName || u.username,
+                  description: u.displayName || u.username,
+                  keywords: [],
+                  encodingFormat: 'application/user',
+                  url: '/view/' + encodeURIComponent(profile),
+                  thumbnailUrl: u.avatar,
+                  mentions: [],
+                  metadata: { username: u.username },
+                  insertSnippet: '[' + profile + ']'
+                });
+              }
+            }
+          }
+
+          // Attachments + media — the media library and add-on providers are the
+          // editor asset surface (same gate the single-type asset branch enforces),
+          // skipped silently for readers.
+          // #1857: the local files come from FileManager.search, one door with the
+          // read rules of /files; the media library and add-on providers stay on
+          // AssetService. No FileManager, and AssetService's local rows stay as before.
+          // #3120: AssetService keeps the asset-upload gate; FileManager's files
+          // need only asset-read, since it answers for each reader (Jim, 2026-12-26),
+          // and a signed-in reader, as /files does.
+          if (wantFiles && (assetService || useFileManager)) {
+            const userRoles = wikiContext.userContext?.roles ?? [];
+            const acctName = wikiContext.userContext?.username ?? '';
+            // A media type narrows the other providers' rows too; a file-only filter leaves none of them.
+            const fitsType = (r: Record<string, unknown>): boolean =>
+              !typeFilter || typeFilter === 'file' || (typeof r.encodingFormat === 'string' ? r.encodingFormat : '').toLowerCase().startsWith(typeFilter);
+            // #2302: the media library and add-on rows carry no owner, category
+            // or keywords FileManager reads, so a menu filter leaves them out too.
+            if (!forFacets && assetService && !fileOnlyFilter && !menuFilter && (await wikiContext.hasPermission('asset-upload'))) {
+              const assetPage = await assetService.search({
+                query,
+                types: undefined,
+                mimeCategory,
+                year,
+                pageSize: limit,
+                offset: 0,
+                sort: sort ?? 'date',
+                order,
+                wikiContext,
+                userRoles,
+                username: acctName
+              }, wikiContext.userContext);
+              const assetResults = assetPage?.results ?? [];
+              if (assetResults.length >= limit) capped = true;
+              for (const r of assetResults) {
+                const row = r as unknown as Record<string, unknown>;
+                if (useFileManager && row.providerId === 'local') continue;
+                if (fitsType(row)) merged.push(row);
+              }
+            }
+            // An owner that is not the chosen author leaves no file to find.
+            const ownerClash = Boolean(ownerFilter) && menus.authors.length > 0 && !menus.authors.some(a => a.toLowerCase() === ownerFilter.toLowerCase());
+            if (useFileManager && fileManager?.search && !ownerClash && !this.isSignedOut(wikiContext) && (await wikiContext.hasPermission('asset-read'))) {
+              const hits = await fileManager.search(wikiContext.userContext, {
+                text: query,
+                ...(typeFilter ? { type: typeFilter } : {}),
+                ...(menus.category ? { category: menus.category } : {}),
+                ...(ownerFilter ? { owner: ownerFilter } : menus.authors.length ? { owner: menus.authors } : {}),
+                ...(menus.keywords.length ? { keywords: menus.keywords } : {}),
+                ...(sinceFilter ? { since: sinceFilter } : {}),
+                ...(untilFilter ? { until: untilFilter } : {}),
+                ...(mimeCategory ? { mimeCategory } : {})
+              });
+              if (hits.length >= limit) capped = true;
+              for (const h of hits.slice(0, limit)) {
+                merged.push(h.asset);
+                // For files, Author is the owner (the uploader, #1857), already a username.
+                people.push({ author: h.file?.owner, category: h.file?.systemCategory });
+              }
+            }
+          }
+          return { merged, people, capped };
+        };
+
+        const chosen = { category: categoryFilter, keywords: keywordsFilter, authors, editors };
+        const found = await gather(chosen, fetchLimit, false);
+        const { merged } = found;
+        const anyCapped = found.capped;
+        const menusSet = Boolean(categoryFilter || keywordsFilter.length || authors.length || editors.length);
+        const facetRows = menusSet || anyCapped
+          ? (await gather({ category: '', keywords: [], authors: [], editors: [] }, Math.max(fetchLimit, this.facetRows()), true)).people
+          : found.people;
 
         // De-dupe defensively by providerId+id (sources are disjoint
         // namespaces, but a provider could in principle repeat a row).
         const seen = new Set<string>();
         const deduped = merged.filter(r => {
-          const key = String(r.providerId) + ' ' + String(r.id);
+          const key = String(r.providerId) + ' ' + String(r.id);
           if (seen.has(key)) return false;
           seen.add(key);
           return true;
@@ -18295,7 +18606,9 @@ ${panes}
         const total = deduped.length;
         const results = deduped.slice(offset, offset + pageSize);
         await this.annotateFileDeletes(results, wikiContext);
-        return res.json({ success: true, results, total, hasMore: offset + pageSize < total, capped: anyCapped });
+        const facets = await this.searchFacets(facetRows);
+        this.logSearchBarQuery(req, barSource, total, anyCapped);
+        return res.json({ success: true, results, total, hasMore: offset + pageSize < total, capped: anyCapped, facets });
       }
 
       // Auth model (#696, #1059):
@@ -18387,6 +18700,7 @@ ${panes}
         const dateFrom = rawDate || rawSince;
         const dateTo   = rawDate || rawUntil;
         if ((dateFrom && !dateRe.test(dateFrom)) || (dateTo && !dateRe.test(dateTo))) {
+          logger.error('search.bar.query_failed', { source: barSource, reason: 'bad_date' });
           return res.status(400).json({
             success: false,
             error: 'Invalid date parameter: use YYYY-MM-DD (since / until / date)'
@@ -18407,6 +18721,7 @@ ${panes}
 
         let all: ReturnType<typeof toAssetRecord>[];
         let pagesCapped = false;
+        let pageFacets: Awaited<ReturnType<WikiRoutes['searchFacets']>> | undefined;
         {
           // #716/#731: the provider emits `snippet` (excerpt) and nests
           // userKeywords/systemCategory/lastModified under `metadata` — the
@@ -18415,23 +18730,27 @@ ${panes}
           const searchManager = this.engine.getManager('SearchManager') as {
             advancedSearchWithContext?: (ctx: unknown, opts: Record<string, unknown>) => Promise<Array<{
               name: string; title?: string; snippet?: string;
-              metadata?: { systemCategory?: string; userKeywords?: string; lastModified?: string };
+              metadata?: { systemCategory?: string; userKeywords?: string; lastModified?: string; author?: string; editor?: string };
             }>>;
           };
           if (!searchManager?.advancedSearchWithContext) {
             return res.status(503).json({ success: false, error: 'SearchManager unavailable' });
           }
+          const advancedSearch = searchManager.advancedSearchWithContext.bind(searchManager);
           // Oversample so offset/pageSize slicing has enough rows. maxResults
           // is interpreted by the provider as a hard cap, so it must cover the
           // whole window the caller might paginate to.
           const fetchLimit = Math.max(200, offset + pageSize);
-          const hits = await searchManager.advancedSearchWithContext(wikiContext, {
+          // #2302: the search bar's menus are the category, keyword, author and editor filters.
+          const ask = (menus: { categories: string[]; userKeywords: string[]; authors: string[]; editors: string[] }, limit: number) => advancedSearch(wikiContext, {
             query,
-            categories,
-            userKeywords,
+            categories: menus.categories,
+            userKeywords: menus.userKeywords,
             systemKeywords,
             ...(statuses.length ? { statuses } : {}),
             searchIn,
+            ...(menus.authors.length ? { author: menus.authors } : {}),
+            ...(menus.editors.length ? { editor: menus.editors } : {}),
             // #745: only attach dateRange when a bound was given so the
             // common no-date path is byte-identical to before.
             ...(dateFrom || dateTo
@@ -18440,11 +18759,18 @@ ${panes}
                 ...(dateTo ? { to: dateTo } : {})
               } }
               : {}),
-            maxResults: fetchLimit
+            maxResults: limit
           });
+          const hits = await ask({ categories, userKeywords, authors, editors }, fetchLimit);
           // #699: detect cap saturation. Same trade-off as the user branch — when
           // saturated we don't know the true match count, so conservatively flag capped.
           pagesCapped = hits.length >= fetchLimit;
+          // #2302: the menus are built from the readable pages without the menu
+          // filters, so a chosen value does not hide the others.
+          const facetHits = categories.length || userKeywords.length || authors.length || editors.length || pagesCapped
+            ? await ask({ categories: [], userKeywords: [], authors: [], editors: [] }, Math.max(fetchLimit, this.facetRows()))
+            : hits;
+          pageFacets = await this.searchFacets(facetHits.map(h => ({ author: h.metadata?.author, editor: h.metadata?.editor, category: h.metadata?.systemCategory })));
           all = hits.map(h => {
             const md = h.metadata ?? {};
             const lm = typeof md.lastModified === 'string' ? md.lastModified : undefined;
@@ -18478,7 +18804,8 @@ ${panes}
 
         const total = all.length;
         const results = all.slice(offset, offset + pageSize);
-        return res.json({ success: true, results, total, hasMore: offset + pageSize < total, capped: pagesCapped });
+        this.logSearchBarQuery(req, barSource, total, pagesCapped);
+        return res.json({ success: true, results, total, hasMore: offset + pageSize < total, capped: pagesCapped, facets: pageFacets });
       }
 
       // Users — slice 1 of #693. Permission-gated since profile info is PII.
@@ -18619,6 +18946,7 @@ ${panes}
       return res.json({ success: true, ...page });
     } catch (err: unknown) {
       logger.error('[AssetService] Search error:', err);
+      if (barSource) logger.error('search.bar.query_failed', { source: barSource, reason: 'error' });
       return res.status(500).json({ success: false, error: 'Internal server error' });
     }
   }
@@ -20545,6 +20873,7 @@ ${panes}
     app.post('/api/user/pinned-pages', (req: Request, res: Response) => void this.addPinnedPage(req, res));
     app.delete('/api/user/pinned-pages/:pageName', (req: Request, res: Response) => void this.removePinnedPage(req, res));
     app.put('/api/user/pinned-pages/order', (req: Request, res: Response) => void this.reorderPinnedPages(req, res));
+    app.put('/api/user/search-density', (req: Request, res: Response) => void this.updateSearchDensity(req, res));
     app.get('/api/users/search', (req: Request, res: Response) => void this.apiUsersSearch(req, res));
     app.get('/user-info', (req: Request, res: Response) => this.userInfo(req, res));
     // #2174: the general Export screen is retired. An old link lands on search, with a note.
@@ -20589,6 +20918,7 @@ ${panes}
     app.post('/admin/shared-folders', (req: Request, res: Response) => void this.adminSharedFoldersMake(req, res));
     app.post('/admin/shared-folders/:folder/access', (req: Request, res: Response) => void this.adminSharedFolderAccess(req, res));
     app.post('/admin/shared-folders/:folder/remove', (req: Request, res: Response) => void this.adminSharedFolderRemove(req, res));
+    app.post('/admin/shared-folders/:folder/encrypt', (req: Request, res: Response) => void this.adminSharedFolderEncrypt(req, res));
     app.get('/admin/configuration', (req: Request, res: Response) =>
       this.adminConfiguration(req, res)
     );
@@ -20803,6 +21133,9 @@ ${panes}
     app.post('/admin/notifications/:id/dismiss', (req: Request, res: Response) =>
       this.adminDismissNotification(req, res)
     );
+    app.post('/admin/notifications/dismiss-selected', (req: Request, res: Response) =>
+      this.adminDismissSelectedNotifications(req, res)
+    );
     app.post('/admin/notifications/clear-all', (req: Request, res: Response) =>
       this.adminClearAllNotifications(req, res)
     );
@@ -20950,6 +21283,7 @@ ${panes}
     app.get('/my/shares', (req: Request, res: Response) => void this.mySharesPage(req, res));
     // #1557: a person's own notices, and dismissing one.
     app.get('/my/notifications', (req: Request, res: Response) => void this.myNotificationsPage(req, res));
+    app.post('/my/notifications/dismiss-selected', (req: Request, res: Response) => void this.myNotificationDismissSelected(req, res));
     app.post('/my/notifications/:id/dismiss', (req: Request, res: Response) => void this.myNotificationDismiss(req, res));
     app.get('/shares', (req: Request, res: Response) => void this.sharesList(req, res));
     app.post('/shares/create', (req: Request, res: Response) => void this.sharesCreate(req, res));
@@ -20979,9 +21313,58 @@ ${panes}
   }
 
   /**
-   * Dismiss a notification (admin only)
+   * Where a notification form returns to (#3059): the validated local `returnTo`
+   * it posted, else `fallback`, with one outcome flag (`success`, `error` or
+   * `notice`) set and the other two removed. An off-site or malformed
+   * `returnTo` is ignored.
+   */
+  private notificationReturnTo(req: Request, fallback: string, flag: 'success' | 'error' | 'notice', value: string): string {
+    const body = req.body as { returnTo?: unknown } | undefined;
+    const target = safeReturnTo(body?.returnTo ?? req.query?.returnTo) ?? fallback;
+    const url = new URL(target, 'http://localhost');
+    for (const key of ['success', 'error', 'notice']) url.searchParams.delete(key);
+    url.searchParams.set(flag, value);
+    return url.pathname + url.search;
+  }
+
+  /**
+   * The ids ticked on a notification list (#3059). A form delivers one ticked
+   * box as a string, several as an array and none as nothing; anything that is
+   * not a non-empty string is dropped, and each id counts once.
+   */
+  private notificationIdsFrom(req: Request): string[] {
+    const raw = (req.body as { ids?: unknown } | undefined)?.ids;
+    const list = typeof raw === 'string' ? [raw] : Array.isArray(raw) ? raw : [];
+    return [...new Set(list.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+  }
+
+  /**
+   * The Notifications plugin's list for a notification page (#3059), run the way
+   * a wiki page runs it: the viewer's own subject, the request's query, and the
+   * path its forms post to. Only strings of the query reach the plugin.
+   */
+  private async renderNotificationsPlugin(
+    req: Request,
+    subject: unknown,
+    basePath: string,
+    params: Record<string, string | number | boolean>
+  ): Promise<string> {
+    const pluginManager = this.engine.getManager<PluginManager>('PluginManager');
+    if (!pluginManager) throw new Error('WikiRoutes: PluginManager is not available for the Notifications plugin');
+    const query = Object.fromEntries(Object.entries(req.query ?? {}).filter(([, v]) => typeof v === 'string'));
+    return pluginManager.execute('Notifications', 'Notifications', params, {
+      userContext: subject,
+      query,
+      basePath,
+      csrfToken: req.session?.csrfToken ?? ''
+    });
+  }
+
+  /**
+   * Dismiss a notification (admin only). Returns to the page it was clicked on (#3059).
    */
   async adminDismissNotification(req: Request, res: Response) {
+    const list = '/admin/notifications';
     try {
       const wikiContext = this.createWikiContext(req);
       const currentUser = wikiContext.userContext;
@@ -21000,22 +21383,58 @@ ${panes}
       const success = await notificationManager.dismissNotification(notificationId, currentUser);
 
       if (success) {
-        return res.redirect('/admin?success=Notification dismissed successfully');
+        return res.redirect(this.notificationReturnTo(req, list, 'success', 'Notification dismissed successfully'));
       } else {
         return res.redirect(
-          '/admin?error=Notification not found or already dismissed'
+          this.notificationReturnTo(req, list, 'error', 'Notification not found or already dismissed')
         );
       }
     } catch (err: unknown) {
       logger.error('Error dismissing notification:', err);
-      return res.redirect('/admin?error=Failed to dismiss notification');
+      return res.redirect(this.notificationReturnTo(req, list, 'error', 'Failed to dismiss notification'));
     }
   }
 
   /**
-   * Clear all notifications (admin only)
+   * Dismiss the ticked notices for the caller (#3059): the same personal
+   * dismissal as the per-notice button, `admin-system` only, at most a page of
+   * ids at once, unknown ids skipped.
+   */
+  async adminDismissSelectedNotifications(req: Request, res: Response) {
+    const list = '/admin/notifications';
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+      if (!currentUser || !(await wikiContext.hasPermission('admin-system'))) {
+        return res.status(403).send('Access denied');
+      }
+      const ids = this.notificationIdsFrom(req);
+      if (ids.length === 0) {
+        return res.redirect(this.notificationReturnTo(req, list, 'error', 'Tick at least one notification to dismiss.'));
+      }
+      if (ids.length > NOTIFICATIONS_MAX_PAGE_SIZE) {
+        return res.redirect(this.notificationReturnTo(req, list, 'error', `Dismiss at most ${NOTIFICATIONS_MAX_PAGE_SIZE} notifications at once. Nothing was dismissed.`));
+      }
+      // #3103: only ids in the caller's own open list, as /my/notifications does (#3059)
+      const notificationManager = this.engine.getManager('NotificationManager');
+      const own = new Set((await notificationManager.getUserNotifications(currentUser)).map((n) => n.id));
+      const wanted = ids.filter((id) => own.has(id));
+      if (wanted.length === 0) {
+        return res.redirect(this.notificationReturnTo(req, list, 'error', 'None of the ticked notifications are open for you. Nothing was dismissed.'));
+      }
+      const count = await notificationManager.dismissNotifications(wanted, currentUser);
+      return res.redirect(this.notificationReturnTo(req, list, 'success', `Dismissed ${count} notification${count === 1 ? '' : 's'} for you`));
+    } catch (err: unknown) {
+      logger.error('Error dismissing the selected notifications:', err);
+      return res.redirect(this.notificationReturnTo(req, list, 'error', 'Failed to dismiss the selected notifications'));
+    }
+  }
+
+  /**
+   * Clear all notifications (admin only). Returns to the page it was clicked on (#3059).
    */
   async adminClearAllNotifications(req: Request, res: Response) {
+    const list = '/admin/notifications';
     try {
       const wikiContext = this.createWikiContext(req);
       const currentUser = wikiContext.userContext;
@@ -21041,17 +21460,17 @@ ${panes}
       // Delete all active notifications from the system
       const clearedCount = await notificationManager.clearAllActive();
 
-      return res.redirect(
-        `/admin?success=Cleared ${clearedCount} notifications successfully`
-      );
+      return res.redirect(this.notificationReturnTo(req, list, 'success', `Cleared ${clearedCount} notifications successfully`));
     } catch (err: unknown) {
       logger.error('Error clearing notifications:', err);
-      return res.redirect('/admin?error=Failed to clear notifications');
+      return res.redirect(this.notificationReturnTo(req, list, 'error', 'Failed to clear notifications'));
     }
   }
 
   /**
-   * Notification management page (admin only)
+   * Notification management page (admin only): the Notifications plugin over
+   * every notice (#3059). The coloured boxes filter on the server, the list is
+   * paginated, and Clear All Active sits above it under the Active filter.
    */
   async adminNotifications(req: Request, res: Response) {
     try {
@@ -21072,39 +21491,15 @@ ${panes}
       }
 
       const commonData = await this.getCommonTemplateData(req);
-      const notificationManager = this.engine.getManager('NotificationManager');
-
-      // Get all notifications with expired ones for management
-      const allNotifications = notificationManager.getAllNotifications(true);
-      const activeNotifications =
-        notificationManager.getAllNotifications(false);
-      const expiredNotifications = allNotifications.filter(
-        (n) => (n as { expiresAt?: Date }).expiresAt && (n as { expiresAt?: Date }).expiresAt! < new Date()
-      );
-
-      // Get notification statistics
-      const stats = notificationManager.getStats();
-
-      // #1304: report-only. This page already filters through its Active / All
-      // / Expired tabs, and a second control over the same three sets is the
-      // two-paginators problem from #1237 in another costume.
-      const notificationStatsHtml = this.formatters.formatStatFilters([
-        { label: 'Total Notifications', value: stats.total, tone: 'primary' },
-        { label: 'Active', value: stats.active, tone: 'success' },
-        { label: 'Expired', value: stats.expired, tone: 'warning' },
-        // byType is optional on the stats shape; the template used to read it
-        // unguarded, which only stayed harmless while nothing evaluated it.
-        { label: 'Types', value: Object.keys(stats.byType ?? {}).length, tone: 'info' }
-      ], { ariaLabel: 'Notification summary' });
+      res.setHeader('Cache-Control', 'private, no-store');
+      const notificationsHtml = await this.renderNotificationsPlugin(req, currentUser, '/admin/notifications', {
+        scope: 'all', showStats: true, showClearAll: true, autoRefresh: true
+      });
 
       res.render('admin-notifications', {
         ...commonData,
         title: 'Notification Management',
-        notificationStatsHtml,
-        allNotifications: allNotifications,
-        activeNotifications: activeNotifications,
-        expiredNotifications: expiredNotifications,
-        stats: stats,
+        notificationsHtml,
         csrfToken: req.session.csrfToken,
         successMessage: req.query.success || null,
         errorMessage: req.query.error || null
@@ -21687,6 +22082,28 @@ ${panes}
   }
 
   /**
+   * Whether the vault or shared folder `pageName` lives in is encrypted on
+   * disk (#3098), for the page view's badge and Page Information. Null for an
+   * ordinary page and when the answer cannot be given. The caller has already
+   * let this viewer read the page; this reads store.json only.
+   */
+  private async storeEncryptionOf(req: Request, pageName: string): Promise<StoreEncryptionStatus | null> {
+    const parsed = parsePrivatePageName(pageName);
+    if (!parsed) return null;
+    try {
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const pagesDirectory = configManager.getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+      const layout = privateStoreLayoutFromConfig((key, def) => configManager.getProperty(key, def));
+      // Only the shared-folders link is for admins, and only it needs asking.
+      const isAdmin = isSharedFolderOwner(parsed.owner) ? await this.createWikiContext(req).hasPermission('admin-system') : false;
+      return await storeEncryptionStatus(pageName, { pagesDirectory, layout }, { username: req.userContext?.username, mayOpenAdminView: isAdmin });
+    } catch (err: unknown) {
+      logger.debug('Store encryption status not available:', getErrorMessage(err));
+      return null;
+    }
+  }
+
+  /**
    * Get page metadata in a user-friendly format
    */
   async getPageMetadata(req: Request, res: Response) {
@@ -21734,7 +22151,7 @@ ${panes}
       let avgDaysBetweenEdits: number | null = null;
       let firstVersionTime: string | null = null;
       try {
-        const provider = pageManager.provider;
+        const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
         if (provider && typeof provider.getVersionHistory === 'function') {
           // page-door-ignore: the same page, its read decided above by readPage.
           const versions = await provider.getVersionHistory(pageName, req.userContext);
@@ -21832,6 +22249,10 @@ ${panes}
         version: versionInfo ? `v${versionInfo.currentVersion} of ${versionInfo.totalVersions}` : metadata.version || null,
         versionInfo: versionInfo, // Include full version info for advanced use
         status: metadata.status || 'published',
+
+        // #3098: the store's encryption on disk, for a vault or shared-folder page; null otherwise.
+        // Computed after readPage let this viewer read the page, so it reveals nothing about one they cannot.
+        storeEncryption: await this.storeEncryptionOf(req, pageName),
 
         // Schema.org data if present
         schemaType: metadata.schemaType || null,
@@ -22075,7 +22496,7 @@ ${panes}
         return res.status(500).json({ error: 'PageManager not available' });
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.getVersionHistory !== 'function') {
@@ -22136,7 +22557,7 @@ ${panes}
         return res.status(500).json({ error: 'PageManager not available' });
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.getPageVersion !== 'function') {
@@ -22206,7 +22627,7 @@ ${panes}
         return res.status(500).json({ error: 'PageManager not available' });
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.compareVersions !== 'function') {
@@ -22292,7 +22713,7 @@ ${panes}
       // Check if provider supports versioning. The restore itself goes through
       // the page door (#1462 slice 3) — this only asks whether there is any
       // history to restore FROM on this deployment.
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       if (!provider || typeof provider.getPageVersion !== 'function') {
         return res.status(501).json({
           error: 'Versioning not supported',
@@ -22345,7 +22766,7 @@ ${panes}
     // #1198: policy is the door; the status classifies the refusal afterwards.
     if (!(await this.permitted(this.createWikiContext(req), 'admin-system', req, res, 'json'))) return null;
 
-    const provider = this.engine.getManager('PageManager')?.provider as IVersioningProvider | undefined;
+    const provider = this.engine.getManager('PageManager')?.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
     if (!provider || typeof provider.getDeletedPages !== 'function') {
       res.status(501).json({
         error: 'Soft delete not supported',
@@ -22376,7 +22797,7 @@ ${panes}
         return this.refuse(wikiContext, req, res, 'page', 'admin-read');
       }
 
-      const provider = this.engine.getManager('PageManager')?.provider as IVersioningProvider | undefined;
+      const provider = this.engine.getManager('PageManager')?.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       const configManager = this.engine.getManager('ConfigurationManager');
       const retentionDays = Number(
         configManager?.getProperty('ngdpbase.page.delete.retentiondays', 30) ?? 30
@@ -22554,7 +22975,7 @@ ${panes}
         return this.renderError(req, res, 500, 'Server Error', 'PageManager not available');
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.getVersionHistory !== 'function') {
@@ -22625,52 +23046,44 @@ ${panes}
       const v1 = parseInt(req.query.v1 as string);
       const v2 = parseInt(req.query.v2 as string);
 
-      // Create WikiContext for this request
-      const wikiContext = this.createWikiContext(req, {
-        context: WikiContext.CONTEXT.DIFF,
-        pageName: pageName,
-        response: res
-      });
-
+      // #2418: every refusal below goes through renderError, which passes the
+      // error page its `error.status`, title and message.
       if (isNaN(v1) || isNaN(v2) || v1 < 1 || v2 < 1) {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(400).render('error', {
-          ...templateData,
-          message: 'Invalid version numbers. Please provide valid v1 and v2 parameters.'
-        });
+        return this.renderError(req, res, 400, 'Bad Request', 'Invalid version numbers. Please provide valid v1 and v2 parameters.');
       }
 
       const pageManager = this.engine.getManager('PageManager');
 
       if (!pageManager) {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(500).render('error', {
-          ...templateData,
-          message: 'PageManager not available'
-        });
+        return this.renderError(req, res, 500, 'Server Error', 'PageManager not available');
       }
 
-      const provider = pageManager.provider;
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
 
       // Check if provider supports versioning
       if (!provider || typeof provider.compareVersions !== 'function') {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(501).render('error', {
-          ...templateData,
-          message: 'Page versioning is not enabled. Please configure VersioningFileProvider.'
-        });
+        return this.renderError(req, res, 501, 'Not Implemented', 'Page versioning is not enabled. Please configure VersioningFileProvider.');
       }
 
       // #1622: the page door decides page-read. A page this caller may not
       // read is the same 404 as one that does not exist — the diff is the
       // page's content, and this route used to show it to anyone.
+      const history = await pageManager.readVersionHistory(pageName, req.userContext);
+      if (!history.ok) {
+        return this.renderError(req, res, 404, 'Not Found', `Page "${pageName}" not found`);
+      }
+      // #2418: both versions must be in the history. A count alone misses a gap,
+      // and the provider throws on a version it does not have, which was a 500.
+      const present = new Set(history.value.map(entry => entry.version));
+      const missing = [v1, v2].find(v => !present.has(v));
+      if (missing !== undefined) {
+        const count = history.value.length;
+        return this.renderError(req, res, 404, 'Not Found',
+          `Version ${missing} does not exist for "${pageName}". The page has ${count} ${count === 1 ? 'version' : 'versions'}.`);
+      }
       const read = await pageManager.readVersionDiff(pageName, v1, v2, req.userContext);
       if (!read.ok) {
-        const templateData = this.getTemplateDataFromContext(wikiContext);
-        return res.status(404).render('error', {
-          ...templateData,
-          message: `Page "${pageName}" not found`
-        });
+        return this.renderError(req, res, 404, 'Not Found', `Page "${pageName}" not found`);
       }
       const pageMetadata = read.metadata;
       const comparison: IComparisonResult = { ...read.value };
@@ -22697,13 +23110,7 @@ ${panes}
 
     } catch (error: unknown) {
       logger.error(`Error rendering page diff: ${getErrorMessage(error)}`);
-      const wikiContext = this.createWikiContext(req, { response: res });
-      const templateData = this.getTemplateDataFromContext(wikiContext);
-      res.status(500).render('error', {
-        ...templateData,
-        message: 'Error comparing versions',
-        error: getErrorMessage(error)
-      });
+      return this.renderError(req, res, 500, 'Server Error', 'Error comparing versions');
     }
   }
 
@@ -23718,12 +24125,23 @@ ${description}
         : [];
       // #883 one-click keyword sets, previously page-only for no reason other
       // than the widget having been copied rather than shared.
-      const keywordSetSuggestions = canEdit
-        ? await this.getSuggestedKeywordSetsForUser(
+      // #3102: the media dialog suggests individual keywords from media items
+      // (most-used first) and then from the author's recent pages, deduped.
+      let keywordSetSuggestions: KeywordSetSuggestion[] = [];
+      if (canEdit) {
+        const currentKeywords = item?.metadata?.keywords ?? [];
+        const pageSuggestions = await this.getSuggestedKeywordSetsForUser(
           req.userContext,
-          Array.isArray(item?.metadata?.keywords) ? item.metadata.keywords as string[] : []
-        )
-        : [];
+          Array.isArray(currentKeywords) ? currentKeywords as string[] : []
+        );
+        let mediaCounts: Record<string, number> = {};
+        try {
+          mediaCounts = await mediaManager.getAllKeywordCounts();
+        } catch (err) {
+          logger.warn('[media] media keyword counts unavailable for suggestions:', err);
+        }
+        keywordSetSuggestions = getMediaKeywordSuggestions(mediaCounts, pageSuggestions, currentKeywords);
+      }
       // #1098: a container no browser decodes gets its poster frame and a
       // download rather than a <video> element that would show controls and
       // then do nothing. Computed here rather than in the template so the
@@ -24274,7 +24692,7 @@ ${description}
 
     // The subject IS the request's identity now. PermissionSubject has no index
     // signature; the request type does — the spread is the widening, nothing else.
-    req.userContext = { ...subject };
+    req.userContext = markRequestSubject({ ...subject });
     res.locals.shareScope = scope;
     res.setHeader('X-Robots-Tag', 'noindex');
     shareManager.recordAccess(token);
@@ -24564,12 +24982,13 @@ ${description}
   }
 
   /**
-   * GET /my/notifications: the signed-in person's own open notices, newest
-   * first, each with a Dismiss button (#1557). The list is asked for the
-   * request's own subject, never a name from the request, so a person sees
-   * only notices addressed to them or to everyone. `profile-manage` is held by
+   * GET /my/notifications: the signed-in person's own notices, newest first,
+   * through the Notifications plugin (#3059): coloured boxes that filter, one
+   * paginated list, a Dismiss per notice and a checkbox for dismissing several.
+   * The plugin is asked for the request's own subject and the `mine` scope
+   * only, never a name or a scope from the request. `profile-manage` is held by
    * every signed-in role and never by anonymous, and refuse() sends a
-   * signed-out visitor to sign in.
+   * signed-out visitor to sign in (#1557).
    */
   async myNotificationsPage(req: Request, res: Response) {
     try {
@@ -24578,14 +24997,12 @@ ${description}
       const subject = wikiContext.userContext;
       if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
       res.setHeader('Cache-Control', 'private, no-store');
-      const open = (await this.engine.getManager('NotificationManager').getUserNotifications(subject))
-        .slice()
-        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const notificationsHtml = await this.renderNotificationsPlugin(req, subject, '/my/notifications', { scope: 'mine', showStats: true });
       const commonData = await this.getCommonTemplateData(req);
       return res.render('my-notifications', {
         ...commonData,
         title: 'Notifications',
-        items: open,
+        notificationsHtml,
         notice: typeof req.query.notice === 'string' ? req.query.notice : '',
         csrfToken: req.session?.csrfToken || ''
       });
@@ -24599,8 +25016,10 @@ ${description}
    * POST /my/notifications/:id/dismiss: dismiss one notice for the caller only
    * (#1557). A notice that is not in the caller's own open list is not touched,
    * so the route cannot be used to probe or change another person's notices.
+   * Returns to the page it was clicked on (#3059).
    */
   async myNotificationDismiss(req: Request, res: Response) {
+    const list = '/my/notifications';
     try {
       const wikiContext = this.createWikiContext(req);
       if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
@@ -24610,12 +25029,38 @@ ${description}
       const id = req.params.id;
       const mine = (await notificationManager.getUserNotifications(subject)).some((n) => n.id === id);
       if (!mine || !(await notificationManager.dismissNotification(id, subject))) {
-        return res.redirect('/my/notifications?notice=not-found');
+        return res.redirect(this.notificationReturnTo(req, list, 'notice', 'not-found'));
       }
-      return res.redirect('/my/notifications?notice=dismissed');
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'dismissed'));
     } catch (err) {
       logger.error('Error dismissing a notification:', err);
-      return res.redirect('/my/notifications?notice=error');
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'error'));
+    }
+  }
+
+  /**
+   * POST /my/notifications/dismiss-selected: dismiss the ticked notices for the
+   * caller only (#3059). Only ids in the caller's own open list are dismissed,
+   * as for one notice; others are left alone. More than a page of ids is refused whole.
+   */
+  async myNotificationDismissSelected(req: Request, res: Response) {
+    const list = '/my/notifications';
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+      const subject = wikiContext.userContext;
+      if (!subject?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
+      const ids = this.notificationIdsFrom(req);
+      if (ids.length > NOTIFICATIONS_MAX_PAGE_SIZE) return res.redirect(this.notificationReturnTo(req, list, 'notice', 'error'));
+      const notificationManager = this.engine.getManager('NotificationManager');
+      const own = new Set((await notificationManager.getUserNotifications(subject)).map((n) => n.id));
+      const wanted = ids.filter((id) => own.has(id));
+      if (wanted.length === 0) return res.redirect(this.notificationReturnTo(req, list, 'notice', 'not-found'));
+      await notificationManager.dismissNotifications(wanted, subject);
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'dismissed'));
+    } catch (err) {
+      logger.error('Error dismissing the selected notifications:', err);
+      return res.redirect(this.notificationReturnTo(req, list, 'notice', 'error'));
     }
   }
 
