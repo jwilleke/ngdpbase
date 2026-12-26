@@ -164,6 +164,15 @@ describe('NotificationsPlugin (#3059)', () => {
     expect(nav.getAttribute('data-prev-url')).toBe('/admin/notifications?status=expired&scope=all&page=1');
   });
 
+  test('the stat-filter links keep the scope the request carried, as the pagination links do', async () => {
+    const { context } = setup(pageOf([row('a')]));
+    const doc = await render(await run(context({ scope: 'all' })));
+    expect([...doc.querySelectorAll('a.stat-filter')].map((b) => b.getAttribute('href'))).toEqual([
+      '/admin/notifications?status=all&scope=all&page=1', '/admin/notifications?status=active&scope=all&page=1',
+      '/admin/notifications?status=expired&scope=all&page=1', '/admin/notifications?status=resolved&scope=all&page=1'
+    ]);
+  });
+
   test('a single page renders no pagination nav', async () => {
     const { context } = setup(pageOf([row('a')]));
     expect((await render(await run(context()))).querySelector('nav.wiki-pagination')).toBeNull();
