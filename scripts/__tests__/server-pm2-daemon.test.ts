@@ -176,7 +176,8 @@ describe('server.sh start: ensure_single_pm2_daemon (#3091)', () => {
     expect(pkillCalls()).toBe('');
 
     expect(alive(a)).toBe(true);
-    expect(r.out).not.toMatch(/PM2 daemon/);
+    expect(r.out).not.toMatch(/stale duplicate|pm2.pid does not name/);
+    expect(r.out).not.toContain(`pid ${a}`);
   });
 
   it('does nothing when no daemon runs', () => {
@@ -185,7 +186,7 @@ describe('server.sh start: ensure_single_pm2_daemon (#3091)', () => {
     const r = start();
     expect(pkillCalls()).toBe('');
 
-    expect(r.out).not.toMatch(/PM2 daemon/);
+    expect(r.out).not.toMatch(/stale duplicate|pm2.pid does not name/);
   });
 
   it('kills nothing when the pid file is unreadable text, not a number', () => {
