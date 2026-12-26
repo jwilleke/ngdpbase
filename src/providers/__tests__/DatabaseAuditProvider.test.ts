@@ -17,7 +17,7 @@ import SqliteDatabaseProvider, { type SqliteHandle } from '../SqliteDatabaseProv
 import DATABASE_MIGRATIONS from '../databaseMigrations';
 import DatabaseAuditProvider, { readAuditChain } from '../DatabaseAuditProvider';
 import { verifyLog } from '../../utils/auditChain';
-import { recordIsAbout } from '../BaseAuditProvider';
+import { recordIsAbout, recordIsSelfAction } from '../BaseAuditProvider';
 import logger from '../../utils/logger';
 
 const NEVER = 10 * 60 * 1000;
@@ -391,12 +391,13 @@ describe('queries', () => {
     await provider.close();
   });
 
-  test('the entries about a person: as the user, as the actor, or as the owner — and nobody else\'s', async () => {
+  test('the entries about a person: as the user or as the owner — and nobody else\'s (#1825: not as the actor on another\'s data)', async () => {
     const provider = await seeded();
     const jim = await provider.searchEntriesAbout('jim');
     expect(jim.results.map((r) => r.eventType).sort()).toEqual(['page-edit', 'token-revoke']);
     const ann = await provider.searchEntriesAbout('ann');
-    expect(ann.results.map((r) => r.eventType).sort()).toEqual(['page-delete', 'page-read']);
+    // #1825: ann acted for mom (actor), which is about mom's data; it is not listed for ann.
+    expect(ann.results.map((r) => r.eventType)).toEqual(['page-delete']);
     const mom = await provider.searchEntriesAbout('mom');
     expect(mom.results.map((r) => r.eventType)).toEqual(['page-read']);
     expect((await provider.searchEntriesAbout('nobody')).total).toBe(0);
@@ -434,7 +435,9 @@ describe('queries', () => {
 describe('recordIsAbout (#1537, #2041)', () => {
   test('a row is about a user by username, actor, owner username or owner @id', () => {
     expect(recordIsAbout({ user: 'jim' }, 'jim')).toBe(true);
-    expect(recordIsAbout({ user: 'x', actor: 'jim' }, 'jim')).toBe(true);
+    // #1825: the actor on someone else's data is not who the row is about.
+    expect(recordIsAbout({ user: 'x', actor: 'jim' }, 'jim')).toBe(false);
+    expect(recordIsAbout({ user: 'jim', actor: 'ann' }, 'jim')).toBe(true);
     expect(recordIsAbout({ user: 'x', metadata: { owner: 'jim' } }, 'jim', 'urn:uuid:jim-1')).toBe(true);
     // Sabotage check: without the ownerId clause in recordIsAbout this is false.
     expect(recordIsAbout({ user: 'x', metadata: { owner: 'urn:uuid:jim-1' } }, 'jim', 'urn:uuid:jim-1')).toBe(true);
@@ -460,5 +463,90 @@ describe('findRecordById (#1523)', () => {
     expect(await again.findRecordById(id)).toMatchObject({ id, context: { loginMethod: 'password and email link' } });
     expect(await again.findRecordById('no-such-id')).toBeNull();
     await again.close();
+  });
+});
+
+/**
+ * #1825 — the access view's two lists over real rows: Normal drops the
+ * person's own actions and own refusals before the page is cut, All keeps
+ * every row about them, and neither lists a row where the person was only the
+ * actor on someone else's data.
+ */
+describe('the access view over the entries about a person (#1825)', () => {
+  async function accessLog(): Promise<DatabaseAuditProvider> {
+    const { provider } = makeProvider();
+    await provider.initialize();
+    const mine = { owner: 'jim' };
+    // Jim's own direct read of his page: `actor` is never set outside a proxy grant.
+    await provider.logAuditEvent(event('page-read', { user: 'jim', resource: 'self-direct', metadata: mine }));
+    // The same, with the actor named as himself.
+    await provider.logAuditEvent(event('page-read', { user: 'jim', actor: 'jim', resource: 'self-named', metadata: mine }));
+    // Jim refused on his own record.
+    await provider.logAuditEvent(event('authorization-deny', { user: 'jim', resource: 'self-refused', result: 'deny', metadata: mine }));
+    // Ann acting for Jim under a proxy grant: Jim is the user, Ann the actor.
+    await provider.logAuditEvent(event('page-read', { user: 'jim', actor: 'ann', resource: 'by-proxy', metadata: { ...mine, delegated: 'proxy' } }));
+    // A clinician on a share link: the request is anonymous, the share is named.
+    await provider.logAuditEvent(event('page-read', { user: 'Anonymous', resource: 'by-share', metadata: { ...mine, delegated: 'share' } }));
+    // An administrator, and Ann refused on Jim's record.
+    await provider.logAuditEvent(event('page-read', { user: 'admin', resource: 'by-admin', metadata: mine }));
+    await provider.logAuditEvent(event('authorization-deny', { user: 'ann', resource: 'refused-ann', result: 'deny', metadata: mine }));
+    return provider;
+  }
+  const names = (page: { results: Array<{ resource?: string }> }): string[] => page.results.map((r) => r.resource ?? '').sort();
+
+  test('Normal view hides only the person\'s own actions and refusals; share-link, proxy, admin and others\' refusals stay (actor is unset on a direct action)', async () => {
+    const provider = await accessLog();
+    const normal = await provider.searchEntriesAbout('jim', { view: 'normal' });
+    expect(names(normal)).toEqual(['by-admin', 'by-proxy', 'by-share', 'refused-ann']);
+    expect(normal.total).toBe(4);
+    const all = await provider.searchEntriesAbout('jim', { view: 'all' });
+    expect(names(all)).toEqual(['by-admin', 'by-proxy', 'by-share', 'refused-ann', 'self-direct', 'self-named', 'self-refused']);
+    // No view asked for: every row about the person, as before.
+    expect((await provider.searchEntriesAbout('jim')).total).toBe(7);
+    await provider.close();
+  });
+
+  test('the filter runs before the page is cut: total and hasMore count what Normal shows', async () => {
+    const { provider } = makeProvider();
+    await provider.initialize();
+    // Five rows by others between thirty of Jim\'s own: a page cut first and filtered after would be short or empty.
+    for (let i = 0; i < 30; i++) {
+      await provider.logAuditEvent(event('page-read', { user: 'jim', resource: `own-${i}`, metadata: { owner: 'jim' } }));
+      if (i % 6 === 0) await provider.logAuditEvent(event('page-read', { user: 'ann', resource: `other-${i}`, metadata: { owner: 'jim' } }));
+    }
+    const first = await provider.searchEntriesAbout('jim', { view: 'normal', limit: 2 });
+    expect(first).toMatchObject({ total: 5, limit: 2, offset: 0, hasMore: true });
+    expect(first.results).toHaveLength(2);
+    const last = await provider.searchEntriesAbout('jim', { view: 'normal', limit: 2, offset: 4 });
+    expect(last).toMatchObject({ total: 5, hasMore: false });
+    expect(last.results).toHaveLength(1);
+    expect((await provider.searchEntriesAbout('jim', { view: 'all', limit: 2 })).total).toBe(35);
+    await provider.close();
+  });
+
+  test('a person who was only the actor on someone else\'s data does not see that row, in either view', async () => {
+    const provider = await accessLog();
+    // Ann\'s own proxy row (user jim, actor ann, owner jim) is about Jim\'s data.
+    for (const view of ['normal', 'all', undefined] as const) {
+      const ann = await provider.searchEntriesAbout('ann', view ? { view } : {});
+      expect(names(ann)).not.toContain('by-proxy');
+    }
+    // Ann still sees what is about her: her own refused attempt names Jim\'s record, and she is its user.
+    expect(names(await provider.searchEntriesAbout('ann', { view: 'all' }))).toEqual(['refused-ann']);
+    // Jim sees the proxy row.
+    expect(names(await provider.searchEntriesAbout('jim', { view: 'normal' }))).toContain('by-proxy');
+    await provider.close();
+  });
+});
+
+describe('recordIsSelfAction (#1825)', () => {
+  test('a row is the person\'s own action when they are the user and no one else is the actor', () => {
+    expect(recordIsSelfAction({ user: 'jim' }, 'jim')).toBe(true);
+    expect(recordIsSelfAction({ user: 'jim', actor: '' }, 'jim')).toBe(true);
+    expect(recordIsSelfAction({ user: 'jim', actor: 'jim' }, 'jim')).toBe(true);
+    // Someone acting for Jim, or a share link or another account on his data, is not.
+    expect(recordIsSelfAction({ user: 'jim', actor: 'ann' }, 'jim')).toBe(false);
+    expect(recordIsSelfAction({ user: 'Anonymous', metadata: { delegated: 'share', owner: 'jim' } }, 'jim')).toBe(false);
+    expect(recordIsSelfAction({ user: 'admin', metadata: { owner: 'jim' } }, 'jim')).toBe(false);
   });
 });
