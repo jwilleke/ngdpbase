@@ -2561,20 +2561,25 @@ class WikiRoutes {
    * The deciding policies are asked again for their ids (public pages; a vault
    * page is decided by the container rule, which names none). Best-effort.
    */
-  private async recordWriteRefusal(req: Request, pageName: string, action: 'page-edit' | 'page-create' | 'page-delete'): Promise<void> {
+  private async recordWriteRefusal(req: Request, pageName: string | undefined, action: 'page-edit' | 'page-create' | 'page-delete'): Promise<void> {
     try {
       const pip = this.engine.getManager<{ recordPageRefusal?: (s: unknown, p: string, a: string, r: string, ids: string[], notMet: string[]) => Promise<void> }>('PolicyInformationPoint');
       if (typeof pip?.recordPageRefusal !== 'function') return;
       let policyIds: string[] = [];
       let conditionNotMet: string[] = [];
       const pdp = this.engine.getManager<PolicyDecisionPoint>('PolicyDecisionPoint');
-      if (!parsePrivatePageName(pageName) && typeof pdp?.decide === 'function') {
-        const ctx = this.createWikiContext(req, { pageName });
-        const d = await pdp.decide(ctx.getActor(), { action, resource: { type: 'page', id: pageName } });
-        policyIds = d?.policyIds ?? [];
-        conditionNotMet = d?.conditionNotMet ?? [];
+      // #2276: with no page name (a footnote, GET /capture, a bare capability check) the PDP is asked as
+      // `hasPermission(action)` asks it, with no resource, so a capability-level deny policy is found.
+      if (pageName === undefined || !parsePrivatePageName(pageName)) {
+        if (typeof pdp?.decide === 'function') {
+          const ctx = this.createWikiContext(req, pageName === undefined ? {} : { pageName });
+          const d = await pdp.decide(ctx.getActor(), pageName === undefined ? { action } : { action, resource: { type: 'page', id: pageName } });
+          policyIds = d?.policyIds ?? [];
+          conditionNotMet = d?.conditionNotMet ?? [];
+        }
       }
-      await pip.recordPageRefusal(req.userContext, pageName, action, 'capability_deny', policyIds, conditionNotMet);
+      // #2276: the deciding policy's id is the reason, as for a refused delete or rename; none named, the capability.
+      await pip.recordPageRefusal(req.userContext, pageName ?? '', action, policyIds[0] ?? 'capability_deny', policyIds, conditionNotMet);
     } catch (err) {
       logger.warn(`[WikiRoutes] audit of a refused ${action} failed: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -2606,6 +2611,12 @@ class WikiRoutes {
     if (await (pageName === undefined ? wikiContext.holdsPermission(permission) : wikiContext.holdsPermissionOn(permission, pageName))) {
       await this.askForFreshSignIn(wikiContext, permission, req, res, mode);
       return false;
+    }
+    // #2276: a refused page write is recorded here, with or without a page name (the footnote routes,
+    // GET /capture and GET /edit of a page not made yet have none). The step-up branch above records
+    // nothing (the person holds the permission), nor does a permission that is not a page write.
+    if (permission === 'page-create' || permission === 'page-edit' || permission === 'page-delete') {
+      await this.recordWriteRefusal(req, pageName, permission);
     }
     await this.refuse(wikiContext, req, res, mode, permission);
     return false;
@@ -4228,6 +4239,8 @@ ${panes}
           !currentUser ||
           !(await (about === undefined ? wikiContext.hasPermission('page-create') : wikiContext.hasPermissionOn('page-create', about)))
         ) {
+          // #2276: reached only after permitted() allowed the request, so this is the first record, never a second.
+          await this.recordWriteRefusal(req, about, 'page-create');
           return await this.renderError(
             req,
             res,
@@ -23115,6 +23128,7 @@ ${panes}
 
       // Check if user can edit (editor role or above)
       if (!currentUser || !(await wikiContext.hasPermission('page-edit'))) {
+        await this.recordWriteRefusal(req, undefined, 'page-edit'); // #2276
         return await this.renderError(
           req,
           res,
@@ -23150,6 +23164,7 @@ ${panes}
 
       // Check if user can edit
       if (!currentUser || !(await wikiContext.hasPermission('page-edit'))) {
+        await this.recordWriteRefusal(req, undefined, 'page-edit'); // #2276
         return res.status(403).json({ success: false, error: 'Access denied' });
       }
 
@@ -23271,6 +23286,7 @@ ${trimmedDescription}
 
       // Check if user can edit
       if (!currentUser || !(await wikiContext.hasPermission('page-edit'))) {
+        await this.recordWriteRefusal(req, undefined, 'page-edit'); // #2276
         return res.status(403).json({ success: false, error: 'Access denied' });
       }
 
