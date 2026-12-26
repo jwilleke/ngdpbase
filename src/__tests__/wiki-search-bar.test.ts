@@ -51,10 +51,12 @@ async function load(opts: { url?: string; q?: string; fulltext?: boolean; phone?
     signedIn: opts.signedIn ?? true
   });
   const html = await ejs.renderFile(PARTIAL, { searchBar, results: '#results' });
-  const dom = new JSDOM(`<!doctype html><html><body>${html.replace(/<script[^>]*src=[^>]*><\/script>/g, '')}<div id="results"></div></body></html>`, {
+  const dom = new JSDOM(`<!doctype html><html><body>${html}<div id="results"></div></body></html>`, {
     runScripts: 'outside-only',
     url: 'https://site.test' + (opts.url ?? '/search')
   });
+  // External scripts are not wanted in the page under test: drop them through the parsed document, not a regex.
+  dom.window.document.querySelectorAll('script[src]').forEach((el) => el.remove());
   const w = dom.window;
   const replaced: string[] = [];
   const saved: Array<{ url: string; body: string }> = [];
