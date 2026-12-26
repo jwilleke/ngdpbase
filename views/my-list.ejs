@@ -44,26 +44,34 @@
             <%# #2245: each of the owner's vaults, its pages under it, and
                 whether it is encrypted. `state` is the vault's seal state
                 (#1834): sealed, plain, or a kind that must be encrypted whose
-                copy is not (unopened or mismatch). %>
+                copy is not (unopened or mismatch). #3089: plain words only,
+                and one button on each vault that is not encrypted. %>
             <% items.forEach(function(vault) { %>
               <section class="mb-4" data-vault="<%= vault.id %>">
                 <h5 class="d-flex align-items-center gap-2">
                   <i class="fas fa-box-archive"></i> <%= vault.id %>
                   <% if (vault.state === 'sealed') { %>
                     <span class="badge bg-success" data-vault-badge="encrypted"><i class="fas fa-lock"></i> Encrypted</span>
+                  <% } else if (vault.state === 'unopened') { %>
+                    <span class="badge bg-warning text-dark" data-vault-badge="needs-opening"><i class="fas fa-door-closed"></i> Needs opening</span>
                   <% } else { %>
                     <span class="badge <%= vault.state === 'plain' ? 'bg-secondary' : 'bg-warning text-dark' %>" data-vault-badge="not-encrypted"><i class="fas fa-lock-open"></i> Not encrypted</span>
                   <% } %>
+                  <% if (vault.state === 'unopened') { %>
+                    <a class="btn btn-sm btn-outline-primary ms-auto" data-vault-encrypt href="/stores/<%= encodeURIComponent(vault.id) %>">Open and encrypt</a>
+                  <% } else if (vault.state !== 'sealed') { %>
+                    <a class="btn btn-sm btn-outline-primary ms-auto" data-vault-encrypt href="/stores/<%= encodeURIComponent(vault.id) %>?encrypt=1">Encrypt this vault</a>
+                  <% } %>
                 </h5>
-                <% if (vault.state === 'unopened' || vault.state === 'mismatch') { %>
+                <% if (vault.state === 'unopened') { %>
                   <div class="alert alert-warning py-2 small" data-vault-warning>
                     <i class="fas fa-exclamation-triangle"></i>
-                    This site says <strong><%= vault.id %></strong> should be encrypted, but it is not.
-                    <% if (vault.state === 'unopened') { %>
-                      It has not been opened yet, so there is no key to encrypt it with.
-                    <% } else { %>
-                      Its stored copy is not encrypted, so an administrator needs to resolve it.
-                    <% } %>
+                    This site keeps <%= vault.id %> encrypted, and it is not yet. Open it to encrypt what is in it.
+                  </div>
+                <% } else if (vault.state === 'mismatch') { %>
+                  <div class="alert alert-warning py-2 small" data-vault-warning>
+                    <i class="fas fa-exclamation-triangle"></i>
+                    This site keeps <%= vault.id %> encrypted, and it is not yet, so it stays closed. Encrypt it to open it again.
                   </div>
                 <% } %>
                 <% if (!vault.readable && vault.state === 'sealed') { %>

@@ -126,7 +126,7 @@ describe('sealStoreInPlace (#3089)', () => {
     vi.spyOn(fs, 'readFile').mockImplementation(((file: string, ...rest: unknown[]) => {
       if (String(file).endsWith(`attachments${path.sep}a1.bin`)) return Promise.reject(new Error('disk read failed'));
       return (realReadFile as (...a: unknown[]) => unknown)(file, ...rest);
-    }) as never);
+    }));
 
     await expect(sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'vault', kek: k.kek, newEnvelope: k.envelope, layout }))
       .rejects.toThrow('disk read failed');
@@ -146,7 +146,7 @@ describe('sealStoreInPlace (#3089)', () => {
     vi.spyOn(fs, 'rename').mockImplementation(((from: string, to: string) => {
       if (String(from).includes('.sealing-')) return Promise.reject(new Error('rename failed'));
       return (realRename as (a: string, b: string) => Promise<void>)(from, to);
-    }) as never);
+    }));
 
     await expect(sealStoreInPlace({ pagesDirectory: pagesDir, username: 'molly', store: 'default', kek: k.kek, layout }))
       .rejects.toThrow('rename failed');

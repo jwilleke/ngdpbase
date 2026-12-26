@@ -395,7 +395,7 @@ describe('store door routes (#1414)', () => {
       expect(renderedStep(res)).toBe('done');
 
       expect(await fs.readJson(storeMetaPath(pagesDir, 'molly', 'vault'))).toMatchObject({ encrypt: true });
-      const dek = dekFor(subject as never, 'molly', 'vault') as Buffer;
+      const dek = dekFor(subject, 'molly', 'vault') as Buffer;
       expect(dek).toBeDefined();
       await sealedOnDisk(root, dek);
       expect(audit.logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
@@ -433,7 +433,7 @@ describe('store door routes (#1414)', () => {
       await routes.storeDoorSeal(req('default', { password: 'right-pw' }), res);
       expect(renderedStep(res)).toBe('sealed');
       expect(await fs.readJson(storeMetaPath(pagesDir, 'molly', 'default'))).toMatchObject({ kind: 'default', encrypt: true });
-      await sealedOnDisk(root, dekFor(subject as never, 'molly', 'default') as Buffer);
+      await sealedOnDisk(root, dekFor(subject, 'molly', 'default') as Buffer);
     });
 
     test('a vault that is already encrypted is not sealed again', async () => {

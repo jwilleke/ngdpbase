@@ -47,7 +47,12 @@ export const PLAIN_FILE_IO: StoreFileIO = {
   writeBytes: (file, bytes) => writeFileAtomic(file, bytes)
 };
 
-function sealedFileIO(dek: Buffer): StoreFileIO {
+/**
+ * The I/O of a store sealed with `dek`. Exported for the one path that seals
+ * a whole vault in place (#3089), which holds the new DEK before any session
+ * does; everything else asks {@link storeFileIO}.
+ */
+export function sealedFileIO(dek: Buffer): StoreFileIO {
   return {
     sealed: true,
     async readText(file, encoding = 'utf8') {
@@ -92,6 +97,15 @@ export async function storeFileIO(ctx: ActorContext | undefined, args: {
 }
 
 const unsealedReadsReported = new Set<string>();
+
+/**
+ * Forget that `owner`'s `store` was reported as unreadable (#3089): once the
+ * owner seals it, a later problem with it is reported again rather than
+ * swallowed by the once-per-vault rule below.
+ */
+export function forgetUnsealedReadReport(owner: string, store: string): void {
+  unsealedReadsReported.delete(`${owner}/${store}`);
+}
 
 /**
  * Read one text file of `owner`'s `store` synchronously, as this context may:

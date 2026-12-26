@@ -93,7 +93,7 @@ A user's copy of a kind is created when they walk through its door — never at 
 
 An addon's kind is served only while that addon is loaded (`AddonsManager.storeOwnerState`, `storeDoorState`). Failed to load, turned off, or not installed, every door route answers `503` with `step: 'closed'` and the reason, and creates nothing. Nothing is removed in any state, and turning the addon back on reopens the store with every user's keys as they were. Turning it off is warned, never refused: `AddonsManager.storeDisableWarnings` counts the users holding a copy of each kind it owns, for the Disable confirmation and the success message.
 
-`GET /admin/stores` (admin view access) lists every kind: owner, whether copies are encrypted, whether its door is open and, if not, why, and how many users hold a copy (`countStoreCopies`). Counts only, never a user's name or anything inside a store. Defining a kind from the admin interface is not built; a site-owned kind is still two configuration keys.
+`GET /admin/stores` (admin view access) lists every kind: owner, whether copies are encrypted, whether its door is open and, if not, why, and how many users hold a copy (`countStoreCopies`). The kinds are counts only. Below them, every user's vault is listed by owner and vault with its status, Encrypted, Not encrypted or Needs opening ([#3089](https://github.com/jwilleke/ngdpbase/issues/3089)); never anything inside a store. Defining a kind from the admin interface is not built; a site-owned kind is still two configuration keys.
 
 `storeDoorRequest()` gates all four on the `store-create` permission and on a password sign-in: the session must carry a `privateStoreHandle`, so a bearer-token or share request cannot reach the door. Views render from `views/store-door.ejs` with `Cache-Control: no-store`.
 
@@ -166,12 +166,26 @@ Whether a vault is sealed is asked of both its kind (the system-category's `encr
 | --- | --- | --- | --- |
 | not sealed | none, or `encrypt: false` | `plain` | plain, as before |
 | any | `encrypt: true` | `sealed` | sealed with the DEK; refused without it |
-| sealed | none | `unopened` | refused (`SealedVaultRefusedError`): the owner opens the vault door first, which creates the sealed copy |
-| sealed | `encrypt: false` or unreadable | `mismatch` | refused, logged as an error |
+| sealed | none | `unopened` | refused (`SealedVaultRefusedError`): the owner opens the vault door first, which creates the sealed copy, or seals the files already there |
+| sealed | `encrypt: false` or unreadable | `mismatch` | refused, logged as an error, until the owner seals it from its door |
 
 A refused write writes nothing: no page, no `pages-index.json`, no `search-index.json`. A save is refused rather than routed through the door, because the door creates a copy only when the user walks through it, never mid-save; the editor answers 409 with "open it at `/stores/{kind}` first. Nothing was saved." A refused read is answered as a locked store's is — nothing — so plaintext left in a sealed kind's vault is never served as if it were sealed (`readStoreTextSync` logs it once per vault).
 
-At startup `PageManager` looks for vaults of a sealed kind that hold files in the clear (`findUnsealedVaults`: a folder with files but no `store.json`, or a `store.json` that is not sealed) and reports each by owner and vault: an error in the log, the degraded-subsystem banner and a system notification. Nothing is moved, sealed or deleted; an administrator decides what to do with the files, and the owner then opens the vault. The legacy private-attachment migration, the boot listing of plain stores' pages (`indexPlainStorePages`) and `ShareManager.isEncryptedVault` treat a sealed kind's vault as sealed too.
+At startup `PageManager` looks for vaults of a sealed kind that hold files in the clear (`findUnsealedVaults`: a folder with files but no `store.json`, or a `store.json` that is not sealed) and reports each by owner and vault: an error in the log, the degraded-subsystem banner and a system notification. The check moves, seals and deletes nothing; the dashboard item links to `/admin/stores`, which lists every user's vault with its status.
+
+#### Sealing a vault in place
+
+An owner seals a vault that already holds files in the clear from its door ([#3089](https://github.com/jwilleke/ngdpbase/issues/3089)). `/my/vaults` shows each vault as Encrypted, Not encrypted or Needs opening, with one button on each vault that is not encrypted: "Encrypt this vault" (`/stores/<id>?encrypt=1`) or, for a sealed kind never opened, "Open and encrypt" (`/stores/<id>`). `/admin/stores` lists every user's vault the same way, with the button only on the signed-in administrator's own; the others are read-only, because sealing needs the owner's key and no administrator holds one. The door asks for the password again (`POST /stores/<id>/seal`). A session that holds the owner's key seals at once; a user with no key yet is shown recovery words first, and the vault is sealed once they are typed back. Walking through the door of a sealed kind that holds files never writes a sealed `store.json` over them; it goes to the seal step.
+
+`sealStoreInPlace()` in `src/utils/privateStoreDoor.ts` does the work, not `moveStoreFolder()`:
+
+1. A vault already sealed is refused.
+2. Every file but `store.json` is read in the clear and written sealed with a new DEK into a sibling staging folder, `<vault>.sealing-<pid>-<ts>`.
+3. The new `store.json` (`encrypt: true`, the DEK wrapped by the owner's KEK) is written last, atomically.
+4. The swap: the vault is renamed to `<vault>.pre-seal-<pid>-<ts>`, the staging folder to the vault, and the pre-seal backup is removed in the same call. A failed second rename puts the original back.
+5. A failure before the swap removes the staging folder, and the user's `user-keys.json` if this seal created it. The vault is left exactly as it was.
+
+Directory scans skip `.sealing-*` and `.pre-seal-*` folders (`isValidStoreId`). After the seal the owner's session holds the DEK, and `PageManager.afterVaultSealed` drops cached pages, rebuilds the vault's search index and runs the start-up check again, so the dashboard item clears once no vault is left in the clear. The audit record is a `store-create` with `sealedInPlace: true`. The legacy private-attachment migration, the boot listing of plain stores' pages (`indexPlainStorePages`) and `ShareManager.isEncryptedVault` treat a sealed kind's vault as sealed too.
 
 Every file in a store goes through that I/O — the page files, their version blobs, the trash blobs, the attachments, its pages' footnotes and comments, and all five indexes. `store.json` is the one exception and cannot be sealed: it holds the wrapped DEK needed to open everything else.
 

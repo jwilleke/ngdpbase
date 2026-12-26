@@ -5,7 +5,7 @@
     <%- include('_page-heading', { icon: 'fas fa-database', title: 'Private Stores', back: { href: '/admin', label: 'Back to Dashboard' } }) %>
 
     <%# #1414: every store kind on this site. Read-only, and counts only —
-        never a user's name or anything inside a store. %>
+        never anything inside a store. %>
     <p class="text-muted">
         A store kind is a private container each user can have one copy of. The site owns <code>default</code>;
         an add-on owns the kinds it declares. Whether copies are encrypted is the owner's call, fixed when each
@@ -50,6 +50,51 @@
         <p class="text-muted small">
             A closed store keeps every user's data exactly as it was; it reopens when its add-on is running again.
         </p>
+    <% } %>
+
+    <%# #3089: every user's vaults, each with a plain status. Only the owner
+        can encrypt a vault, because the key is theirs: the button shows on
+        the signed-in user's own rows, and the others are read-only. %>
+    <h5 class="mt-4">Vaults</h5>
+    <% if (typeof vaults === 'undefined' || !vaults || vaults.length === 0) { %>
+        <p class="text-muted">No user has a vault yet.</p>
+    <% } else { %>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Owner</th>
+                        <th>Vault</th>
+                        <th>Status</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% vaults.forEach(function(v) { %>
+                    <% const own = typeof currentUser !== 'undefined' && v.owner === currentUser; %>
+                    <tr data-vault-row="<%= v.owner %>/<%= v.vault %>">
+                        <td><%= v.owner %></td>
+                        <td><code><%= v.vault %></code></td>
+                        <td>
+                            <% if (v.state === 'sealed') { %><span class="badge bg-success" data-vault-badge="encrypted"><i class="fas fa-lock"></i> Encrypted</span>
+                            <% } else if (v.state === 'unopened') { %><span class="badge bg-warning text-dark" data-vault-badge="needs-opening">Needs opening</span>
+                            <% } else { %><span class="badge <%= v.state === 'plain' ? 'bg-secondary' : 'bg-warning text-dark' %>" data-vault-badge="not-encrypted">Not encrypted</span><% } %>
+                        </td>
+                        <td>
+                            <% if (v.state === 'sealed') { %>
+                            <% } else if (own && v.state === 'unopened') { %>
+                                <a class="btn btn-sm btn-outline-primary" data-vault-encrypt href="/stores/<%= encodeURIComponent(v.vault) %>">Open and encrypt</a>
+                            <% } else if (own) { %>
+                                <a class="btn btn-sm btn-outline-primary" data-vault-encrypt href="/stores/<%= encodeURIComponent(v.vault) %>?encrypt=1">Encrypt this vault</a>
+                            <% } else { %>
+                                <span class="text-muted small">Only <%= v.owner %> can encrypt it</span>
+                            <% } %>
+                        </td>
+                    </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
     <% } %>
 </div>
 
