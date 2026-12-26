@@ -1501,4 +1501,105 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       expect(body.results[0].usedBy).toEqual({ pages: [], more: 0, hidden: 2 });
     });
   });
+
+  // #1857: the local-file half of "All sources" is FileManager.search's; the
+  // media library and add-on providers stay on AssetService.
+  describe('all-sources branch: files through FileManager.search (#1857)', () => {
+    const editor = { authenticated: true, username: 'ed', roles: ['editor'] };
+    const reader = { authenticated: true, username: 'molly', roles: ['reader'] };
+    const localRow = { id: 'f1', providerId: 'local', filename: 'minutes.pdf', encodingFormat: 'application/pdf', thumbnailUrl: undefined, metadata: {}, insertSnippet: "[{ATTACH src='minutes.pdf'}]", keywords: [], mentions: [] };
+    const folderRow = { ...localRow, id: 'f2', filename: 'board.txt', encodingFormat: 'text/plain' };
+    const photoRow = { id: 'm1', providerId: 'media-library', filename: 'beach.jpg', encodingFormat: 'image/jpeg', metadata: { year: 2024 }, keywords: [], mentions: [] };
+
+    function setup(userContext: Record<string, unknown> | null, opts: { files?: boolean } = {}) {
+      const asset = makeAssetService(makeAssetPage([localRow, photoRow] as never));
+      const search = { advancedSearchWithContext: vi.fn().mockResolvedValue([{ name: 'Welcome' }]) };
+      const users = { searchUsers: vi.fn().mockResolvedValue([{ username: 'alice' }]) };
+      const fileManager = { search: vi.fn().mockResolvedValue([{ file: { id: 'f2' }, asset: folderRow }]) };
+      const engine = {
+        getManager: vi.fn((name: string) => {
+          if (name === 'AssetService') return asset;
+          if (name === 'SearchManager') return search;
+          if (name === 'UserManager') return users;
+          if (name === 'FileManager') return opts.files === false ? null : fileManager;
+          return null;
+        })
+      };
+      const routes = new WikiRoutes(engine);
+      routes.createWikiContext = vi.fn((req: Request) => {
+        const uc = (req as { userContext?: { roles?: string[] } | null }).userContext;
+        return createMockWikiContext({ userContext: uc as never }, { engine, mockPolicyDecisionPoint: policyFor(uc) });
+      });
+      return { routes, asset, search, users, fileManager, userContext };
+    }
+    const run = async (s: ReturnType<typeof setup>, query: Record<string, string>) => {
+      const res = makeRes();
+      await s.routes.assetSearch(makeReq({ userContext: s.userContext, query }), res);
+      return { res, body: res.json.mock.calls[0]?.[0] as { success: boolean; error?: string; results: Array<{ providerId: string; id: string }> } };
+    };
+    const keys = (b: { results: Array<{ providerId: string; id: string }> }) => b.results.map((r) => `${r.providerId}:${r.id}`);
+
+    it('the local rows come from FileManager, the media library stays, and the row shape is the asset row', async () => {
+      const s = setup(editor);
+      const { body } = await run(s, { q: 'board' });
+      expect(keys(body)).toEqual(['page:Welcome', 'user:alice', 'media-library:m1', 'local:f2']);
+      expect(body.results.find((r) => r.id === 'f2')).toMatchObject({ insertSnippet: "[{ATTACH src='minutes.pdf'}]" });
+      expect(s.fileManager.search).toHaveBeenCalledWith(expect.objectContaining({ username: 'ed' }), expect.objectContaining({ text: 'board' }));
+    });
+
+    it('a reader without asset-upload gets no file row and FileManager is not asked', async () => {
+      const s = setup(reader);
+      const { body } = await run(s, {});
+      expect(keys(body)).toEqual(['page:Welcome', 'user:alice']);
+      expect(s.fileManager.search).not.toHaveBeenCalled();
+      expect(s.asset.search).not.toHaveBeenCalled();
+    });
+
+    it('type=page searches pages only: no users, no files, no media', async () => {
+      const s = setup(editor);
+      const { body } = await run(s, { type: 'page' });
+      expect(keys(body)).toEqual(['page:Welcome']);
+      expect(s.users.searchUsers).not.toHaveBeenCalled();
+      expect(s.fileManager.search).not.toHaveBeenCalled();
+      expect(s.asset.search).not.toHaveBeenCalled();
+    });
+
+    it.each(['file', 'application/pdf', 'image'])('type=%s drops pages and users and passes the type on', async (type) => {
+      const s = setup(editor);
+      const { body } = await run(s, { type });
+      expect(s.search.advancedSearchWithContext).not.toHaveBeenCalled();
+      expect(s.users.searchUsers).not.toHaveBeenCalled();
+      expect(s.fileManager.search).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type }));
+      // The media library row stays only when its media type fits.
+      expect(keys(body).includes('media-library:m1')).toBe(type === 'file' || type === 'image');
+    });
+
+    it.each([
+      ['owner', { owner: 'molly' }],
+      ['since', { since: '2026-01-01' }],
+      ['until', { until: '2026-12-31' }],
+      ['category', { category: 'phr' }]
+    ])('a file-only filter (%s) drops pages, users and the media library, and is passed on', async (_name, extra) => {
+      const s = setup(editor);
+      const { body } = await run(s, extra);
+      expect(s.search.advancedSearchWithContext).not.toHaveBeenCalled();
+      expect(s.users.searchUsers).not.toHaveBeenCalled();
+      expect(keys(body)).toEqual(['local:f2']);
+      expect(s.fileManager.search).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(extra));
+    });
+
+    it('a date that is not a date is refused with the format to use, and nothing is searched', async () => {
+      const s = setup(editor);
+      const { res, body } = await run(s, { since: 'last tuesday' });
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(body.error).toMatch(/since.*YYYY-MM-DD/);
+      expect(s.fileManager.search).not.toHaveBeenCalled();
+    });
+
+    it('without a FileManager the local rows from AssetService stay as before', async () => {
+      const s = setup(editor, { files: false });
+      const { body } = await run(s, {});
+      expect(keys(body)).toEqual(['page:Welcome', 'user:alice', 'local:f1', 'media-library:m1']);
+    });
+  });
 });
