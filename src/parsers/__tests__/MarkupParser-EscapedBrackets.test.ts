@@ -9,6 +9,7 @@
  * escaped backslash) still starts a wiki link.
  */
 
+import { JSDOM } from 'jsdom';
 import MarkupParser from '../MarkupParser';
 import DOMVariableHandler from '../dom/handlers/DOMVariableHandler';
 import DOMPluginHandler from '../dom/handlers/DOMPluginHandler';
@@ -354,5 +355,58 @@ describe('referenceLinkRanges (#1491)', () => {
     expect(referenceLinkRanges(text)).toEqual([[16, 19], [0, 6]]);
     expect(referenceLinkRanges('[a][cm]')).toEqual([]);
     expect(referenceLinkRanges('[^1]: https://x.example')).toEqual([]);
+  });
+});
+
+describe('an escaped [[{...}] in a %%table-striped cell (#3062)', () => {
+  let parser;
+
+  beforeEach(async () => {
+    const engine = createMockEngine();
+    parser = new MarkupParser(engine);
+    parser.domVariableHandler = new DOMVariableHandler(engine);
+    await parser.domVariableHandler.initialize();
+    parser.domPluginHandler = new DOMPluginHandler(engine);
+    await parser.domPluginHandler.initialize();
+    parser.domLinkHandler = new DOMLinkHandler(engine);
+    await parser.domLinkHandler.initialize();
+  });
+
+  const render = (content: string): Promise<string> => parser.parseWithDOMExtraction(content, { pageName: 'TestPage' });
+  // Rows with at least one <td>, read from the parsed DOM, as arrays of cell text.
+  const bodyRows = (html: string): string[][] => {
+    const { document } = new JSDOM(html).window;
+    return [...document.querySelectorAll('tr')]
+      .filter(tr => tr.querySelector('td') !== null)
+      .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent ?? ''));
+  };
+
+  test('a [[{$time}] row has three cells and shows [{$time}] as text', async () => {
+    const html = await render('%%table-striped\n|| Variable || Usage || Value ||\n| Time: | [[{$time}] | [{$username}] |\n| Name: | `[{$time}]` | [{$username}] |\n/%');
+    const rows = bodyRows(html);
+
+    expect(rows).toHaveLength(2);
+    expect(rows.map(row => row.length)).toEqual([3, 3]);
+    expect(rows[0][1]).toBe('[{$time}]');
+    expect(rows[1][1]).toBe('[{$time}]');
+  });
+
+  test('[Text|Page] still protects its pipe in a cell beside an escape', async () => {
+    const html = await render('%%table-striped\n|| A || B || C ||\n| [HomePage|TestPage] | [[{$time}] | x |\n/%');
+    const rows = bodyRows(html);
+
+    expect(rows.map(row => row.length)).toEqual([3]);
+  });
+
+  test('the SystemInfo page table renders eight rows of three cells, Usage shown literally', async () => {
+    const { readFileSync } = await import('node:fs');
+    const page = readFileSync(new URL('../../../required-pages/699f3c44-62c8-4697-9847-b38dbb5468a2.md', import.meta.url), 'utf8');
+    const table = page.match(/%%table-striped[\s\S]*?\n\/%/)?.[0] ?? '';
+    const rows = bodyRows(await render(table));
+
+    expect(rows.map(row => row.length)).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
+    for (const row of rows) {
+      expect(row[1]).toMatch(/^\[\{\$?\w+\}\]$/);
+    }
   });
 });
