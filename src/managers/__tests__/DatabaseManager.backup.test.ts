@@ -799,7 +799,7 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       const manager = await populated(declarations);
       const backup = await backupInto(manager);
       delete process.env[NEXT_ENV];
-      await expect(manager.changeDatabaseKey(backup, { ctx: CTX, directory: backupDir })).rejects.toThrow(/NGDPBASE_DATABASE_KEY_NEXT is not set.*phr.*"required"/s);
+      await expect(manager.changeDatabaseKey(backup, { ctx: CTX, directory: backupDir })).rejects.toThrow(/NGDPBASE_DATABASE_KEY_NEXT is not set.*encrypt "required" \(phr\)/s);
       process.env[NEXT_ENV] = '';
       await expect(manager.changeDatabaseKey(backup, { ctx: CTX, directory: backupDir })).rejects.toThrow(/NGDPBASE_DATABASE_KEY_NEXT is not set/);
       expect(fs.readdirSync(dataDir).filter((f) => f.includes('.staged') || f.includes('.restore'))).toEqual([]);
@@ -841,10 +841,9 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       const restarted = await start();
       expect(restarted.isEnabled()).toBe(false);
       expect(restarted.getUnavailableReason()).toMatch(/key change was staged but was not applied/);
-      expect(restarted.getUnavailableReason()).toMatch(/put the old key back in .*\.env/);
+      expect(restarted.getUnavailableReason()).toMatch(/Put the old key back in .*\.env/);
       expect(restarted.getUnavailableReason()).not.toContain(NEW_KEY);
       expect(restarted.getUnavailableReason()).not.toContain(OLD_KEY);
-      // A failure with no key change stays the generic one.
       await restarted.shutdown();
     });
 
@@ -860,7 +859,7 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       await restarted.shutdown();
     });
 
-    test('readReplacedApplicationDatabase after a key change returns null with a logged note, and after a plain restore still reads', async () => {
+    test('readReplacedApplicationDatabase after a key change returns null with a logged note instead of throwing', async () => {
       const manager = await stageChange();
       await manager.shutdown();
       process.env[DATABASE_KEY_ENV] = NEW_KEY;
@@ -871,8 +870,9 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       expect(result).toBeNull();
       expect(vi.mocked(logger.info).mock.calls.flat().join('\n')).toMatch(/replaced application database .*different key/);
       await changed.shutdown();
+    });
 
-      // A restore under the same key still reads the kept file.
+    test('readReplacedApplicationDatabase after a restore under the same key still reads the kept file', async () => {
       const manager2 = await populated();
       await manager2.restore(await backupInto(manager2), { ctx: CTX, directory: backupDir });
       await manager2.shutdown();

@@ -58,10 +58,10 @@ import {
 import { BACKUP_KEY_ENV, backupKeyFingerprint, currentBackupKey, LEFT_OUT_FOR_NO_KEY } from '../utils/backupKey.js';
 
 // The environment variable holding the SQLCipher key: one declaration, `src/utils/databaseKey.ts`.
-import { DATABASE_KEY_ENV } from '../utils/databaseKey.js';
+import { DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV, databaseKeyFingerprint } from '../utils/databaseKey.js';
 import type NotificationManager from './NotificationManager.js';
 import { STAGED_RESTORE_FIX } from '../utils/plainAttention.js';
-export { DATABASE_KEY_ENV };
+export { DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV, databaseKeyFingerprint };
 
 // #1723, #1876: the backup key has one declaration (`src/utils/backupKey.ts`); re-exported for the callers that import it from here.
 export { BACKUP_KEY_ENV, backupKeyFingerprint } from '../utils/backupKey.js';
@@ -111,6 +111,11 @@ interface BackupSource {
 }
 
 type Fault = 'backup-key' | 'restore';
+
+/** #2078: a staged key change that the start did not apply, kept for the open failure that may follow. */
+interface KeyChangeNotApplied {
+  reason: string;
+}
 
 /** What an add-on hands over to have its database opened and migrated. */
 export interface AddonDatabaseOptions {
@@ -179,7 +184,9 @@ class DatabaseManager extends BaseManager {
   /** The databases a staged restore put back at this start (#1876): kept after the report, for the managers whose data is in them. */
   private restoredNow: string[] = [];
   /** When the restored backup was taken, and where the replaced application database is kept, when a restore was applied at this start (#1876). */
-  private replaced: { backup: string; applicationKept: string | null } | null = null;
+  private replaced: { backup: string; applicationKept: string | null; keyChanged: boolean } | null = null;
+  /** #2078: set when the start found a staged database key change it did not apply, and `.env` already holds the new key. */
+  private keyChangeNotApplied: KeyChangeNotApplied | null = null;
   /** Why this manager is degraded, one entry per cause, so one cause clearing leaves the others. */
   private readonly faults = new Map<Fault, { reason: string; plain: string; kind: DegradedKind }>();
   /** Why the configured application database could not be opened safely (#1892); null otherwise. */
@@ -232,7 +239,7 @@ class DatabaseManager extends BaseManager {
     try {
       provider = new SqliteDatabaseProvider(file, key, DATABASE_MIGRATIONS, 'schema_migrations', { busyTimeoutMs: this.busyTimeoutMs });
     } catch (err) {
-      this.markUnavailable(DatabaseManager.openFailure(file, (err as Error).message, key),
+      this.markUnavailable(DatabaseManager.openFailure(file, (err as Error).message, key, this.keyChangeNotApplied),
         'The database could not be opened safely, so the site is in maintenance mode. If its key is missing or wrong, fix it in the server\'s settings (outside this page) and restart the site. If the file is damaged, restore the databases from a backup.',
         STAGED_RESTORE_FIX);
       return;
@@ -294,7 +301,14 @@ class DatabaseManager extends BaseManager {
   }
 
   /** The reason for a database that did not open, with the fix that fits the key (#1892). */
-  private static openFailure(file: string, cause: string, key: string): string {
+  private static openFailure(file: string, cause: string, key: string, keyChange: KeyChangeNotApplied | null = null): string {
+    // #2078: `.env` already holds the new key, the databases are still under the old one: the generic advice would send the operator to correct a key that is right.
+    if (keyChange) {
+      return `The application database ${file} could not be opened safely: ${cause.replace(/\.$/, '')}. ` +
+        `A database key change was staged but was not applied (${keyChange.reason}), so the databases are still under the old key while ${DATABASE_KEY_ENV} already holds the new one. ` +
+        `Nothing was opened unencrypted, and nothing further was migrated or written. Put the old key back in <FAST_STORAGE>/.env as ${DATABASE_KEY_ENV} (or the environment) and restart; ` +
+        'the site then opens on its current databases. Stage the key change again when the key in .env is back (#2078)';
+    }
     const keyFix = key
       ? `If ${DATABASE_KEY_ENV} is not the key this database was made with, correct ${DATABASE_KEY_ENV} in <FAST_STORAGE>/.env (or the environment) and restart.`
       : `${DATABASE_KEY_ENV} is not set: if the database is encrypted, set ${DATABASE_KEY_ENV} in <FAST_STORAGE>/.env (or the environment) and restart.`;
@@ -514,6 +528,50 @@ class DatabaseManager extends BaseManager {
    */
   override async restore(backupData: BackupData, options?: ManagerRestoreOptions): Promise<void> {
     await super.restore(backupData);
+    await this.stageRestore(backupData, options, process.env[DATABASE_KEY_ENV] ?? '', false);
+  }
+
+  /**
+   * Change the site's database key, or encrypt a database that was opened
+   * without one (#2078): the staged restore of `backupData`, written under
+   * the key in `NGDPBASE_DATABASE_KEY_NEXT` instead of the current one. The
+   * application database and every declared add-on database move together.
+   * Nothing is rekeyed in place; the live files are not touched until the
+   * restart applies it, and are kept as `*.pre-restore`, under the old key.
+   *
+   * The new key is used here, when the files are written: the start only
+   * swaps files, it never opens them under a key. So the restart that
+   * applies the change needs `NGDPBASE_DATABASE_KEY` to hold the new key too.
+   * The manifest records the new key's fingerprint, and the start refuses to
+   * swap while `.env` still holds another (`applyRestoreAtStart`).
+   *
+   * Refused, with nothing staged: no new key (an empty one would put a
+   * database declared `encrypt: "required"` in the clear), or a new key that
+   * is the backup key (the same rule as `backupKeyProblem`).
+   */
+  async changeDatabaseKey(backupData: BackupData, options: ManagerRestoreOptions): Promise<void> {
+    await super.restore(backupData);
+    const targetKey = process.env[DATABASE_KEY_NEXT_ENV] ?? '';
+    if (!targetKey) {
+      const required = this.declarations().filter((d) => d.encrypt === 'required').map((d) => d.owner);
+      const why = required.length > 0
+        ? ` A database declared encrypt "required" (${[...new Set(required)].join(', ')}) is never put in the clear.`
+        : '';
+      throw new Error(`${DATABASE_KEY_NEXT_ENV} is not set, so there is no new key to change to; nothing was staged.${why} Set ${DATABASE_KEY_NEXT_ENV} to the new key in <FAST_STORAGE>/.env (or the environment), restart, and try again (#2078)`);
+    }
+    const backupKey = this.backupKey();
+    if (backupKey && targetKey.trim() === backupKey) {
+      throw new Error(`${DATABASE_KEY_NEXT_ENV} is the same as the backup key (${BACKUP_KEY_ENV}): a stolen backup and a stolen data disk would then fall to one secret. Give the databases a key of their own; nothing was staged (#2078)`);
+    }
+    const data = backupData.data as DatabaseBackupData | null | undefined;
+    if (!data || !Array.isArray(data.databases) || data.databases.length === 0) {
+      throw new Error('The backup holds no database, so there is nothing to put under the new key; nothing was staged. Take a backup of the databases and try again (#2078)');
+    }
+    await this.stageRestore(backupData, options, targetKey, true);
+  }
+
+  /** The staging both `restore()` and `changeDatabaseKey()` do: every database in the backup, written under `targetKey` ('' = unencrypted). */
+  private async stageRestore(backupData: BackupData, options: ManagerRestoreOptions | undefined, targetKey: string, keyChange: boolean): Promise<void> {
     const data = backupData.data as DatabaseBackupData | null | undefined;
     if (!data || !Array.isArray(data.databases) || data.databases.length === 0) {
       logger.info('[DatabaseManager] The backup holds no database; every database is left as it is (#1723)');
@@ -542,7 +600,6 @@ class DatabaseManager extends BaseManager {
     if (staged && !options.replaceStaged) {
       throw new Error(`A restore from ${staged.source || staged.backup} is already staged (by ${staged.stagedBy || 'unknown'}, ${staged.stagedAt}). Cancel it, or replace it; nothing was changed (#1723)`);
     }
-    const targetKey = process.env[DATABASE_KEY_ENV] ?? '';
     const dir = path.dirname(this.databaseFile);
     const declarations = this.declarations();
     const stages: DatabaseStage[] = [];
@@ -596,6 +653,9 @@ class DatabaseManager extends BaseManager {
       source: options.source ?? '',
       stagedBy: actorOf(options.ctx).user,
       ...(options.safetyBackup ? { safetyBackup: options.safetyBackup } : {}),
+      // #2078: fingerprints only. The start swaps the files in only when `.env` holds the key they are under.
+      targetKeyFingerprint: databaseKeyFingerprint(targetKey),
+      sourceKeyFingerprint: databaseKeyFingerprint(process.env[DATABASE_KEY_ENV] ?? ''),
       databases: stages.map((s) => ({ name: s.name, live: s.live, staged: stagedPath(s.live) }))
     };
     writeManifest(manifestFile, manifest);
@@ -603,10 +663,15 @@ class DatabaseManager extends BaseManager {
     options.siteRestore?.record(manifest.databases.map((d) => ({ live: d.live, staged: d.staged })), { discard: [manifestFile] });
     const names = stages.map((s) => s.name).join(', ');
     logger.warn(`[DatabaseManager] Restore staged for ${names} — restart to apply it (#1723)`);
+    if (keyChange) logger.warn(`[DatabaseManager] The staged databases are under a new database key (fingerprint ${manifest.targetKeyFingerprint}; the current key is ${manifest.sourceKeyFingerprint}). Set ${DATABASE_KEY_ENV} to the new key in .env before the restart (#2078)`);
     const unopened = this.unavailable
       ? ' The application database could not be opened, so that safety backup leaves the databases out; the current database files are kept as *.pre-restore instead.'
       : '';
-    await this.notify('warning', 'A database restore is staged', `The databases ${names} from the backup taken ${manifest.backup} are staged. Restart the site to put them in place; the current files are kept as *.pre-restore.${manifest.safetyBackup ? ` The current data was backed up first, as ${manifest.safetyBackup}.` : ''}${unopened}`);
+    if (keyChange) {
+      await this.notify('warning', 'A database key change is staged', `The databases ${names} are staged under a new database key (fingerprint ${manifest.targetKeyFingerprint}). Before the restart, set ${DATABASE_KEY_ENV} to the new key in <FAST_STORAGE>/.env; if the restart comes first, the staged files are kept and the site runs on its current databases. The current files are kept as *.pre-restore, under the old key.${manifest.safetyBackup ? ` The current data was backed up first, as ${manifest.safetyBackup}.` : ''}`);
+    } else {
+      await this.notify('warning', 'A database restore is staged', `The databases ${names} from the backup taken ${manifest.backup} are staged. Restart the site to put them in place; the current files are kept as *.pre-restore.${manifest.safetyBackup ? ` The current data was backed up first, as ${manifest.safetyBackup}.` : ''}${unopened}`);
+    }
     if (skipped.length > 0) {
       const message = `The backup also holds ${skipped.join(', ')}, which no add-on on this site declares, so they were not restored. Install the add-on and restore again to bring them back.`;
       logger.error(`[DatabaseManager] ${message}`);
@@ -629,6 +694,11 @@ class DatabaseManager extends BaseManager {
   readReplacedApplicationDatabase<T>(read: (db: SqliteHandle, backupTakenAt: string) => T): T | null {
     const kept = this.replaced?.applicationKept;
     if (!kept || !existsSync(kept)) return null;
+    if (this.replaced?.keyChanged) {
+      // #2078: the kept file is under the old key, which this start no longer has. Not an error at boot: the owner of the data says it could not be read.
+      logger.info(`[DatabaseManager] The replaced application database ${path.basename(kept)} is under a different key than ${DATABASE_KEY_ENV} now holds, so it is not read; the data in it is not compared with the restore (#2078)`);
+      return null;
+    }
     return SqliteDatabaseProvider.readOnce(kept, process.env[DATABASE_KEY_ENV] ?? '', (db) => read(db, this.replaced!.backup));
   }
 
@@ -725,12 +795,22 @@ class DatabaseManager extends BaseManager {
     // when the whole site restore does; otherwise it is set aside with it.
     // BackupManager keeps that record and decides (#1986); a module function, as DatabaseManager starts first.
     const { siteRestorePartAtStart } = await import('./BackupManager.js');
-    const stagedBackupAt = this.getStagedRestore()?.backup ?? '';
+    const stagedManifest = this.getStagedRestore();
+    const stagedBackupAt = stagedManifest?.backup ?? '';
+    const currentKeyFingerprint = databaseKeyFingerprint(process.env[DATABASE_KEY_ENV] ?? '');
     const gate = siteRestorePartAtStart(this.engine, 'DatabaseManager');
     let outcome: ApplyOutcome | null;
+    // #2078: staged files under a key `.env` does not hold yet. Nothing is moved, set aside or settled: they stay for the restart after `.env` is edited.
+    let keptStaged = false;
     if (gate.decision === 'set-aside') {
       outcome = setAsideStagedRestore(file, `the site restore it belongs to was not applied: ${gate.reason}`);
       gate.settle('set-aside', gate.reason);
+    } else if (stagedManifest?.targetKeyFingerprint && stagedManifest.targetKeyFingerprint !== currentKeyFingerprint) {
+      keptStaged = true;
+      outcome = {
+        applied: [],
+        refused: `the staged databases are under a new database key (fingerprint ${stagedManifest.targetKeyFingerprint}) and ${DATABASE_KEY_ENV} has fingerprint ${currentKeyFingerprint}, so they were not swapped in and are kept as they are: update <FAST_STORAGE>/.env to the new key and restart`
+      };
     } else {
       outcome = applyStagedRestore(file, allowed);
       if (gate.decision === 'apply') {
@@ -743,12 +823,24 @@ class DatabaseManager extends BaseManager {
       const reason = `A staged database restore was NOT applied: ${outcome.refused}. The site started on its current databases (#1723)`;
       logger.error(`[DatabaseManager] ${reason}`);
       // The site runs on its current databases; an admin decides about the restore (#1946).
-      this.fault('restore', reason, 'attention');
+      this.fault('restore', reason, 'attention', keptStaged
+        ? "A new database key was staged for the databases, but the server still has the old key, so the databases were not changed and the site is running as before. Set the new key in the server's settings (the .env file, outside this page) and restart the site."
+        : undefined);
+      // #2078: `.env` already holds the new key, and the key change that goes with it did not go in: the databases are still under the old one.
+      if (!keptStaged && stagedManifest?.targetKeyFingerprint === currentKeyFingerprint
+        && stagedManifest.sourceKeyFingerprint !== undefined && stagedManifest.sourceKeyFingerprint !== currentKeyFingerprint) {
+        this.keyChangeNotApplied = { reason: outcome.refused };
+      }
       return;
     }
     this.restoredNow = outcome.applied.map((a) => a.name);
     if (outcome.applied.length > 0) {
-      this.replaced = { backup: stagedBackupAt, applicationKept: outcome.applied.find((a) => path.resolve(a.live) === path.resolve(file))?.kept ?? null };
+      this.replaced = {
+        backup: stagedBackupAt,
+        applicationKept: outcome.applied.find((a) => path.resolve(a.live) === path.resolve(file))?.kept ?? null,
+        // #2078: the kept file is under the key the live database had when this was staged; a different key now cannot open it.
+        keyChanged: stagedManifest?.sourceKeyFingerprint !== undefined && stagedManifest.sourceKeyFingerprint !== currentKeyFingerprint
+      };
     }
     for (const a of outcome.applied) {
       logger.warn(`[DatabaseManager] Restore applied: ${a.name} -> ${a.live} (previous kept as ${path.basename(a.kept)}) (#1723)`);
@@ -781,13 +873,13 @@ class DatabaseManager extends BaseManager {
   }
 
   /** Degrade for one cause; the dashboard shows every cause still standing. */
-  private fault(cause: Fault, reason: string, kind: DegradedKind): void {
+  private fault(cause: Fault, reason: string, kind: DegradedKind, plainOverride?: string): void {
     // #2354: the dashboard shows the plain words; `reason` is the developer text, already logged by the caller.
-    const plain = cause === 'restore'
+    const plain = plainOverride ?? (cause === 'restore'
       ? 'A saved copy of the databases was not put back when the site started, so the databases that were there before are still in use. Open the Backup page to see what to do next.'
       : this.backupKey()
         ? "The backup key is the same as the database key, so one stolen secret would open both. Give the backups a key of their own, in the server's settings, outside this page."
-        : "Databases are not being backed up, because the backup key is not set. This is set in the server's settings, outside this page.";
+        : "Databases are not being backed up, because the backup key is not set. This is set in the server's settings, outside this page.");
     this.faults.set(cause, { reason, plain, kind });
     this.markFaults();
   }
