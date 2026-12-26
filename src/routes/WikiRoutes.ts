@@ -12043,7 +12043,7 @@ ${panes}
         return await this.renderStoreDoor(req, res, kind, {
           step: 'words',
           words: outcome.mnemonic.split(' '),
-          notice: 'Those words did not match, so they have been discarded. Here is a new set — write these down instead.'
+          notice: 'Those words did not match, so they have been discarded. Here is a new set: write these down instead.'
         });
       }
       const { kek, envelope } = outcome;
@@ -12125,7 +12125,7 @@ ${panes}
     res.render('my-recovery-words', { ...commonData, title: 'New recovery words', wordCount: mnemonicWordCount, ...view });
   }
 
-  /** GET /my/vaults/recovery-words (#1925) — what this does, and the password to start it. */
+  /** GET /my/vaults/recovery-words (#1925): what this does, and the password to start it. */
   async myRecoveryWordsPage(req: Request, res: Response) {
     try {
       const who = await this.newWordsRequest(req, res);
@@ -12141,7 +12141,7 @@ ${panes}
   }
 
   /**
-   * POST /my/vaults/recovery-words (#1925) — check the password, make a new set
+   * POST /my/vaults/recovery-words (#1925): check the password, make a new set
    * and show it. Nothing is written: the old words keep working until the new
    * ones are typed back.
    */
@@ -12174,7 +12174,7 @@ ${panes}
     }
   }
 
-  /** GET /my/vaults/recovery-words/confirm (#1925) — type the words back. Never shows them. */
+  /** GET /my/vaults/recovery-words/confirm (#1925): type the words back. Never shows them. */
   async myRecoveryWordsConfirmPage(req: Request, res: Response) {
     try {
       const who = await this.newWordsRequest(req, res);
@@ -12188,7 +12188,7 @@ ${panes}
   }
 
   /**
-   * POST /my/vaults/recovery-words/confirm (#1925) — the last gate. The tick
+   * POST /my/vaults/recovery-words/confirm (#1925): the last gate. The tick
    * (#1928) and all 12 words; a match records the change, then replaces only
    * the recovery wrap on the key file as it is by then (`saveNewRecoveryWords`).
    * A miss shows a NEW set; the old words keep working until a match.
@@ -12237,7 +12237,7 @@ ${panes}
         return await this.renderNewWords(req, res, {
           step: 'words',
           words: outcome.words,
-          notice: 'Those words did not match, so they have been discarded. Here is a new set — write these down instead. Your old words still work.'
+          notice: 'Those words did not match, so they have been discarded. Here is a new set: write these down instead. Your old words still work.'
         });
       }
       // The banner asks again for the new set: the confirmation is bound to its id (#1928).
@@ -12249,7 +12249,7 @@ ${panes}
     }
   }
 
-  /** POST /my/vaults/recovery-words/cancel (#1925) — forget the words waiting. The old words keep working. */
+  /** POST /my/vaults/recovery-words/cancel (#1925): forget the words waiting. The old words keep working. */
   async myRecoveryWordsCancel(req: Request, res: Response) {
     try {
       const handle = typeof req.userContext?.privateStoreHandle === 'string' ? req.userContext.privateStoreHandle : '';
@@ -12262,7 +12262,7 @@ ${panes}
   }
 
   /**
-   * POST /my/vaults/recovery-words/download and /print (#1925, #2144) — the new
+   * POST /my/vaults/recovery-words/download and /print (#1925, #2144): the new
    * words while they wait, as a file or a print view. Recorded first
    * (`recovery-words-export`, never the words); with none waiting, back to the start.
    */
