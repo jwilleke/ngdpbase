@@ -25,6 +25,7 @@
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type { NotificationFilter, NotificationPage, NotificationRow } from '../managers/NotificationManager.js';
+import type { StatFilter } from '../utils/pluginFormatters.js';
 import { subjectMayDo } from '../utils/subjectMayDo.js';
 
 interface NotificationReader {
@@ -77,7 +78,7 @@ const NotificationsPlugin: SimplePlugin = {
     const parts: string[] = [`<div class="notifications-plugin" data-notifications${flag(params.autoRefresh, false) ? ' data-refresh-seconds="30"' : ''}>`];
 
     if (flag(params.showStats, true)) {
-      const box = (label: string, key: NotificationFilter, tone: 'primary' | 'success' | 'warning' | 'info'): Record<string, unknown> => ({
+      const box = (label: string, key: NotificationFilter, tone: 'primary' | 'success' | 'warning' | 'info'): StatFilter => ({
         label, value: result.counts[key], tone, active: result.status === key, href: `${basePath}?status=${key}&page=1`
       });
       parts.push(f.formatStatFilters([
