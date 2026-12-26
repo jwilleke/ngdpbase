@@ -29,6 +29,7 @@ import { ANONYMOUS_SUBJECT, type PermissionSubject, type UserUpdateInput, type U
 import { jobContextFromRequest, jobContextFromRequestWithReason } from '../context/JobContext.js';
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
+import { searchPageBar } from '../utils/searchBarMenus.js';
 import { markRequestSubject } from '../context/coreMint.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
@@ -6217,6 +6218,17 @@ ${panes}
       const pickerYears = await this.getPickerYears();
 
       const canExport = gateContext.userContext?.isAuthenticated === true;
+      // #2302: the search bar. It reads the rest of its state (typed filters,
+      // old bookmarks' types=, tab=, category=, keywords=) from the address.
+      const signedIn = !this.isSignedOut(gateContext);
+      const savedDensity: unknown = gateContext.userContext?.preferences?.['display.searchDensity'];
+      const searchBar = searchPageBar({
+        keywords: pickerKw.userKeywords,
+        q: initQuery,
+        fulltext: initFilters.searchIn.some(s => s === 'all' || s === 'content'),
+        density: signedIn && typeof savedDensity === 'string' ? savedDensity : '',
+        signedIn
+      });
       return res.render('browse-attachments', {
         ...commonData,
         title: 'Search',
@@ -6234,7 +6246,8 @@ ${panes}
         assetPickerUserKeywords:   pickerKw.userKeywords,
         assetPickerSystemKeywords: pickerKw.systemKeywords,
         assetPickerCategories:     pickerKw.categories,
-        assetPickerYears:          pickerYears
+        assetPickerYears:          pickerYears,
+        assetPickerBar:            searchBar
       });
     } catch (err: unknown) {
       logger.error('Error rendering search page:', err);

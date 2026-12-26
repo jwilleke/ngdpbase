@@ -23,6 +23,12 @@
  *                            still return filtered results.
  *   assetPickerCategories  : string[] | undefined  (#691: server-injected
  *                            category catalog for the Pages category select)
+ *   assetPickerBar         : SearchBar | undefined  (#2302: the search bar,
+ *                            src/utils/searchBarMenus.ts). In page mode it
+ *                            replaces the filter row, the sort menu and the
+ *                            view toggle, and the search runs with its
+ *                            parameters; the editor's dialog (modal mode)
+ *                            never has it.
  */
 var _apMode        = typeof assetPickerMode        !== 'undefined' ? assetPickerMode        : 'page';
 var _apInsert      = typeof assetPickerInsert       !== 'undefined' ? assetPickerInsert       : false;
@@ -39,7 +45,12 @@ var _apSysKwCatalog  = typeof assetPickerSystemKeywords !== 'undefined' && Array
 var _apCatCatalog    = typeof assetPickerCategories     !== 'undefined' && Array.isArray(assetPickerCategories)     ? assetPickerCategories     : [];
 // #745: available media years (server-injected from MediaManager.getYears()).
 var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(assetPickerYears) ? assetPickerYears : [];
+var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && assetPickerBar ? assetPickerBar : null;
 %>
+
+<% if (_apBar) { %>
+<%- include('_search-bar', { searchBar: _apBar, results: '#ap-results-wrap' }) %>
+<% } else { %>
 
 <%# #735: defined control panel + 2-row layout. Before, the query input,
     every filter select and BOTH action buttons shared one Bootstrap .row;
@@ -182,6 +193,7 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
         <% } %>
     </div>
 </div>
+<% } %>
 
 <%# Advanced filters panel removed (#744): date-range / path-prefix /
     include-archived were #519 options parsed and threaded to the API but
@@ -193,11 +205,13 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
     <%# #745: the facet sidebar (#ap-facets / _apRenderFacets) was removed —
         the default provider never emitted aggregations and its click
         handlers were dead. min-width:0 stays as a defensive flexbox guard. %>
-    <div class="flex-grow-1" style="min-width:0;">
+    <div class="flex-grow-1" style="min-width:0;" id="ap-results-wrap">
         <!-- #733: view-mode toggle at the top of the results (moved from the
              pagination footer). Same IDs — Slice 2 JS wiring is unchanged. -->
         <%# Slice 1a (#744): compact icon results-toolbar — sort dropdown-button
-            co-located with the existing list/grid view toggle. %>
+            co-located with the existing list/grid view toggle. #2302: the
+            search bar's strip holds sort and density instead. %>
+        <% if (!_apBar) { %>
         <div class="d-flex flex-wrap justify-content-end align-items-center gap-2 mb-2">
             <div class="btn-group btn-group-sm" role="group" aria-label="Sort order">
                 <button type="button" class="btn btn-outline-secondary dropdown-toggle"
@@ -217,6 +231,7 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
                 <button type="button" class="btn btn-outline-secondary" id="ap-view-grid" title="Grid view"><i class="fas fa-th"></i></button>
             </div>
         </div>
+        <% } %>
         <% if (typeof assetPickerCanExport !== 'undefined' && assetPickerCanExport) { %>
         <div class="mb-2" id="ap-export" style="display:none;">
             <a class="btn btn-sm btn-outline-secondary" id="ap-export-link" href="/export/search"><i class="fas fa-file-export"></i> Export these results</a>
@@ -250,6 +265,11 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
 .ap-row-thumb img { width: 56px; height: 56px; object-fit: cover; }
 .ap-row-body { flex: 1 1 auto; min-width: 0; }
 .ap-row-act { flex: 0 0 auto; }
+/* #2302: Compact density, one line per result. */
+.search-compact .ap-list { gap: .25rem; }
+.search-compact .ap-row { align-items: center; padding: .25rem .5rem !important; }
+.search-compact .ap-row-thumb { display: none; }
+.search-compact .ap-row-body > :not(:first-child) { display: none; }
 
 /* #735: keep the filter selects from collapsing so row 2 wraps predictably
    (and so a future #745 page-date control just flows into the wrap rather
@@ -276,6 +296,9 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
     var _apTimer  = null;
     var _apInsert = <%- _apInsert ? 'true' : 'false' %>;
     var _apPage_  = <%- jsonForScript(_apPageName) %>;  // wiki page name for upload
+    // #2302: on /search the search bar holds the query, the menus and the
+    // sort; the picker's own controls are not drawn, so none of them is wired.
+    var AP_BAR = <%- _apBar ? "document.querySelector('[data-search-bar]')" : 'null' %>;
 
     // DOM refs
     var qEl          = document.getElementById('ap-query');
@@ -311,6 +334,8 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
     // the current results in place — no refetch, no navigation.
     var AP_MODAL = <%- _apMode === 'modal' ? 'true' : 'false' %>;
     var _apView = (function () {
+        // #2302: the bar has density, not the list/grid toggle; its results are the list.
+        if (AP_BAR) return 'list';
         try { return localStorage.getItem('ap-view') === 'grid' ? 'grid' : 'list'; }
         catch (e) { return 'list'; }
     })();
@@ -349,6 +374,7 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
         });
     });
 
+    <% if (!_apBar) { %>
     // Wire controls
     qEl.addEventListener('input', function () {
         clearTimeout(_apTimer);
@@ -392,6 +418,9 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
         if (sysKwColEl)  sysKwColEl.style.display  = isPage ? '' : 'none';
     }
     _apUpdateControls();
+    <% } else { %>
+    AP_BAR.addEventListener('search-bar:change', function () { _apSearch(0); });
+    <% } %>
 
     // Expose for modal wrapper to call on open
     window.apRunSearch = function () { _apSearch(0); };
@@ -410,10 +439,10 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
 
     async function _apSearch(page) {
         _apPage = page;
-        var q       = qEl.value.trim();
-        var src     = srcEl.value;
-        var mime    = mimeEl.value;
-        var sortVal = sortEl.value;
+        var q       = AP_BAR ? '' : qEl.value.trim();
+        var src     = AP_BAR ? '' : srcEl.value;
+        var mime    = AP_BAR ? '' : mimeEl.value;
+        var sortVal = AP_BAR ? 'date-desc' : sortEl.value;
         var parts   = sortVal.split('-');
         var sortField = parts[0];
         var sortOrder = parts[1];
@@ -478,9 +507,20 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
                 if (untilEl && untilEl.value) params.set('until', untilEl.value);
             }
 
+            // #2302: the bar's own parameters replace all of the above.
+            if (AP_BAR) {
+                params = new URLSearchParams(WikiSearchBar.params(AP_BAR));
+                params.set('pageSize', String(AP_PAGE_SIZE));
+                params.set('offset', String(page * AP_PAGE_SIZE));
+                src = params.get('types') === 'page' ? 'page' : 'bar';
+                // The related-keywords strip reads the keyword chosen in the bar.
+                _apHiddenFilters.keywords = params.getAll('keywords');
+            }
+
             var resp = await csrfFetch('/api/assets/search?' + params.toString());
             if (!resp.ok) throw new Error('Search failed (' + resp.status + ')');
             var data = await resp.json();
+            if (AP_BAR) WikiSearchBar.setResult(AP_BAR, data.success ? data : null);
 
             if (!data.success || !data.results || !data.results.length) {
                 _apShowExport(params, false);
@@ -503,7 +543,10 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
             _apRenderResults();
             _apLoadRelatedKeywords(src);
             // Only sources an export can hold: pages and the site's own files (people and other file stores are not).
-            _apShowExport(params, ['', 'page', 'local', 'attachment'].indexOf(src) !== -1);
+            // #2302: from the bar, Pages only, and without Author or Editor, which an export does not read.
+            _apShowExport(params, AP_BAR
+                ? src === 'page' && !params.has('author') && !params.has('editor')
+                : ['', 'page', 'local', 'attachment'].indexOf(src) !== -1);
 
             if (totalPages > 1) {
                 WikiPagination.renderNav(pagEl, page + 1, totalPages, function (oneBased) {
@@ -513,6 +556,7 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
             }
 
         } catch (err) {
+            if (AP_BAR) WikiSearchBar.setResult(AP_BAR, null);
             var _apExportBox = document.getElementById('ap-export');
             if (_apExportBox) _apExportBox.style.display = 'none';
             _apItems = [];
@@ -925,6 +969,8 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
     }
 
     // Pre-populate from caller (e.g. /search passing its URL params as init state)
+    // #2302: the bar reads its own state from the web address.
+    <% if (!_apBar) { %>
     <% if (_apInitQuery) { %>
     qEl.value = <%- jsonForScript(_apInitQuery) %>;
     <% } %>
@@ -943,12 +989,14 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
     <% if (_apInitUntil) { %>
     if (untilEl) untilEl.value = <%- jsonForScript(_apInitUntil) %>;
     <% } %>
+    <% } %>
     // #696: bookmarked page filters seeded from the URL. category /
     // keywords / systemKeywords now have UI (#691) and are moved to the
     // multi-selects below; only searchIn stays seed-forwarded (its UI is
     // the #739 Full-text toggle, reflected just below).
     var _apHiddenFilters = <%- jsonForScript(_apInitFilters) %>;
 
+    <% if (!_apBar) { %>
     // #739: reflect a bookmarked full-text page search in the checkbox so the
     // UI matches the URL (e.g. /search?types=page&searchIn=content).
     if (srcEl.value === 'page' && fulltextEl && Array.isArray(_apHiddenFilters.searchIn) &&
@@ -983,6 +1031,7 @@ var _apYearsCatalog  = typeof assetPickerYears !== 'undefined' && Array.isArray(
     // through _apRenderResults honouring _apView).
     _apSetView(_apView);
     _apSyncSortBtn();
+    <% } %>
 
     // Auto-load on init
     _apSearch(0);

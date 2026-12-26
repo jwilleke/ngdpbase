@@ -83,6 +83,16 @@ async function load(opts: { url?: string; q?: string; fulltext?: boolean; phone?
   return page;
 }
 
+/** The menus a search answer fills, as the server sends them. */
+const FACETS = {
+  total: 3,
+  facets: {
+    authors: [{ value: 'Jim Willeke', label: 'Jim Willeke' }],
+    editors: [{ value: 'Molly Reader', label: 'Molly Reader' }],
+    categories: [{ value: 'general', label: 'general' }]
+  }
+};
+
 const lastQuery = (p: Page): URLSearchParams => new URLSearchParams((p.replaced.at(-1) ?? '').split('?')[1] ?? '');
 
 describe('#2302 WikiSearchBar: typed filters', () => {
@@ -110,6 +120,7 @@ describe('#2302 WikiSearchBar: typed filters', () => {
 describe('#2302 WikiSearchBar: menus and the box stay in sync', () => {
   it('choosing a menu item writes its typed form, and choosing the menu name again takes it out', async () => {
     const p = await load({ q: 'report' });
+    p.bar.setResult(p.root, FACETS);
     p.choose('author', 'Jim Willeke');
     expect(p.input.value).toBe('author:"Jim Willeke" report');
     p.choose('source', 'pages');
@@ -163,6 +174,7 @@ describe('#2302 WikiSearchBar: menus and the box stay in sync', () => {
 describe('#2302 WikiSearchBar: the web address', () => {
   it('each control calls replaceState with the new address, and density does not', async () => {
     const p = await load();
+    p.bar.setResult(p.root, FACETS);
     p.type('report');
     expect(lastQuery(p).get('q')).toBe('report');
     p.choose('editor', 'Molly Reader');
