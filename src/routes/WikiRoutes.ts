@@ -12133,6 +12133,13 @@ ${panes}
     return { username: subject.username, handle, pagesDirectory };
   }
 
+  /** A wait for people: seconds up to 90, whole minutes (rounded up) above that. */
+  private static waitText(seconds: number): string {
+    if (seconds <= 90) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+    const minutes = Math.ceil(seconds / 60);
+    return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  }
+
   private async renderNewWords(req: Request, res: Response, view: Record<string, unknown>): Promise<void> {
     const commonData = await this.getCommonTemplateData(req);
     // The words appear on one response only; nothing may keep a copy of it.
@@ -12169,7 +12176,7 @@ ${panes}
         const seconds = Math.ceil(limit.retryAfterMs / 1000);
         res.set('Retry-After', String(seconds));
         res.status(429);
-        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterSeconds: seconds, what: 'make new recovery words' });
+        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterText: WikiRoutes.waitText(seconds), what: 'make new recovery words' });
       }
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       if (!(await this.verifyPasswordAgain(req, who.username, password))) {
@@ -12224,7 +12231,7 @@ ${panes}
         const seconds = Math.ceil(limit.retryAfterMs / 1000);
         res.set('Retry-After', String(seconds));
         res.status(429);
-        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterSeconds: seconds, what: 'finish new recovery words' });
+        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterText: WikiRoutes.waitText(seconds), what: 'finish new recovery words' });
       }
       if (!hasNewRecoveryWordsWaiting(who.handle, who.username)) return res.redirect('/my/vaults/recovery-words');
       const document = await this.recoveryWordsDocument();

@@ -14,7 +14,7 @@
                 Not repeated when the recovery words banner above already links to it. %>
             <% if (listKind === 'vaults' && items && items.some(function(v) { return v.state === 'sealed'; })
                    && !(typeof recoveryWordsNotice !== 'undefined' && recoveryWordsNotice && recoveryWordsNotice.newWordsLink)) { %>
-              <a class="btn btn-sm btn-link text-nowrap" data-new-recovery-words href="/my/vaults/recovery-words"><i class="fas fa-key"></i> Make new recovery words</a>
+              <a class="btn btn-sm btn-link text-nowrap ps-0" data-new-recovery-words href="/my/vaults/recovery-words"><i class="fas fa-key"></i> Make new recovery words</a>
             <% } %>
             <% if (typeof listAction !== 'undefined' && listAction && typeof shareEnabled !== 'undefined' && shareEnabled) { %>
               <a href="<%= listAction.href %>" class="btn btn-sm btn-outline-primary">

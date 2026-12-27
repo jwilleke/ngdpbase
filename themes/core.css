@@ -1853,7 +1853,7 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
   height: auto;
 }
 
-/* #1925: the recovery words banner's buttons and the vault list's new-words link are touch targets on a phone: at least 44px tall; the banner's span the width. */
+/* #1925: the recovery words banner's buttons and the vault list's new-words link are touch targets on a phone: at least 44px tall; the banner's span the width, and so do the buttons of the new words screen. */
 @media (max-width: 575.98px) {
   [data-recovery-words-banner] .btn {
     flex: 1 1 100%;
@@ -1862,6 +1862,7 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
     align-items: center;
     justify-content: center;
   }
+  [data-new-recovery-words-card] .btn,
   [data-new-recovery-words] {
     min-height: 44px;
     display: inline-flex;
