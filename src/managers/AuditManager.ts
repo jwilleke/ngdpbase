@@ -234,7 +234,7 @@ interface BaseAuditProvider {
   close(): Promise<void>;
   isHealthy(): Promise<boolean>;
   getProviderInfo(): ProviderInfo;
-  searchEntriesAbout?(person: string, options: { limit?: number; offset?: number; ownerId?: string }): Promise<AuditSearchResults>;
+  searchEntriesAbout?(person: string, options: { limit?: number; offset?: number; ownerId?: string; view?: 'normal' | 'all' }): Promise<AuditSearchResults>;
   findRecordById?(id: string): Promise<Record<string, unknown> | null>;
   credentialAddRead?(resource?: string): Promise<{ results: unknown[]; truncated: boolean; oldestTimestamp: string | null }>;
 }
@@ -899,10 +899,10 @@ class AuditManager extends BaseManager {
    * answer by the grant. Refused with {@link AuditQueryForbiddenError}.
    *
    * @param person - The username whose entries are listed
-   * @param options - `limit` (capped by the provider) and `offset`
+   * @param options - `limit` (capped by the provider), `offset`, and `view` (`normal` leaves out the person's own actions, #1825)
    * @param caller - Who is asking: the request's subject
    */
-  async searchEntriesAbout(person: string, options: { limit?: number; offset?: number } = {}, caller?: AuditQueryCaller): Promise<AuditSearchResults> {
+  async searchEntriesAbout(person: string, options: { limit?: number; offset?: number; view?: 'normal' | 'all' } = {}, caller?: AuditQueryCaller): Promise<AuditSearchResults> {
     if (!person) throw new Error('searchEntriesAbout needs the person whose entries are listed');
     await this.assertQueryCallerAllowed(caller, caller?.username === person ? 'profile-manage' : 'admin-system');
     if (!this.provider) {
