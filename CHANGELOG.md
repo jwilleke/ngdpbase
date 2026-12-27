@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
+### Added
+
+- __#1639__: Admin → Permissions lists every permission with its source, audit and step-up settings and the roles and policies that grant it; an administrator with config-manage changes those settings there, recorded as config-change, and a change the boot check would refuse is refused with the reason.
+
 - Future enhancements
 
 ## [5.65.0] - 2026-12-27
