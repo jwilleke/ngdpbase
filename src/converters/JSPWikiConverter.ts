@@ -17,6 +17,7 @@ import { jspwikiItalic } from './ncm/fix/jspwikiItalic.js';
 import { codeSpan } from './ncm/fix/jspwikiCodeMarkers.js';
 import { STYLE_BLOCK_OPENER } from '../parsers/styleBlockSyntax.js';
 import { buildBlockMap, joinLines } from './ncm/fix/blocks.js';
+import { runFixes, undefinedFootnotes } from './ncm/fix/index.js';
 
 /**
  * JSPWiki syntax to Markdown converter
@@ -44,17 +45,15 @@ class JSPWikiConverter implements IContentConverter {
 
     // Process in order to avoid conflicts:
     // - Code blocks first (protect their content from other conversions)
-    // - Lists BEFORE headings (so JSPWiki `#` lists are converted before JSPWiki `!` headings become Markdown `#`)
+    // - Source constructs BEFORE headings (JSPWiki `#` lists are converted before `!` headings become Markdown `#`)
     // - Emphasis must avoid list markers
     result = this.convertCodeBlocks(result, warnings);
-    result = this.convertLists(result);           // Convert JSPWiki # lists before headings create Markdown # headers
+    result = this.convertSourceConstructs(result, warnings); // # lists before ! headings become # headings
     result = this.convertHeadings(result);        // Now safe to convert ! headings to # headers
     result = this.convertEmphasis(result);
     result = this.convertMonospace(result);
     result = this.convertDefinitionLists(result);
-    result = this.convertHorizontalRules(result);
-    result = this.convertLinks(result, warnings);
-    result = this.convertFootnotes(result, warnings);
+    result = this.convertLinks(result);
     // The status boxes become GitHub alerts (#2817). Last of the body
     // conversions, so the lists, headings and links inside a box are already
     // Markdown when each of its lines goes behind `> `.
@@ -415,41 +414,25 @@ class JSPWikiConverter implements IContentConverter {
   }
 
   /**
-   * Convert JSPWiki lists to Markdown
-   * * item -> - item (unordered)
-   * ** nested -> - - nested (indented unordered)
-   * # item -> 1. item (ordered)
-   * ## nested -> 1. 1. nested (indented ordered)
+   * The constructs Markdown reads differently, converted with the shared fix
+   * steps (#1343): `#` lists, `~` escapes, `[1]` / `[#1]` footnotes, `*text`
+   * bullets and the line above `----`, then `**` bullets and the bullet marker.
+   *
+   * The one place the source steps run for an import. The code blocks are
+   * already fences here (`convertCodeBlocks`), so the steps see them as code.
+   * The funnel pass after the import (`ImportManager.applyFixSteps`) passes
+   * no source, so nothing runs twice.
    */
-  private convertLists(content: string): string {
-    const lines = content.split('\n');
-    const result: string[] = [];
-
-    for (const line of lines) {
-      // Check for unordered list: * or ** or ***
-      const unorderedMatch = line.match(/^(\*+)\s*(.*)$/);
-      if (unorderedMatch) {
-        const depth = unorderedMatch[1].length;
-        const text = unorderedMatch[2];
-        const indent = '  '.repeat(depth - 1);
-        result.push(`${indent}- ${text}`);
-        continue;
-      }
-
-      // Check for ordered list: # or ## or ###
-      const orderedMatch = line.match(/^(#+)\s*(.*)$/);
-      if (orderedMatch) {
-        const depth = orderedMatch[1].length;
-        const text = orderedMatch[2];
-        const indent = '  '.repeat(depth - 1);
-        result.push(`${indent}1. ${text}`);
-        continue;
-      }
-
-      result.push(line);
+  private convertSourceConstructs(content: string, warnings: string[]): string {
+    const fixed = runFixes(content, { source: 'jspwiki', steps: ['jspwiki-bullets', 'bullet-markers'] });
+    if (fixed.changes.some(c => c.step === 'jspwiki-tilde-escapes')) {
+      warnings.push('JSPWiki ~ escapes converted - verify no unintended links');
     }
-
-    return result.join('\n');
+    const missingDefs = undefinedFootnotes(fixed.content);
+    if (missingDefs.length > 0) {
+      warnings.push(`Footnote references without definitions: ${missingDefs.join(', ')}`);
+    }
+    return fixed.content;
   }
 
   /**
@@ -462,36 +445,11 @@ class JSPWikiConverter implements IContentConverter {
   }
 
   /**
-   * Convert JSPWiki horizontal rules to Markdown
-   * ---- (or more dashes) -> ---
-   */
-  private convertHorizontalRules(content: string): string {
-    // Replace ---- (or more) with --- and ensure a blank line precedes it,
-    // so Markdown doesn't interpret --- as a setext heading underline
-    const lines = content.split('\n');
-    const result: string[] = [];
-
-    for (let i = 0; i < lines.length; i++) {
-      if (/^-{4,}\s*$/.test(lines[i])) {
-        // If previous line has content, insert a blank line first
-        if (i > 0 && result.length > 0 && result[result.length - 1].trim().length > 0) {
-          result.push('');
-        }
-        result.push('---');
-      } else {
-        result.push(lines[i]);
-      }
-    }
-
-    return result.join('\n');
-  }
-
-  /**
    * Convert JSPWiki links to Markdown/WikiLink format
    * [link] -> [[link]]
    * [display text|link] -> [[link|display text]]
    */
-  private convertLinks(content: string, warnings: string[]): string {
+  private convertLinks(content: string): string {
     let result = content;
 
     // External links with display text: [text|http://url]
@@ -510,40 +468,6 @@ class JSPWikiConverter implements IContentConverter {
     // ngdpbase natively supports JSPWiki wiki link syntax:
     //   [PageName], [DisplayText|PageName], [{$variable}], [{Plugin ...}]
     // These are left as-is — no conversion needed.
-
-    // Detect CamelCase link disable syntax: ~NoLink
-    const camelCaseDisable = result.match(/~([A-Z][a-z]+(?:[A-Z][a-z]+)+)/g);
-    if (camelCaseDisable && camelCaseDisable.length > 0) {
-      // Remove the ~ prefix
-      result = result.replace(/~([A-Z][a-z]+(?:[A-Z][a-z]+)+)/g, '$1');
-      warnings.push('CamelCase link prevention (~Word) converted - verify no unintended links');
-    }
-
-    return result;
-  }
-
-  /**
-   * Convert JSPWiki footnotes to Markdown footnotes
-   * [1] -> [^1]
-   * [#1] footnote text -> [^1]: footnote text
-   */
-  private convertFootnotes(content: string, warnings: string[]): string {
-    let result = content;
-
-    // Footnote references: [1], [2], etc. -> [^1], [^2]
-    result = result.replace(/\[(\d+)\]/g, '[^$1]');
-
-    // Footnote definitions: [#1] text -> [^1]: text
-    result = result.replace(/^\[#(\d+)\]\s*(.*)$/gm, '[^$1]: $2');
-
-    // Check if there are unmatched footnotes
-    const refs = new Set((result.match(/\[\^(\d+)\]/g) || []).map(m => m.slice(2, -1)));
-    const defs = new Set((result.match(/\[\^(\d+)\]:/g) || []).map(m => m.slice(2, -2)));
-
-    const missingDefs = [...refs].filter(r => !defs.has(r));
-    if (missingDefs.length > 0) {
-      warnings.push(`Footnote references without definitions: ${missingDefs.join(', ')}`);
-    }
 
     return result;
   }

@@ -474,7 +474,7 @@ exports[`#1340 JSPWiki conversion corpus > core/bold--escaped:jspwiki-import 1`]
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~**not bold~**
+\\_\\_not bold\\_\\_
 "
 `;
 
@@ -1222,7 +1222,7 @@ exports[`#1340 JSPWiki conversion corpus > core/heading-small--escaped:jspwiki-i
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~!not heading
+\\!not heading
 "
 `;
 
@@ -1273,7 +1273,7 @@ exports[`#1340 JSPWiki conversion corpus > core/hr--escaped:jspwiki-import 1`] =
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~----
+\\-\\-\\-\\-
 "
 `;
 
@@ -3251,7 +3251,7 @@ exports[`#1340 JSPWiki conversion corpus > core/list-ordered--escaped:jspwiki-im
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~#1 is not a list
+\\#1 is not a list
 "
 `;
 
@@ -3763,7 +3763,7 @@ exports[`#1340 JSPWiki conversion corpus > core/stray-close-braces--escaped:jspw
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-a~}}b
+a\\}\\}b
 "
 `;
 
@@ -4195,7 +4195,7 @@ exports[`#1340 JSPWiki conversion corpus > core/tilde-escape:jspwiki-import 1`] 
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~**not bold~**
+\\_\\_not bold\\_\\_
 "
 `;
 
@@ -4229,7 +4229,7 @@ exports[`#1340 JSPWiki conversion corpus > core/tilde-escape--close-bracket:jspw
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~] and ~}
+\\] and \\}
 "
 `;
 
@@ -4246,7 +4246,7 @@ exports[`#1340 JSPWiki conversion corpus > core/tilde-escape--heading:jspwiki-im
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~!!not a heading
+\\!\\!not a heading
 "
 `;
 
@@ -4263,7 +4263,7 @@ exports[`#1340 JSPWiki conversion corpus > core/tilde-escape--list:jspwiki-impor
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-~* not a list
+\\* not a list
 "
 `;
 
@@ -4297,7 +4297,7 @@ exports[`#1340 JSPWiki conversion corpus > core/tilde-escape--tilde:jspwiki-impo
 importedFrom: jspwiki
 ncmVersion: 2
 ---
-a~~b
+a\\~b
 "
 `;
 

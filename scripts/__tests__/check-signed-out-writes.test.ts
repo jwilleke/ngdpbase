@@ -14,7 +14,7 @@ describe('check-signed-out-writes (#2298)', () => {
   });
 
   test('a route registered before the gate is named', () => {
-    const src = ["app.post('/sneaky', h);", GATE, 'app.post(OUTSIDE_CALLBACK_PATH, r);', 'app.use(OIDC_MOUNT, m);'].join('\n');
+    const src = ["app.post('/sneaky', h);", GATE, 'app.post(CSP_REPORT_PATH, ...h);', 'app.post(OUTSIDE_CALLBACK_PATH, r);', 'app.use(OIDC_MOUNT, m);'].join('\n');
     const v = checkApp(src);
     expect(v).toHaveLength(1);
     expect(v[0]).toMatchObject({ file: 'src/app.ts', line: 1 });
@@ -29,7 +29,7 @@ describe('check-signed-out-writes (#2298)', () => {
     ['app.propfind(\'/zz\', h);'],
     ['app.route(\'/zz\').post(h);']
   ])('a pre-gate registration written as %s is named', (line) => {
-    const src = [line, GATE, 'app.post(OUTSIDE_CALLBACK_PATH, r);', 'app.use(OIDC_MOUNT, m);'].join('\n');
+    const src = [line, GATE, 'app.post(CSP_REPORT_PATH, ...h);', 'app.post(OUTSIDE_CALLBACK_PATH, r);', 'app.use(OIDC_MOUNT, m);'].join('\n');
     expect(checkApp(src).length).toBeGreaterThan(0);
   });
 
@@ -43,7 +43,7 @@ describe('check-signed-out-writes (#2298)', () => {
   });
 
   test('the listed pre-gate registrations pass, and a stale entry is refused', () => {
-    expect(checkApp(['app.use(OIDC_MOUNT, m);', 'app.post(OUTSIDE_CALLBACK_PATH, r);', GATE].join('\n'))).toEqual([]);
+    expect(checkApp(['app.use(OIDC_MOUNT, m);', 'app.post(OUTSIDE_CALLBACK_PATH, r);', 'app.post(CSP_REPORT_PATH, ...h);', GATE].join('\n'))).toEqual([]);
     expect(checkApp(GATE).map((v) => v.detail).join()).toMatch(/no longer registers/);
   });
 

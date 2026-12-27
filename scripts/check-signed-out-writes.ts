@@ -43,6 +43,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Registered ahead of the gate in app.ts, and why a signed-out caller must get past it. */
 const PRE_GATE: Record<string, string> = {
   'app.use(OIDC_MOUNT': 'the OpenID Connect provider\'s protocol endpoints (token, revocation, the device flow when configured, session end; dynamic client registration is off) answer machine clients with their own client authentication and PKCE; mounted before the body parser and the session by design (#1570)',
+  'app.post(CSP_REPORT_PATH': 'takes the reports a browser posts about the report-only script policy; a browser sends no token or cookie, so it must run before the session and CSRF. It reads at most 16 KB of two content types with its own parser, stores nothing and writes at most 60 sanitised log lines a minute (#1705)',
   'app.post(OUTSIDE_CALLBACK_PATH': 'relays an outside provider\'s form_post callback to the GET callback; it only redirects, and must run before the session (#1743)'
 };
 
