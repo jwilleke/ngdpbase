@@ -66,6 +66,7 @@ import {
 } from '../utils/privateStoreDoor.js';
 import { privateStoreLayoutFromConfig } from '../utils/privateStorePath.js';
 import { isAtLeast } from '../utils/version.js';
+import { dependencyEntries, dependencyProblem, formatDependency, type AddonDependencies } from '../utils/addonDependencies.js';
 import { buildAddonHost, type AddonHost } from '../utils/addonHost.js';
 import { ConsentRequiredError } from '../types/Consent.js';
 import { addonProblemSubject, FACTORS_KEY, PERMISSIONS_KEY, ROLES_KEY, SITE_OWNED_AUTH_KEYS } from '../utils/addonConfigLayer.js';
@@ -152,14 +153,20 @@ export interface AddonModule {
   /** Author name or organization */
   author?: string;
 
-  /** List of add-on names this add-on depends on */
-  dependencies?: string[];
+  /**
+   * The add-ons this add-on needs. Either a list of slugs, which accepts any
+   * version, or an object of slug to semver range, `{ accommodation: '^1' }`
+   * (#2002): a version outside the range is refused like a missing add-on,
+   * with the reason on /admin/addons.
+   */
+  dependencies?: AddonDependencies;
 
   /**
    * #1808: add-ons to load first when they are installed and enabled. Unlike
-   * `dependencies`, a missing or disabled one is skipped, not an error.
+   * `dependencies`, a missing or disabled one is skipped, not an error, and so
+   * is one whose version is outside its range (#2002); a warning says so.
    */
-  optionalDependencies?: string[];
+  optionalDependencies?: AddonDependencies;
 
   /**
    * Called during app startup if add-on is enabled.
@@ -1299,8 +1306,7 @@ class AddonsManager extends BaseManager {
     for (const [otherName, otherEntry] of this.addons) {
       if (otherName === addonName) continue;
       if (!otherEntry.enabled) continue;
-      const deps = otherEntry.module?.dependencies ?? [];
-      if (deps.includes(addonName)) {
+      if (dependencyEntries(otherEntry.module?.dependencies).some(dep => dep.slug === addonName)) {
         blockers.push(otherName);
       }
     }
@@ -1766,6 +1772,7 @@ class AddonsManager extends BaseManager {
    */
   private async loadAddons(): Promise<void> {
     try {
+      this.refuseUnmetDependencies();
       const loadOrder = this.resolveLoadOrder();
 
       if (loadOrder.length === 0) {
@@ -1792,6 +1799,57 @@ class AddonsManager extends BaseManager {
   }
 
   /**
+   * #2002: refuse the add-ons whose dependencies are not met by the versions
+   * installed, then the enabled ones that need a refused add-on, until nothing
+   * more is refused (a chain of dependents). Runs after discovery, so every
+   * dependency's version is known, and before the load order is resolved.
+   * It never throws: a bad range or an unreadable version is a refusal reason.
+   * A dependency that is not installed is left to resolveLoadOrder().
+   */
+  private refuseUnmetDependencies(): void {
+    let refused = true;
+    while (refused) {
+      refused = false;
+      for (const [slug, addon] of this.addons) {
+        if (addon.incompatible) continue;
+        const reason = this.unmetDependency(addon);
+        if (!reason) continue;
+        // refuseAddon() returns early for a slug already registered, so the
+        // entry is changed in place; its module stays for getStatus().
+        addon.incompatible = reason;
+        addon.error = reason;
+        logger.error(`[AddonsManager] Add-on ${slug} not loaded: ${reason}`);
+        if (addon.enabled) this.recordLoadFailure(slug, reason);
+        refused = true;
+      }
+    }
+    for (const [slug, addon] of this.addons) {
+      if (!addon.enabled || addon.incompatible) continue;
+      for (const entry of dependencyEntries(addon.module.optionalDependencies)) {
+        const skipped = this.addons.has(entry.slug) && this.isEnabled(entry.slug)
+          ? dependencyProblem(entry, this.getAddonVersion(entry.slug), true)
+          : null;
+        if (skipped) logger.warn(`[AddonsManager] ${slug}: optional dependency ${entry.slug} is skipped: ${skipped}`);
+      }
+    }
+  }
+
+  /** Why an add-on cannot load for want of its dependencies, or null. */
+  private unmetDependency(addon: AddonEntry): string | null {
+    const required = dependencyEntries(addon.module.dependencies);
+    for (const entry of required) {
+      const problem = dependencyProblem(entry, this.getAddonVersion(entry.slug), this.addons.has(entry.slug));
+      if (problem) return problem;
+    }
+    if (!addon.enabled) return null;
+    for (const entry of required) {
+      const dependency = this.addons.get(entry.slug);
+      if (dependency?.incompatible) return `needs ${formatDependency(entry)}, which did not load: ${dependency.incompatible}`;
+    }
+    return null;
+  }
+
+  /**
    * Resolve dependency order using topological sort
    *
    * @returns Array of add-on names in load order
@@ -1810,15 +1868,15 @@ class AddonsManager extends BaseManager {
       }
 
       const addon = this.addons.get(name);
-      if (!addon || !addon.enabled) {
+      // #2002: a refused add-on is left out of the order; it is never loaded
+      if (!addon || !addon.enabled || addon.incompatible) {
         return;
       }
 
       visiting.add(name);
 
       // Visit dependencies first
-      const deps = addon.module.dependencies || [];
-      for (const dep of deps) {
+      for (const { slug: dep } of dependencyEntries(addon.module.dependencies)) {
         if (!this.addons.has(dep)) {
           throw new Error(
             `Add-on ${name} requires ${dep} but it's not installed`
@@ -1833,8 +1891,10 @@ class AddonsManager extends BaseManager {
       }
 
       // #1808: optional dependencies load first when present, else are skipped
-      for (const dep of addon.module.optionalDependencies || []) {
-        if (this.addons.has(dep) && this.isEnabled(dep)) {
+      // #2002: nor is one whose installed version is outside its range
+      for (const entry of dependencyEntries(addon.module.optionalDependencies)) {
+        const dep = entry.slug;
+        if (this.addons.has(dep) && this.isEnabled(dep) && !dependencyProblem(entry, this.getAddonVersion(dep), true)) {
           visit(dep);
         }
       }
@@ -2098,8 +2158,8 @@ class AddonsManager extends BaseManager {
         author: addon.module.author || '',
         enabled: addon.enabled,
         loaded: addon.loaded,
-        dependencies: addon.module.dependencies || [],
-        optionalDependencies: addon.module.optionalDependencies || [],
+        dependencies: dependencyEntries(addon.module.dependencies).map(formatDependency),
+        optionalDependencies: dependencyEntries(addon.module.optionalDependencies).map(formatDependency),
         error: addon.error,
         type: addon.manifest?.type
       };
