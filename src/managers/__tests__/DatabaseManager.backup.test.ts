@@ -20,6 +20,8 @@ import type { AddonDatabaseDeclaration } from '../../utils/addonDatabaseRules';
 import { manifestPath } from '../../providers/sqliteBackup';
 import { list as listTar } from 'tar';
 import { backupKeyFingerprint } from '../DatabaseManager';
+import { databaseKeyFingerprint } from '../../utils/databaseKey';
+import logger from '../../utils/logger';
 import { MaintenanceState } from '../../utils/maintenanceState';
 
 const CTX = { username: 'admin', roles: ['admin'], isAuthenticated: true, ipAddress: '203.0.113.7' };
@@ -701,6 +703,197 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       expect(database.getStagedRestore()).toBeNull();
       await backups.shutdown();
       await database.shutdown();
+    });
+  });
+
+  /**
+   * #2078 step 1: change the site's database key, or encrypt a plain database,
+   * by a staged restore whose files are written under a separate target key
+   * (`NGDPBASE_DATABASE_KEY_NEXT`). The target key is used when the restore is
+   * staged; the start applies it only once `.env` holds the same key.
+   */
+  describe('changing the database key (#2078)', () => {
+    const NEXT_ENV = 'NGDPBASE_DATABASE_KEY_NEXT';
+    const OLD_KEY = 'database-key-not-a-secret';
+    const NEW_KEY = 'third-key-not-a-secret';
+    const savedNext = process.env[NEXT_ENV];
+    const live = (): string => path.join(dataDir, 'ngdpbase.db');
+
+    afterEach(() => {
+      if (savedNext === undefined) delete process.env[NEXT_ENV]; else process.env[NEXT_ENV] = savedNext;
+    });
+
+    /** Stage a key change for a populated site, then stop it: what an operator does before editing `.env`. */
+    const stageChange = async (declarations: AddonDatabaseDeclaration[] = DECLARATIONS): Promise<DatabaseManager> => {
+      const manager = await populated(declarations);
+      const backup = await backupInto(manager);
+      process.env[NEXT_ENV] = NEW_KEY;
+      await manager.changeDatabaseKey(backup, { ctx: CTX, directory: backupDir });
+      delete process.env[NEXT_ENV];
+      return manager;
+    };
+
+    /** True when the file opens under `key` and its schema reads. */
+    const opensUnder = (file: string, key: string): boolean => {
+      try {
+        const db = openFile(file, key);
+        try { db.prepare('SELECT COUNT(*) FROM sqlite_master').get(); return true; } finally { db.close(); }
+      } catch { return false; }
+    };
+
+    test('a restore under a third key: after the start, the databases open under the new key only, and the old files are kept under the old key', async () => {
+      const manager = await stageChange();
+      await manager.shutdown();
+      // Staged, not applied: the live database is still under the old key.
+      expect(opensUnder(live(), OLD_KEY)).toBe(true);
+      expect(opensUnder(`${live()}.staged`, NEW_KEY)).toBe(true);
+
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const restarted = await start();
+      expect(restarted.isEnabled()).toBe(true);
+      expect(restarted.getHandle<Db>().prepare('SELECT body FROM app_notes').all()).toEqual([{ body: `${MARKER} app` }]);
+      const ledger = restarted.openAddonDatabase<Db>('accounting', { migrations: [LEDGER], ledgerTable: 'accounting_schema_migrations' });
+      expect(ledger.prepare('SELECT id FROM accounting_ledger ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }]);
+      await restarted.shutdown();
+      expect(opensUnder(live(), OLD_KEY)).toBe(false);
+      expect(opensUnder(live(), NEW_KEY)).toBe(true);
+      expect(opensUnder(path.join(dataDir, 'accounting.db'), NEW_KEY)).toBe(true);
+      expect(opensUnder(`${live()}.pre-restore`, OLD_KEY)).toBe(true);
+    });
+
+    test('the manifest holds the new key\'s fingerprint, never a key', async () => {
+      const manager = await stageChange();
+      const text = fs.readFileSync(manifestPath(live()), 'utf8');
+      expect(JSON.parse(text).targetKeyFingerprint).toBe(databaseKeyFingerprint(NEW_KEY));
+      expect(text).not.toContain(NEW_KEY);
+      expect(text).not.toContain(OLD_KEY);
+      expect(notifications.map((n) => n.message).join('\n')).not.toContain(NEW_KEY);
+      await manager.shutdown();
+    });
+
+    test('a plain database is encrypted: the new file holds no plaintext, the kept one is the plain original', async () => {
+      delete process.env[DATABASE_KEY_ENV];
+      const manager = await stageChange();
+      await manager.shutdown();
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const restarted = await start();
+      expect(restarted.getHandle<Db>().prepare('SELECT body FROM app_notes').all()).toEqual([{ body: `${MARKER} app` }]);
+      await restarted.shutdown();
+      const bytes = fs.readFileSync(live());
+      expect(bytes.subarray(0, 16).toString('latin1')).not.toContain('SQLite format 3');
+      expect(bytes.includes(MARKER)).toBe(false);
+      expect(opensUnder(`${live()}.pre-restore`, '')).toBe(true);
+    });
+
+    test('a target key that is the backup key is refused, and nothing is staged', async () => {
+      const manager = await populated();
+      const backup = await backupInto(manager);
+      process.env[NEXT_ENV] = process.env[BACKUP_KEY_ENV];
+      await expect(manager.changeDatabaseKey(backup, { ctx: CTX, directory: backupDir })).rejects.toThrow(/same as the backup key/);
+      expect(fs.readdirSync(dataDir).filter((f) => f.includes('.staged') || f.includes('.restore'))).toEqual([]);
+      await manager.shutdown();
+    });
+
+    test('an empty target key is refused, and says so when a database is declared encrypt "required"', async () => {
+      const declarations = [...DECLARATIONS, declared('phr', 'phr_schema_migrations', { encrypt: 'required' })];
+      const manager = await populated(declarations);
+      const backup = await backupInto(manager);
+      delete process.env[NEXT_ENV];
+      await expect(manager.changeDatabaseKey(backup, { ctx: CTX, directory: backupDir })).rejects.toThrow(/NGDPBASE_DATABASE_KEY_NEXT is not set.*encrypt "required" \(phr\)/s);
+      process.env[NEXT_ENV] = '';
+      await expect(manager.changeDatabaseKey(backup, { ctx: CTX, directory: backupDir })).rejects.toThrow(/NGDPBASE_DATABASE_KEY_NEXT is not set/);
+      expect(fs.readdirSync(dataDir).filter((f) => f.includes('.staged') || f.includes('.restore'))).toEqual([]);
+      await manager.shutdown();
+    });
+
+    test('a restart before .env has the new key keeps the .staged files, runs the site on its current databases, and says what to do', async () => {
+      const manager = await stageChange();
+      await manager.shutdown();
+
+      // .env still holds the old key.
+      const restarted = await start();
+      expect(restarted.isEnabled()).toBe(true);
+      expect(restarted.getHandle<Db>().prepare('SELECT body FROM app_notes').all()).toEqual([{ body: `${MARKER} app` }]);
+      for (const f of ['ngdpbase.db.staged', 'accounting.db.staged']) expect(fs.existsSync(path.join(dataDir, f))).toBe(true);
+      expect(fs.existsSync(manifestPath(live()))).toBe(true);
+      expect(fs.existsSync(`${live()}.pre-restore`)).toBe(false);
+      expect(restarted.getManagerStatus()).toMatchObject({ state: 'degraded', kind: 'attention', reason: expect.stringMatching(/new database key/) });
+      await restarted.reportAtBoot();
+      expect(notifications.at(-1)).toMatchObject({ level: 'error', title: 'A database restore was not applied', message: expect.stringMatching(/update .*\.env to the new key and restart/) });
+      expect(notifications.at(-1).message).not.toContain(NEW_KEY);
+      await restarted.shutdown();
+
+      // The operator edits .env and restarts: the kept files are applied.
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const again = await start();
+      expect(again.getHandle<Db>().prepare('SELECT body FROM app_notes').all()).toEqual([{ body: `${MARKER} app` }]);
+      expect(again.getManagerStatus().state).toBe('ready');
+      await again.shutdown();
+    });
+
+    test('.env already has the new key but the restore was set aside: the failure says a key change is staged and not applied', async () => {
+      const manager = await stageChange();
+      await manager.shutdown();
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      // A site restore record that cannot be read sets the staged files aside (#1986).
+      fs.writeFileSync(path.join(dataDir, 'site-restore.json'), '{ not json');
+
+      const restarted = await start();
+      expect(restarted.isEnabled()).toBe(false);
+      expect(restarted.getUnavailableReason()).toMatch(/key change was staged but was not applied/);
+      expect(restarted.getUnavailableReason()).toMatch(/Put the old key back in .*\.env/);
+      expect(restarted.getUnavailableReason()).not.toContain(NEW_KEY);
+      expect(restarted.getUnavailableReason()).not.toContain(OLD_KEY);
+      await restarted.shutdown();
+    });
+
+    test('the set-aside path with no key change keeps the generic open failure', async () => {
+      const manager = await populated();
+      await manager.restore(await backupInto(manager), { ctx: CTX, directory: backupDir });
+      await manager.shutdown();
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      fs.writeFileSync(path.join(dataDir, 'site-restore.json'), '{ not json');
+      const restarted = await start();
+      expect(restarted.isEnabled()).toBe(false);
+      expect(restarted.getUnavailableReason()).not.toMatch(/key change/);
+      await restarted.shutdown();
+    });
+
+    test('readReplacedApplicationDatabase after a key change returns null with a logged note instead of throwing', async () => {
+      const manager = await stageChange();
+      await manager.shutdown();
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const changed = await start();
+      expect(changed.restoredAtStart()).toBe(true);
+      let result: unknown = 'not called';
+      expect(() => { result = changed.readReplacedApplicationDatabase(() => 'read'); }).not.toThrow();
+      expect(result).toBeNull();
+      expect(vi.mocked(logger.info).mock.calls.flat().join('\n')).toMatch(/replaced application database .*different key/);
+      await changed.shutdown();
+    });
+
+    test('readReplacedApplicationDatabase after a restore under the same key still reads the kept file', async () => {
+      const manager2 = await populated();
+      await manager2.restore(await backupInto(manager2), { ctx: CTX, directory: backupDir });
+      await manager2.shutdown();
+      const same = await start();
+      expect(same.readReplacedApplicationDatabase((db) => (db.prepare('SELECT COUNT(*) AS n FROM app_notes').get() as { n: number }).n)).toBe(1);
+      await same.shutdown();
+    });
+
+    test('an add-on database declared encrypt "required" changes key with the application database', async () => {
+      const declarations = [declared('accounting', 'accounting_schema_migrations', { encrypt: 'required' })];
+      const manager = await stageChange(declarations);
+      await manager.shutdown();
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const restarted = await start(declarations);
+      const ledger = restarted.openAddonDatabase<Db>('accounting', { migrations: [LEDGER], ledgerTable: 'accounting_schema_migrations' });
+      expect(ledger.prepare('SELECT id FROM accounting_ledger ORDER BY id').all()).toEqual([{ id: 1 }, { id: 2 }]);
+      await restarted.shutdown();
+      for (const f of [live(), path.join(dataDir, 'accounting.db')]) {
+        expect(opensUnder(f, NEW_KEY)).toBe(true);
+        expect(opensUnder(f, OLD_KEY)).toBe(false);
+      }
     });
   });
 });

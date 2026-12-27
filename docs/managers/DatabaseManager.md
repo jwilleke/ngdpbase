@@ -104,6 +104,18 @@ const db = databaseManager.openAddonDatabase<SqliteHandle>('accounting', {
 - __Part of a site restore__ ([#1876](https://github.com/jwilleke/ngdpbase/issues/1876)): when `restoreFromFile` stages a site restore, the databases are staged the same way and recorded as one part of it (`siteRestore.record` in the restore options; the database manifest is discarded with it). At the next start they are applied only when the whole site restore is, as BackupManager's `siteRestorePartAtStart` says, and DatabaseManager settles its part there ([#1986](https://github.com/jwilleke/ngdpbase/issues/1986)); otherwise the staged files and the manifest are set aside as `*.incomplete` (`setAsideStagedRestore`). A databases-only restore from Admin → Backup is refused while a site restore is staged. Admin → Backup's __Restore the whole site__ starts this ([#1945](https://github.com/jwilleke/ngdpbase/issues/1945)); its cancel goes through `BackupManager.cancelStagedRestore`, which calls `cancelStagedRestore` here for a databases-only one.
 - `getStagedRestore()` returns the manifest of a restore waiting for the restart. `reportAtBoot()`, called by the engine once notifications exist, tells admins what the start did with a staged restore, and about a backup key that is missing or equal to the database key.
 
+### Changing the database key, or encrypting a plain database
+
+`changeDatabaseKey(backupData, options)` ([#2078](https://github.com/jwilleke/ngdpbase/issues/2078), step 1) stages the restore of a backup like `restore()`, but writes the staged files under the key in `NGDPBASE_DATABASE_KEY_NEXT` instead of the current `NGDPBASE_DATABASE_KEY`. The application database and every declared add-on database move together. An empty current key with a non-empty new key encrypts a plain database. Nothing is rekeyed in place.
+
+- __The new key is used when the files are staged__, not when they are applied: the start only swaps files, it never opens them under a key. So the restart that applies the change needs `NGDPBASE_DATABASE_KEY` in `.env` to hold the new key as well.
+- __Refused, with nothing staged:__ no new key (it would put a database declared `encrypt: "required"` in the clear, and the message names those), or a new key equal to `NGDPBASE_BACKUP_KEY`.
+- __The manifest records fingerprints, never keys__ (`targetKeyFingerprint`, `sourceKeyFingerprint`, from `databaseKeyFingerprint()`). Before the swap the start compares `targetKeyFingerprint` with the fingerprint of the current `NGDPBASE_DATABASE_KEY`. Every staged restore carries it, so a restore staged under one key is never swapped in under another. On a mismatch nothing moves: the `.staged` files and the manifest stay, the site runs on its current databases, the manager is degraded (attention) and admins are told to update `.env` to the new key and restart. The next start applies the change once `.env` is right.
+- __`.env` already holds the new key but the staged files were set aside__ (for example a site restore record that cannot be read): the application database fails to open, and the maintenance reason says a key change was staged but not applied, and to put the old key back in `.env`, not to correct a key that is right.
+- __`readReplacedApplicationDatabase`__ (#1876) returns null, with a logged note, when the key changed: the kept `*.pre-restore` file is under the old key, which the start no longer has.
+- `NGDPBASE_DATABASE_KEY_NEXT` is read from the environment or the instance `.env`, never from config. Logs, notifications and the manifest carry the fingerprint only.
+- __Not done yet__ (the rest of #2078): the audit event for the change, the operator procedure, and the page or command that calls it.
+
 ### Known gaps
 
 - __A restore while the application database is unavailable has no copy in its safety backup__ (#1892 D2). Undoing it means putting the `*.pre-restore` files back by hand, with the server stopped; restoring the safety backup brings back no database.
@@ -114,7 +126,7 @@ const db = databaseManager.openAddonDatabase<SqliteHandle>('accounting', {
 - __Only a file backup provider.__ The database files are written straight into the backup directory, which `FileBackupProvider` (the only provider) uses. A provider storing elsewhere would need them uploaded.
 - __A crash in the middle of applying__ (between the renames) leaves the databases already moved restored and the rest staged; the next start finds staged files missing, sets the rest aside as `*.incomplete` and says so. A rename that fails while applying (#1892) opens no database and puts the site in maintenance mode; the files are left as they were at the failure, for the administrator to put back.
 - __A second process__ (a pod in a rolling update) that has a database open while the next start applies a restore is not detected.
-- __Changing the database key__ through a backup and a restore under a new key works by the same path, but has not been made a documented procedure.
+- __Changing the database key__ has its code ([#2078](https://github.com/jwilleke/ngdpbase/issues/2078), step 1: `changeDatabaseKey`, see below) but no screen, no command and no audit event yet; the operator procedure and the audit event are the rest of #2078.
 
 ## Providers
 
