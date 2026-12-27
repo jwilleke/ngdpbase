@@ -137,7 +137,7 @@
                 <p class="mb-2">A one-time link goes to the email address on file. It signs them in once, ends their other sessions, and lets them choose a new password. You are not shown the link.</p>
                 <div class="input-group">
                   <input type="text" class="form-control" name="reason" maxlength="500" placeholder="Why (recorded)" required>
-                  <button type="submit" class="btn btn-primary">Email a recovery link</button>
+                  <button type="submit" class="btn btn-primary"<%- lockedUnless('user-edit') %>>Email a recovery link</button>
                 </div>
               </form>
             <% } else { %>
@@ -153,7 +153,7 @@
               <p class="mb-2">Every browser signed in as this account is signed out. Their password and passkeys stay.</p>
               <div class="input-group">
                 <input type="text" class="form-control" name="reason" maxlength="500" placeholder="Why (recorded)" required>
-                <button type="submit" class="btn btn-outline-danger">End all sessions</button>
+                <button type="submit" class="btn btn-outline-danger"<%- lockedUnless('user-edit') %>>End all sessions</button>
               </div>
             </form>
 
@@ -168,7 +168,7 @@
                   <div class="input-group">
                     <span class="input-group-text"><%= c.kind %><%= c.label ? ': ' + c.label : '' %></span>
                     <input type="text" class="form-control" name="reason" maxlength="500" placeholder="Why (recorded)" required>
-                    <button type="submit" class="btn btn-outline-danger">Remove</button>
+                    <button type="submit" class="btn btn-outline-danger"<%- lockedUnless('user-edit') %>>Remove</button>
                   </div>
                 </form>
               <% }); %>
