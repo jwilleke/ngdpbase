@@ -58,6 +58,53 @@ describe('#1431 PolicyDecisionPoint.policies', () => {
   });
 });
 
+describe('#1640 a disabled policy', () => {
+  const grant = (id: string, role: string, actions: string[], extra: Record<string, unknown> = {}) =>
+    ({ id, effect: 'allow', subjects: [{ type: 'role', value: role }], actions, ...extra });
+
+  test('"enabled": false takes the policy out of the list in force; true or no flag keeps it', () => {
+    const { pdp } = makePdp({
+      [POLICIES_ENABLED_KEY]: true,
+      [POLICIES_KEY]: [allow('plain'), { ...allow('on'), enabled: true }, { ...allow('off'), enabled: false }]
+    });
+    expect(pdp.policies().map((p) => p.id)).toEqual(['plain', 'on']);
+  });
+
+  test('only the boolean false disables: any other value leaves the policy in force', () => {
+    const { pdp } = makePdp({
+      [POLICIES_ENABLED_KEY]: true,
+      [POLICIES_KEY]: [{ ...allow('a'), enabled: 'false' }, { ...allow('b'), enabled: 0 }, { ...allow('c'), enabled: null }]
+    });
+    expect(pdp.policies().map((p) => p.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('a disabled grant is gone from what a role permits on the next read, and back when re-enabled', () => {
+    const { pdp, store } = makePdp({
+      [POLICIES_ENABLED_KEY]: true,
+      [POLICIES_KEY]: [grant('e', 'editor', ['page-edit']), grant('v', 'editor', ['page-read'], { enabled: false })]
+    });
+    expect(pdp.rolePermissionLists()).toEqual({ editor: ['page-edit'] });
+    store[POLICIES_KEY] = [grant('e', 'editor', ['page-edit']), grant('v', 'editor', ['page-read'])];
+    expect(pdp.rolePermissionLists()).toEqual({ editor: ['page-edit', 'page-read'] });
+  });
+
+  test('a disabled deny no longer takes the action away', () => {
+    const { pdp } = makePdp({
+      [POLICIES_ENABLED_KEY]: true,
+      [POLICIES_KEY]: [grant('a', 'editor', ['page-edit', 'page-delete']), { ...grant('d', 'editor', ['page-delete']), effect: 'deny', enabled: false }]
+    });
+    expect(pdp.rolePermissionLists()).toEqual({ editor: ['page-delete', 'page-edit'] });
+  });
+
+  test('a disabled policy does not name a job', () => {
+    const { pdp } = makePdp({
+      [POLICIES_ENABLED_KEY]: true,
+      [POLICIES_KEY]: [{ id: 'nightly', effect: 'allow', subjects: [{ type: 'job', value: 'nightly' }], actions: ['page-read'], enabled: false }]
+    });
+    expect(pdp.namesJob('nightly')).toBe(false);
+  });
+});
+
 describe('#1431 what each role permits — the admin summary', () => {
   const policy = (id: string, effect: string, role: string, actions: string[]) =>
     ({ id, effect, subjects: [{ type: 'role', value: role }], actions });

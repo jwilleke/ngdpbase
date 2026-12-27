@@ -87,6 +87,11 @@ export interface Policy {
   subjects?: PolicySubject[];
   resources?: PolicyResource[];
   actions?: string[];
+  /**
+   * `false` switches this one policy off without deleting it (#1640); anything else, or no value, leaves
+   * it in force. Not `ngdpbase.access.policies.enabled`, which switches the whole policy engine.
+   */
+  enabled?: boolean;
   /** Applies only when this holds (#2255); see {@link PolicyCondition}. */
   condition?: PolicyCondition;
   [key: string]: unknown;
