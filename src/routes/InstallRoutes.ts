@@ -1,7 +1,8 @@
 import express, { Router, Request, Response } from 'express';
 import logger from '../utils/logger.js';
 import { plainRouteError } from '../utils/plainRouteError.js';
-import InstallService, { type PartialInstallationState } from '../services/InstallService.js';
+import InstallService, { describeDecisions, SITE_KINDS, type PartialInstallationState } from '../services/InstallService.js';
+import { currentBackupKey } from '../utils/backupKey.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
 
@@ -117,8 +118,16 @@ class InstallRoutes {
         // Check for partial installation
         const partialState: PartialInstallationState = await this.installService.detectPartialInstallation();
 
+        // The steps come from the decision table and this site's own categories (#3169).
+        const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+        const categories = configManager?.getProperty('ngdpbase.system-category', {}) as Parameters<typeof describeDecisions>[0];
+
         // Render install form
         res.render('install', {
+          decisions: describeDecisions(categories),
+          siteKinds: SITE_KINDS,
+          // Reported only: whether the backup key is set, never its value (#1561).
+          backupKeySet: currentBackupKey() !== '',
           formData: req.session.installFormData || {},
           sessionSecret: this.installService.generateSessionSecret(),
           messages: {
