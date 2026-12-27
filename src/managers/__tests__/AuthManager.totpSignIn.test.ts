@@ -31,6 +31,9 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
   let file: string;
   let roles: Record<string, string[]>;
   let auth: Array<{ context: Record<string, unknown>; result: string; reason: string }>;
+  let audit: Array<Record<string, unknown>>;
+  let notices: Array<Record<string, unknown>>;
+  let adminNotices: Array<Record<string, unknown>>;
   const savedKey = process.env[CREDENTIALS_KEY_ENV];
 
   const started = async () => {
@@ -53,8 +56,12 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
       },
       PluginManager: TEST_PLUGIN_MANAGER,
       AuditManager: {
-        logAuditEvent: () => Promise.resolve('evt'),
+        logAuditEvent: (e: Record<string, unknown>) => { audit.push(e); return Promise.resolve('evt'); },
         logAuthentication: (context: Record<string, unknown>, result: string, reason: string) => { auth.push({ context, result, reason }); return Promise.resolve('evt'); }
+      },
+      NotificationManager: {
+        createNotification: (n: Record<string, unknown>) => { notices.push(n); return Promise.resolve('notification_1'); },
+        notifyAdmins: (n: Record<string, unknown>) => { adminNotices.push(n); return Promise.resolve('notification_2'); }
       }
     };
     const manager = new AuthManager({ getManager: (n: string) => managers[n] ?? null } as never);
@@ -77,6 +84,9 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
     process.env[CREDENTIALS_KEY_ENV] = KEY;
     roles = { molly: ['reader'], jim: ['admin'], sam: ['reader'] };
     auth = [];
+    audit = [];
+    notices = [];
+    adminNotices = [];
   });
 
   afterEach(() => {
@@ -161,5 +171,71 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
     const am = await started();
     expect(await am.aalReachFor('jim')).toEqual({ now: 1, ifEnrolled: 2 });
     expect(am.rolesAwaitingEnrolment(['admin'], await am.aalReachFor('jim'))).toEqual(['admin']);
+  });
+  describe('#2238: an app-code approval from a browser that did not prove itself is flagged', () => {
+    const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36';
+    const FROM = { ip: '203.0.113.9', userAgent: CHROME_WINDOWS };
+    const approves = () => audit.filter((e) => e.eventType === 'signinapproval-approve');
+    const settle = () => new Promise((r) => setTimeout(r, 10));
+
+    test('5. the same user agent as a remembered browser, with no signature, is still flagged', async () => {
+      const am = await started();
+      const seed = await enrolled(am, 'molly');
+      // The browser signing in names itself exactly as a remembered one would; it signs nothing.
+      const handle = await am.beginTwoStep(first('molly'), { binding: 'b1', ...FROM });
+      expect(await am.approveByTotp(handle, 'b1', nextCode(seed), FROM)).toBe('approved');
+      const done = am.completeTwoStep(handle, 'b1');
+      expect(done?.result.unknownDevice).toBe(true);
+      expect(am.signInRecord(done?.result as never)).toMatchObject({ unknownDevice: true, aal: 2 });
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      expect(notices[0]).toMatchObject({ targetUsers: ['molly'], level: 'warning' });
+      expect(String(notices[0].message)).toMatch(/authenticator app/);
+      expect(adminNotices).toEqual([]);
+    });
+
+    test('6. an app-code approval writes an approval record on the sign-in\'s trail, with the flag', async () => {
+      const am = await started();
+      const seed = await enrolled(am, 'molly');
+      const handle = await am.beginTwoStep(first('molly'), { binding: 'b1', ...FROM });
+      const id = am.pendingSignIn(handle, 'b1')?.id;
+      expect(await am.approveByTotp(handle, 'b1', nextCode(seed), FROM)).toBe('approved');
+      expect(approves()).toHaveLength(1);
+      expect(approves()[0]).toMatchObject({
+        user: 'molly', result: 'success', resource: id, ipAddress: '203.0.113.9',
+        metadata: expect.objectContaining({ pendingSignIn: id, channel: 'totp', unknownDevice: true })
+      });
+    });
+
+    test('4 (app). a remembered browser proven in this sign-in: no flag, no notice, the approval still recorded', async () => {
+      const am = await started();
+      const seed = await enrolled(am, 'jim'); // admin: AAL2, so a remembered browser still enters the code
+      const handle = await am.beginTwoStep(first('jim'), { binding: 'b1', ...FROM });
+      (am.pendingSignIn(handle, 'b1') as { knownDevice?: string }).knownDevice = 'device-1'; // what proveKnownDevice sets
+      expect(await am.approveByTotp(handle, 'b1', nextCode(seed), FROM)).toBe('approved');
+      expect(approves()).toHaveLength(1);
+      expect(approves()[0].metadata).toMatchObject({ channel: 'totp' });
+      expect(approves()[0].metadata).not.toHaveProperty('unknownDevice');
+      const done = am.completeTwoStep(handle, 'b1');
+      expect(done?.result.unknownDevice).toBeUndefined();
+      expect(am.signInRecord(done?.result as never)).not.toHaveProperty('unknownDevice');
+      await settle();
+      expect(notices).toEqual([]);
+    });
+
+    test('a wrong or replayed code sets no flag, sends no notice and records no approval', async () => {
+      const am = await started();
+      const seed = await enrolled(am, 'molly');
+      const handle = await am.beginTwoStep(first('molly'), { binding: 'b1', ...FROM });
+      expect(await am.approveByTotp(handle, 'b1', wrong(seed), FROM)).toBe('wrong');
+      expect(am.pendingSignIn(handle, 'b1')?.unknownDevice).toBeUndefined();
+      await settle();
+      expect(notices).toEqual([]);
+      expect(approves()).toEqual([]);
+      expect(await am.approveByTotp(handle, 'b1', nextCode(seed), FROM)).toBe('approved');
+      expect(await am.approveByTotp(handle, 'b1', nextCode(seed), FROM)).toBe('unavailable');
+      await settle();
+      expect(notices).toHaveLength(1);
+      expect(approves()).toHaveLength(1);
+    });
   });
 });

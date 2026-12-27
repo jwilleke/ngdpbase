@@ -347,10 +347,13 @@ class DatabaseAuditProvider extends BaseAuditProvider {
   }
 
   /**
-   * The entries about one person (#1537): the person is the row's `user`,
-   * its `actor`, or the owner of the resource it names (`metadata.owner`:
+   * The entries about one person (#1537): the person is the row's `user`
+   * or the owner of the resource it names (`metadata.owner`:
    * their identity `@id` from #2041 on, their username before).
-   * Each is an indexed column. Newest first, a page at a time.
+   * Each is an indexed column. Newest first, a page at a time. A row where the
+   * person is only the `actor`, under a proxy grant for someone else, is that
+   * person's data and not listed (#1825). `view: 'normal'` also leaves out their
+   * own actions and refusals, in the query, so the page and its count agree.
    */
   override searchEntriesAbout(person: string, options: PersonEntriesOptions = {}): Promise<AuditSearchResults> {
     try {
@@ -361,9 +364,17 @@ class DatabaseAuditProvider extends BaseAuditProvider {
       // username on rows written before; both match, nothing is rewritten.
       // Rows from #2041 on also carry the owner's username (owner_user), so an
       // account deleted since still lists.
-      const where = options.ownerId
-        ? { sql: 'WHERE user = ? OR actor = ? OR owner = ? OR owner_user = ? OR owner = ?', params: [person, person, person, person, options.ownerId] }
-        : { sql: 'WHERE user = ? OR actor = ? OR owner = ? OR owner_user = ?', params: [person, person, person, person] };
+      const about = options.ownerId
+        ? { sql: '(user = ? OR owner = ? OR owner_user = ? OR owner = ?)', params: [person, person, person, options.ownerId] }
+        : { sql: '(user = ? OR owner = ? OR owner_user = ?)', params: [person, person, person] };
+      // #1825: the person's own action is theirs as the user with no other actor
+      // (recordIsSelfAction). NULL is not a person: COALESCE keeps a row with no user.
+      const where = options.view === 'normal'
+        ? {
+          sql: `WHERE ${about.sql} AND NOT (COALESCE(user, '') = ? AND (actor IS NULL OR actor = '' OR actor = ?))`,
+          params: [...about.params, person, person]
+        }
+        : { sql: `WHERE ${about.sql}`, params: about.params };
       return Promise.resolve(this.page(where, 'timestamp DESC, row_id DESC', limit, offset));
     } catch (err) {
       return Promise.reject(err instanceof Error ? err : new Error(String(err)));
