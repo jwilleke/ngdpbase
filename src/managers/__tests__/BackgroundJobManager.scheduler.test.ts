@@ -145,6 +145,107 @@ describe('slots', () => {
   });
 });
 
+describe("an add-on job's own ngdpbase.addons.<slug>.jobs.<job>.* keys (#1747)", () => {
+  const id = 'myaddon.nightly';
+  const addon = (field: string) => `ngdpbase.addons.myaddon.jobs.nightly.${field}`;
+  const core = (field: string) => `ngdpbase.jobs.${id}.${field}`;
+
+  async function started(overrides: Partial<JobDefinition> = {}) {
+    const t = job({ id, schedule: 'hourly', ...overrides });
+    const m = manager();
+    m.registerJob(t.def);
+    await m.tick();
+    return { t, m };
+  }
+
+  test('its schedule key replaces the registered schedule', async () => {
+    const { m } = await started();
+    clock = Date.parse('2026-10-09T09:40:00Z');
+    settings[addon('schedule')] = 'daily 06:00';
+    await m.tick();
+    expect((await provider().getState(id))?.nextSlot).toBe('2026-10-10T06:00:00.000Z');
+    expect(named('job-schedule-change')).toHaveLength(1);
+  });
+
+  test('its enabled key false pauses the job', async () => {
+    const { t, m } = await started();
+    settings[addon('enabled')] = false;
+    clock = Date.parse('2026-10-09T10:00:05Z');
+    await m.tick();
+    await settle(m);
+    expect(t.slots).toEqual([]);
+  });
+
+  test('the ngdpbase.jobs key wins over it for the schedule', async () => {
+    const { m } = await started();
+    settings[addon('schedule')] = 'daily 06:00';
+    settings[core('schedule')] = 'daily 07:00';
+    clock = Date.parse('2026-10-09T09:40:00Z');
+    await m.tick();
+    expect((await provider().getState(id))?.nextSlot).toBe('2026-10-10T07:00:00.000Z');
+  });
+
+  test('the ngdpbase.jobs key wins over it for enabled', async () => {
+    const { t, m } = await started();
+    settings[addon('enabled')] = true;
+    settings[core('enabled')] = false;
+    clock = Date.parse('2026-10-09T10:00:05Z');
+    await m.tick();
+    await settle(m);
+    expect(t.slots).toEqual([]);
+  });
+
+  test('Resume writes ngdpbase.jobs.<id>.enabled true, and beats the add-on key false', async () => {
+    const { t, m } = await started();
+    settings[addon('enabled')] = false;
+    clock = Date.parse('2026-10-09T10:00:05Z');
+    await m.tick();
+    await settle(m);
+    expect(t.slots).toEqual([]);
+    settings[core('enabled')] = true;
+    clock = Date.parse('2026-10-09T11:00:05Z');
+    await m.tick();
+    await settle(m);
+    expect(t.slots).toHaveLength(1);
+  });
+
+  test('removing its key returns to the registered schedule', async () => {
+    const { m } = await started();
+    settings[addon('schedule')] = 'daily 06:00';
+    clock = Date.parse('2026-10-09T09:40:00Z');
+    await m.tick();
+    delete settings[addon('schedule')];
+    await m.tick();
+    expect((await provider().getState(id))?.nextSlot).toBe('2026-10-09T10:00:00.000Z');
+  });
+
+  test('a schedule that does not compile is refused and the schedule in force stays', async () => {
+    const { t, m } = await started();
+    settings[addon('schedule')] = 'whenever';
+    clock = Date.parse('2026-10-09T10:00:05Z');
+    await m.tick();
+    await settle(m);
+    expect(t.slots).toEqual(['2026-10-09T10:00:00.000Z']);
+  });
+
+  test('a key set when the job registers applies at once', async () => {
+    settings[addon('schedule')] = 'daily 06:00';
+    const { m } = await started();
+    expect(m).toBeDefined();
+    expect((await provider().getState(id))?.nextSlot).toBe('2026-10-10T06:00:00.000Z');
+  });
+
+  test('a job name with dots is the text after the slug', async () => {
+    const dotted = 'myaddon.reports.monthly';
+    const t = job({ id: dotted, schedule: 'hourly' });
+    const m = manager();
+    m.registerJob(t.def);
+    settings['ngdpbase.addons.myaddon.jobs.reports.monthly.schedule'] = 'daily 06:00';
+    await m.tick();
+    expect((await provider().getState(dotted))?.nextSlot).toBe('2026-10-10T06:00:00.000Z');
+  });
+});
+
 describe('catch-up across a restart: N missed slots give 0 / 1 / min(N, 12) runs', () => {
   async function missed(n: number, catchUp: 'none' | 'latest' | 'all') {
     const state = provider();
