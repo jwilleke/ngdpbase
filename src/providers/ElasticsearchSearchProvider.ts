@@ -1,8 +1,8 @@
 /**
  * ElasticsearchSearchProvider — full-text search provider backed by Elasticsearch.
  *
- * An optional replacement for LunrSearchProvider suitable for wikis with tens of
- * thousands of pages or multi-node deployments. Lunr remains the default; opt in
+ * An optional replacement for MiniSearchProvider suitable for wikis with tens of
+ * thousands of pages or multi-node deployments. MiniSearch remains the default; opt in
  * by setting:
  *   "ngdpbase.search.provider": "elasticsearchsearchprovider"
  *
@@ -157,8 +157,8 @@ class ElasticsearchSearchProvider extends BaseSearchProvider {
     this.indexName = cfg.getProperty<string>('ngdpbase.search.provider.elasticsearch.indexname', 'ngdpbase-pages');
     const connectTimeout = cfg.getProperty<number>('ngdpbase.search.provider.elasticsearch.connecttimeout', 5000);
     const requestTimeout = cfg.getProperty<number>('ngdpbase.search.provider.elasticsearch.requesttimeout', 30000);
-    this.maxResults = cfg.getProperty<number>('ngdpbase.search.provider.lunr.maxresults', 50);
-    this.snippetLength = cfg.getProperty<number>('ngdpbase.search.provider.lunr.snippetlength', 200);
+    this.maxResults = cfg.getProperty<number>('ngdpbase.search.provider.minisearch.maxresults', 50);
+    this.snippetLength = cfg.getProperty<number>('ngdpbase.search.provider.minisearch.snippetlength', 200);
 
     // #1188: the client is built inside the boundary, so every socket it
     // opens is judged by the egress policy at connect time. Say at boot when
@@ -779,7 +779,7 @@ class ElasticsearchSearchProvider extends BaseSearchProvider {
   /**
    * Wrap a must clause with a boolean that enforces private-page visibility.
    *
-   * Visibility rule (mirrors LunrSearchProvider, #1382):
+   * Visibility rule (mirrors MiniSearchProvider, #1382):
    *   - Show if isPrivate === false, OR
    *   - Show if the page is private and the caller is its owner (author).
    *     No role and no frontmatter audience reaches a private page.

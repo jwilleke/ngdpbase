@@ -355,35 +355,35 @@ export interface VersioningConfig {
 /**
  * Search provider configuration
  *
- * Configuration for Lunr search provider.
+ * Configuration for the MiniSearch search provider.
  */
 export interface SearchProviderConfig {
   /** Index directory */
-  'ngdpbase.search.provider.lunr.indexdir': string;
+  'ngdpbase.search.provider.minisearch.indexdir': string;
 
   /** Enable stemming */
-  'ngdpbase.search.provider.lunr.stemming': boolean;
+  'ngdpbase.search.provider.minisearch.stemming': boolean;
 
   /** Title boost factor */
-  'ngdpbase.search.provider.lunr.boost.title': number;
+  'ngdpbase.search.provider.minisearch.boost.title': number;
 
   /** System category boost factor */
-  'ngdpbase.search.provider.lunr.boost.systemcategory': number;
+  'ngdpbase.search.provider.minisearch.boost.systemcategory': number;
 
   /** User keywords boost factor */
-  'ngdpbase.search.provider.lunr.boost.userkeywords': number;
+  'ngdpbase.search.provider.minisearch.boost.userkeywords': number;
 
   /** Tags boost factor */
-  'ngdpbase.search.provider.lunr.boost.tags': number;
+  'ngdpbase.search.provider.minisearch.boost.tags': number;
 
   /** Keywords boost factor */
-  'ngdpbase.search.provider.lunr.boost.keywords': number;
+  'ngdpbase.search.provider.minisearch.boost.keywords': number;
 
   /** Maximum results */
-  'ngdpbase.search.provider.lunr.maxresults': number;
+  'ngdpbase.search.provider.minisearch.maxresults': number;
 
   /** Snippet length */
-  'ngdpbase.search.provider.lunr.snippetlength': number;
+  'ngdpbase.search.provider.minisearch.snippetlength': number;
 }
 
 /**

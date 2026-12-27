@@ -128,7 +128,7 @@ The double optional chaining (`?.recordPageView?.()`) ensures no errors when met
 | Page save | `src/routes/WikiRoutes.ts` | `savePage()` |
 | Page delete | `src/routes/WikiRoutes.ts` | `deletePage()` |
 | Login attempt | `src/routes/WikiRoutes.ts` | `processLogin()` |
-| Search rebuild | `src/providers/LunrSearchProvider.ts` | `buildIndex()` |
+| Search rebuild | `src/providers/MiniSearchProvider.ts` | `buildIndex()` |
 | Page index save | `src/providers/VersioningFileProvider.ts` | `savePageIndex()` |
 | HTTP requests | `app.js` | Express middleware |
 | Engine init | `src/WikiEngine.ts` | `initialize()` |
@@ -236,7 +236,7 @@ rate({app}_login_attempts_total[1m]) * 60
 ### Health check warning on startup
 
 ```
-Search provider LunrSearchProvider health check failed after initialization
+Search provider MiniSearchProvider health check failed after initialization
 ```
 
 This is expected on every cold start. The health check runs immediately after `initialize()` completes, before `buildIndex()` has been called. The index is empty at that point, so the check fails. Once `buildIndex()` finishes and the engine logs `Wiki engine ready`, the provider is healthy and the warning can be ignored.

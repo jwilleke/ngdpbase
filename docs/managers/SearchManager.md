@@ -132,12 +132,12 @@ await searchManager.advancedSearch({
 ```json
 {
   "ngdpbase.search.enabled": true,
-  "ngdpbase.search.provider.default": "lunrsearchprovider",
-  "ngdpbase.search.provider": "lunrsearchprovider",
-  "ngdpbase.search.provider.lunr.indexdir": "./data/search-index",
-  "ngdpbase.search.provider.lunr.language": "en",
-  "ngdpbase.search.provider.lunr.stopwords": true,
-  "ngdpbase.search.provider.lunr.stemming": true
+  "ngdpbase.search.provider.default": "minisearchprovider",
+  "ngdpbase.search.provider": "minisearchprovider",
+  "ngdpbase.search.provider.minisearch.indexdir": "./data/search-index",
+  "ngdpbase.search.provider.minisearch.language": "en",
+  "ngdpbase.search.provider.minisearch.stopwords": true,
+  "ngdpbase.search.provider.minisearch.stemming": true
 }
 ```
 
@@ -145,7 +145,7 @@ await searchManager.advancedSearch({
 
 | Provider | Status | Description |
 | ---------- | -------- | ------------- |
-| `LunrSearchProvider` | ✅ Production | In-memory full-text search |
+| `MiniSearchProvider` | ✅ Production | In-memory full-text search |
 | `ElasticsearchSearchProvider` | ✅ Production | Distributed search via Elasticsearch — opt in via `ngdpbase.search.provider=elasticsearchsearchprovider` |
 | `SolrProvider` | 🔮 Planned | Distributed search via Apache Solr |
 | `NullSearchProvider` | 🔮 Planned | No-op search (for testing) |
@@ -177,7 +177,7 @@ A search index knows a page's words, not who may read it: not its `audience`, it
 - The decision is made before the result limit. SearchManager asks the provider for the number wanted, and asks again for twice as many while hidden hits leave the result short and the index may hold more. So a result count, a total, `hasMore` and a page number never count a page the reader cannot open.
 - `ngdpbase.search.access-filter.max-candidates` (default `5000`) bounds how many hits one search decides. At the bound the result is short rather than the site slow.
 - Without the door (no PageManager or no PolicyInformationPoint) no page hit is returned, never the unfiltered index.
-- The provider's own private-page check (`LunrSearchProvider.isDocVisible`, the Elasticsearch privacy filter) only narrows what the index offers; it is not the decision.
+- The provider's own private-page check (`MiniSearchProvider.isDocVisible`, the Elasticsearch privacy filter) only narrows what the index offers; it is not the decision.
 - The requester's own private pages are in no shared index; they are merged in afterwards from the requester's own stores, through the page door ([#1458](https://github.com/jwilleke/ngdpbase/issues/1458)).
 
 The callers that return page hits to a viewer all use the context forms: `/api/assets/search` (`types=page` and "All sources", which the `/search` page and the asset picker load), `/api/keywords/related`, and `[{Search}]`. The standing rule is in [security-developer-guide.md](../guides/security-developer-guide.md#every-page-a-viewer-is-shown-goes-through-the-page-list-door).

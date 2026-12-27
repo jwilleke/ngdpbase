@@ -576,7 +576,7 @@ All instance data is consolidated under `./data/`:
   "ngdpbase.user.provider.storagedir": "./data/users",
   "ngdpbase.attachment.provider.basic.storagedir": "./data/attachments",
   "ngdpbase.logging.dir": "./data/logs",
-  "ngdpbase.search.provider.lunr.indexdir": "./data/search-index",
+  "ngdpbase.search.provider.minisearch.indexdir": "./data/search-index",
   "ngdpbase.backup.directory": "./data/backups"
 }
 ```
@@ -601,7 +601,7 @@ The `./data` directory contains all persistent data:
 | `data/users/` | `ngdpbase.user.provider.storagedir` | User accounts |
 | `data/attachments/` | `ngdpbase.attachment.provider.basic.storagedir` | File attachments |
 | `data/logs/` | `ngdpbase.logging.dir` | Application logs |
-| `data/search-index/` | `ngdpbase.search.provider.lunr.indexdir` | Search index |
+| `data/search-index/` | `ngdpbase.search.provider.minisearch.indexdir` | Search index |
 | `data/backups/` | `ngdpbase.backup.directory` | Backup files |
 | `data/sessions/` | (session file store) | User sessions |
 | `data/versions/` | (versioning provider) | Page versions |

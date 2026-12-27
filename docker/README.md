@@ -167,7 +167,7 @@ The Docker setup is fully integrated with ngdpbase's ConfigurationManager:
   - `ngdpbase.user.provider.storagedir` → `./data/users`
   - `ngdpbase.attachment.provider.basic.storagedir` → `./data/attachments`
   - `ngdpbase.logging.dir` → `./data/logs`
-  - `ngdpbase.search.provider.lunr.indexdir` → `./data/search-index`
+  - `ngdpbase.search.provider.minisearch.indexdir` → `./data/search-index`
   - `ngdpbase.backup.directory` → `./data/backups`
 
 - __Server configuration__:

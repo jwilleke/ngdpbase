@@ -112,7 +112,7 @@ const MockSearchProvider = createMockProvider('MockSearchProvider', {
   async getDocumentCount() { return 0; }
 });
 
-vi.mock('./src/providers/LunrSearchProvider', () => ({ default: MockSearchProvider }));
+vi.mock('./src/providers/MiniSearchProvider', () => ({ default: MockSearchProvider }));
 
 // Audit Providers
 const MockAuditProvider = createMockProvider('MockAuditProvider', {

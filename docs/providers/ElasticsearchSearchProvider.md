@@ -17,7 +17,7 @@ __Status:__ Production Ready — opt-in
 
 ## Overview
 
-ElasticsearchSearchProvider is an optional replacement for LunrSearchProvider, backed by
+ElasticsearchSearchProvider is an optional replacement for MiniSearchProvider, backed by
 Elasticsearch. It is suitable for wikis with 10,000+ pages or multi-node deployments where
 Lunr's in-memory rebuild cost becomes a problem.
 
@@ -28,7 +28,7 @@ Lunr remains the default. Switch by setting one config key — no code changes r
 - __Elasticsearch-backed__ — persistent index survives restarts without a cold rebuild
 - __Incremental updates__ — `updatePageInIndex()` writes a single document; no full rebuild
 - __Field aggregations__ — `getAllCategories()`, `getAllUserKeywords()`, `getAllSystemKeywords()`
-- __Private-page access control__ — mirrors LunrSearchProvider; `isPrivate` + `audience` fields
+- __Private-page access control__ — mirrors MiniSearchProvider; `isPrivate` + `audience` fields
 - __Auto-tagging ready__ — `systemKeywords` field pre-wired for #507 Transformers.js auto-tags
 - __Backup / restore__ — scroll-based backup; bulk restore
 

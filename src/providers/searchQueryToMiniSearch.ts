@@ -19,7 +19,7 @@
  * optional terms no longer narrow the results (as in Lunr); they are not used
  * for ranking either.
  *
- * @module providers/lunrQueryToMiniSearch
+ * @module providers/searchQueryToMiniSearch
  */
 
 import MiniSearch, { type Query, type QueryCombination } from 'minisearch';
@@ -78,7 +78,7 @@ function termQuery(term: Term): QueryCombination {
  * @param query  - the query as a caller or a person wrote it
  * @param fields - the indexed field names; a `field:` prefix naming another is plain text
  */
-export function lunrQueryToMiniSearch(query: string, fields: readonly string[]): Query | null {
+export function searchQueryToMiniSearch(query: string, fields: readonly string[]): Query | null {
   const known = new Set(fields);
   const terms = query.trim().split(/\s+/).map((t) => parseToken(t, known)).filter((t): t is Term => t !== null);
   if (terms.length === 0) return null;

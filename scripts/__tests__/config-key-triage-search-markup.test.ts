@@ -17,10 +17,10 @@ const shipped = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/app-default-c
 const allowList: Record<string, string> = CONFIG_KEY_ALLOWLIST;
 
 const FALLBACKS: Record<string, unknown> = {
-  // src/providers/LunrSearchProvider.ts
-  'ngdpbase.search.provider.lunr.boost.knowledgerole': 8,
-  'ngdpbase.search.provider.lunr.boost.urltokens': 3,
-  'ngdpbase.search.provider.lunr.flushinterval': 300000,
+  // src/providers/MiniSearchProvider.ts
+  'ngdpbase.search.provider.minisearch.boost.knowledgerole': 8,
+  'ngdpbase.search.provider.minisearch.boost.urltokens': 3,
+  'ngdpbase.search.provider.minisearch.flushinterval': 300000,
   // src/parsers/MarkupParser.ts, the default config object before loadConfiguration
   'ngdpbase.markup.emoji.enabled': true,
   'ngdpbase.markup.performance.monitoring': true,

@@ -365,7 +365,7 @@ You generally __don't__ need to cache the result of `canAccess` per request. The
 
 You *might* want to think about cost if:
 
-- __Search-result filtering__: don't call `canAccess(action)` per result — that's why `getPrincipals()` exists. Search providers compare audience fields against the principals list at query-build time, not per result. See [LunrSearchProvider / ElasticsearchSearchProvider](#search-provider-audience-filter).
+- __Search-result filtering__: don't call `canAccess(action)` per result — that's why `getPrincipals()` exists. Search providers compare audience fields against the principals list at query-build time, not per result. See [MiniSearchProvider / ElasticsearchSearchProvider](#search-provider-audience-filter).
 - __Bulk page operations__ (admin reindex, batch export): if you're iterating thousands of pages, prefer the cheaper `pageManager.getPageMetadata` over `pageManager.getPage` (which can fall back to disk for cold-cache pages).
 - __Hot-path middleware__ (maintenance gate, `/metrics`): use `WikiContext.userHasRole(req.userContext, 'admin')` instead of constructing a full WikiContext. The static helper avoids the manager-reference resolution at construction time.
 
@@ -387,7 +387,7 @@ Per-request HTTP traffic on a steady-state server typically does __zero or one__
 The following remain open as separately-tracked follow-ups (none block typical access-control work):
 
 - __#622__ — vitest cold-start race; band-aided with `testTimeout: 30000`, `pool: 'forks'`, `maxWorkers: 4`.
-- __#626__ — `LunrSearchProvider` ignores frontmatter `audience` (drift from ES which evaluates it correctly). Lunr uses an admin-OR-creator rule only.
+- __#626__ — `MiniSearchProvider` ignores frontmatter `audience` (drift from ES which evaluates it correctly). Lunr uses an admin-OR-creator rule only.
 - __#627 / #628__ — Neither Lunr nor ES evaluates `AuthorLocked` for search visibility. Open design call: should AuthorLocked hide pages from search, or remain edit-only?
 - __#629__ — `ParseContext` still copies user/page-data fields from `WikiContext.toParseOptions()` snapshot. Refactor to hold a `wikiContext` reference would let the access methods live on `WikiContext` only.
 - __#631__ — Service / non-request principals (`WikiContext.system()` / `WikiContext.forUser(username)` factories for background jobs and schedulers).

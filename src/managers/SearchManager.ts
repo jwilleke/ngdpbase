@@ -5,7 +5,7 @@ import logger from '../utils/logger.js';
 import { WikiEngine } from '../types/WikiEngine.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type { StoreSearchMatch, StoreSearchQuery } from '../utils/storeSearchIndex.js';
-import type { IndexBuildRecord } from '../providers/LunrSearchProvider.js';
+import type { IndexBuildRecord } from '../providers/MiniSearchProvider.js';
 import type IdentityManager from './IdentityManager.js';
 import { systemContext } from '../context/bootActions.js';
 
@@ -185,7 +185,7 @@ interface BaseSearchProvider {
  * - ngdpbase.search.enabled - Enable/disable search
  * - ngdpbase.search.provider.default - Default provider name
  * - ngdpbase.search.provider - Active provider name
- * - ngdpbase.search.provider.lunr.* - LunrSearchProvider settings
+ * - ngdpbase.search.provider.minisearch.* - MiniSearchProvider settings
  *
  * @class SearchManager
  * @extends BaseManager
@@ -194,7 +194,7 @@ interface BaseSearchProvider {
  * @property {string|null} providerClass - The class name of the loaded provider
  *
  * @see {@link BaseManager} for base functionality
- * @see {@link LunrSearchProvider} for default provider implementation
+ * @see {@link MiniSearchProvider} for default provider implementation
  *
  * @example
  * const searchManager = engine.getManager('SearchManager');
@@ -251,11 +251,11 @@ class SearchManager extends BaseManager {
     }
 
     // Load provider with fallback (ALL LOWERCASE)
-    const defaultProvider = configManager.getProperty('ngdpbase.search.provider.default', 'lunrsearchprovider') as string;
+    const defaultProvider = configManager.getProperty('ngdpbase.search.provider.default', 'minisearchprovider') as string;
     const providerName = configManager.getProperty('ngdpbase.search.provider', defaultProvider) as string;
 
     // Normalize provider name to PascalCase for class loading
-    // lunrsearchprovider -> LunrSearchProvider
+    // minisearchprovider -> MiniSearchProvider
     this.providerClass = this.normalizeProviderName(providerName);
 
     logger.info(`🔍 Loading search provider: ${providerName} (${this.providerClass})`);
@@ -284,20 +284,28 @@ class SearchManager extends BaseManager {
    * Normalize provider name to PascalCase class name
    *
    * @param {string} providerName - Provider name from config (e.g., 'lunrsearchprovider')
-   * @returns {string} PascalCase class name (e.g., 'LunrSearchProvider')
+   * @returns {string} PascalCase class name (e.g., 'MiniSearchProvider')
    * @private
    */
   private normalizeProviderName(providerName: string): string {
+    const lower = providerName.toLowerCase();
+
+    // #1744: the default provider was called LunrSearchProvider while it ran
+    // MiniSearch. A site that still names it lunrsearchprovider (in any case)
+    // keeps working; it is told the new name once per start.
+    if (lower === 'lunrsearchprovider') {
+      logger.warn('[SearchManager] DEPRECATED: search provider lunrsearchprovider is now minisearchprovider. It still works; update ngdpbase.search.provider (#1744)');
+      return 'MiniSearchProvider';
+    }
+
     // Handle already PascalCase names
     if (/^[A-Z]/.test(providerName)) {
       return providerName;
     }
 
-    const lower = providerName.toLowerCase();
-
     // Handle special cases for known provider names
     const knownProviders: Record<string, string> = {
-      lunrsearchprovider: 'LunrSearchProvider',
+      minisearchprovider: 'MiniSearchProvider',
       elasticsearchprovider: 'ElasticsearchProvider',
       solrsearchprovider: 'SolrSearchProvider'
     };
@@ -342,10 +350,10 @@ class SearchManager extends BaseManager {
     } catch (err) {
       logger.error(`Failed to load search provider ${this.providerClass}:`, err);
 
-      // Try fallback to LunrSearchProvider
-      if (this.providerClass !== 'LunrSearchProvider') {
-        logger.info('Falling back to LunrSearchProvider');
-        const providerModule = await import('../providers/LunrSearchProvider.js') as unknown as { default: SearchProviderConstructor };
+      // Try fallback to MiniSearchProvider
+      if (this.providerClass !== 'MiniSearchProvider') {
+        logger.info('Falling back to MiniSearchProvider');
+        const providerModule = await import('../providers/MiniSearchProvider.js') as unknown as { default: SearchProviderConstructor };
         const ProviderClass: SearchProviderConstructor = providerModule.default;
 
         this.provider = new ProviderClass(this.engine);

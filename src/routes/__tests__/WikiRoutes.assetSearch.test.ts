@@ -452,7 +452,7 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
     });
 
     // #745: Pages last-modified date filter. since/until/date → the
-    // SearchCriteria.dateRange that LunrSearchProvider/ES already honour.
+    // SearchCriteria.dateRange that MiniSearchProvider/ES already honour.
     it('threads since= as dateRange.from to advancedSearchWithContext (#745)', async () => {
       const search = makeSearchManager();
       const routes = makeRoutesWithPages(makeAssetService(), makePageManager(), search);

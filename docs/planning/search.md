@@ -25,7 +25,7 @@ Filters that `/search` accepts in the URL (`types`, `category`, `keywords`, `sys
 
 | Engine or index | Used for | Notes |
 |---|---|---|
-| `LunrSearchProvider` (`src/providers/LunrSearchProvider.ts`) | Page search, the default provider (`ngdpbase.search.provider: lunrsearchprovider`) | Despite the name, it has run MiniSearch since #1736. `lunrQueryToMiniSearch.ts` translates the old Lunr query syntax, and `lunr` is kept only for its stemmer and stop words. The index is saved under `ngdpbase.search.provider.lunr.indexdir`. |
+| `MiniSearchProvider` (`src/providers/MiniSearchProvider.ts`) | Page search, the default provider (`ngdpbase.search.provider: minisearchprovider`) | Renamed from `LunrSearchProvider` by #1744; it has run MiniSearch since #1736. `searchQueryToMiniSearch.ts` translates the old Lunr query syntax, and `lunr` is kept only for its stemmer and stop words. The index is saved under `ngdpbase.search.provider.minisearch.indexdir`. |
 | `ElasticsearchSearchProvider` (`src/providers/ElasticsearchSearchProvider.ts`) | Optional core page-search provider | See [elasticsearch-search-provider.md](elasticsearch-search-provider.md). |
 | Each private store's own saved index (`src/utils/storeSearchIndex.ts`) | Searching pages in a private store, which are kept out of the shared index (#1458) | Saved beside the store and encrypted at rest when the store is. |
 | Media index (`media-index.json`, MediaManager) | Media library browsing and `/media/search` | Built from the library scan and EXIF metadata. |

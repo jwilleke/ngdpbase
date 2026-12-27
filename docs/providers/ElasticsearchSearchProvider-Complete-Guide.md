@@ -10,12 +10,12 @@ __Extends:__ `src/providers/BaseSearchProvider.ts`
 ## Overview
 
 ElasticsearchSearchProvider backs ngdpbase full-text search with Elasticsearch. It is an
-optional, opt-in replacement for the default LunrSearchProvider and is designed for wikis that
+optional, opt-in replacement for the default MiniSearchProvider and is designed for wikis that
 have outgrown Lunr:
 
 | Situation | Recommended provider |
 | --- | --- |
-| < 10,000 pages, single node | `LunrSearchProvider` (default) |
+| < 10,000 pages, single node | `MiniSearchProvider` (default) |
 | > 10,000 pages or multi-node | `ElasticsearchSearchProvider` |
 
 Switching is a single config key change — no code modifications required.
@@ -39,7 +39,7 @@ All other keys default to sensible values (see below).
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `ngdpbase.search.provider` | `lunrsearchprovider` | Set to `elasticsearchsearchprovider` to activate |
+| `ngdpbase.search.provider` | `minisearchprovider` | Set to `elasticsearchsearchprovider` to activate |
 | `ngdpbase.search.provider.elasticsearch.url` | `http://localhost:9200` | Elasticsearch base URL |
 | `ngdpbase.search.provider.elasticsearch.indexname` | `ngdpbase-pages` | Index name — distinct from the sist2 addon index |
 | `ngdpbase.search.provider.elasticsearch.connecttimeout` | `5000` | Connect timeout in ms |
@@ -136,7 +136,7 @@ At query time a `bool.filter` is injected:
 
 When no user context is present (anonymous request), only `isPrivate: false` pages are returned.
 
-This mirrors the approach used by `LunrSearchProvider`.
+This mirrors the approach used by `MiniSearchProvider`.
 
 ---
 
@@ -148,9 +148,9 @@ calls it via `.catch()` and does not block startup.
 
 ---
 
-## Comparison with LunrSearchProvider
+## Comparison with MiniSearchProvider
 
-| Aspect | LunrSearchProvider | ElasticsearchSearchProvider |
+| Aspect | MiniSearchProvider | ElasticsearchSearchProvider |
 | --- | --- | --- |
 | Storage | In-memory + `documents.json` | Elasticsearch cluster |
 | Rebuild on save | Full in-memory rebuild | Single document upsert |
