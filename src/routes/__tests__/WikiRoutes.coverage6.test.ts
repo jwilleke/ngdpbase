@@ -640,7 +640,9 @@ describe('WikiRoutes — coverage batch 6', () => {
       expect(viaAttachments.status).toBe(200);
       expect(filesRender?.view).toBe('admin-attachments');
       expect(lastRenderCall?.view).toBe('admin-attachments');
-      expect(filesRender?.data).toEqual(lastRenderCall?.data);
+      // Each render carries its own helper closures, so compare what the page shows.
+      const shown = (d: unknown) => ({ title: (d as { title: string }).title, attachments: (d as { attachments: unknown }).attachments });
+      expect(shown(filesRender?.data)).toEqual(shown(lastRenderCall?.data));
     });
   });
 
