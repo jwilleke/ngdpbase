@@ -32,7 +32,6 @@ const IDS: Record<string, string> = {
   verifyb: 'urn:uuid:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 };
 
-const verifya = { username: 'verifya', roles: ['reader', 'vault-owner', 'Authenticated'], isAuthenticated: true };
 const verifyb = { username: 'verifyb', roles: ['reader', 'vault-owner', 'Authenticated'], isAuthenticated: true, ipAddress: '203.0.113.9' };
 
 const NOTES = formatPrivatePageName('verifya', 'default', 'Notes');
@@ -83,9 +82,12 @@ async function build(opts: { identityDown?: boolean; noContainerRule?: boolean }
   managers.PolicyInformationPoint = pip;
 }
 
-/** The refusal is fire-and-forget; let it land, then flush so the provider can be queried. */
+/**
+ * The refusal is fire-and-forget and looks the owner up first: yield to the
+ * event loop until those awaits have run, then flush so the provider can be queried.
+ */
 async function settle(): Promise<void> {
-  await new Promise((r) => setTimeout(r, 0));
+  for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
   await provider.flush();
 }
 
@@ -131,7 +133,7 @@ describe('a refused private or vault page names its owner on the row (#3173)', (
 
   test('the same refusal through the page door (a page whose metadata was read) names the owner', async () => {
     await build();
-    expect(await pip.checkPagePermissionWithContext({ pageName: NOTES, userContext: verifyb, pageMetadata: meta() } as never, 'view')).toBe(false);
+    expect(await pip.checkPagePermissionWithContext({ pageName: NOTES, userContext: verifyb, pageMetadata: meta() }, 'view')).toBe(false);
     await settle();
     const rows = await listFor('verifya', 'normal', IDS.verifya);
     expect(rows).toHaveLength(1);
@@ -153,7 +155,7 @@ describe('a refused private or vault page names its owner on the row (#3173)', (
     await build();
     const ghost = formatPrivatePageName('verifya', 'default', 'Ghost');
     pip.canAccessPrivateContainer(verifyb, 'verifya', `page:${ghost}`, 'view');
-    await pip.checkPagePermissionWithContext({ pageName: ghost, userContext: verifyb, pageMetadata: undefined } as never, 'view');
+    await pip.checkPagePermissionWithContext({ pageName: ghost, userContext: verifyb, pageMetadata: undefined }, 'view');
     await settle();
     expect(await listFor('verifya', 'all', IDS.verifya)).toEqual([]);
     // The refusal itself is still recorded, as today.
@@ -166,7 +168,7 @@ describe('a refused private or vault page names its owner on the row (#3173)', (
     await build();
     // verifya lacks `vault-owner`: policy refuses their own vault page, as for #1539.
     const plain = { username: 'verifya', roles: ['reader', 'Authenticated'], isAuthenticated: true };
-    expect(await pip.checkPagePermissionWithContext({ pageName: NOTES, userContext: plain, pageMetadata: meta() } as never, 'view')).toBe(false);
+    expect(await pip.checkPagePermissionWithContext({ pageName: NOTES, userContext: plain, pageMetadata: meta() }, 'view')).toBe(false);
     await settle();
     const rows = await listFor('verifya', 'all', IDS.verifya);
     expect(rows).toHaveLength(1);
@@ -177,7 +179,7 @@ describe('a refused private or vault page names its owner on the row (#3173)', (
   test('a refused read of a public page writes no owner', async () => {
     await build();
     const ctx = { pageName: 'Main', userContext: verifyb, pageMetadata: meta({ title: 'Main', author: 'verifya' }) };
-    await pip.checkPagePermissionWithContext(ctx as never, 'edit');
+    await pip.checkPagePermissionWithContext(ctx, 'edit');
     await settle();
     expect(await listFor('verifya', 'normal', IDS.verifya)).toEqual([]);
   });
