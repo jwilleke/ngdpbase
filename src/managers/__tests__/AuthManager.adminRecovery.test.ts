@@ -244,10 +244,16 @@ describe('administrator recovery (#1698)', () => {
 
     test('the person changing their own email, through the emailed link, does not hold up recovery', async () => {
       const am = await started();
-      const users = (am as unknown as { engine: { getManager: (n: string) => UserManager } }).engine.getManager('UserManager');
-      await users.updateUser('alice', { email: 'alice.new@example.com' }, ALICE).catch(() => undefined);
-      store.get('alice').email = 'alice.new@example.com';
+      expect(await am.requestEmailChange(ALICE, 'alice', 'alice.new@example.com', 'profile')).toBe('sent');
+      const confirmUrl = sent.find((m) => m.to === 'alice.new@example.com');
+      const token = /\/account\/email\/confirm\?t=([\w-]+)/.exec(confirmUrl.text)[1];
+      expect(await am.confirmEmailChange(token)).toEqual({ outcome: 'changed', username: 'alice' });
+      expect(store.get('alice').email).toBe('alice.new@example.com');
+      expect(store.get('alice').emailChangedByAdminAt).toBeUndefined();
+
+      sent.length = 0;
       expect((await am.sendRecoveryLink(ADMIN, 'alice', 'lost her phone')).outcome).toBe('sent');
+      expect(sent[0].to).toBe('alice.new@example.com');
     });
   });
 
