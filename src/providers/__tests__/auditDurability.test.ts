@@ -10,7 +10,7 @@
  * Durability is not something a single node can promise anyway: it means
  * write, fsync, then acknowledge, and even that trusts a controller cache.
  * So the report states what is MEASURABLE and the reader draws the
- * conclusion — see D21 in docs/security-posture.md.
+ * conclusion — see D21 in docs/guides/security-developer-guide.md.
  */
 vi.unmock('../BaseAuditProvider');
 vi.unmock('../FileAuditProvider');

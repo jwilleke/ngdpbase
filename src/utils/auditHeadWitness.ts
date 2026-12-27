@@ -12,7 +12,7 @@
  * locally, including a head stored beside the log. __The head has to leave the
  * box, or it is not evidence.__
  *
- * Three decisions from docs/security-posture.md shape what this does and does
+ * Three decisions from docs/guides/security-developer-guide.md shape what this does and does
  * not do:
  *
  * - __D13__ — deployment methodology does not influence the design. This

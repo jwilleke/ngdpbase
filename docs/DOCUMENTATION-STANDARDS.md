@@ -116,9 +116,7 @@ Examples:
 docs/
 ├── DOCUMENTATION-STANDARDS.md
 ├── README.md
-├── guides/                      # Area developer guides (the door)
-├── security-posture.md          # Standing security law
-├── audit-posture.md             # Standing audit law
+├── guides/                      # Area developer guides (the door, and the single source of truth: security and audit rules live here)
 ├── guiding-framework.md
 ├── templates/
 ├── architecture/

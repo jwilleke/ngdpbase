@@ -10,7 +10,7 @@
  * claims to audit. The operator's decision on 2026-09-04 is that this is the
  * point: configuration is authoritative, and narrowing is on the record —
  * an admin UI edit emits `config-change`, and a disk edit is reported by
- * `posture-recorded` at the next boot. See docs/audit-posture.md.
+ * `posture-recorded` at the next boot. See docs/guides/audit-developer-guide.md.
  *
  * #1638 (operator, 2026-10-05): a permission and its action are one thing. An
  * event that records a permission's action is declared on the permission
