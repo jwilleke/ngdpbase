@@ -38,6 +38,7 @@
 
 import type { PluginContext, PluginParams, PluginFormatters, SimplePlugin } from './types.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
+import { policiesInForce } from '../security/PolicyDecisionPoint.js';
 import { subjectMayDo } from '../utils/subjectMayDo.js';
 import { valueLevels, shownValue, type ValueLevel, type ValueViewer } from '../utils/sensitiveValues.js';
 import { categoryStored } from '../managers/ValidationManager.js';
@@ -501,7 +502,7 @@ function displayActions(
   const { escapeHtml } = f;
   try {
     // Get access policies from configuration
-    const policies = configManager.getProperty('ngdpbase.access.policies', []) as AccessPolicy[];
+    const policies = policiesInForce<AccessPolicy>(configManager.getProperty('ngdpbase.access.policies', []));
 
     if (!Array.isArray(policies) || policies.length === 0) {
       if (valueonly) {
@@ -1137,7 +1138,7 @@ function maskIfSensitive(key: string, value: unknown, levels: Map<string, ValueL
 
 function displayPolicies(f: PluginFormatters, configManager: ConfigurationManager): string {
   const { escapeHtml } = f;
-  const policies = configManager.getProperty('ngdpbase.access.policies', []) as AccessPolicy[];
+  const policies = policiesInForce<AccessPolicy>(configManager.getProperty('ngdpbase.access.policies', []));
 
   if (!Array.isArray(policies) || policies.length === 0) {
     return '<p class="text-muted">No access policies configured.</p>';

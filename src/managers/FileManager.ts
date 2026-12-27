@@ -31,10 +31,12 @@ import { systemContext } from '../context/bootActions.js';
 import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
+import { auditOwnerOf } from '../utils/auditOwner.js';
 import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type AuditEventSink } from '../utils/auditEvents.js';
 import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
+import { FILE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type { FileInventory, FilePlace, FileRecord, PlaceEntry } from '../types/File.js';
 import type { FileVersionEntry } from '../types/Version.js';
 import { pageUrl } from '../utils/pageUrl.js';
@@ -421,9 +423,22 @@ class FileManager extends BaseManager {
       info: { ...file.info, mimeType: vetted.mediaType, ...(vetted.removed.length > 0 ? { size: vetted.bytes.length } : {}) }
     }, options, vetted.text ? { text: vetted.text.text, needsOcr: vetted.text.needsOcr } : undefined);
     const cleaned = vetted.removed.map(r => r.detail);
+    // #1854: a page linking this file by name re-renders.
+    await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
     // #1183, #2149: recorded here, at the owner's door, so every write path is covered.
     await this.recordFileEvent('upload', ctx, cleaned.length > 0 ? { ...stored.record, cleaned } : stored.record, options.wikiContext);
     return cleaned.length > 0 ? { ...stored.metadata, cleaned } : stored.metadata;
+  }
+
+  /**
+   * An unsealed vault file's record (#1825): its owner by identity @id with the
+   * username beside it, and the store, so the owner's access view lists it
+   * whoever acted. A container that is nobody's (a shared folder) names no owner.
+   */
+  private async withNamedOwner(detail: Extract<AttachmentDetail, { filename: string }>, inStore: { owner: string; store: string }): Promise<AttachmentDetail> {
+    const named = await auditOwnerOf(this.engine, inStore.owner);
+    const { inStore: _unnamed, ...rest } = detail;
+    return named.owner ? { ...rest, inStore: { owner: named.owner, ownerUser: named.ownerUser, store: inStore.store } } : rest;
   }
 
   /**
@@ -463,7 +478,9 @@ class FileManager extends BaseManager {
           ownerUser: detail.sealedStore.owner
         }
       }
-      : detail;
+      : 'inStore' in detail && detail.inStore
+        ? await this.withNamedOwner(detail, detail.inStore)
+        : detail;
     const event = buildAttachmentAuditEvent({
       op,
       username: who.user,

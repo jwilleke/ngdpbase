@@ -132,6 +132,7 @@ import {
   getAuditDropStats,
   AUDIT_RESULTS
 } from '../utils/auditEvents.js';
+import { auditOwnerOf, auditOwnerOfPage } from '../utils/auditOwner.js';
 import { stringifyJsonLdForScript, wantsJsonLd } from '../utils/buildPageJsonLd.js';
 import { articleToPageJsonLd } from '../utils/articleToPageJsonLd.js';
 import { buildSocialMeta } from '../utils/buildSocialMeta.js';
@@ -252,6 +253,7 @@ import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDeta
 import { isEmail, isUuid } from '../types/guards.js';
 import { ACCOUNTLESS_PERSON_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
+import { policiesInForce } from '../security/PolicyDecisionPoint.js';
 import type ExportManager from '../managers/ExportManager.js';
 import type ImportManager from '../managers/ImportManager.js';
 import type { RecentImport } from '../ice/types.js';
@@ -3082,14 +3084,15 @@ class WikiRoutes {
   private _anonymousReadIsGloballyAllowed(configManager: {
     getProperty?: (key: string, def?: unknown) => unknown;
   }, categoryDeniesAreLeftOut = false): boolean {
-    const policies = configManager?.getProperty?.('ngdpbase.access.policies', []) as Array<{
+    // #1640: a disabled policy is not in force, so it neither opens the sitemap nor closes it.
+    const policies = policiesInForce<{
       effect?: string;
       subjects?: Array<{ type?: string; value?: string }>;
       resources?: Array<{ type?: string; pattern?: string }>;
       actions?: string[];
-    }> | undefined;
+    }>(configManager?.getProperty?.('ngdpbase.access.policies', []));
 
-    if (!Array.isArray(policies) || policies.length === 0) return false;
+    if (policies.length === 0) return false;
 
     // Guard 1 — a page-scoped pattern makes an instance-wide answer unsound.
     const pageScoped = policies.some((p) =>
@@ -3539,7 +3542,7 @@ ${panes}
       // #1129: access accounting, recorded at the moment access was GRANTED —
       // an assessor asks who saw the page, not who requested it. Gated inside
       // the helper; a no-op on the default (wiki) posture.
-      this.auditPageView(req, pageName, (metadata as { uuid?: string } | null)?.uuid);
+      void this.auditPageView(req, pageName, (metadata as { uuid?: string } | null)?.uuid);
 
       // Whether to SHOW the Edit control — an affordance, not the edit door
       // (#1668): it records nothing, so an anonymous view writes no
@@ -5076,6 +5079,8 @@ ${panes}
         severity: 'medium',
         metadata: {
           pageName,
+          // #1825: a raw edit of a vault page is about its owner.
+          ...(await auditOwnerOfPage(this.engine, pageName)),
           filePath: rawAfter?.filePath ?? null,
           bytes: rawContent.length,
           adminOverride: true
@@ -5814,12 +5819,14 @@ ${panes}
    * PageManager.getPage cannot tell a user viewing a page from the dozens of
    * internal reads (ACL checks, conflict checks, indexing) that call it.
    */
-  private auditPageView(req: Request, pageName: string, uuid: string | null | undefined): void {
+  private async auditPageView(req: Request, pageName: string, uuid: string | null | undefined): Promise<void> {
     const event = buildPageViewAuditEvent({
       username: req.userContext?.username,
       ipAddress: req.ip,
       pageName,
       uuid,
+      // #1825: a read of a vault page is about its owner, so their access view lists who read it.
+      ...(await auditOwnerOfPage(this.engine, pageName)),
       viaToken: WikiRoutes.viaTokenOf(req),
       viaProxy: req.userContext?.viaProxy
     });
@@ -5969,6 +5976,8 @@ ${panes}
       metadata: {
         pageName,
         uuid,
+        // #1825: a delete of a vault page is about its owner, whoever deleted it.
+        ...(await auditOwnerOfPage(this.engine, pageName)),
         outcome: 'attempted',
         viaTokenId: viaToken?.id ?? null,
         viaTokenName: viaToken?.name ?? null
@@ -11267,7 +11276,8 @@ ${panes}
       action: 'create',
       result: 'success',
       severity: encrypt ? 'high' : 'medium',
-      metadata: { ...actor.metadata, store: kind.id, encrypt, keyCreated, ...(sealedInPlace ? { sealedInPlace: true } : {}) }
+      // #1825: the store is the person's own; the row names them as its owner.
+      metadata: { ...actor.metadata, ...(await auditOwnerOf(this.engine, req.userContext?.username)), store: kind.id, encrypt, keyCreated, ...(sealedInPlace ? { sealedInPlace: true } : {}) }
     });
   }
 
@@ -12528,6 +12538,8 @@ ${panes}
       resource: `private/${currentUser.username}/${store}`,
       resourceType: 'private-store',
       metadata: {
+        // #1825: the takeout is of the requester's own store; the row names them as its owner.
+        ...(await auditOwnerOf(this.engine, currentUser.username)),
         store,
         pages: takeout.pageCount,
         attachments: takeout.attachmentCount,
@@ -18254,7 +18266,7 @@ ${panes}
           res,
           403,
           'Access Denied',
-          'You do not have permission to access the attachment browser'
+          'You do not have permission to access the file browser'
         );
       }
 
@@ -18266,7 +18278,7 @@ ${panes}
 
       return res.render('admin-attachments', {
         ...commonData,
-        title: 'Attachments',
+        title: 'Files',
         // #2097: the uploader as people see it, username and identity @id.
         attachments: await this.describeUsersIn(attachments, ['uploadedBy'])
       });
@@ -18384,7 +18396,7 @@ ${panes}
 
       return res.render('browse-attachments', {
         ...commonData,
-        title: 'Browse Assets',
+        title: 'Browse files',
         assetPickerUserKeywords:   pickerKw.userKeywords,
         assetPickerSystemKeywords: pickerKw.systemKeywords,
         assetPickerCategories:     pickerKw.categories,
@@ -21262,7 +21274,8 @@ ${panes}
     );
     app.get('/admin/diff', (req: Request, res: Response) => this.adminDiff(req, res));
     app.get('/api/admin/diff', (req: Request, res: Response) => this.adminDiffApi(req, res));
-    app.get('/admin/attachments', (req: Request, res: Response) => this.adminAttachments(req, res));
+    // #1858: /admin/files is the new path; /admin/attachments keeps working. Both reach one handler and its permission check.
+    app.get(['/admin/files', '/admin/attachments'], (req: Request, res: Response) => this.adminAttachments(req, res));
     app.get('/admin/attachments/api', (req: Request, res: Response) => this.adminAttachmentsApi(req, res));
     // #865 Slice 2: on-demand health report (registered before /:attachmentId routes)
     app.get('/admin/attachments/health', (req: Request, res: Response) => this.adminAttachmentsHealth(req, res));

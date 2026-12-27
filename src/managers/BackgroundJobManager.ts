@@ -201,7 +201,9 @@ export interface JobDefinition {
    * When to run by itself (#1715): an RRULE, or a shorthand such as
    * `end-of-month 06:00` (see `utils/schedule.ts`). Without one the job runs
    * only when enqueued. `ngdpbase.jobs.<id>.schedule` overrides it, and
-   * `ngdpbase.jobs.<id>.enabled: false` stops it.
+   * `ngdpbase.jobs.<id>.enabled: false` stops it. An add-on's job may also be
+   * set under `ngdpbase.addons.<slug>.jobs.<job>.schedule` / `.enabled`
+   * (#1747); the `ngdpbase.jobs` key wins when both are present.
    */
   schedule?: ScheduleInput;
   /** Slots missed while the server was down or the job idle: `none`, `latest` (default) or `all` (newest 12). */
@@ -521,7 +523,7 @@ class BackgroundJobManager extends BaseManager {
     const timeoutMs = this.timeoutFor(def, DEFAULT_TIMEOUT_MS);
     const maxAttempts = def.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     if (!Number.isInteger(maxAttempts) || maxAttempts < 1) throw new Error(`${where}: maxAttempts must be a whole number, 1 or more`);
-    const override = this.setting<unknown>(`ngdpbase.jobs.${def.id}.schedule`, null);
+    const override = this.configured(def.id, 'schedule');
     const job: ScheduledJob = {
       def,
       registered: def.schedule as ScheduleInput,
@@ -533,7 +535,7 @@ class BackgroundJobManager extends BaseManager {
       busyUntil: null,
       refusedOverride: null
     };
-    if (typeof override === 'string' && override.trim()) this.applyOverride(job, override);
+    if (typeof override?.value === 'string' && override.value.trim()) this.applyOverride(job, override.value, override.key);
     return job;
   }
 
@@ -571,14 +573,32 @@ class BackgroundJobManager extends BaseManager {
   }
 
   /**
-   * `ngdpbase.jobs.<id>.schedule` in place of the registered schedule. One
-   * that does not compile is refused, reported once, and the schedule in force
-   * stays.
+   * A job's configured `schedule` or `enabled` (#1747), and the key it came
+   * from. One rule per field: `ngdpbase.jobs.<id>.<field>` when that key is
+   * present (Pause / Resume writes it, so Resume beats an add-on's `false`),
+   * else `ngdpbase.addons.<slug>.jobs.<job>.<field>`, where `<slug>` is the id
+   * up to its first dot and `<job>` the rest. Null when neither is present.
    */
-  private applyOverride(job: ScheduledJob, text: string): void {
+  private configured(id: string, field: 'schedule' | 'enabled'): { key: string; value: unknown } | null {
+    const keys = [`ngdpbase.jobs.${id}.${field}`];
+    const dot = id.indexOf('.');
+    if (dot > 0 && dot < id.length - 1) keys.push(`ngdpbase.addons.${id.slice(0, dot)}.jobs.${id.slice(dot + 1)}.${field}`);
+    for (const key of keys) {
+      const value = this.setting<unknown>(key, null);
+      if (value !== null && value !== undefined) return { key, value };
+    }
+    return null;
+  }
+
+  /**
+   * The configured schedule (`ngdpbase.jobs.<id>.schedule` or the add-on's own
+   * key, see `configured`) in place of the registered schedule. One that does
+   * not compile is refused, reported once, and the schedule in force stays.
+   */
+  private applyOverride(job: ScheduledJob, text: string, key: string): void {
     if (text === job.source || text === job.refusedOverride) return;
     try {
-      job.schedule = this.compile(text, `ngdpbase.jobs.${job.def.id}.schedule`);
+      job.schedule = this.compile(text, key);
       job.source = text;
       job.refusedOverride = null;
     } catch (err) {
@@ -589,14 +609,14 @@ class BackgroundJobManager extends BaseManager {
 
   /** The configured schedule and switch, read each look so an admin change applies without a restart. */
   private refreshFromConfig(job: ScheduledJob): boolean {
-    const override = this.setting<unknown>(`ngdpbase.jobs.${job.def.id}.schedule`, null);
-    if (typeof override === 'string' && override.trim()) {
-      this.applyOverride(job, override);
+    const override = this.configured(job.def.id, 'schedule');
+    if (typeof override?.value === 'string' && override.value.trim()) {
+      this.applyOverride(job, override.value, override.key);
     } else if (job.source !== sourceOf(job.registered)) {
       job.schedule = this.compile(job.registered, `Scheduled job '${job.def.id}'`);
       job.source = sourceOf(job.registered);
     }
-    return this.setting<unknown>(`ngdpbase.jobs.${job.def.id}.enabled`, true) !== false;
+    return this.configured(job.def.id, 'enabled')?.value !== false;
   }
 
   /**

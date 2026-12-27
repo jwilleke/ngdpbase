@@ -97,6 +97,15 @@ describe('GET /sitemap.xml', () => {
     expect(res.body).not.toContain('team-only');
   });
 
+  test('#1640 a disabled anonymous-read policy lists nothing; enabled again, it lists the page', async () => {
+    const off = makeRes();
+    await makeRoutes({ policies: [{ ...ALLOW_ANON[0], enabled: false }] }).sitemap(req(), off);
+    expect(off.body).not.toContain('/view/alpha');
+    const on = makeRes();
+    await makeRoutes({ policies: [{ ...ALLOW_ANON[0], enabled: true }] }).sitemap(req(), on);
+    expect(on.body).toContain('/view/alpha');
+  });
+
   describe('#2255 pushed pages stay out, now that no access stamp keeps them out', () => {
     const PAGES = {
       a: { slug: 'alpha', title: 'Alpha', location: 'pages' },

@@ -73,6 +73,8 @@ __Image Upload:__
 
 ## Attachments
 
+The wiki now calls these __files__ (Files, Upload file, Manage files, Browse files). `[{ATTACH}]` is kept so pages written earlier still show their files, and nothing about how it renders has changed. For a new page, prefer the Files wording and the Browse files button in the editor.
+
 Use `[{ATTACH}]` to embed or link files attached to wiki pages:
 
 ```wiki
