@@ -6,6 +6,7 @@ import { promises as fs } from 'fs';
 import { mayActInPrivateContainer } from '../utils/privateStoreAccess.js';
 import { carriesCeiling, proxyAttribution } from '../utils/proxyClaim.js';
 import { isSharedFolderOwner, parsePrivatePageName } from '../utils/privateStorePath.js';
+import { privateAsBoolean } from '../utils/pageFrontmatter.js';
 import { permitsInSharedFolder } from '../utils/sharedFolderAccess.js';
 import { ATTRIBUTE_RESOURCE_TYPES, attributesForResourceTypes, readDeclaredAsWritten, declaredEnvironmentAttributes, declaredSubjectAttributes, effectiveAal, environmentDeclarationProblem, subjectDeclarationProblem, valueFits, aalFactsOf, type AalFacts, type DeclaredSubjectAttribute, type ResourceTypeDeclarations } from '../utils/policyAttributes.js';
 import { SCHEDULES_KEY, TIME_ZONE_KEY, scheduleIsEnabled, scheduleIsOpen, scheduleProblem, type Schedule } from '../utils/availability.js';
@@ -144,7 +145,22 @@ interface AccessDecisionLog {
   policyIds?: string[];
   /** Allows that matched but whose condition was not met (#2288), recorded on a denial. */
   conditionNotMet?: string[];
+  /** The page's metadata when the decision read it (#3173): a private page's creator is its owner. */
+  pageMetadata?: PageFrontmatter | null;
+  /**
+   * A private container's owner, taken from a page's name alone (#3173), with
+   * the name to confirm exists before the owner is recorded. A name no page
+   * answers to names nobody.
+   */
+  ownedBy?: { user: string; page: string };
   context?: Record<string, unknown>;
+}
+
+/** What a refused page read or edit says about the page it was for (#3173). */
+interface RefusedPage {
+  pageName?: string;
+  metadata?: PageFrontmatter | null;
+  ownedBy?: { user: string; page: string };
 }
 
 /**
@@ -626,7 +642,8 @@ class PolicyInformationPoint extends BaseManager {
       if (record) logger.info(msg); else logger.debug(msg);
     };
     const recordDecision = (entry: AccessDecisionLog): void => {
-      if (record) this.logAccessDecision(entry);
+      // #3173: the page's metadata rides along, so a refusal can name the page's owner.
+      if (record) this.logAccessDecision({ ...entry, pageMetadata: wikiContext.pageMetadata });
     };
 
     const roles = (userContext?.roles || []).join('|');
@@ -942,6 +959,8 @@ class PolicyInformationPoint extends BaseManager {
     if (!allowed) {
       this.logAccessDecision({
         user: userContext ?? undefined, pageName: resource, action, allowed: false, reason: 'private_deny',
+        // #3173: a refused page (`page:<name>`) is about its container's owner, once the page is known to exist.
+        ...(owner && resource.startsWith('page:') ? { ownedBy: { user: owner, page: resource.slice('page:'.length) } } : {}),
         context: {}
       });
     }
@@ -1544,6 +1563,7 @@ class PolicyInformationPoint extends BaseManager {
     let user: UserContext | undefined = userOrObj as UserContext;
     let policyIds: string[] | undefined;
     let conditionNotMet: string[] | undefined;
+    let about: RefusedPage = {};
     if (arguments.length === 1 && userOrObj && typeof userOrObj === 'object') {
       const obj = userOrObj as AccessDecisionLog;
       user = obj.user;
@@ -1553,6 +1573,7 @@ class PolicyInformationPoint extends BaseManager {
       reason = obj.reason;
       policyIds = obj.policyIds;
       conditionNotMet = obj.conditionNotMet;
+      about = { metadata: obj.pageMetadata, ownedBy: obj.ownedBy };
       // context preserved for potential future use or logging
       void (obj.context || {});
     }
@@ -1576,7 +1597,7 @@ class PolicyInformationPoint extends BaseManager {
     // that auditRegistry exempts `page-read` for and that #334 was filed about.
     // A denial is rare and is the half worth keeping.
     if (!allowed) {
-      void this.auditDenial(user, pageName, action, reason, 'page', policyIds, conditionNotMet);
+      void this.auditDenial(user, pageName, action, reason, 'page', policyIds, conditionNotMet, { ...about, pageName });
     }
   }
 
@@ -1607,6 +1628,48 @@ class PolicyInformationPoint extends BaseManager {
   }
 
   /**
+   * The owner of the page a refusal was for, as the audit row names it (#3173):
+   * `owner` is their identity `@id` and `ownerUser` their username beside it,
+   * the metadata every owner-bearing record carries (#2041), which the access
+   * view (`searchEntriesAbout`) matches on. A name with no account, or an
+   * identity store that cannot answer, is written as it is.
+   *
+   * The owner is the private container's owner when the page's name has one (a
+   * vault page), else the creator of a page marked `private`. Nothing is
+   * written (the row stays as it was) when no page by that name exists, the
+   * page has no resolvable owner, a shared folder holds it, or the person
+   * refused is the owner. Never throws: a refusal is recorded either way.
+   */
+  private async refusedPageOwner(subject: UserContext | null | undefined, about: RefusedPage | undefined): Promise<{ owner?: string; ownerUser?: string }> {
+    if (!about) return {};
+    try {
+      let username: string | null = null;
+      const named = about.metadata ? parsePrivatePageName(about.pageName) : null;
+      if (named) {
+        username = isSharedFolderOwner(named.owner) ? null : named.owner;
+      } else if (about.ownedBy) {
+        const pages = this.engine.getManager<{ pageExists?: (name: string, ctx: ActorContext) => boolean }>('PageManager');
+        // Whether the page is there is asked as the system: it is the page's existence, not its content, that decides if a row about its owner is true.
+        const there = typeof pages?.pageExists === 'function'
+          && pages.pageExists(about.ownedBy.page, systemContext(this.engine, 'record a refused page read: does the page exist (#3173)'));
+        username = there ? about.ownedBy.user : null;
+      } else if (about.metadata && privateAsBoolean({ ...about.metadata }).private === true) {
+        username = await this.authorUsername(about.metadata.author);
+      }
+      if (!username || isReservedUsername(username)) return {};
+      if (normalizeUsername(username) === normalizeUsername(PolicyInformationPoint.recordedUser(subject))) return {};
+      const identities = this.engine.getManager<IdentityManager>('IdentityManager');
+      const id = typeof identities?.identityIdOf === 'function'
+        ? await identities.identityIdOf(systemContext(this.engine, 'record a refused page read: the owner identity @id (#3173)'), username)
+        : null;
+      return { owner: id ?? username, ownerUser: username };
+    } catch (err) {
+      logger.warn(`Could not name the owner on a page refusal: ${err instanceof Error ? err.message : String(err)}`);
+      return {};
+    }
+  }
+
+  /**
    * Record a denied access decision in the audit trail (#1115).
    *
    * Best-effort and never awaited by the decision path: the answer to "may
@@ -1627,7 +1690,8 @@ class PolicyInformationPoint extends BaseManager {
     reason: string | undefined,
     resourceType: 'page' | 'media' | 'route' = 'page',
     policyIds: readonly string[] = [],
-    conditionNotMet: readonly string[] = []
+    conditionNotMet: readonly string[] = [],
+    about?: RefusedPage
   ): Promise<void> {
     const username = PolicyInformationPoint.recordedUser(subject);
     const ipAddress = typeof subject?.ipAddress === 'string' && subject.ipAddress ? subject.ipAddress : undefined;
@@ -1635,6 +1699,8 @@ class PolicyInformationPoint extends BaseManager {
     // #1762 slice 3: a denial under a proxy grant names the represented person
     // in `user` and the person who tried in `actor`, as every other row does.
     const { metadata: proxyMeta, ...proxy } = proxyAttribution(subject?.viaProxy);
+    // #3173: whose page it was, so that person's access view lists the attempt.
+    const ownerMeta = await this.refusedPageOwner(subject, about);
     // #1205: through recordAuditEvent, so the enabled switch, the tier and the
     // outcome are the same door every emitter uses. Standard tier: a slow
     // sink must not delay a page render, and the drop is counted, not hidden.
@@ -1657,6 +1723,7 @@ class PolicyInformationPoint extends BaseManager {
         // #2255: the policies that decided, so "why was I refused" has an answer.
         metadata: {
           ...(viaShare ? { viaShareId: viaShare.id, viaShareIssuer: viaShare.issuer } : proxyMeta),
+          ...ownerMeta,
           ...(policyIds.length > 0 ? { policyIds: [...policyIds] } : {}),
           // #2288: allows that matched but whose condition was not met. Ids only, never attribute values.
           ...(conditionNotMet.length > 0 ? { conditionNotMet: [...conditionNotMet] } : {})
