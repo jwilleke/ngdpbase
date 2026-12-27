@@ -3,6 +3,8 @@ import type { ProviderInfo, StoreFileEntry, StoreFileInput, StoreFileLocation } 
 import { AttachmentMetadata } from '../types/index.js';
 import type { AssetProvider, AssetRecord, AssetQuery, AssetPage, AssetInput, AssetMetadata, AssetMetadataPatch } from '../types/Asset.js';
 import { UNKNOWN_UPLOADER } from '../types/Asset.js';
+import type { FileVersionEntry } from '../types/Version.js';
+import { appendFileVersion, fileHistory, firstFileVersion } from '../utils/fileVersions.js';
 import type { CreativeWork, DigitalDocument } from '../types/Schema.js';
 import sharp from 'sharp';
 import { ExifTool } from 'exiftool-vendored';
@@ -103,6 +105,8 @@ interface SchemaCreativeWork {
   bodyText?: string;
   /** Pages of that PDF with too little text to read, left for OCR (#2767). */
   needsOcr?: number[];
+  /** The file's recorded versions (#1853); absent on a file stored before they were kept. */
+  versions?: FileVersionEntry[];
 }
 
 /**
@@ -782,6 +786,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       'isFamilyFriendly': metadata.isFamilyFriendly !== undefined ? metadata.isFamilyFriendly : true,
       'isBasedOn': metadata.isBasedOn,
       'mentions': [], // Array of pages using this attachment
+      // #1853: version 1 is the upload, recorded now.
+      'versions': firstFileVersion(uploader, now),
       // #1460: a shared-pool record is public by construction — the private
       // branch above is refused, so these are no longer decided here.
       'isPrivate': false,
@@ -1132,6 +1138,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       dateCreated: now,
       dateModified: now,
       mentions: file.pageName ? [file.pageName] : [],
+      // #1853: in the store's own index, which is sealed when the store is.
+      versions: firstFileVersion(file.author ?? UNKNOWN_UPLOADER, now),
       ...(file.keptOriginal ? { download: true as const } : {}),
       ...(file.textLayer && this.roomForText(this.heldTextChars(Object.values(files)), file.textLayer.text.length, `the store '${location.store}'`)
         ? { bodyText: file.textLayer.text, needsOcr: file.textLayer.needsOcr }
@@ -1246,7 +1254,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
         ...(record.author?.name ? { author: record.author.name } : {}),
         dateCreated: record.dateCreated,
         dateModified: record.dateModified,
-        mentions: (record.mentions ?? []).map((m) => m.name ?? '').filter(Boolean)
+        mentions: (record.mentions ?? []).map((m) => m.name ?? '').filter(Boolean),
+        ...(record.versions ? { versions: record.versions } : {})
       };
       await this.writeStoreIndex(location, files);
     }
@@ -1348,7 +1357,8 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       ...(record.author?.name ? { author: record.author.name } : {}),
       dateCreated: record.dateCreated,
       dateModified: new Date().toISOString(),
-      mentions: [pageName]
+      mentions: [pageName],
+      ...(record.versions ? { versions: record.versions } : {})
     };
     files[id] = entry;
     await this.writeStoreIndex(location, files);
@@ -1515,6 +1525,16 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
     }
     if (updates.filename !== undefined) {
       metadata.name = updates.filename;
+    }
+    // #1853: a user's edit is a version, recorded in this same step. `mentions`
+    // is the system keeping a page's link to the file: never a version.
+    const edited = [
+      ...(updates.description !== undefined ? ['description'] : []),
+      ...(updates.filename !== undefined ? ['filename'] : [])
+    ];
+    const editorName = (updates.editor as { name?: unknown } | undefined)?.name;
+    if (edited.length > 0 && typeof editorName === 'string' && editorName !== '') {
+      this.recordMetadataVersion(metadata, editorName, edited);
     }
     // #1842: a page's mention set by attach/detach (save-time sync) is kept.
     // Ignoring it left a renamed or vaulted page's old name on the record
@@ -2332,6 +2352,26 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
   }
 
   /**
+   * The one recorder of a user's metadata edit (#1853): both edit doors call
+   * it, between reading the record and writing it, with no wait in between,
+   * so two edits at once number apart and neither loses its entry.
+   */
+  private recordMetadataVersion(record: SchemaCreativeWork, by: string, fields: string[]): void {
+    record.versions = appendFileVersion(record.versions, { at: new Date().toISOString(), by, kind: 'metadata', fields });
+  }
+
+  /**
+   * A shared-pool file's version list as a reader sees it (#1853): what was
+   * recorded, with a version 1 marked `synthesized` in front when none was.
+   * Reads only: nothing is written back. Null when the pool has no such file.
+   */
+  fileVersionsOf(id: string): FileVersionEntry[] | null {
+    const record = this.attachmentMetadata.get(id);
+    if (!record) return null;
+    return fileHistory(record.versions, { by: record.author?.name ?? UNKNOWN_UPLOADER, at: record.dateCreated });
+  }
+
+  /**
    * AssetProvider.updateMetadata() — edit an attachment's descriptive metadata (#999).
    *
    * **SIDECAR ONLY. This must never write into the file.**
@@ -2369,7 +2409,7 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
    * @returns The refreshed record, or null when the attachment is unknown
    * @throws Error when `dateTimeOriginal` is present but unparseable
    */
-  async updateMetadata(id: string, patch: AssetMetadataPatch): Promise<AssetRecord | null> {
+  async updateMetadata(id: string, patch: AssetMetadataPatch, by?: string): Promise<AssetRecord | null> {
     const schema = this.attachmentMetadata.get(id);
     if (!schema) {
       logger.warn(`[BasicAttachmentProvider] Cannot update metadata - attachment not found: ${id}`);
@@ -2406,6 +2446,10 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       if (patch.dateTimeOriginal === null) delete schema.documentDateCreated;
       else schema.documentDateCreated = normalizedDate;
     }
+
+    // #1853: the user's edit is a version, appended in this same step as the change.
+    const changed = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+    if (by && changed.length > 0) this.recordMetadataVersion(schema, by, changed);
 
     schema.dateModified = new Date().toISOString();
     this.attachmentMetadata.set(id, schema);

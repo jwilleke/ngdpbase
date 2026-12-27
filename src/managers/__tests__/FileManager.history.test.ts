@@ -204,7 +204,8 @@ describe('FileManager.history: a file keeps a list of versions (#1853)', () => {
     const list = await files.history(idOf(stored), MOLLY, MOLLY_PHR);
     expect(list).toMatchObject([{ version: 1, kind: 'upload', by: 'molly' }]);
     // Nothing about it is in the shared index.
-    expect(await fs.readFile(path.join(storageDir, 'attachment-metadata.json'), 'utf8')).not.toContain('"versions"');
+    const shared = path.join(storageDir, 'attachment-metadata.json');
+    expect(await fs.pathExists(shared) ? await fs.readFile(shared, 'utf8') : '').not.toContain('"versions"');
   });
 
   test('a sealed place keeps its list inside the sealed index: no plain file holds it', async () => {

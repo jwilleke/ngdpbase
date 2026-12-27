@@ -246,3 +246,28 @@ export interface VersionCleanupResult {
   /** Errors encountered */
   errors?: string[];
 }
+
+/**
+ * One version of a file (#1853): kept in the file's own metadata record, in a
+ * vault's sealed index for a vault file. It names who changed what and when;
+ * no bytes of any file are copied. A page keeps its own history
+ * (`VersionHistoryEntry`); a markdown file points at it, which a later step adds.
+ */
+export interface FileVersionEntry {
+  /** 1 for the upload; each recorded edit adds 1. */
+  version: number;
+  /** When it happened (ISO 8601). */
+  at: string;
+  /** Who: the identity @id of the editor or uploader, the username when there is none. */
+  by: string;
+  /** `upload` for the file arriving, `metadata` for a user's edit of its descriptive fields. */
+  kind: 'upload' | 'metadata';
+  /** The metadata fields the edit changed; absent for an upload. */
+  fields?: string[];
+  /**
+   * Set only on a version 1 that was not recorded when it happened: a file
+   * stored before versions were kept gets it from its upload time and
+   * uploader when its history is read. It is never written back.
+   */
+  synthesized?: true;
+}
