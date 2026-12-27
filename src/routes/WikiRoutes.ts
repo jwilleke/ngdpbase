@@ -254,6 +254,7 @@ import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDeta
 import { isEmail, isUuid } from '../types/guards.js';
 import { ACCOUNTLESS_PERSON_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
+import { policiesInForce } from '../security/PolicyDecisionPoint.js';
 import type ExportManager from '../managers/ExportManager.js';
 import type ImportManager from '../managers/ImportManager.js';
 import type { RecentImport } from '../ice/types.js';
@@ -3084,14 +3085,15 @@ class WikiRoutes {
   private _anonymousReadIsGloballyAllowed(configManager: {
     getProperty?: (key: string, def?: unknown) => unknown;
   }, categoryDeniesAreLeftOut = false): boolean {
-    const policies = configManager?.getProperty?.('ngdpbase.access.policies', []) as Array<{
+    // #1640: a disabled policy is not in force, so it neither opens the sitemap nor closes it.
+    const policies = policiesInForce<{
       effect?: string;
       subjects?: Array<{ type?: string; value?: string }>;
       resources?: Array<{ type?: string; pattern?: string }>;
       actions?: string[];
-    }> | undefined;
+    }>(configManager?.getProperty?.('ngdpbase.access.policies', []));
 
-    if (!Array.isArray(policies) || policies.length === 0) return false;
+    if (policies.length === 0) return false;
 
     // Guard 1 — a page-scoped pattern makes an instance-wide answer unsound.
     const pageScoped = policies.some((p) =>
@@ -18300,7 +18302,7 @@ ${panes}
           res,
           403,
           'Access Denied',
-          'You do not have permission to access the attachment browser'
+          'You do not have permission to access the file browser'
         );
       }
 
@@ -18312,7 +18314,7 @@ ${panes}
 
       return res.render('admin-attachments', {
         ...commonData,
-        title: 'Attachments',
+        title: 'Files',
         // #2097: the uploader as people see it, username and identity @id.
         attachments: await this.describeUsersIn(attachments, ['uploadedBy'])
       });
@@ -18430,7 +18432,7 @@ ${panes}
 
       return res.render('browse-attachments', {
         ...commonData,
-        title: 'Browse Assets',
+        title: 'Browse files',
         assetPickerUserKeywords:   pickerKw.userKeywords,
         assetPickerSystemKeywords: pickerKw.systemKeywords,
         assetPickerCategories:     pickerKw.categories,
@@ -21309,7 +21311,8 @@ ${panes}
     );
     app.get('/admin/diff', (req: Request, res: Response) => this.adminDiff(req, res));
     app.get('/api/admin/diff', (req: Request, res: Response) => this.adminDiffApi(req, res));
-    app.get('/admin/attachments', (req: Request, res: Response) => this.adminAttachments(req, res));
+    // #1858: /admin/files is the new path; /admin/attachments keeps working. Both reach one handler and its permission check.
+    app.get(['/admin/files', '/admin/attachments'], (req: Request, res: Response) => this.adminAttachments(req, res));
     app.get('/admin/attachments/api', (req: Request, res: Response) => this.adminAttachmentsApi(req, res));
     // #865 Slice 2: on-demand health report (registered before /:attachmentId routes)
     app.get('/admin/attachments/health', (req: Request, res: Response) => this.adminAttachmentsHealth(req, res));
