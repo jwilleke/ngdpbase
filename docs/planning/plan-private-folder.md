@@ -194,12 +194,12 @@ Return __403__ (not 404) so the user knows the page exists but is restricted.
 
 > __Superseded 2026-09-15:__ search follows the container rule: another user's private pages are not returned to anyone, admin included, unless the owner delegated. See [private-stores.md](../private-stores.md) Access.
 
-In `SearchManager.updatePageInIndex()` / `LunrSearchProvider`: store `isPrivate: true` and `creator: username` in the index document.
+In `SearchManager.updatePageInIndex()` / `MiniSearchProvider`: store `isPrivate: true` and `creator: username` in the index document.
 
 Pass `WikiContext` through `SearchManager.search(query, options)` — add optional `wikiContext?: WikiContext` to `SearchOptions` (replaces any raw userContext). Filter private results in the search provider:
 
 ```typescript
-// In LunrSearchProvider.search():
+// In MiniSearchProvider.search():
 results = results.filter(doc => {
   if (!doc.isPrivate) return true;
   const uc = options.wikiContext?.userContext;

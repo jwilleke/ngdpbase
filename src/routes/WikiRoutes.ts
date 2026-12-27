@@ -18947,7 +18947,7 @@ ${panes}
         // Mirrors SearchPlugin #643 exactly — `date` = whole-day match;
         // otherwise since (lower bound) / until (upper bound). Pages carry no
         // creation timestamp, so this is last-modified only. Forwarded as
-        // SearchCriteria.dateRange, which LunrSearchProvider.advancedSearch
+        // SearchCriteria.dateRange, which MiniSearchProvider.advancedSearch
         // (and ES) honour as inclusive whole-day UTC bounds.
         const dateRe = /^\d{4}-\d{2}-\d{2}$/;
         const rawDate  = typeof req.query.date  === 'string' ? req.query.date.trim()  : '';

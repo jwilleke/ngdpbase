@@ -63,7 +63,7 @@ Key config paths (resolved via `ConfigurationManager.getResolvedDataPath()`):
 | `ngdpbase.attachment.provider.basic.storagedir` | `${SLOW_STORAGE}/attachments` | attachment binary files |
 | `ngdpbase.attachment.metadatafile` | `${SLOW_STORAGE}/attachments/attachment-metadata.json` | attachment metadata |
 | `ngdpbase.page.provider.versioning.indexfile` | `${FAST_STORAGE}/page-index.json` | Page Index |
-| `ngdpbase.search.provider.lunr.indexdir` | `${FAST_STORAGE}/search-index/` | Search Index |
+| `ngdpbase.search.provider.minisearch.indexdir` | `${FAST_STORAGE}/search-index/` | Search Index |
 | `ngdpbase.media.index.file` | `${FAST_STORAGE}/media-index.json` | Media Index |
 | `ngdpbase.managers.plugin-manager.search-paths` | `["./dist/plugins"]` | plugin search paths |
 
@@ -134,7 +134,7 @@ Avoid: "Lunr index", "search-index", "full-text index"
 The in-memory full-text index used to power search: MiniSearch since #1736, which
 updates one page per save. Built at start-up from the documents persisted at
 `$FAST_STORAGE/search-index/`. Separate from the Page Index. Provided by
-`LunrSearchProvider` (the name is kept; it still reads Lunr's query syntax).
+`MiniSearchProvider` (named `LunrSearchProvider` until #1744; the old name is still accepted. It still reads Lunr's query syntax).
 
 ### Search Index Rebuild
 
@@ -586,7 +586,7 @@ Key managers: `PolicyInformationPoint`, `AttachmentManager`, `BackupManager`,
 
 ### Provider
 
-Preferred: __Provider__ (e.g., `BasicAttachmentProvider`, `LunrSearchProvider`)
+Preferred: __Provider__ (e.g., `BasicAttachmentProvider`, `MiniSearchProvider`)
 Avoid: "backend", "driver", "adapter"
 
 Pluggable storage/service implementations selected by Managers. Abstract base
@@ -594,7 +594,7 @@ classes (e.g., `BaseAttachmentProvider`, `BasePageProvider`) define the
 interface; concrete classes implement it for a specific storage backend.
 
 Key providers: `BasicAttachmentProvider` (attachments), `VersioningFileProvider`
-(pages with version history), `LunrSearchProvider` (full-text search),
+(pages with version history), `MiniSearchProvider` (full-text search),
 `FileSystemMediaProvider` (external media scan), `FileUserProvider` (users),
 `NodeCacheProvider` / `RedisCacheProvider` (caching).
 
