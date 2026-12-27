@@ -57,3 +57,93 @@ describe('UserManager.reportSessionCookieWithheld (#2071)', () => {
     expect(notes).toHaveLength(0);
   });
 });
+
+// #3151: the warning was a one-way latch, so one plain-http request left it on the dashboard until restart.
+describe('UserManager.reportSessionCookieServed (#3151)', () => {
+  const REASON = 'Nobody can sign in over a plain http connection. Serve the site over https, or turn off secure cookies in the settings.';
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-27T12:00:00Z'));
+    vi.mocked(logger.error).mockClear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test('the dashboard line clears once https requests arrive and no plain-http request came for 10 minutes', async () => {
+    const { manager } = makeManager();
+    manager.reportSessionCookieWithheld();
+    await Promise.resolve();
+    expect(manager.getManagerStatus()).toMatchObject({ state: 'degraded', reason: REASON });
+
+    vi.advanceTimersByTime(11 * MINUTE);
+    manager.reportSessionCookieServed();
+
+    expect(manager.getManagerStatus().state).toBe('ready');
+  });
+
+  test('it stays while plain-http requests keep coming, because the warning is still true', async () => {
+    const { manager } = makeManager();
+    manager.reportSessionCookieWithheld();
+    await Promise.resolve();
+
+    vi.advanceTimersByTime(8 * MINUTE);
+    manager.reportSessionCookieWithheld();
+    vi.advanceTimersByTime(8 * MINUTE);
+    manager.reportSessionCookieServed();
+
+    expect(manager.getManagerStatus()).toMatchObject({ state: 'degraded', reason: REASON });
+  });
+
+  test('an https request sooner than 10 minutes after the plain one does not clear it', async () => {
+    const { manager } = makeManager();
+    manager.reportSessionCookieWithheld();
+    await Promise.resolve();
+
+    vi.advanceTimersByTime(2 * MINUTE);
+    manager.reportSessionCookieServed();
+
+    expect(manager.getManagerStatus().state).toBe('degraded');
+  });
+
+  test('another fault set since stays reported', async () => {
+    const { manager } = makeManager();
+    manager.reportSessionCookieWithheld();
+    await Promise.resolve();
+    // @ts-expect-error reaching the protected setter to stand in for a different fault
+    manager.markNeedsAttention('Some other fault');
+
+    vi.advanceTimersByTime(11 * MINUTE);
+    manager.reportSessionCookieServed();
+
+    expect(manager.getManagerStatus()).toMatchObject({ state: 'degraded', reason: 'Some other fault' });
+  });
+
+  test('after it clears, a new plain-http request raises it again but notifies admins only once per start', async () => {
+    const { manager, notes } = makeManager();
+    manager.reportSessionCookieWithheld();
+    await Promise.resolve();
+    vi.advanceTimersByTime(11 * MINUTE);
+    manager.reportSessionCookieServed();
+    expect(manager.getManagerStatus().state).toBe('ready');
+
+    manager.reportSessionCookieWithheld();
+    await Promise.resolve();
+
+    expect(manager.getManagerStatus()).toMatchObject({ state: 'degraded', reason: REASON });
+    expect(notes).toHaveLength(1);
+  });
+
+  test('the log line names the request path that triggered it, without the query string', () => {
+    const { manager } = makeManager();
+    manager.reportSessionCookieWithheld('GET /wiki/Main');
+    const errors = vi.mocked(logger.error).mock.calls.map((c) => String(c[0]));
+    expect(errors[0]).toContain('GET /wiki/Main');
+  });
+
+  test('with nothing reported, an https request changes nothing', () => {
+    const { manager } = makeManager();
+    manager.reportSessionCookieServed();
+    expect(manager.getManagerStatus().state).toBe('ready');
+  });
+});
