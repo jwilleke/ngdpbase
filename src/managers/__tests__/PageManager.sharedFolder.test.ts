@@ -124,7 +124,7 @@ describe('shared folders hold pages through the page door (#2125)', () => {
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     manager = new PageManager(engine);
-    (manager as unknown as { provider: unknown }).provider = provider;
+    manager.__setProviderForTest(provider as never);
   });
 
   afterEach(async () => {

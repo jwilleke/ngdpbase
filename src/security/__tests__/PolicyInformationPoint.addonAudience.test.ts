@@ -29,6 +29,7 @@ import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import { PageAudienceRefusedError } from '../../managers/PageManager';
 import logger from '../../utils/logger';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 const shipped = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')
@@ -136,10 +137,10 @@ describe('page audience addon:<slug> (#1964)', () => {
     enabledFor = vi.spyOn(addonsManager, 'enabledAddonsFor');
 
     pageManager = new PageManager(engine);
-    (pageManager as unknown as { provider: unknown }).provider = {
+    pageManager.__setProviderForTest({
       getPageMetadata: async (name: string) => corpus[name] ?? null,
       getAllPageInfo: async () => Object.entries(corpus).map(([title, metadata]) => ({ title, metadata }))
-    };
+    });
     managers.PageManager = pageManager;
 
     searchManager = new SearchManager(engine);
@@ -324,7 +325,7 @@ describe('page audience addon:<slug> (#1964)', () => {
       beforeEach(() => {
         written = [];
         deleted = [];
-        const provider = (pageManager as unknown as { provider: Record<string, unknown> }).provider;
+        const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as Record<string, unknown>;
         Object.assign(provider, {
           getPage: async (name: string) => (corpus[name] ? { title: name, uuid: corpus[name].uuid, content: 'body', metadata: corpus[name] } : null),
           savePage: async (name: string) => { written.push(name); return { name, uuid: corpus[name]?.uuid ?? 'u-new' }; },

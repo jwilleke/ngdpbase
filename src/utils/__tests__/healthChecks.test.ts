@@ -137,7 +137,7 @@ describe('pageProviderWired (#2739)', () => {
   // readiness check that asked without it would report not-ready forever.
   const pageManagerWith = (provider: unknown) => {
     const pm = new PageManager({ getManager: () => null } as never);
-    (pm as unknown as { provider: unknown }).provider = provider;
+    pm.__setProviderForTest(provider as never);
     return pm;
   };
 

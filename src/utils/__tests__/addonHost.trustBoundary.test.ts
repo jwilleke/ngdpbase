@@ -111,7 +111,7 @@ describe('#2739 an add-on cannot reach the page provider', () => {
     const savePage = vi.fn();
     const deletePage = vi.fn();
     const pm = new PageManager({ getManager: () => null });
-    (pm as unknown as { provider: unknown }).provider = { savePage, deletePage };
+    pm.__setProviderForTest({ savePage, deletePage });
     const eng = { getManager: (n: string) => (n === 'PageManager' ? pm : (engine as { getManager: (n: string) => unknown }).getManager(n)) } as never;
     const host = buildAddonHost('ledger', {}, undefined, eng);
     return { savePage, deletePage, pm, eng, host };

@@ -44,7 +44,7 @@ function makeManager(existing: StoredPage[] = []) {
     provider: unknown;
     savePage: (name: string, content: string, meta?: unknown, ctx?: unknown, opts?: unknown) => Promise<unknown>;
   };
-  manager.provider = provider;
+  manager.__setProviderForTest(provider);
 
   return { manager, provider, events };
 }
@@ -227,7 +227,7 @@ describe('PageManager.savePage() audit emission (#1121)', () => {
           : null
       ))
     }) as unknown as { provider: unknown; savePage: (n: string, c: string, m?: unknown, ctx?: unknown) => Promise<unknown> };
-    broken.provider = provider;
+    broken.__setProviderForTest(provider);
 
     await expect(broken.savePage('Still Saves', 'body', { title: 'Still Saves' }, JIM))
       .resolves.toEqual({ content: 'body', name: 'Still Saves', uuid: 'uuid-1', previousName: null, previousReferrers: [], normalisedTitleFrom: null });

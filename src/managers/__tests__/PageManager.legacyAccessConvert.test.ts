@@ -13,6 +13,7 @@ import path from 'path';
 import PageManager from '../PageManager';
 import { formatPrivatePageName } from '../../utils/privateStorePath';
 import { ALLOWING_PDP, withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 type Meta = Record<string, unknown>;
 interface Info { title: string; uuid: string; filePath: string; metadata: Meta }
@@ -82,7 +83,7 @@ describe('PageManager converts old access: limits that have an exact replacement
       UserManager: { getUser: async (u: string) => (u in ROLES ? { username: u, isActive: true } : undefined) }
     };
     const m = new PageManager({ getManager: vi.fn(withWriteDoorAllowing((name: string) => (stand[name] ?? null))) }) as unknown as TestManager;
-    m.provider = provider;
+    m.__setProviderForTest(provider);
     return m;
   }
 
@@ -102,7 +103,7 @@ describe('PageManager converts old access: limits that have an exact replacement
     expect(result.converted).toBe(1);
     expect(metaOf('Board Notes').access).toBeUndefined();
     expect(metaOf('Board Notes')['author-lock']).toBe(true);
-    const provider = m.provider as { savePage: { mock: { calls: unknown[][] } } };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: { mock: { calls: unknown[][] } } };
     expect(provider.savePage.mock.calls[0][4]).toMatchObject({ preserveLastModified: true });
   });
 
@@ -118,7 +119,7 @@ describe('PageManager converts old access: limits that have an exact replacement
   test('R6: a page that is not the one backed up is left alone', async () => {
     await add('Board Notes', { access: { edit: ['admin'] }, author: ADMIN_ID });
     const m = manager();
-    const provider = m.provider as { getPage: ReturnType<typeof vi.fn> };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getPage: ReturnType<typeof vi.fn> };
     const real = provider.getPage.getMockImplementation() as (n: string) => Promise<Record<string, unknown> | null>;
     provider.getPage.mockImplementation(async (n: string) => ({ ...(await real(n)), uuid: 'someone-else' }));
     expect(await start(m)).toEqual({ converted: 0, left: 1 });
@@ -129,7 +130,7 @@ describe('PageManager converts old access: limits that have an exact replacement
   test('R6: a file that changed between the copy and the save is left alone', async () => {
     const info = await add('Board Notes', { access: { edit: ['admin'] }, author: ADMIN_ID });
     const m = manager();
-    const provider = m.provider as { getPage: ReturnType<typeof vi.fn> };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getPage: ReturnType<typeof vi.fn> };
     const real = provider.getPage.getMockImplementation() as (n: string) => Promise<Record<string, unknown> | null>;
     provider.getPage.mockImplementation(async (n: string) => {
       await fs.appendFile(info.filePath, 'someone edited this\n');
@@ -143,7 +144,7 @@ describe('PageManager converts old access: limits that have an exact replacement
     await add('Board Notes', { access: { edit: ['admin'] }, author: ADMIN_ID });
     const m = manager();
     const order: string[] = [];
-    const provider = m.provider as { getPage: ReturnType<typeof vi.fn>; savePage: ReturnType<typeof vi.fn> };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getPage: ReturnType<typeof vi.fn>; savePage: ReturnType<typeof vi.fn> };
     const realGet = provider.getPage.getMockImplementation() as (n: string) => Promise<Record<string, unknown> | null>;
     const realSave = provider.savePage.getMockImplementation() as (...a: unknown[]) => Promise<unknown>;
     let first = true;
@@ -167,7 +168,7 @@ describe('PageManager converts old access: limits that have an exact replacement
   test('R6: a page whose save fails leaves no copy of its file behind', async () => {
     await add('Broken', { access: { edit: ['admin'] }, author: ADMIN_ID });
     const m = manager();
-    const provider = m.provider as { savePage: ReturnType<typeof vi.fn> };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> };
     provider.savePage.mockImplementation(async () => { throw new Error('disk full'); });
     expect(await start(m)).toEqual({ converted: 0, left: 1 });
     expect(metaOf('Broken').access).toEqual({ edit: ['admin'] });
@@ -178,7 +179,7 @@ describe('PageManager converts old access: limits that have an exact replacement
     const info = await add('Broken', { access: { edit: ['admin'] }, author: ADMIN_ID });
     const original = await fs.readFile(info.filePath, 'utf8');
     const m = manager();
-    const provider = m.provider as { savePage: ReturnType<typeof vi.fn> };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> };
     provider.savePage.mockImplementation(async () => {
       await fs.writeFile(info.filePath, '---\ntitle: Broken\nuuid: u1\nauthor-lock: true\n---\nbody text\n');
       throw new Error('indexing failed after the write');
@@ -344,7 +345,7 @@ describe('PageManager converts old access: limits that have an exact replacement
     await add('Broken', { access: { edit: ['admin'] }, author: ADMIN_ID });
     await add('Board Notes', { access: { edit: ['admin'] }, author: ADMIN_ID });
     const m = manager();
-    const provider = m.provider as { savePage: ReturnType<typeof vi.fn> };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> };
     const real = provider.savePage.getMockImplementation() as (...a: unknown[]) => Promise<unknown>;
     provider.savePage.mockImplementation(async (name: string, ...rest: unknown[]) => {
       if (name === 'Broken') throw new Error('disk full');

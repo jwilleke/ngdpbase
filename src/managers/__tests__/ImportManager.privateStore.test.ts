@@ -124,7 +124,7 @@ describe('a takeout into its owner\'s private store, through the engine (#2118)'
     provider = new VersioningFileProvider(engine);
     await provider.initialize();
     pages = new PageManager(engine);
-    (pages as unknown as { provider: unknown }).provider = provider;
+    pages.__setProviderForTest(provider as never);
     managers['PageManager'] = pages;
 
     attachments = withFilesDoor(new AttachmentManager(engine));

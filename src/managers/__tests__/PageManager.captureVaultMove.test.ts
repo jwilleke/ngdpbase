@@ -89,7 +89,7 @@ describe('PageManager capture vault move (#1505)', () => {
       getManager: vi.fn(withWriteDoorAllowing((name: string) =>
         name === 'ConfigurationManager' ? configManager : name === 'ValidationManager' ? validationManager : null))
     });
-    (manager as unknown as { provider: unknown }).provider = harness.provider;
+    manager.__setProviderForTest(harness.provider);
     await fs.ensureDir(path.join(pagesDir, 'vaults', 'jim', 'default'));
   };
 

@@ -38,7 +38,7 @@ function makeManager(captureEnabled: unknown) {
     }
   };
   const pm = new PageManager(engine);
-  (pm as unknown as { provider: unknown }).provider = provider;
+  pm.__setProviderForTest(provider);
   pip = new PolicyInformationPoint(engine);
   return { pm, provider };
 }

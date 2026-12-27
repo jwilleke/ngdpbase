@@ -11,7 +11,7 @@ import PageManager from '../PageManager';
 import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 function realPageManager(): PageManager {
-  return new PageManager({ getManager: () => undefined } as never);
+  return new PageManager({ getManager: () => undefined });
 }
 
 describe('PageManager keeps its provider private (#3126)', () => {
@@ -25,7 +25,7 @@ describe('PageManager keeps its provider private (#3126)', () => {
   it('keeps the provider unreadable after a test hands it one', () => {
     const pm = realPageManager();
     const provider = { getPage: vi.fn() };
-    pm.__setProviderForTest(provider as never);
+    pm.__setProviderForTest(provider);
     expect((pm as any).provider).toBeUndefined();
     expect(pm['provider' as keyof PageManager]).toBeUndefined();
     expect(Object.getOwnPropertyNames(pm)).not.toContain('provider');
@@ -34,16 +34,16 @@ describe('PageManager keeps its provider private (#3126)', () => {
   it('hands the provider to core through its key, once a test has set one', () => {
     const pm = realPageManager();
     const provider = { getPage: vi.fn() };
-    pm.__setProviderForTest(provider as never);
+    pm.__setProviderForTest(provider);
     expect(pm.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)).toBe(provider);
-    expect(pm.getCurrentPageProvider({} as never)).toBeNull();
+    expect(pm.getCurrentPageProvider({})).toBeNull();
   });
 
   it('refuses the test seam outside NODE_ENV=test', () => {
     const pm = realPageManager();
     vi.stubEnv('NODE_ENV', 'production');
     try {
-      expect(() => pm.__setProviderForTest({} as never)).toThrow(/only in tests/);
+      expect(() => pm.__setProviderForTest({})).toThrow(/allowed only in tests/);
     } finally {
       vi.unstubAllEnvs();
     }

@@ -55,7 +55,7 @@ function makeDoor(existing: Record<string, StoredPage> = {}, links: Record<strin
     ...allowingWriteDoor()
   };
   const pm = new PageManager({ getManager: vi.fn((name: string) => managers[name] ?? null) });
-  (pm as unknown as { provider: unknown }).provider = provider;
+  pm.__setProviderForTest(provider);
   const jim = { username: 'jim', isAuthenticated: true } as never;
   const bumped = () => cache.bump.mock.calls.map((c: unknown[]) => c[0]);
   return { pm, provider, rendering, search, attachments, assets, cache, jim, bumped };
