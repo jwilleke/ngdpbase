@@ -50,6 +50,9 @@ function makeRoutes(granted: string[], opts: { held?: string[]; realGuard?: bool
   const configManager = {
     getProperty: vi.fn((key: string, def: unknown) => (key in IN_FORCE ? IN_FORCE[key] : def)),
     getCustomProperty: vi.fn(() => null),
+    getDefaultProperties: () => ({ ...IN_FORCE }),
+    getCustomProperties: () => ({}),
+    getAllProperties: () => ({ ...IN_FORCE }),
     setProperty: vi.fn().mockResolvedValue(undefined),
     reload: vi.fn().mockResolvedValue(undefined)
   };
@@ -189,11 +192,12 @@ describe('POST /admin/configuration/decisions: CSRF (#3169)', () => {
 });
 
 describe('GET /admin/configuration: the re-run section (#3169)', () => {
-  async function get(session: Record<string, unknown> = {}) {
-    const { routes } = makeRoutes(['admin-read', 'config-manage']);
+  async function get(session: Record<string, unknown> = {}, granted = ['admin-read', 'config-manage']) {
+    const { routes } = makeRoutes(granted);
+    const req = createMockReq({}, session);
     const res = createMockRes();
-    await routes.adminConfiguration(createMockReq({}, session), res);
-    return { view: res.render.mock.calls[0][1] as Record<string, unknown>, session };
+    await routes.adminConfiguration(req, res);
+    return { view: res.render.mock.calls[0][1] as Record<string, unknown>, req };
   }
 
   test('hands the view the decisions with what is in force, and whether a backup key is set (never its value)', async () => {
@@ -208,11 +212,14 @@ describe('GET /admin/configuration: the re-run section (#3169)', () => {
     }
   });
 
+  test('a read-only admin does not get the decisions', async () => {
+    expect((await get({}, ['admin-read'])).view.setupDecisions).toBeNull();
+  });
+
   test('after a refused submit the submitted values come back once', async () => {
-    const session = { setupDecisionAnswers: { passwordMinLength: '12', selfRegistration: 'maybe' } };
-    const { view } = await get(session);
+    const { view, req } = await get({ setupDecisionAnswers: { passwordMinLength: '12', selfRegistration: 'maybe' } });
     expect(view.setupAnswers).toEqual({ passwordMinLength: '12', selfRegistration: 'maybe' });
-    expect(session).not.toHaveProperty('setupDecisionAnswers');
+    expect(req.session).not.toHaveProperty('setupDecisionAnswers');
     expect((await get()).view.setupAnswers).toEqual({});
   });
 });
