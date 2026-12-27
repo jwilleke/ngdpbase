@@ -1,6 +1,6 @@
 import BaseAuditProvider, {
   AuditFilters, AuditSearchResults, AuditStats, AuditBackupData, AUDIT_RETENTION_INTERVAL_MS,
-  recordIsAbout, toStoredAuditRecord, type PersonEntriesOptions, type StoredAuditRecord
+  recordIsAbout, recordIsSelfAction, toStoredAuditRecord, type PersonEntriesOptions, type StoredAuditRecord
 } from './BaseAuditProvider.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
@@ -612,6 +612,8 @@ class FileAuditProvider extends BaseAuditProvider {
     const offset = options.offset ?? 0;
     const about = this.auditLogs
       .filter((log) => recordIsAbout(log as unknown as Record<string, unknown>, person, options.ownerId))
+      // #1825: before the page is cut, so `total` and `hasMore` count what the view shows.
+      .filter((log) => options.view !== 'normal' || !recordIsSelfAction(log as unknown as Record<string, unknown>, person))
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     return Promise.resolve({
       results: about.slice(offset, offset + limit) as unknown as AuditEvent[],
