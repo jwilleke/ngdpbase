@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
-import { defaultSiteIdentity, DEFAULT_SITE_IDENTITY, type IdentityConfig } from '../defaultSiteIdentity';
+import os from 'node:os';
+import { defaultSiteIdentity, DEFAULT_SITE_IDENTITY, ownThemeFavicon, type IdentityConfig } from '../defaultSiteIdentity';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const VIEWS = path.join(ROOT, 'views');
@@ -115,5 +116,57 @@ describe('where it is shown', () => {
     const backup = view('admin-backup.ejs');
     expect((backup.match(/include\('_default-site-identity'/g) ?? []).length).toBe(2);
     expect(backup).toMatch(/nameGaps/);
+  });
+});
+
+describe('the icon the page shows (#3152)', () => {
+  const noIcon = { ...own, custom: {} };
+
+  test('a theme with its own icon, and no icon in the site settings, is not the shipped icon', () => {
+    expect(defaultSiteIdentity(config(noIcon), { themeFavicon: '/themes/volcano/assets/favicon.svg' })).toEqual([]);
+  });
+
+  test('a theme that carries the shipped icon still warns', () => {
+    expect(defaultSiteIdentity(config(noIcon), { themeFavicon: null }).map((g) => g.key)).toEqual(['favicon']);
+    expect(defaultSiteIdentity(config(noIcon)).map((g) => g.key)).toEqual(['favicon']);
+  });
+
+  test('an icon set to the shipped path in the site settings still warns, whatever the theme shows', () => {
+    const shipped = { ...own, custom: { 'ngdpbase.favicon-path': '/favicon.svg' } };
+    expect(defaultSiteIdentity(config(shipped), { themeFavicon: '/themes/volcano/assets/favicon.svg' }).map((g) => g.key)).toEqual(['favicon']);
+  });
+});
+
+describe('ownThemeFavicon', () => {
+  const themes = path.join(ROOT, 'themes');
+  const pub = path.join(ROOT, 'public');
+
+  test('the bundled themes: volcano and fairways have their own icon, default and flatly carry the shipped one', () => {
+    expect(ownThemeFavicon('/themes/volcano/assets/favicon.svg', themes, pub)).toBe('/themes/volcano/assets/favicon.svg');
+    expect(ownThemeFavicon('/themes/fairways/assets/favicon.png', themes, pub)).toBe('/themes/fairways/assets/favicon.png');
+    expect(ownThemeFavicon('/themes/default/assets/favicon.svg', themes, pub)).toBeNull();
+    expect(ownThemeFavicon('/themes/flatly/assets/favicon.png', themes, pub)).toBeNull();
+  });
+
+  test('the public fallback, a missing file and a path outside the theme folder are not its own', () => {
+    expect(ownThemeFavicon('/favicon.svg', themes, pub)).toBeNull();
+    expect(ownThemeFavicon('/themes/volcano/assets/missing.svg', themes, pub)).toBeNull();
+    expect(ownThemeFavicon('/themes/../package.json', themes, pub)).toBeNull();
+  });
+
+  test('a theme icon whose bytes differ from the shipped one is its own, and a copy is not', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'favicon-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'themes/mine/assets'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'themes/copy/assets'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'public'));
+      fs.writeFileSync(path.join(dir, 'public/favicon.svg'), '<svg>shipped</svg>');
+      fs.writeFileSync(path.join(dir, 'themes/mine/assets/favicon.svg'), '<svg>mine</svg>');
+      fs.writeFileSync(path.join(dir, 'themes/copy/assets/favicon.svg'), '<svg>shipped</svg>');
+      expect(ownThemeFavicon('/themes/mine/assets/favicon.svg', path.join(dir, 'themes'), path.join(dir, 'public'))).toBe('/themes/mine/assets/favicon.svg');
+      expect(ownThemeFavicon('/themes/copy/assets/favicon.svg', path.join(dir, 'themes'), path.join(dir, 'public'))).toBeNull();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

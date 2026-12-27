@@ -50,6 +50,12 @@ import type NotificationManager from './NotificationManager.js';
 /** The role whose accounts never share an email (#2073, operator 2026-10-25). */
 const ADMIN_ROLE = 'admin';
 
+/** The dashboard's plain words for a session cookie the browser cannot receive (#2354); the clear compares against it (#3151). */
+const SESSION_COOKIE_WITHHELD_DASHBOARD = 'Nobody can sign in over a plain http connection. Serve the site over https, or turn off secure cookies in the settings.';
+
+/** How long without a plain-http request before https traffic clears that dashboard line (#3151). */
+const SESSION_COOKIE_WITHHELD_QUIET_MS = 10 * 60 * 1000;
+
 export type AccountDeleteRefusal = 'not-signed-in' | 'delegated' | 'confirmation' | 'system' | 'sign-in-not-fresh' | 'sole-administrator';
 
 /**
@@ -373,6 +379,10 @@ class UserManager extends BaseManager {
   private readonly accountWrites = new KeyedSerial();
   /** Whether this process has already reported the withheld session cookie (#2071). */
   private sessionCookieWithheldReported = false;
+  /** Whether the dashboard line for the withheld cookie is up right now (#3151); it clears, the report above does not. */
+  private sessionCookieWithheldRaised = false;
+  /** When the last plain-http request that could not carry the session cookie was seen (#3151). */
+  private sessionCookieWithheldAt = 0;
 
   /**
    * Creates a new UserManager instance
@@ -567,22 +577,60 @@ class UserManager extends BaseManager {
   }
 
   /**
+   * "GET /share/…": the method and the first path segment only (#3151). Share
+   * links carry a bearer token in the path (`/share/:token/...`), so the rest
+   * of the path never goes to the error log, which is kept in files and backups.
+   * The first segment still tells a health check from a page from a share link.
+   */
+  private static describeRequestForLog(request: { method: string; path: string }): string {
+    const segments = request.path.split('/').filter(Boolean);
+    if (segments.length === 0) return `${request.method} /`;
+    return `${request.method} /${segments[0]}${segments.length > 1 ? '/…' : ''}`;
+  }
+
+  /**
    * The session cookie is `secure` and a request came over plain http, so
    * express-session sent no cookie and nobody can sign in (#2071). Sessions
    * are this manager's, so the report is too: an error in the log, the
-   * dashboard's "needs your attention", and a notification for admins, once
-   * per process. Every later call is one boolean check, because app.ts calls
-   * this on each such request.
+   * dashboard's "needs your attention", and a notification for admins. The
+   * log line and the notification happen once per process; the dashboard line
+   * clears itself when https requests come back (`reportSessionCookieServed`,
+   * #3151). `request` is logged as the method and first path segment only, so the next
+   * report says what reached the site over plain http without writing a share token.
+   *
+   * app.ts calls this on each such request, so a repeat is a timestamp and a boolean.
    */
-  reportSessionCookieWithheld(): void {
-    if (this.sessionCookieWithheldReported) return;
+  reportSessionCookieWithheld(request?: { method: string; path: string }): void {
+    this.sessionCookieWithheldAt = Date.now();
+    if (this.sessionCookieWithheldRaised) return;
+    this.sessionCookieWithheldRaised = true;
+    const first = !this.sessionCookieWithheldReported;
     this.sessionCookieWithheldReported = true;
-    logger.error(`🔐 ${SESSION_COOKIE_WITHHELD_MESSAGE}`);
+    logger.error(`🔐 ${SESSION_COOKIE_WITHHELD_MESSAGE}${request ? ` Request that raised this: ${UserManager.describeRequestForLog(request)}.` : ''}`);
     // #2354: the dashboard says it in plain words; the developer message stays in the log and the notification.
-    if (this.markNeedsAttention('Nobody can sign in over a plain http connection. Serve the site over https, or turn off secure cookies in the settings.', 'ngdpbase.session.secure')) {
+    if (this.markNeedsAttention(SESSION_COOKIE_WITHHELD_DASHBOARD, 'ngdpbase.session.secure') && first) {
       void this.engine.getManager<NotificationManager>('NotificationManager')?.notifyAdmins({
         level: 'error', title: 'Nobody can sign in over plain http', message: SESSION_COOKIE_WITHHELD_MESSAGE
       }).catch((err: unknown) => logger.warn('🔐 Could not post the session-cookie notification:', err));
+    }
+  }
+
+  /**
+   * A request arrived over https while the session cookie is `secure`, so the
+   * cookie can be sent (#3151). The dashboard line from `reportSessionCookieWithheld`
+   * was a one-way latch: one plain-http request left it up until the process
+   * restarted, however much https traffic followed. It now clears once no
+   * plain-http request has come for `SESSION_COOKIE_WITHHELD_QUIET_MS`; while
+   * they keep coming it stays, because it is still true. A different fault set
+   * since stays reported. Called by app.ts on each https request, so while
+   * nothing is raised it is one boolean.
+   */
+  reportSessionCookieServed(): void {
+    if (!this.sessionCookieWithheldRaised) return;
+    if (Date.now() - this.sessionCookieWithheldAt < SESSION_COOKIE_WITHHELD_QUIET_MS) return;
+    this.sessionCookieWithheldRaised = false;
+    if (this.markReadyIfDegradedBy(SESSION_COOKIE_WITHHELD_DASHBOARD)) {
+      logger.info('🔐 Requests are reaching the site over https again, so the "nobody can sign in" warning is cleared.');
     }
   }
 
