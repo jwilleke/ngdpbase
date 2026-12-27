@@ -31,7 +31,7 @@ Workflow:
 | Category | Count (src/) | Documented | Description |
 | ---------- | --- | --- | ------------- |
 | [Managers](#managers) | 47 | 52 | Core system managers |
-| [Plugins](#plugins) | 38 | 43 | JSPWiki-style content plugins |
+| [Plugins](#plugins) | 39 | 44 | JSPWiki-style content plugins |
 | [Providers](#providers) | 47 | 52 | Storage and service providers |
 | [Architecture](#architecture) | n/a | 15+ | System design and patterns |
 | [Testing](#testing) | n/a | 3 | Testing guides and strategies |
@@ -122,6 +122,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 | CounterPlugin | ✅ [doc](plugins/CounterPlugin.md) | Page-render-scoped counters: increment in place to number items or track invocations within a single render |
 | CurrentTimePlugin | ✅ [doc](plugins/CurrentTimePlugin.md) | Displays current date/time with customizable formatting |
 | DataFeedPlugin | ✅ [doc](plugins/DataFeedPlugin.md) | Render a feed source's records as a sortable table or list at view time — the curated-subject-page consumer of the feeds addon (#685 slice 7). |
+| DataPlugin | ✅ [doc](plugins/DataPlugin.md) | Shows the rows a data source an add-on registered returns: [{Data source='slug.name' format='table'}] |
 | DataTablePlugin | ✅ [doc](plugins/DataTablePlugin.md) | Shows a table: rows of cells between [{DataTable}] and [{/DataTable}], or pages found by tag, category or where |
 | FootnotesPlugin | ✅ [doc](plugins/FootnotesPlugin.md) | Renders footnote definitions from sidecar storage (FootnoteManager) with a CRUD UI for authorised users |
 | ImagePlugin | ✅ [doc](plugins/ImagePlugin.md) | Inline image display with alignment and caption support |
@@ -360,7 +361,7 @@ Honest accounting of doc coverage. Targets are pragmatic — abstract base class
 <!-- AUTO:doc-status BEGIN -->
 __Managers:__ 47/47 with quick-reference docs (100%); 17 with Complete Guides.
 
-__Plugins:__ 38/38 with quick-reference docs (100%).
+__Plugins:__ 39/39 with quick-reference docs (100%).
 
 __Providers:__ 47/47 with quick-reference docs (100%); 5 with Complete Guides.
 <!-- AUTO:doc-status END -->

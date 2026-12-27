@@ -68,6 +68,7 @@ import { privateStoreLayoutFromConfig } from '../utils/privateStorePath.js';
 import { isAtLeast } from '../utils/version.js';
 import { dependencyEntries, dependencyProblem, formatDependency, type AddonDependencies } from '../utils/addonDependencies.js';
 import { buildAddonHost, type AddonHost } from '../utils/addonHost.js';
+import { DataSourceRegistry } from '../utils/dataSources.js';
 import { ConsentRequiredError } from '../types/Consent.js';
 import { addonProblemSubject, FACTORS_KEY, PERMISSIONS_KEY, ROLES_KEY, SITE_OWNED_AUTH_KEYS } from '../utils/addonConfigLayer.js';
 import { clipNames } from '../utils/pageWritePolicies.js';
@@ -393,6 +394,13 @@ export interface AddonManifest {
    * host refuses a source not named here.
    */
   exportSources?: string[];
+  /**
+   * #2074: the names of the data sources this add-on registers with
+   * `host.registerDataSource` — rows core's `[{Data source='<slug>.<name>'}]`
+   * plugin shows as a table, list or count, e.g. `["my-dues"]` (id
+   * `<slug>.my-dues`). The host refuses a source not named here.
+   */
+  dataSources?: string[];
 }
 
 /**
@@ -567,6 +575,9 @@ class AddonsManager extends BaseManager {
   private updatedThisStart = new Map<string, { from: string; to: string }>();
   /** #2100: Updates run one at a time, so two never write the lock file at once. */
   private updateQueue: Promise<unknown> = Promise.resolve();
+
+  /** #2074: the data sources add-ons register with `host.registerDataSource`, read by core's `[{Data}]` plugin. */
+  readonly dataSources = new DataSourceRegistry();
 
   /** Stylesheets registered by add-ons via registerStylesheet() */
   private registeredStylesheets: Array<{ url: string; addonName: string }>;
@@ -1979,7 +1990,7 @@ class AddonsManager extends BaseManager {
       // #1973: the engine names the system principal for host.systemContext.
       // #1979: the manifest names the shims and receivers the host lets it register.
       const host = buildAddonHost(addonName, configManager?.getAddonDeclaredDefaults?.(addonName) ?? {},
-        (ctx, on) => this.#writePersonSwitch(addonName, ctx, on), this.engine, addon.manifest);
+        (ctx, on) => this.#writePersonSwitch(addonName, ctx, on), this.engine, addon.manifest, this.dataSources);
 
       // Call the add-on's register function
       await addon.module.register(this.engine, addonConfig, host);
@@ -2005,6 +2016,7 @@ class AddonsManager extends BaseManager {
       logger.error(`Failed to load add-on ${addonName}: ${errorMessage}`);
       // #2072: a handler it registered before failing must not carry out requests for an add-on that is not running.
       this.#forgetReviewHandlers(addonName);
+      this.dataSources.forgetOwner(addonName);
       // Don't throw - allow other add-ons to load. #1883: register() throwing
       // covers a database the add-on opens there failing its migrations or
       // its integrity check (DatabaseManager.openAddonDatabase throws).
@@ -2702,6 +2714,7 @@ class AddonsManager extends BaseManager {
     for (const [name, addon] of loadedAddons) {
       // #2072: an add-on shut down carries out no more approved requests.
       this.#forgetReviewHandlers(name);
+      this.dataSources.forgetOwner(name);
       if (typeof addon.module.shutdown === 'function') {
         try {
           await addon.module.shutdown();

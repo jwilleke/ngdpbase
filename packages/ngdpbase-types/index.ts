@@ -81,6 +81,11 @@ export type {
   IceExportSource, ExportReadInfo, ExportOutcome, IceExportFormat, IceExportRequest, RegisteredExportSource
 } from '../../src/ice/types.js';
 
+// Data sources (#2074): rows an add-on registers with `host.registerDataSource`, shown by core's `[{Data}]` plugin.
+export type {
+  AddonDataSource, DataColumn, DataColumnType, DataSourceParams, DataSourceResult
+} from '../../src/utils/dataSources.js';
+
 // Accounts (#2025): the account door, and the change `updateUser` takes (the fields, or a function of the account as it is now).
 export type { default as UserManager, UserUpdateInput, UserUpdateFn } from '../../src/managers/UserManager.js';
 export type { User, UserPreferences } from '../../src/types/User.js';
