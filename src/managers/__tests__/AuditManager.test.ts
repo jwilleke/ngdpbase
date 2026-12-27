@@ -842,6 +842,64 @@ describe('#1537 searchEntriesAbout', () => {
 });
 
 /**
+ * #1766 — a person's own sign-in activity. Decided by the PDP with the
+ * caller's subject (profile-manage), and only ever the caller's own: no
+ * permission, an administrator's included, reads another person's through it.
+ */
+describe('#1766 signInActivity', () => {
+  const read = { results: [], truncated: false };
+
+  function managerWith(grants: Record<string, string[]>, identities?: unknown) {
+    const permits = vi.fn(async ({ username }: { username?: string | null }, permission: string) => (grants[username ?? ''] ?? []).includes(permission));
+    const engine = {
+      maintenance: new MaintenanceState(),
+      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'IdentityManager' ? identities ?? null : null)
+    } as unknown as WikiEngine;
+    const am = new AuditManager(engine);
+    const signInActivityRead = vi.fn().mockResolvedValue(read);
+    (am as unknown as { provider: unknown }).provider = { signInActivityRead, getProviderInfo: () => ({ name: 'P' }) };
+    return { am, permits, signInActivityRead };
+  }
+
+  test('a person reads their own with profile-manage, through the PDP with their subject', async () => {
+    const { am, permits, signInActivityRead } = managerWith({ ann: ['profile-manage'] });
+    const caller = { username: 'ann', roles: [], isAuthenticated: true };
+    await expect(am.signInActivity('ann', caller)).resolves.toEqual(read);
+    expect(permits).toHaveBeenCalledWith(caller, 'profile-manage');
+    expect(signInActivityRead).toHaveBeenCalledWith('ann', {});
+  });
+
+  test('another person\'s is never read: not with profile-manage, and not with admin-system', async () => {
+    const { am, signInActivityRead } = managerWith({ ann: ['profile-manage'], admin: ['admin-system', 'profile-manage'] });
+    await expect(am.signInActivity('bob', { username: 'ann', roles: [], isAuthenticated: true })).rejects.toThrow(AuditQueryForbiddenError);
+    await expect(am.signInActivity('bob', { username: 'admin', roles: ['admin'], isAuthenticated: true })).rejects.toThrow(AuditQueryForbiddenError);
+    expect(signInActivityRead).not.toHaveBeenCalled();
+  });
+
+  test('no caller, or a caller the PDP refuses, never reaches the provider', async () => {
+    const { am, signInActivityRead } = managerWith({});
+    await expect(am.signInActivity('ann')).rejects.toThrow(AuditQueryForbiddenError);
+    await expect(am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true })).rejects.toThrow(AuditQueryForbiddenError);
+    expect(signInActivityRead).not.toHaveBeenCalled();
+  });
+
+  test('the user\'s identity @id is passed on, after the decision, so rows naming them by it are theirs', async () => {
+    const lookups: unknown[] = [];
+    const identities = fakeIdentityManager({ ann: 'urn:uuid:ann-1' }, { onLookup: (ctx) => lookups.push(ctx) });
+    const { am, signInActivityRead } = managerWith({ ann: ['profile-manage'] }, identities);
+    await am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true });
+    expect(signInActivityRead).toHaveBeenCalledWith('ann', { ownerId: 'urn:uuid:ann-1' });
+    expect(lookups[0]).toMatchObject({ origin: 'boot' });
+  });
+
+  test('a provider that cannot answer says so, rather than an empty list', async () => {
+    const { am } = managerWith({ ann: ['profile-manage'] });
+    (am as unknown as { provider: unknown }).provider = { getProviderInfo: () => ({ name: 'NullAuditProvider' }) };
+    await expect(am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true })).rejects.toThrow(/cannot list the sign-in activity/);
+  });
+});
+
+/**
  * #1537 — a site whose audit provider keeps no files (the database provider)
  * restoring a backup that holds audit files: the restore goes on, nothing is
  * staged for the audit log, and BackupManager names it as not restored. It

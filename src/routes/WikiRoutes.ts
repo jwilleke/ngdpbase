@@ -249,6 +249,7 @@ import type { ReviewRequest } from '../types/Request.js';
 const REVIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import { ContactDetailsInvalidError, ContactLinkRefused } from '../managers/IdentityManager.js';
 import { ACCESS_PAGE_SIZE, accessOffsetOf, accessPageData, accessViewOf } from './profileAccess.js';
+import { signInActivityPage, signInOffsetOf } from './signInActivity.js';
 import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDetailsCardFromForm, contactDetailsFromForm, type ContactDetailsCard } from './profileContactDetails.js';
 import { isEmail, isUuid } from '../types/guards.js';
 import { ACCOUNTLESS_PERSON_PREFIX } from '../utils/username.js';
@@ -8178,6 +8179,41 @@ ${panes}
       }
       logger.error(`[profile] Could not read the access view of ${user.username}:`, err);
       await this.renderError(req, res, 500, 'Access list unavailable', 'The audit log could not be read. The error has been logged.');
+    }
+  }
+
+  /**
+   * GET /profile/sign-in-activity — the signed-in person's own sign-ins, failed
+   * attempts, credential and token changes, and what was done for them under a
+   * proxy grant (#1766), from core's audit log. Read-only and never cached. The
+   * person is always the signed-in one: nothing in the request names whose rows
+   * to read, and the manager asks the PDP (`profile-manage`) and refuses anyone
+   * else's.
+   */
+  async profileSignInActivityPage(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    const user = wikiContext.userContext;
+    const offset = signInOffsetOf(req.query.page);
+    try {
+      const audit = this.engine.getManager('AuditManager') as {
+        signInActivity: (person: string, caller: unknown) => Promise<Parameters<typeof signInActivityPage>[1]>;
+      } | null;
+      if (!audit) throw new Error('The audit log is not running');
+      const found = await audit.signInActivity(user.username, user);
+      const page = signInActivityPage(user.username, found, offset);
+      logger.info(`[profile] sign-in-activity.viewed user=${user.username} rows=${page.rows.length} total=${page.total} truncated=${page.truncated}`);
+      const commonData = await this.getCommonTemplateData(req);
+      res.set('Cache-Control', 'no-store');
+      res.render('profile-sign-in-activity', { ...commonData, title: 'Recent sign-in activity', ...page });
+    } catch (err) {
+      if (err instanceof AuditQueryForbiddenError) {
+        logger.warn(`[profile] sign-in-activity.refused user=${user.username}`);
+        await this.renderError(req, res, 403, 'Access Denied', 'You do not have permission to see this.');
+        return;
+      }
+      logger.error(`[profile] sign-in-activity.failed user=${user.username}:`, err);
+      await this.renderError(req, res, 500, 'Sign-in activity unavailable', 'The audit log could not be read. The error has been logged.');
     }
   }
 
@@ -21072,6 +21108,7 @@ ${panes}
     app.post('/contact', (req: Request, res: Response) => this.processContact(req, res));
     app.get('/profile', (req: Request, res: Response) => this.profilePage(req, res));
     app.get('/profile/access', (req: Request, res: Response) => void this.profileAccessPage(req, res)); // #1825
+    app.get('/profile/sign-in-activity', (req: Request, res: Response) => void this.profileSignInActivityPage(req, res)); // #1766
     app.post('/profile', (req: Request, res: Response) => this.updateProfile(req, res));
     app.post('/profile/contact-details', (req: Request, res: Response) => void this.updateOwnContactDetails(req, res));
     app.get('/account/email/confirm', (req: Request, res: Response) => void this.emailChangeConfirmPage(req, res));

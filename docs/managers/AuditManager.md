@@ -774,6 +774,28 @@ const page = await auditManager.searchEntriesAbout('jim', { limit: 50, offset: 0
 
 __Returns:__ the same page shape as `searchAuditLogs`. The database provider answers from indexed columns; the file provider from the records it holds in memory (the newest 10,000); a provider that cannot answer (the null provider) rejects rather than returning an empty page.
 
+#### signInActivity(person, caller)
+
+One person's own sign-in activity, newest first ([#1766](https://github.com/jwilleke/ngdpbase/issues/1766)): the page at `/profile/sign-in-activity`, linked from the profile beside "Who has read or changed your data". It lists, from the one audit log and never a second store:
+
+- their sign-ins (`authentication-success`: when, `context.loginMethod`, the address and the browser) and failed attempts (`authentication-failed`), which the page groups by address and local day before it pages, so a group is never split across pages;
+- changes to their credentials (`user-edit` with `credential-add`, `credential-remove` or `credential-rename`, and `recovery-credential-remove`) and tokens (`token-mint`, `token-revoke`, `token-extend`), whoever made them;
+- anything done for them under a proxy grant (they are the `user`, another person the `actor`), worded "Jim acted for you" (the actor's name) and always shown.
+
+The page has no impersonation wording yet; it waits on the records [#1763](https://github.com/jwilleke/ngdpbase/issues/1763) will write.
+
+```javascript
+const found = await auditManager.signInActivity('jim', ctx.subject);
+// found: { results, truncated }, newest first
+```
+
+- `person` (string): the username; it must be the caller's own. The manager refuses any other person with `AuditQueryForbiddenError`, an administrator included (the audit search is how an administrator reads the log). The route passes the signed-in user and reads nothing from the request.
+- `caller` (PermissionSubject): the PDP decides `profile-manage` with it, as for `searchEntriesAbout`.
+
+__Retention:__ the page is kept as long as the audit log (`ngdpbase.audit.retentiondays`), with no setting of its own. The database provider reads the retained table. The file provider reads the live log and every archive inside retention, not the records held in memory: an archive is read while its modification time (its newest record) is inside the window, the same test the retention job removes it by. `truncated` is true when a file could not be read or there were more than 20,000 rows (the newest are kept), and the page then says the list may be short. A provider that cannot answer rejects rather than returning an empty list.
+
+__Signals:__ the route logs `[profile] sign-in-activity.viewed user=… rows=… total=… truncated=…` (info), `sign-in-activity.refused user=…` (warn) and `sign-in-activity.failed user=…` (error).
+
 #### authenticationRecord(id)
 
 One `authentication-success` record by its id ([#1523](https://github.com/jwilleke/ngdpbase/issues/1523)), for AuthManager's check of a remembered browser: its row names the record of the sign-in that remembered it.

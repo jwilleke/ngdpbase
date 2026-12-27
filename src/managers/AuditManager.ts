@@ -49,7 +49,7 @@ import { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from './ConfigurationManager.js';
 import type IdentityManager from './IdentityManager.js';
 import type { ReportedValues } from './AuthManager.js';
-import type { AuditReport } from '../providers/BaseAuditProvider.js';
+import type { AuditReport, SignInActivityRead } from '../providers/BaseAuditProvider.js';
 import { assessPreviousRun, buildLifecycleAuditEvent, type LifecycleRecord, type PreviousRun } from '../utils/auditLifecycle.js';
 import { recordAuditEvent, type AuditEventSink, type AuditRecordOutcome } from '../utils/auditEvents.js';
 import { resolveTlsConfig } from '../utils/tlsConfig.js';
@@ -237,6 +237,7 @@ interface BaseAuditProvider {
   searchEntriesAbout?(person: string, options: { limit?: number; offset?: number; ownerId?: string; view?: 'normal' | 'all' }): Promise<AuditSearchResults>;
   findRecordById?(id: string): Promise<Record<string, unknown> | null>;
   credentialAddRead?(resource?: string): Promise<{ results: unknown[]; truncated: boolean; oldestTimestamp: string | null }>;
+  signInActivityRead?(person: string, options: { ownerId?: string }): Promise<SignInActivityRead>;
 }
 
 /**
@@ -917,6 +918,36 @@ class AuditManager extends BaseManager {
     const ownerId = await this.engine.getManager<IdentityManager>('IdentityManager')
       ?.identityIdOf(systemContext(this.engine, 'list the audit entries about a user: their identity @id (#2041)'), person);
     return await this.provider.searchEntriesAbout(person, ownerId ? { ...options, ownerId } : options);
+  }
+
+  /**
+   * One person's own sign-in activity, newest first (#1766): their sign-ins and
+   * failed attempts, changes to their credentials and tokens, and what was done
+   * for them under a proxy grant, from the one audit log and its whole
+   * retention. Only ever the caller's own: the caller must be `person`, and the
+   * PDP decides `profile-manage` with their subject. Another person's is refused
+   * with {@link AuditQueryForbiddenError} whatever the caller holds, an
+   * administrator included; the audit search is how an administrator reads the log.
+   *
+   * @param person - The username whose activity is listed
+   * @param caller - Who is asking: the request's subject
+   */
+  async signInActivity(person: string, caller?: AuditQueryCaller): Promise<SignInActivityRead> {
+    if (!person) throw new Error('signInActivity needs the person whose activity is listed');
+    if (caller?.username !== person) {
+      throw new AuditQueryForbiddenError(`Sign-in activity is the person's own; refused for '${caller?.username ?? 'anonymous'}' (#1766)`);
+    }
+    await this.assertQueryCallerAllowed(caller, 'profile-manage');
+    if (!this.provider) {
+      throw new Error('Audit provider not initialized');
+    }
+    if (!this.provider.signInActivityRead) {
+      throw new Error(`The audit provider ${this.provider.getProviderInfo().name} cannot list the sign-in activity of one person`);
+    }
+    // #2041: a token row names its owner by identity @id or, before, by username. Core's own lookup, after the caller was decided above.
+    const ownerId = await this.engine.getManager<IdentityManager>('IdentityManager')
+      ?.identityIdOf(systemContext(this.engine, 'list the sign-in activity of a user: their identity @id (#2041)'), person);
+    return await this.provider.signInActivityRead(person, ownerId ? { ownerId } : {});
   }
 
   /**
