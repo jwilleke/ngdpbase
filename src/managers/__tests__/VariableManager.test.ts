@@ -22,7 +22,12 @@
  * @jest-environment node
  */
 
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import VariableManager from '../VariableManager';
+import logger from '../../utils/logger';
 import type { WikiEngine } from '../../types/WikiEngine';
 import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
@@ -534,5 +539,74 @@ describe('#2739 the page variables read the provider with the core key', () => {
     const vm = new VariableManager(engineWithKeyedPageManager());
     await vm.initialize();
     expect(vm.expandVariables('[{$pageprovider}]')).toBe('VersioningFileProvider');
+  });
+});
+
+/**
+ * #3117: `[{$commit}]` and `[{$builddate}]` come from dist/build-info.json, which
+ * `npm run build` writes. A missing or unreadable file gives `unknown`.
+ */
+describe('#3117 build info variables', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdpbase-3117-'));
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function writeBuildInfo(text: string): void {
+    fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'dist', 'build-info.json'), text);
+  }
+
+  test('[{$commit}] and [{$builddate}] read dist/build-info.json', async () => {
+    writeBuildInfo(JSON.stringify({ commit: 'abc1234', builddate: '2026-12-27' }));
+    const info = vi.spyOn(logger, 'info');
+    const vm = await makeInitializedManager();
+    expect(vm.expandVariables('[{$commit}]')).toBe('abc1234');
+    expect(vm.expandVariables('[{$builddate}]')).toBe('2026-12-27');
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('build info loaded'), expect.objectContaining({ commit: 'abc1234', builddate: '2026-12-27' }));
+  });
+
+  test('a missing build-info.json gives unknown and warns', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const vm = await makeInitializedManager();
+    expect(vm.expandVariables('[{$commit}]')).toBe('unknown');
+    expect(vm.expandVariables('[{$builddate}]')).toBe('unknown');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('build info unavailable'), expect.any(Object));
+  });
+
+  test('an unparsable build-info.json gives unknown', async () => {
+    writeBuildInfo('{not json');
+    const vm = await makeInitializedManager();
+    expect(vm.expandVariables('[{$commit}]')).toBe('unknown');
+    expect(vm.expandVariables('[{$builddate}]')).toBe('unknown');
+  });
+
+  test('a field that is not a string gives unknown', async () => {
+    writeBuildInfo(JSON.stringify({ commit: 42 }));
+    const vm = await makeInitializedManager();
+    expect(vm.expandVariables('[{$commit}]')).toBe('unknown');
+    expect(vm.expandVariables('[{$builddate}]')).toBe('unknown');
+  });
+
+  test('the SystemInfo version line shows release, commit and date', async () => {
+    writeBuildInfo(JSON.stringify({ commit: 'abc1234', builddate: '2026-12-27' }));
+    const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+    const page = fs.readFileSync(path.join(root, 'required-pages/699f3c44-62c8-4697-9847-b38dbb5468a2.md'), 'utf8');
+    const line = page.split('\n').find(l => l.includes('[{$version}]') && !l.startsWith('|'));
+    expect(line).toBeDefined();
+    const vm = new VariableManager({
+      getManager: vi.fn((name: string) => name === 'ConfigurationManager'
+        ? { getProperty: (key: string, fallback?: unknown) => key === 'ngdpbase.version' ? '4.11.1' : fallback }
+        : null)
+    } as WikiEngine);
+    await vm.initialize();
+    expect(vm.expandVariables(line)).toBe('Release: 4.11.1 (abc1234, 2026-12-27)');
   });
 });
