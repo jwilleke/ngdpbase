@@ -92,7 +92,7 @@ import type SharedFolderManager from '../managers/SharedFolderManager.js';
 import { PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, PASSKEYS_CANNOT_WORK, PASSKEYS_OFF_BUTTON, PASSKEYS_OFF_HINT, PASSKEY_SETTING } from '../utils/passkeyAddressWording.js';
 import type PolicyEvaluator from '../managers/PolicyEvaluator.js';
 import { DENY_CHECKED_ACTION, NARROWED_WRITES_KEY } from '../utils/pageWritePolicies.js';
-import { defaultSiteIdentity, type SiteIdentityGap } from '../utils/defaultSiteIdentity.js';
+import { defaultSiteIdentity, ownThemeFavicon, type SiteIdentityGap } from '../utils/defaultSiteIdentity.js';
 import type UpgradeCheckManager from '../managers/UpgradeCheckManager.js';
 import type { OpenUpgradeItem } from '../managers/UpgradeCheckManager.js';
 import { UPGRADE_INTRO, UPGRADE_LIST_HEADING, UPGRADE_READ_ONLY, upgradeEmpty, upgradeHeading, upgradeListLead, upgradeNotice, upgradeResult, type UpgradeResultKey } from '../upgradeChecks/wording.js';
@@ -15660,11 +15660,16 @@ ${panes}
     }
   }
 
-  /** The site name, icon and address that still hold the shipped value (#1878). Best-effort: a failure leaves the warning out, not the page. */
+  /** The site name, icon and address that still hold the shipped value (#1878, #3152). Best-effort: a failure leaves the warning out, not the page. */
   private defaultIdentityGaps(): SiteIdentityGap[] {
     try {
       const config = this.engine.getManager('ConfigurationManager');
-      return config ? defaultSiteIdentity(config) : [];
+      if (!config) return [];
+      // #3152: with no icon in the site's own settings the page shows the active theme's, so a theme icon that is not the shipped one counts.
+      const themesDir = path.join(__dirname, '../../../themes');
+      const theme = getThemeManager(config.getProperty('ngdpbase.theme.active', 'default') || 'default', themesDir);
+      const themeFavicon = ownThemeFavicon(theme.paths.faviconPath, themesDir, path.join(__dirname, '../../../public'));
+      return defaultSiteIdentity(config, { themeFavicon });
     } catch (err) {
       logger.warn('[identity] The default-settings check could not be read:', err);
       return [];
