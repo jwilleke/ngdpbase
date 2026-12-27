@@ -124,7 +124,7 @@ describe('/profile/sign-in-activity (#1766)', () => {
   });
 
   test('a refusal by the audit door is a 403 and is logged as refused, with no rows rendered', async () => {
-    audit.signInActivity = () => Promise.reject(new AuditQueryForbiddenError('no'));
+    audit.signInActivity = () => { throw new AuditQueryForbiddenError('no'); };
     await request(app).get('/profile/sign-in-activity').expect(403);
     expect(renderError).toHaveBeenCalledWith(expect.anything(), expect.anything(), 403, expect.any(String), expect.any(String));
     expect(vi.mocked(logger.warn).mock.calls.map(([m]) => String(m))).toContain('[profile] sign-in-activity.refused user=ann');

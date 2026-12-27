@@ -145,7 +145,7 @@ describe('signInActivityPage paging', () => {
 });
 
 describe('views/profile-sign-in-activity.ejs', () => {
-  const render = (data: unknown): Promise<string> => ejs.renderFile(path.join(__dirname, '..', '..', '..', 'views', 'profile-sign-in-activity.ejs'), data as never,
+  const render = (data: object): Promise<string> => ejs.renderFile(path.join(__dirname, '..', '..', '..', 'views', 'profile-sign-in-activity.ejs'), data,
     { includer: (o: string) => (o === 'header' || o === 'footer' ? { template: '' } : undefined) });
 
   test('shows each row, escapes what the log holds, and says when the list may be short', async () => {

@@ -118,7 +118,7 @@ describe('FileAuditProvider.signInActivityRead (#1766)', () => {
   test('the records of this start are read too, before they are flushed', async () => {
     await write('audit.log', [signIn('2026-12-01T00:00:00.000Z', 'ann')]);
     const provider = await makeInitialized();
-    await provider.logAuditEvent({ eventType: 'authentication-success', user: 'ann', action: 'login', result: 'success', severity: 'low', ipAddress: '203.0.113.5', metadata: {} } as never);
+    await provider.logAuditEvent({ eventType: 'authentication-success', user: 'ann', action: 'login', result: 'success', severity: 'low', ipAddress: '203.0.113.5', metadata: {} });
     expect((await provider.signInActivityRead('ann')).results).toHaveLength(2);
     await provider.close();
   });
