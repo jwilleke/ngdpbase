@@ -31,6 +31,7 @@ import { systemContext } from '../context/bootActions.js';
 import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
+import { auditOwnerOf } from '../utils/auditOwner.js';
 import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type AuditEventSink } from '../utils/auditEvents.js';
 import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
@@ -427,6 +428,17 @@ class FileManager extends BaseManager {
   }
 
   /**
+   * An unsealed vault file's record (#1825): its owner by identity @id with the
+   * username beside it, and the store, so the owner's access view lists it
+   * whoever acted. A container that is nobody's (a shared folder) names no owner.
+   */
+  private async withNamedOwner(detail: Extract<AttachmentDetail, { filename: string }>, inStore: { owner: string; store: string }): Promise<AttachmentDetail> {
+    const named = await auditOwnerOf(this.engine, inStore.owner);
+    const { inStore: _unnamed, ...rest } = detail;
+    return named.owner ? { ...rest, inStore: { owner: named.owner, ownerUser: named.ownerUser, store: inStore.store } } : rest;
+  }
+
+  /**
    * Record a file stored or deleted (#2149: moved here from AttachmentManager,
    * which stores and records nothing itself). An upload is `continue`: a
    * failed record is logged, never fatal. A delete is critical: it rethrows,
@@ -463,7 +475,9 @@ class FileManager extends BaseManager {
           ownerUser: detail.sealedStore.owner
         }
       }
-      : detail;
+      : 'inStore' in detail && detail.inStore
+        ? await this.withNamedOwner(detail, detail.inStore)
+        : detail;
     const event = buildAttachmentAuditEvent({
       op,
       username: who.user,
