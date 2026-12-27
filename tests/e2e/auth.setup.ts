@@ -46,18 +46,27 @@ setup('authenticate', async ({ page }) => {
   // `/login$` check, and every signed-in spec then failed with a 401.
   await assertSignedIn(page, adminUser, 'password sign-in');
 
-  // #448: admin requires AAL2, so a password session acts without admin.
-  // Upgrade it with a passkey from a virtual authenticator, then save that.
-  await upgradeToPasskeySession(page, adminUser);
+  try {
+    // #448: admin requires AAL2, so a password session acts without admin.
+    // Upgrade it with a passkey from a virtual authenticator, then save that.
+    await upgradeToPasskeySession(page, adminUser);
 
-  // Whatever the passkey step did, the session saved for every spec must act
-  // as admin: the admin dashboard answers 200 only to admin-read.
-  const admin = await page.request.get(new URL('/admin', new URL(page.url()).origin).toString(), { maxRedirects: 0 });
-  if (admin.status() !== 200) {
-    throw new Error(
-      `[auth.setup] signed in as '${adminUser}', but GET /admin answered ${admin.status()}, not 200: ` +
-      'the session does not act as admin. Is the account an admin, and did the passkey upgrade (AAL2) complete?'
-    );
+    // Whatever the passkey step did, the session saved for every spec must act
+    // as admin: the admin dashboard answers 200 only to admin-read.
+    const admin = await page.request.get(new URL('/admin', new URL(page.url()).origin).toString(), { maxRedirects: 0 });
+    if (admin.status() !== 200) {
+      throw new Error(
+        `[auth.setup] signed in as '${adminUser}', but GET /admin answered ${admin.status()}, not 200: ` +
+        'the session does not act as admin. Is the account an admin, and did the passkey upgrade (AAL2) complete?'
+      );
+    }
+  } catch (err) {
+    // #3210: a setup that fails after enrolling must not leave the passkey
+    // behind. The session here signed in with it a moment ago, so removing it
+    // is not step-up refused; the teardown cannot do it, with no saved session.
+    await removeLeftoverE2EPasskeys(page).catch((cleanupErr) =>
+      console.warn(`[auth.setup] could not remove the '${E2E_PASSKEY_LABEL}' passkey after a failed setup: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`));
+    throw err;
   }
 
   // Save authentication state
