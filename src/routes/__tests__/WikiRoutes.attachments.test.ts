@@ -717,4 +717,79 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       expect(mockRes.json.mock.calls[0][0].attachedToPage).toBe(false);
     });
   });
+
+  // #3200: a file in a vault or shared folder is in no shared index, so the
+  // route's not-found check has to ask the manager for it too. Whether the
+  // caller may edit it stays the manager's asset-edit rule, never weaker than
+  // the shared pool's.
+  describe('attachmentApiMetadataUpdate: a vault file (#3200)', () => {
+    const authedUser = { username: 'molly', isAuthenticated: true, roles: ['editor'] };
+    const record = { id: 'vault-file', description: 'the board minutes' };
+    let manager;
+
+    const use = (overrides) => {
+      manager = { ...mockAttachmentManager, isOwnPrivateStoreFile: vi.fn(async () => true), updateAssetMetadata: vi.fn(async () => record), ...overrides };
+      mockEngine.getManager.mockImplementation((name) => {
+        if (name === 'AttachmentManager') return manager;
+        if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
+        return null;
+      });
+    };
+
+    afterEach(() => {
+      // vi.clearAllMocks() does not undo mockImplementation: restore the module-scope wiring.
+      mockEngine.getManager.mockImplementation((name) => {
+        if (name === 'AttachmentManager') return mockAttachmentManager;
+        if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
+        return null;
+      });
+    });
+
+    test('a vault id the caller holds reaches the manager and answers with the refreshed record', async () => {
+      use({});
+      const mockReq = createMockReq(authedUser, { attachmentId: 'vault-file' }, { description: 'the board minutes' });
+      const mockRes = createMockRes();
+
+      await wikiRoutes.attachmentApiMetadataUpdate(mockReq, mockRes);
+
+      expect(manager.updateAssetMetadata).toHaveBeenCalledWith('vault-file', { description: 'the board minutes' }, expect.objectContaining({ username: 'molly' }));
+      expect(mockRes.json).toHaveBeenCalledWith(record);
+      expect(mockRes.status).not.toHaveBeenCalled();
+    });
+
+    test('without asset-edit the answer is 403 before the vault is asked about', async () => {
+      use({});
+      mockPolicyDecisionPoint.permits.mockResolvedValue(false);
+      const mockReq = createMockReq(authedUser, { attachmentId: 'vault-file' }, { description: 'x' });
+      const mockRes = createMockRes();
+
+      await wikiRoutes.attachmentApiMetadataUpdate(mockReq, mockRes);
+
+      expect(mockRes.status).toHaveBeenCalledWith(403);
+      expect(manager.isOwnPrivateStoreFile).not.toHaveBeenCalled();
+      expect(manager.updateAssetMetadata).not.toHaveBeenCalled();
+      mockPolicyDecisionPoint.permits.mockImplementation(policyShaped);
+    });
+
+    test('an id that is in neither the shared pool nor the caller\'s stores is 404', async () => {
+      use({ isOwnPrivateStoreFile: vi.fn(async () => false) });
+      const mockReq = createMockReq(authedUser, { attachmentId: 'nowhere' }, { description: 'x' });
+      const mockRes = createMockRes();
+
+      await wikiRoutes.attachmentApiMetadataUpdate(mockReq, mockRes);
+
+      expect(mockRes.status).toHaveBeenCalledWith(404);
+      expect(manager.updateAssetMetadata).not.toHaveBeenCalled();
+    });
+
+    test('a vault file the manager refuses to the caller is 403, as for the shared pool', async () => {
+      use({ updateAssetMetadata: vi.fn(async () => { throw new Error('Permission denied: You do not have permission to edit this file'); }) });
+      const mockReq = createMockReq(authedUser, { attachmentId: 'vault-file' }, { description: 'x' });
+      const mockRes = createMockRes();
+
+      await wikiRoutes.attachmentApiMetadataUpdate(mockReq, mockRes);
+
+      expect(mockRes.status).toHaveBeenCalledWith(403);
+    });
+  });
 });
