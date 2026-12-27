@@ -12,7 +12,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { encodeCBOR } from '@levischuck/tiny-cbor';
 import AuthManager, { PasskeyRefused } from '../AuthManager';
+import PolicyEvaluator from '../PolicyEvaluator';
+import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
+import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import { CREDENTIALS_KEY_ENV } from '../../providers/BaseCredentialsProvider';
+import { effectiveAal } from '../../utils/policyAttributes';
+import { permitsInSharedFolder } from '../../utils/sharedFolderAccess';
 
 const ORIGIN = 'https://wiki.example.com';
 const RP_ID = 'wiki.example.com';
@@ -65,7 +70,8 @@ describe('passkeys end to end (#448)', () => {
       },
       PolicyDecisionPoint: { permits: () => Promise.resolve(true) },
       // #1758: AuthManager counts a completed sign-in on the account.
-      UserManager: { getUser: () => Promise.resolve({ username: 'molly', password: 'scrypt$x' }), recordSignIn: () => Promise.resolve() },
+      // #3204: removing a passkey asks whether the password is left as a way in.
+      UserManager: { getUser: () => Promise.resolve({ username: 'molly', password: 'scrypt$x' }), hasPassword: () => Promise.resolve(true), recordSignIn: () => Promise.resolve() },
       AuditManager: { logAuditEvent: () => Promise.resolve('a') }
     };
     const am = new AuthManager({ getManager: (n: string) => managers[n] ?? null });
@@ -104,6 +110,33 @@ describe('passkeys end to end (#448)', () => {
     expect(result).toEqual(expect.objectContaining({ success: true, username: 'molly', provider: 'passkey' }));
     expect(am.signInRecord(result)).toEqual(expect.objectContaining({ aal: 2, acr: 'phr' }));
     expect((await am.listCredentials(molly, 'molly'))[0].lastUsedAt).toEqual(expect.any(String));
+  });
+
+  test('#3204: a passkey sign-in opens every shared folder to an admin while the passkey is enrolled, and not once it is removed', async () => {
+    const am = await started();
+    const { id, device } = await enrol(am);
+    const signInRecord = am.signInRecord(await signIn(am, device));
+    // The request subject as src/app.ts builds it: the sign-in record, capped by what the account can reach now.
+    const subject = async () => ({ username: 'molly', roles: ['admin', 'vault-owner'], isAuthenticated: true, signIn: signInRecord, aalCap: (await am.aalReachFor('molly')).now }) as never;
+
+    const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
+    const managers: Record<string, unknown> = { ConfigurationManager: { getProperty: (k: string, d: unknown) => (k in shipped ? shipped[k] : d) } };
+    const engine = { getManager: (n: string) => managers[n] ?? null } as never;
+    const evaluator = new PolicyEvaluator(engine);
+    const pdp = new PolicyDecisionPoint(engine);
+    const pip = new PolicyInformationPoint(engine);
+    Object.assign(managers, { PolicyEvaluator: evaluator, PolicyDecisionPoint: pdp, PolicyInformationPoint: pip });
+    await evaluator.initialize();
+    await pip.initialize();
+
+    expect(signInRecord?.aal).toBe(2);
+    expect(effectiveAal(await subject())).toBe(2);
+    expect(await permitsInSharedFolder(pdp, await subject(), 'shared-folder-read', 'finance')).toBe(true);
+
+    // What tests/e2e/auth.setup.ts did before saving the session: the record still says AAL2, the account reaches only AAL1.
+    expect(await am.removeCredential(molly, 'molly', id as string)).toBe(true);
+    expect(effectiveAal(await subject())).toBe(1);
+    expect(await permitsInSharedFolder(pdp, await subject(), 'shared-folder-read', 'finance')).toBe(false);
   });
 
   test('a replayed assertion (counter not moving forward) is refused', async () => {
