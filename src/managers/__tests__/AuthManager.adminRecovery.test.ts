@@ -79,6 +79,7 @@ describe('administrator recovery (#1698)', () => {
       EmailManager: {
         isEnabled: () => mail.enabled,
         isDeliveryFailing: () => mail.failing,
+        send: (m: { to: string; subject: string; text: string; html?: string }) => { sent.push(m); return Promise.resolve(); },
         sendTo: (_ctx: unknown, to: string, subj: string, text: string, html?: string) => { sent.push({ to, subject: subj, text, html }); return Promise.resolve(); }
       },
       PluginManager: TEST_PLUGIN_MANAGER,
