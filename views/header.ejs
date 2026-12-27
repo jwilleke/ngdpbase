@@ -192,7 +192,7 @@
                             <% if ((typeof canViewAdmin !== 'undefined' && canViewAdmin) || (typeof can === 'function' && can('share-create'))) { %>
                                 <div class="dropdown-divider"></div>
                                 <h6 class="dropdown-header">Management</h6>
-                                <a class="dropdown-item" href="/admin/attachments"><i class="fas fa-paperclip"></i> Attachments</a>
+                                <a class="dropdown-item" href="/admin/files"><i class="fas fa-paperclip"></i> Manage files</a>
                                 <% if (typeof canViewAdmin !== 'undefined' && canViewAdmin) { %>
                                     <a class="dropdown-item" href="/admin"><i class="fas fa-cogs"></i> Admin Dashboard</a>
                                 <% } %>
@@ -384,8 +384,8 @@
                                     </a></li>
                                 <% } %>
                                 <% if ((typeof can === 'function' && can('page-create'))) { %>
-                                    <li><a class="dropdown-item" href="#" onclick="openBrowseAttachments(); return false;">
-                                        <i class="fas fa-photo-video"></i> Browse Assets
+                                    <li><a class="dropdown-item" href="#" onclick="openBrowseFiles(); return false;">
+                                        <i class="fas fa-photo-video"></i> Browse files
                                     </a></li>
                                     <li><hr class="dropdown-divider"></li>
                                 <% } %>
@@ -575,8 +575,8 @@
                 </a>
                 <% } %>
                 <% if (_canCreate) { %>
-                <a class="nav-link py-2" href="#" onclick="openBrowseAttachments(); <%- _hideOC %> return false;">
-                    <i class="fas fa-photo-video me-2"></i> Browse Assets
+                <a class="nav-link py-2" href="#" onclick="openBrowseFiles(); <%- _hideOC %> return false;">
+                    <i class="fas fa-photo-video me-2"></i> Browse files
                 </a>
                 <% } %>
                 <a class="nav-link py-2" href="/view/Recent%20Changes">
@@ -1975,13 +1975,15 @@ function deletePageFromNavbar() {
     }
 }
 
-function openBrowseAttachments() {
+function openBrowseFiles() {
     if (ngdpOnEditPage() && typeof window.openAssetPicker === 'function') {
         window.openAssetPicker();
     } else {
         window.location.href = '/attachments/browse';
     }
 }
+// #1858: the old name stays for the editor and for pages cached before the rename.
+function openBrowseAttachments() { return openBrowseFiles(); }
 
 // #1127: Convert-to-NCM from the More menu — preview, confirm, apply.
 // Reuses the /admin/convert endpoints, now gated on the page's edit ACL.

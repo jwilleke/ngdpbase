@@ -608,6 +608,44 @@ describe('WikiRoutes — coverage batch 6', () => {
     });
   });
 
+  // ── GET /admin/files (#1858 first step: a second path to the same handler) ──
+
+  describe('GET /admin/files and GET /admin/attachments', () => {
+    test.each(['/admin/files', '/admin/attachments'])('%s refuses a user without the permission (403)', async (url) => {
+      mockPolicyDecisionPoint.permits.mockResolvedValue(false);
+      mockUserContext = { ...regularUser };
+      const res = await request(app).get(url);
+      expect(res.status).toBe(403);
+    });
+
+    test.each(['/admin/files', '/admin/attachments'])('%s asks policy for the same permission', async (url) => {
+      mockUserContext = { ...adminUser };
+      mockPolicyDecisionPoint.permits.mockClear();
+      mockPolicyDecisionPoint.permits.mockResolvedValue(true);
+      await request(app).get(url);
+      const asked = mockPolicyDecisionPoint.permits.mock.calls.map((c: unknown[]) => JSON.stringify(c));
+      expect(asked.some((c: string) => c.includes('asset-delete'))).toBe(true);
+    });
+
+    test('an admin gets the same page and data on both paths', async () => {
+      mockUserContext = { ...adminUser };
+      mockPolicyDecisionPoint.permits.mockResolvedValue(true);
+      mockAttachmentManager.getAllAttachments.mockResolvedValue([]);
+      lastRenderCall = null;
+      const viaFiles = await request(app).get('/admin/files');
+      const filesRender = lastRenderCall;
+      lastRenderCall = null;
+      const viaAttachments = await request(app).get('/admin/attachments');
+      expect(viaFiles.status).toBe(200);
+      expect(viaAttachments.status).toBe(200);
+      expect(filesRender?.view).toBe('admin-attachments');
+      expect(lastRenderCall?.view).toBe('admin-attachments');
+      // Each render carries its own helper closures, so compare what the page shows.
+      const shown = (d: unknown) => ({ title: (d as { title: string }).title, attachments: (d as { attachments: unknown }).attachments });
+      expect(shown(filesRender?.data)).toEqual(shown(lastRenderCall?.data));
+    });
+  });
+
   // ── GET /admin/attachments/api ───────────────────────────────────────────────
 
   describe('GET /admin/attachments/api', () => {

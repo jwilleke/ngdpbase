@@ -19,6 +19,7 @@ import logger from '../utils/logger.js';
  */
 export const AUDIT_WRITE_FAILED = 'EAUDITWRITE';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
+import { auditOwnerOf } from '../utils/auditOwner.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { enabledEntries } from '../utils/configFiles.js';
 import type { AttachmentDetail } from '../utils/auditEvents.js';
@@ -865,6 +866,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
             filename: fileInfo.originalName,
             pageName: pageName ?? null,
             sizeBytes: fileInfo.size ?? null,
+            // #1825: the vault the file is in, so its owner's access view lists the upload.
+            inStore: { owner, store },
             ...(options.importedFrom ? { importedFrom: options.importedFrom } : {})
           }
       };
@@ -2689,7 +2692,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
           : {
             attachmentId,
             filename: own.entry.name,
-            sizeBytes: own.entry.contentSize
+            sizeBytes: own.entry.contentSize,
+            // #1825: the vault the file was in, so its owner's access view lists the delete.
+            inStore: { owner: own.location.owner, store: own.location.store }
           }, wikiContext);
         return (await this.writeAttachments(this.attachmentProvider.deleteFileInStore(own.location, attachmentId))) !== null;
       }
@@ -2726,9 +2731,11 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /** #1204: an attachment's metadata changed; field NAMES only, at the door both edit paths pass through. */
-  private async recordAssetEdit(attachmentId: string, fields: string[], context: ActorContext): Promise<void> {
+  private async recordAssetEdit(attachmentId: string, fields: string[], context: ActorContext, inStore?: { owner: string; store: string }): Promise<void> {
     const sink = this.engine.getManager('AuditManager') as AuditEventSink | null;
     const who = actorOf(context);
+    // #1825: a file in a vault is its owner's: the row names them and the store, so their access view lists it.
+    const where = inStore ? { ...(await auditOwnerOf(this.engine, inStore.owner)), store: inStore.store } : {};
     await recordAuditEvent(sink, {
       eventType: AUDIT_EVENT.ASSET_EDIT,
       ...who,
@@ -2737,7 +2744,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       severity: 'low',
       resource: attachmentId,
       resourceType: 'attachment',
-      metadata: { ...who.metadata, attachmentId, fields }
+      metadata: { ...who.metadata, attachmentId, ...where, fields }
     }, (err) => logger.warn(`[AttachmentManager] Audit record failed for asset-edit of ${attachmentId}:`, err));
   }
 
@@ -2778,7 +2785,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const by = await this.userReference(context.username ?? '');
       const done = await this.writeAttachments(this.attachmentProvider.updateFileMetadataInStore(
         own.location, attachmentId, { description: updates.description, name: typeof updates.filename === 'string' ? updates.filename : undefined }, by));
-      if (done) await this.recordAssetEdit(attachmentId, fields, context);
+      if (done) await this.recordAssetEdit(attachmentId, fields, context, { owner: own.location.owner, store: own.location.store });
       return done !== null;
     }
 
@@ -2838,7 +2845,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const entry = await this.writeAttachments(this.attachmentProvider.updateFileMetadataInStore(
         own.location, attachmentId, { description: patch.description === undefined ? undefined : patch.description ?? '' }, by));
       if (!entry) return null;
-      await this.recordAssetEdit(attachmentId, Object.keys(patch), context);
+      await this.recordAssetEdit(attachmentId, Object.keys(patch), context, { owner: own.location.owner, store: own.location.store });
       return this.attachmentProvider.storeEntryAsAssetRecord(entry, own.location);
     }
 
