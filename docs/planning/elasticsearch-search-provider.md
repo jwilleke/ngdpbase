@@ -29,7 +29,7 @@ Lunr remains the default; operators opt in via config.
 
 ### Where it lives
 
-`src/providers/ElasticsearchSearchProvider.ts` — alongside `LunrSearchProvider.ts`.
+`src/providers/ElasticsearchSearchProvider.ts` — alongside `MiniSearchProvider.ts`.
 
 SearchManager loads it automatically when:
 
@@ -108,7 +108,7 @@ jimstest `app-custom-config.json` additions:
 
 ## `src/providers/ElasticsearchSearchProvider.ts`
 
-Extends `BaseSearchProvider` (same base as `LunrSearchProvider`).
+Extends `BaseSearchProvider` (same base as `MiniSearchProvider`).
 
 ### Key method implementations
 
@@ -136,7 +136,7 @@ Extends `BaseSearchProvider` (same base as `LunrSearchProvider`).
 
 ### Private page access control
 
-`SearchResult` filtering mirrors the existing `LunrSearchProvider` approach:
+`SearchResult` filtering mirrors the existing `MiniSearchProvider` approach:
 
 - Documents store `isPrivate: boolean` and `audience: string[]`
 - At query time, inject a `bool.filter` that either:

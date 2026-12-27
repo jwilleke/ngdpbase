@@ -4,19 +4,19 @@
  * whether it came from the saved copy or a page scan.
  */
 
-vi.unmock('../LunrSearchProvider');
+vi.unmock('../MiniSearchProvider');
 
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
-import LunrSearchProvider from '../LunrSearchProvider';
+import MiniSearchProvider from '../MiniSearchProvider';
 
 const doc = (name: string) => ({
   id: name, title: name, content: 'body', body: 'body', systemCategory: 'general', knowledgeRole: '',
   userKeywords: '', tags: '', keywords: '', urlTokens: '', lastModified: '2026-09-22T00:00:00.000Z', uuid: `uuid-${name}`
 });
 
-describe('LunrSearchProvider records its last build (#2955)', () => {
+describe('MiniSearchProvider records its last build (#2955)', () => {
   let indexDir: string;
   const pageManager = {
     getAllPages: vi.fn().mockResolvedValue(['One', 'Two']),
@@ -24,19 +24,19 @@ describe('LunrSearchProvider records its last build (#2955)', () => {
     isSharedIndexable: vi.fn().mockReturnValue(true)
   };
 
-  const newProvider = async (): Promise<LunrSearchProvider> => {
+  const newProvider = async (): Promise<MiniSearchProvider> => {
     const engine = {
       getManager: (name: string) => {
         if (name === 'ConfigurationManager') {
           return {
-            getProperty: (key: string, def: unknown) => (key === 'ngdpbase.search.provider.lunr.flushinterval' ? 3600000 : def),
-            getResolvedDataPath: (key: string, def: string) => (key === 'ngdpbase.search.provider.lunr.indexdir' ? indexDir : def)
+            getProperty: (key: string, def: unknown) => (key === 'ngdpbase.search.provider.minisearch.flushinterval' ? 3600000 : def),
+            getResolvedDataPath: (key: string, def: string) => (key === 'ngdpbase.search.provider.minisearch.indexdir' ? indexDir : def)
           };
         }
         return name === 'PageManager' ? pageManager : null;
       }
     };
-    const provider = new LunrSearchProvider(engine);
+    const provider = new MiniSearchProvider(engine);
     await provider.initialize();
     return provider;
   };

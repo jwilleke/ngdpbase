@@ -411,7 +411,7 @@ FAST_STORAGE/                               (default: ./data)
 │   ├── persons.json
 │   └── organizations.json
 ├── page-index.json                         # ngdpbase.page.provider.versioning.indexfile
-├── search-index/                           # ngdpbase.search.provider.lunr.indexdir
+├── search-index/                           # ngdpbase.search.provider.minisearch.indexdir
 ├── sessions/                               # ngdpbase.session.storagedir
 ├── logs/
 └── backups/

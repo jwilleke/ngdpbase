@@ -6,8 +6,8 @@
  */
 
 // The source path is mocked for every test (vitest.setup.ts); the real provider is the build.
-import LunrSearchProvider from '../../../dist/src/providers/LunrSearchProvider';
-import { lunrQueryToMiniSearch } from '../lunrQueryToMiniSearch';
+import MiniSearchProvider from '../../../dist/src/providers/MiniSearchProvider';
+import { searchQueryToMiniSearch } from '../searchQueryToMiniSearch';
 
 const FIELDS = ['title', 'content', 'systemCategory', 'knowledgeRole', 'userKeywords', 'tags', 'keywords', 'urlTokens'];
 
@@ -23,7 +23,7 @@ function doc(id: string, title: string, content: string) {
 }
 
 function provider(stemming = true) {
-  const p = new LunrSearchProvider(engine());
+  const p = new MiniSearchProvider(engine());
   p['config'] = {
     indexDir: '/tmp', stemming,
     boost: { title: 10, systemCategory: 8, knowledgeRole: 8, userKeywords: 6, tags: 5, keywords: 4, urlTokens: 3 },
@@ -38,7 +38,7 @@ function provider(stemming = true) {
   return p;
 }
 
-const names = async (p: LunrSearchProvider, q: string) => (await p.search(q)).map((r) => r.name).sort();
+const names = async (p: MiniSearchProvider, q: string) => (await p.search(q)).map((r) => r.name).sort();
 
 describe('a save changes one document, never the whole index (#1736)', () => {
   test('updatePageInIndex adds and replaces without a rebuild, and is searchable at once', async () => {
@@ -103,9 +103,9 @@ describe('Lunr query syntax is read with its meaning (#1736)', () => {
   });
 
   test('the translator: nothing searchable is null, an unknown field is plain text', () => {
-    expect(lunrQueryToMiniSearch('   ', FIELDS)).toBeNull();
-    expect(lunrQueryToMiniSearch('+* -', FIELDS)).toBeNull();
-    expect(JSON.stringify(lunrQueryToMiniSearch('https://example.com', FIELDS))).not.toContain('"fields"');
-    expect(JSON.stringify(lunrQueryToMiniSearch('title:foo', FIELDS))).toContain('"fields":["title"]');
+    expect(searchQueryToMiniSearch('   ', FIELDS)).toBeNull();
+    expect(searchQueryToMiniSearch('+* -', FIELDS)).toBeNull();
+    expect(JSON.stringify(searchQueryToMiniSearch('https://example.com', FIELDS))).not.toContain('"fields"');
+    expect(JSON.stringify(searchQueryToMiniSearch('title:foo', FIELDS))).toContain('"fields":["title"]');
   });
 });

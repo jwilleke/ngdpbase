@@ -12,12 +12,12 @@
  * carry private text.
  */
 
-vi.unmock('../LunrSearchProvider');
+vi.unmock('../MiniSearchProvider');
 
 import fs from 'fs-extra';
 import os from 'os';
 import path from 'path';
-import LunrSearchProvider from '../LunrSearchProvider';
+import MiniSearchProvider from '../MiniSearchProvider';
 
 const PRIVATE_NAME = 'private/molly/default/Diary';
 const SECRET = 'The apricot merger closes on Friday.';
@@ -44,23 +44,23 @@ describe('no private text in the shared Lunr index (#1458)', () => {
   let documentsPath: string;
   let pageManager: { getAllPages: ReturnType<typeof vi.fn>; getPage: ReturnType<typeof vi.fn>; isSharedIndexable: ReturnType<typeof vi.fn> } | null;
 
-  const newProvider = async (): Promise<LunrSearchProvider> => {
+  const newProvider = async (): Promise<MiniSearchProvider> => {
     const engine = {
       getManager: (name: string) => {
         if (name === 'ConfigurationManager') {
           return {
             getProperty: (key: string, def: unknown) => (
-              key === 'ngdpbase.search.provider.lunr.flushinterval' ? 3600000 : def
+              key === 'ngdpbase.search.provider.minisearch.flushinterval' ? 3600000 : def
             ),
             getResolvedDataPath: (key: string, def: string) =>
-              (key === 'ngdpbase.search.provider.lunr.indexdir' ? indexDir : def)
+              (key === 'ngdpbase.search.provider.minisearch.indexdir' ? indexDir : def)
           };
         }
         if (name === 'PageManager') return pageManager;
         return null;
       }
     };
-    const provider = new LunrSearchProvider(engine);
+    const provider = new MiniSearchProvider(engine);
     await provider.initialize();
     return provider;
   };

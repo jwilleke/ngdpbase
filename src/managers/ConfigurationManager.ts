@@ -485,6 +485,10 @@ class ConfigurationManager extends BaseManager {
     // ngdpbase.filters.* namespace, same shape and for the same reason.
     this.migrateLegacyFilterNamespace();
 
+    // #1744: the default search provider's settings moved from
+    // ngdpbase.search.provider.lunr.* to ngdpbase.search.provider.minisearch.*.
+    this.migrateLegacyLunrSearchKeys();
+
     // #2270: what the site removed from its stored role policies, read before the
     // migration below rewrites them; applied to the category policies after the merge.
     const detected = narrowedRoleWrites(this.customConfig?.[POLICIES_KEY]);
@@ -829,6 +833,39 @@ class ConfigurationManager extends BaseManager {
       `[ConfigurationManager] DEPRECATED: ${legacyKeys.length} 'ngdpbase.markup.filters.*' key(s) in custom config ` +
       `migrated to 'ngdpbase.filters.*' (e.g. '${legacyKeys[0]}'). ` +
       `Update ${this.customConfigPath} to the new names. (#1117)`
+    );
+  }
+
+  /**
+   * #1744: LunrSearchProvider is now MiniSearchProvider, and its settings
+   * moved from ngdpbase.search.provider.lunr.* to
+   * ngdpbase.search.provider.minisearch.*. Same shape as the filter
+   * namespace migration (#1117): every legacy key in the CUSTOM config is
+   * copied to its new name (unless the new name is set explicitly; an
+   * explicit new key wins), then dropped, in memory only. The file on disk is
+   * not rewritten. One deprecation warning names the count.
+   */
+  private migrateLegacyLunrSearchKeys(): void {
+    if (!this.customConfig) return;
+
+    const LEGACY_PREFIX = 'ngdpbase.search.provider.lunr.';
+    const NEW_PREFIX = 'ngdpbase.search.provider.minisearch.';
+
+    const legacyKeys = Object.keys(this.customConfig).filter((k) => k.startsWith(LEGACY_PREFIX));
+    if (legacyKeys.length === 0) return;
+
+    for (const legacyKey of legacyKeys) {
+      const newKey = NEW_PREFIX + legacyKey.slice(LEGACY_PREFIX.length);
+      if (!(newKey in this.customConfig)) {
+        this.customConfig[newKey] = this.customConfig[legacyKey];
+      }
+      delete this.customConfig[legacyKey];
+    }
+
+    logger.warn(
+      `[ConfigurationManager] DEPRECATED: ${legacyKeys.length} 'ngdpbase.search.provider.lunr.*' key(s) in custom config ` +
+      `migrated to 'ngdpbase.search.provider.minisearch.*' (e.g. '${legacyKeys[0]}'). ` +
+      `Update ${this.customConfigPath} to the new names. (#1744)`
     );
   }
 
@@ -1729,7 +1766,7 @@ class ConfigurationManager extends BaseManager {
     enabled: boolean;
     } {
     return {
-      indexDir: this.getProperty('ngdpbase.search.provider.lunr.indexdir'),
+      indexDir: this.getProperty('ngdpbase.search.provider.minisearch.indexdir'),
       enabled: this.getProperty('ngdpbase.search.enabled') === true
     };
   }

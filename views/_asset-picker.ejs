@@ -154,7 +154,7 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
         <%# #745: Pages-only last-modified date range. Native date inputs;
             shown only when source = Pages via _apUpdateControls. _apSearch
             sends since=/until= → SearchCriteria.dateRange (inclusive,
-            whole-day UTC), honoured by LunrSearchProvider/ES. Pages have no
+            whole-day UTC), honoured by MiniSearchProvider/ES. Pages have no
             creation timestamp — this is last-modified only. %>
         <div class="col-auto d-flex align-items-center gap-1" id="ap-pgdate-col" style="display:none;">
             <label class="form-label small mb-0 me-1" for="ap-since">Modified</label>

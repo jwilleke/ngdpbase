@@ -1,5 +1,5 @@
 /**
- * Unit tests for LunrSearchProvider — private page filtering (#122)
+ * Unit tests for MiniSearchProvider — private page filtering (#122)
  *
  * Tests that search() returns a private page only to its owner (#1382: a
  * private page lives in its owner's private container; no role, admin
@@ -14,10 +14,10 @@
  * - Mixed results: correct filtering applied per document
  */
 
-// Opt out of the global LunrSearchProvider mock so we test the real implementation
-vi.unmock('../LunrSearchProvider');
+// Opt out of the global MiniSearchProvider mock so we test the real implementation
+vi.unmock('../MiniSearchProvider');
 
-import LunrSearchProvider from '../LunrSearchProvider';
+import MiniSearchProvider from '../MiniSearchProvider';
 
 // ---------------------------------------------------------------------------
 // Minimal mock engine
@@ -29,10 +29,10 @@ function makeEngine() {
       if (name === 'ConfigurationManager') {
         return {
           getProperty: (key, def) => {
-            if (key === 'ngdpbase.search.provider.lunr.stemming') return false;
-            if (key === 'ngdpbase.search.provider.lunr.snippetlength') return 200;
-            if (key.startsWith('ngdpbase.search.provider.lunr.boost')) return 1;
-            if (key === 'ngdpbase.search.provider.lunr.maxresults') return 100;
+            if (key === 'ngdpbase.search.provider.minisearch.stemming') return false;
+            if (key === 'ngdpbase.search.provider.minisearch.snippetlength') return 200;
+            if (key.startsWith('ngdpbase.search.provider.minisearch.boost')) return 1;
+            if (key === 'ngdpbase.search.provider.minisearch.maxresults') return 100;
             return def;
           },
           getResolvedDataPath: (_key, def) => def
@@ -44,7 +44,7 @@ function makeEngine() {
 }
 
 // ---------------------------------------------------------------------------
-// Helper to build a minimal LunrDocument
+// Helper to build a minimal IndexedDocument
 // ---------------------------------------------------------------------------
 
 function makeDoc(id, opts: {
@@ -86,7 +86,7 @@ function makeDoc(id, opts: {
 let provider;
 
 beforeEach(() => {
-  provider = new LunrSearchProvider(makeEngine());
+  provider = new MiniSearchProvider(makeEngine());
 
   // Inject documents including private pages
   provider['documents'] = {
@@ -117,7 +117,7 @@ beforeEach(() => {
 // No wikiContext — treat as anonymous
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.search — private filtering — no wikiContext', () => {
+describe('MiniSearchProvider.search — private filtering — no wikiContext', () => {
   test('excludes all private pages when no wikiContext provided', async () => {
     const results = await provider.search('content');
     const names = results.map(r => r.name);
@@ -147,7 +147,7 @@ function makeWikiContext(username, roles = ['user']) {
   };
 }
 
-describe('LunrSearchProvider.search — private filtering — non-creator user', () => {
+describe('MiniSearchProvider.search — private filtering — non-creator user', () => {
   test('excludes private pages not owned by the current user', async () => {
     const wikiContext = makeWikiContext('carol');
     const results = await provider.search('content', { wikiContext });
@@ -180,7 +180,7 @@ describe('LunrSearchProvider.search — private filtering — non-creator user',
 // Admin user
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.search — private filtering — admin user', () => {
+describe('MiniSearchProvider.search — private filtering — admin user', () => {
   // #1382: a private page lives in its owner's private container. No role —
   // admin included — reaches in (docs/private-stores.md, Access).
   test('admin does not see other users\' private pages', async () => {
@@ -205,7 +205,7 @@ describe('LunrSearchProvider.search — private filtering — admin user', () =>
 // #626: Audience filter — private page with frontmatter audience
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.search — private filtering — frontmatter audience (#626)', () => {
+describe('MiniSearchProvider.search — private filtering — frontmatter audience (#626)', () => {
   beforeEach(() => {
     // Override the default fixture with audience-bearing private pages
     provider['documents'] = {
@@ -288,7 +288,7 @@ describe('LunrSearchProvider.search — private filtering — frontmatter audien
 // Public pages always visible
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.search — private filtering — public pages', () => {
+describe('MiniSearchProvider.search — private filtering — public pages', () => {
   test('public pages are visible to anonymous users', async () => {
     const results = await provider.search('content');
     expect(results.map(r => r.name)).toContain('PublicPage');
@@ -305,7 +305,7 @@ describe('LunrSearchProvider.search — private filtering — public pages', () 
 // searchIndex null — returns empty
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.search — no index', () => {
+describe('MiniSearchProvider.search — no index', () => {
   test('returns empty array when searchIndex is null', async () => {
     provider['searchIndex'] = null;
     const results = await provider.search('content');
@@ -317,7 +317,7 @@ describe('LunrSearchProvider.search — no index', () => {
 // #639: buildDocumentFromPageData reads top-level `private` field
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.buildDocumentFromPageData — private signal sources (#639)', () => {
+describe('MiniSearchProvider.buildDocumentFromPageData — private signal sources (#639)', () => {
   function buildDoc(metadata: Record<string, unknown>) {
     return provider['buildDocumentFromPageData']('TestPage', {
       metadata,
@@ -362,10 +362,10 @@ describe('LunrSearchProvider.buildDocumentFromPageData — private signal source
 // isDocVisible() filter now applied there.
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — no-query branch — private filtering (#716/#731)', () => {
+describe('MiniSearchProvider.advancedSearch — no-query branch — private filtering (#716/#731)', () => {
   let p;
   beforeEach(() => {
-    p = new LunrSearchProvider(makeEngine());
+    p = new MiniSearchProvider(makeEngine());
     p['documents'] = {
       'AlicePriv': makeDoc('AlicePriv', { isPrivate: true, creator: 'alice', systemCategory: 'docs', audience: ['team-x'] }),
       'BobPriv':   makeDoc('BobPriv',   { isPrivate: true, creator: 'bob',   systemCategory: 'docs' }),

@@ -860,9 +860,9 @@ __File__: `src/providers/VersioningFileProvider.ts`
 
 Loaded once at init via `loadOrCreatePageIndex()`, mutated in memory, queued writes back to disk. Used by `MediaManager.checkPrivatePageAccess` and `RecentChangesPlugin` for cross-page metadata lookups without per-page disk reads. Internal to the provider — consumers should go through `pageManager.getPage*` rather than reaching into `pageIndex` directly. See [Access-Control.md](../architecture/Access-Control.md) for the architectural boundary.
 
-### `LunrSearchProvider` — full-text index + denormalized documents
+### `MiniSearchProvider` — full-text index + denormalized documents
 
-__File__: `src/providers/LunrSearchProvider.ts`
+__File__: `src/providers/MiniSearchProvider.ts`
 
 | Cache | Type | Persisted? |
 |---|---|---|
@@ -923,7 +923,7 @@ None of these are CacheManager regions; all are in-process structural caches.
    ┌──────────────────────────────┐  ┌──────────────────────────────┐  ┌──────────────────────┐
    │  Layer 2 — page provider     │  │  Layer 2 — search provider   │  │  Layer 2 — managers  │
    │                              │  │                              │  │                      │
-   │  FileSystemProvider          │  │  LunrSearchProvider          │  │  ThemeManager cache  │
+   │  FileSystemProvider          │  │  MiniSearchProvider          │  │  ThemeManager cache  │
    │   .pageCache (Map)           │  │   .documents (Record)        │  │  UserManager / Role  │
    │   .contentCache (Map)        │  │   .searchIndex (lunr.Index)  │  │  ConfigurationMgr    │
    │   .uuidIndex (Map)           │  │  → data/search-index/        │  │  PolicyManager       │
