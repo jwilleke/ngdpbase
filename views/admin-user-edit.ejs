@@ -70,6 +70,10 @@
               <div class="form-text">For test or sample data only, never real data. The person sees a banner saying so, and it gives the account no extra access.</div>
             </div>
 
+            <%# #1698: an administrator never types a password for someone else. Their own is kept here;
+                for anyone else the Account recovery panel below sends a link and the person chooses. %>
+            <% const _own = typeof user !== 'undefined' && user && String(user.username).toLowerCase() === String(editUser.username).toLowerCase(); %>
+            <% if (_own) { %>
             <div id="editPasswordSection" <%= editUser.isExternal ? 'style="display:none"' : '' %>>
               <div class="mb-3">
                 <label for="editPassword" class="form-label">New Password</label>
@@ -81,6 +85,7 @@
                 <input type="password" class="form-control" id="editConfirmPassword" autocomplete="new-password">
               </div>
             </div>
+            <% } %>
 
             <div class="mb-3">
               <label class="form-label">Roles</label>
@@ -113,6 +118,65 @@
           </div>
         </div>
       </div>
+
+      <%# #1698: what an administrator may do for a person who cannot sign in. Never shows a link or a password. %>
+      <% if (typeof recovery !== 'undefined' && recovery) { %>
+      <div class="card mb-4" id="recovery">
+        <div class="card-header"><i class="fas fa-life-ring me-2"></i><strong>Account recovery</strong></div>
+        <div class="card-body">
+          <% if (recovery.refused) { %>
+            <p class="mb-0" data-testid="recovery-refused"><%= recovery.refused %></p>
+          <% } else { %>
+            <% const _base = '/admin/users/' + encodeURIComponent(editUser.username) + '/recovery'; %>
+            <p class="text-muted">For a person who cannot sign in. You never see or set their password: they choose their own. Each action asks for a reason, which is recorded.</p>
+
+            <h6>Send a recovery link</h6>
+            <% if (recovery.link.available) { %>
+              <form action="<%= _base %>/send-link" method="POST" class="mb-4" data-testid="recovery-send-link">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <p class="mb-2">A one-time link goes to the email address on file. It signs them in once, ends their other sessions, and lets them choose a new password. You are not shown the link.</p>
+                <div class="input-group">
+                  <input type="text" class="form-control" name="reason" maxlength="500" placeholder="Why (recorded)" required>
+                  <button type="submit" class="btn btn-primary">Email a recovery link</button>
+                </div>
+              </form>
+            <% } else { %>
+              <div class="alert alert-secondary" data-testid="recovery-no-link">
+                <p class="mb-2"><%= recovery.link.reason %></p>
+                <p class="mb-0">What still works: end their sessions or remove a lost passkey or device below. A person with their 12 recovery words can use them to get back in. If this is the only administrator account, the site's operator can reset it from the server (see docs/private-stores.md, "Account recovery").</p>
+              </div>
+            <% } %>
+
+            <h6>Sign them out everywhere</h6>
+            <form action="<%= _base %>/end-sessions" method="POST" class="mb-4" data-testid="recovery-end-sessions">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <p class="mb-2">Every browser signed in as this account is signed out. Their password and passkeys stay.</p>
+              <div class="input-group">
+                <input type="text" class="form-control" name="reason" maxlength="500" placeholder="Why (recorded)" required>
+                <button type="submit" class="btn btn-outline-danger">End all sessions</button>
+              </div>
+            </form>
+
+            <h6>Remove a lost passkey or device</h6>
+            <% const _creds = (recovery.credentials || []); %>
+            <% if (_creds.length === 0) { %>
+              <p class="text-muted mb-0">No passkeys or remembered devices are on this account.</p>
+            <% } else { %>
+              <% _creds.forEach(function (c) { %>
+                <form action="<%= _base %>/credentials/<%= encodeURIComponent(c.id) %>/remove" method="POST" class="mb-2" data-testid="recovery-remove-credential">
+                  <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                  <div class="input-group">
+                    <span class="input-group-text"><%= c.kind %><%= c.label ? ': ' + c.label : '' %></span>
+                    <input type="text" class="form-control" name="reason" maxlength="500" placeholder="Why (recorded)" required>
+                    <button type="submit" class="btn btn-outline-danger">Remove</button>
+                  </div>
+                </form>
+              <% }); %>
+            <% } %>
+          <% } %>
+        </div>
+      </div>
+      <% } %>
 
       <!-- #1601: apps and devices this person approved through /oidc -->
       <% if (typeof approvedApps !== 'undefined' && approvedApps !== null) { %>
@@ -228,11 +292,12 @@
   // Toggle password section when isExternal changes
   document.getElementById('editIsExternal').addEventListener('change', function () {
     const isExternal = this.checked;
-    document.getElementById('editPasswordSection').style.display = isExternal ? 'none' : '';
+    const pwSection = document.getElementById('editPasswordSection');
+    if (pwSection) pwSection.style.display = isExternal ? 'none' : '';
     const isAdmin = !!document.querySelector('.role-checkbox[value="admin"]:checked');
     document.getElementById('editIsExternalAdminWarning').style.display =
       (isExternal && isAdmin) ? '' : 'none';
-    if (isExternal) {
+    if (isExternal && document.getElementById('editPassword')) {
       document.getElementById('editPassword').value = '';
       document.getElementById('editConfirmPassword').value = '';
     }
@@ -250,8 +315,9 @@
   });
 
   document.getElementById('saveUserBtn').addEventListener('click', async function () {
-    const password = document.getElementById('editPassword').value;
-    const confirmPassword = document.getElementById('editConfirmPassword').value;
+    // #1698: the fields exist only on the administrator's own account.
+    const password = document.getElementById('editPassword') ? document.getElementById('editPassword').value : '';
+    const confirmPassword = document.getElementById('editConfirmPassword') ? document.getElementById('editConfirmPassword').value : '';
     const isExternal = document.getElementById('editIsExternal').checked;
     const selectedRoles = Array.from(document.querySelectorAll('.role-checkbox:checked'))
       .map(cb => cb.value);

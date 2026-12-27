@@ -918,6 +918,18 @@ class UserManager extends BaseManager {
   }
 
   /**
+   * Whether `username` holds the site administrator role and `ctx` does not:
+   * a recovery action on that account is not the actor's to take (#1698). A
+   * lookup about a named account, not a gate on the request: permission to act
+   * is still asked of policy.
+   */
+  async isAboveActor(ctx: ActorContext, username: string): Promise<boolean> {
+    const read = this.lifecycleContext(`compare the roles of ${username} and the person recovering it`, ctx);
+    const rm = this.roleManager();
+    return (await rm.hasRole(read, username, ADMIN_ROLE)) && !(await rm.hasRole(read, actorOf(ctx).user, ADMIN_ROLE));
+  }
+
+  /**
    * End every session of an account (#1698) without touching its password:
    * raises the session generation, so a session stamped with an older one is
    * signed out on its next request (#1482). The caller has already checked who

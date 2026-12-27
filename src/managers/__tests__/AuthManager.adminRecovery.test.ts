@@ -106,7 +106,7 @@ describe('administrator recovery (#1698)', () => {
     return manager;
   };
 
-  const linkToken = (i = -1): string => /\/invitation\?t=([\w-]+)/.exec(sent.at(i)!.text)![1];
+  const linkToken = (i = -1): string => /\/invitation\?t=([\w-]+)/.exec(sent.at(i).text)[1];
   const events = (type: string) => audit.filter((e) => e.eventType === type);
   const person = (username: string, extra: Record<string, unknown> = {}) => ({
     username, email: `${username}@example.com`, displayName: username, password: 'scrypt$hash', isActive: true, loginCount: 4, lastLogin: '2026-12-01T00:00:00Z', ...extra
@@ -198,10 +198,10 @@ describe('administrator recovery (#1698)', () => {
     test('using it signs the person in once and ends every other session of the account', async () => {
       const am = await started();
       await am.sendRecoveryLink(ADMIN, 'alice', 'lost her phone');
-      expect(store.get('alice')!.sessionGeneration).toBeUndefined();
+      expect(store.get('alice').sessionGeneration).toBeUndefined();
       const req = fakeReq();
       expect(await am.useInvitation(req as never, linkToken())).toBe('/account/setup');
-      expect(store.get('alice')!.sessionGeneration).toBe(1);
+      expect(store.get('alice').sessionGeneration).toBe(1);
       // The new session is stamped with the new generation, so it is the one that stays.
       expect(req.session.sessionGeneration).toBe(1);
       expect(req.session.username).toBe('alice');
@@ -215,7 +215,7 @@ describe('administrator recovery (#1698)', () => {
       expect((await am.inviteUser(ADMIN, 'newbie')).outcome).toBe('sent');
       const req = fakeReq();
       expect(await am.useInvitation(req as never, linkToken())).toBe('/account/setup');
-      expect(store.get('newbie')!.sessionGeneration).toBeUndefined();
+      expect(store.get('newbie').sessionGeneration).toBeUndefined();
       expect(req.session.recoverySetup).toBeUndefined();
     });
   });
@@ -246,7 +246,7 @@ describe('administrator recovery (#1698)', () => {
       const am = await started();
       const users = (am as unknown as { engine: { getManager: (n: string) => UserManager } }).engine.getManager('UserManager');
       await users.updateUser('alice', { email: 'alice.new@example.com' }, ALICE).catch(() => undefined);
-      store.get('alice')!.email = 'alice.new@example.com';
+      store.get('alice').email = 'alice.new@example.com';
       expect((await am.sendRecoveryLink(ADMIN, 'alice', 'lost her phone')).outcome).toBe('sent');
     });
   });
@@ -287,7 +287,7 @@ describe('administrator recovery (#1698)', () => {
       await expect(am.sendRecoveryLink(STAFF, 'root', 'locked out')).resolves.toMatchObject({ outcome: 'refused' });
       await expect(am.endSessionsFor(STAFF, 'root', 'locked out')).rejects.toThrow(/administrator/i);
       expect(sent).toHaveLength(0);
-      expect(store.get('root')!.sessionGeneration).toBeUndefined();
+      expect(store.get('root').sessionGeneration).toBeUndefined();
       // An administrator may act on another administrator.
       expect((await am.sendRecoveryLink(ADMIN, 'root', 'locked out')).outcome).toBe('sent');
     });
@@ -298,22 +298,22 @@ describe('administrator recovery (#1698)', () => {
       const am = await started();
       await am.endSessionsFor(ADMIN, 'alice', 'phone stolen');
       expect(events('recovery-sessions-end')).toEqual([expect.objectContaining({ user: 'admin', resource: 'alice', reason: 'phone stolen' })]);
-      expect(store.get('alice')!.sessionGeneration).toBe(1);
-      expect(store.get('alice')!.password).toBe('scrypt$hash');
+      expect(store.get('alice').sessionGeneration).toBe(1);
+      expect(store.get('alice').password).toBe('scrypt$hash');
     });
 
     test('end sessions: a record that cannot be written refuses it', async () => {
       const am = await started();
       auditFailsFor = 'recovery-sessions-end';
       await expect(am.endSessionsFor(ADMIN, 'alice', 'phone stolen')).rejects.toThrow();
-      expect(store.get('alice')!.sessionGeneration).toBeUndefined();
+      expect(store.get('alice').sessionGeneration).toBeUndefined();
     });
 
     test('end sessions: needs user-edit with a fresh sign-in, and a reason', async () => {
       const am = await started();
       await expect(am.endSessionsFor(READER, 'alice', 'x')).rejects.toThrow('Permission denied');
       await expect(am.endSessionsFor(ADMIN, 'alice', '')).rejects.toThrow(/reason/i);
-      expect(store.get('alice')!.sessionGeneration).toBeUndefined();
+      expect(store.get('alice').sessionGeneration).toBeUndefined();
     });
 
     test('remove a credential: recorded first with the reason, then removed; a record that fails keeps it', async () => {

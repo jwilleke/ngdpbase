@@ -113,6 +113,17 @@ A one-time email link for an account made without a password, so the new user ch
 - `useInvitation(req, token)` → where to go next, or null for an unknown, used, expired or turned-off one. Removes the row (only one request can), records `invitation-use` (`user` the invited user, the request's IP and browser), then `completeSignIn` with factor `invitation` (`amr: ['email']`, AAL1) and `returnTo` `/account/setup`, so the terms prompt comes first when terms are waiting.
 - `invitationsUnavailable()` → why no invitation can be sent now, or null: email off (`ngdpbase.mail.enabled`) or failing (`isDeliveryFailing`), no explicit `ngdpbase.application.base-url`, or no credentials store.
 - `invitationTtlMs()` → `ngdpbase.auth.invitation.ttl-days` (default 7), read on every call.
+
+### Administrator recovery (#1698)
+
+What an administrator may do for a person who cannot sign in; the panel is on Admin → Users → Edit. Details and the vault note: [private-stores.md](../private-stores.md#account-recovery-by-an-administrator-1698).
+
+- `recoveryPanel(ctx, username)` → `{ refused?, credentials, link: { available, reason? } }`. Asks that the caller holds `user-edit` (a read, so no fresh sign-in, as `listCredentials`). `refused` is set, and nothing is offered, for the administrator's own account or an `admin` account when the actor is not one. Never a link or a secret.
+- `sendRecoveryLink(ctx, username, reason)` → `RecoveryLinkOutcome`: `sent`, or `email-unavailable` / `send-failed` / `refused` with a `reason` in plain words (`retryAfterMs` when the limit of 3 sends an hour per account is the reason). `user-edit` with a fresh sign-in (else throws `Permission denied`); a typed reason is required (`RecoveryRefused`). The link is the #2049 invitation row with `purpose: 'recovery'`, valid 24 hours, emailed to the address on file only. Refused within 72 hours of `emailChangedByAdminAt` (stamped by `UserManager.updateUser` when someone other than the person changes the email; never taken from a request). A new link cancels any earlier unused one (`invitation-cancel`, reason `replaced`). Recorded as `invitation-send` with the reason before the row exists (refuse on failure).
+- `useInvitation` on a recovery row ends the account's other sessions (`UserManager.endSessions`) before the sign-in is stamped, and marks that session `recoverySetup`, so `POST /account/setup/password` replaces the password (`setFirstPassword` with `replace`) in that session only.
+- `endSessionsFor(ctx, username, reason)`: recorded first as `recovery-sessions-end` (refuse), then the generation is raised; the password stays.
+- `removeCredentialFor(ctx, username, id, reason)`: recorded first as `recovery-credential-remove` (refuse), then `removeCredential`.
+- The routes (`POST /admin/users/:username/recovery/…`) share the per-administrator `recoveryRateLimiter` (20 in 15 minutes, 429 with `Retry-After`).
 - Stored as a signed `invitation` row of the credentials store: `username` the account invited, `subject` the token's SHA-256 (the 32-byte token itself is never stored or recorded), `secret` the terms (`createdBy`, `expiresAt`) as JSON. `listCredentials` never shows one; `addCredential`, `renameCredential` and `removeCredential` refuse one; `closeAccess` on delete cancels it.
 
 ## My tokens and devices (#1764)

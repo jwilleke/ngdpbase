@@ -806,6 +806,14 @@ export type InviteOutcome =
   | { outcome: 'sent'; invitation: InvitationView }
   | { outcome: 'email-unavailable' | 'send-failed' | 'not-invitable'; reason: string };
 
+/** A recovery action refused for a reason the administrator can be told in plain words (#1698); anything else is not shown to them. */
+export class RecoveryRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RecoveryRefused';
+  }
+}
+
 /** What sending a recovery link came to (#1698). `retryAfterMs` is set when the account's send limit is the reason. */
 export type RecoveryLinkOutcome =
   | { outcome: 'sent'; invitation: InvitationView }
@@ -4274,8 +4282,7 @@ class AuthManager extends BaseManager {
       return 'Recovery actions are not available on your own account; use Account security instead.';
     }
     if (!(await this.engine.getManager<UserManager>('UserManager')?.getUser(username))) return `There is no account ${username}.`;
-    const roles = this.engine.getManager<{ hasRole(ctx: PermissionSubject, username: string, role: string): Promise<boolean> }>('RoleManager');
-    if (roles && await roles.hasRole(ctx, username, 'admin') && !(await roles.hasRole(ctx, ctx.username, 'admin'))) {
+    if (await this.engine.getManager<UserManager>('UserManager')?.isAboveActor(ctx, username)) {
       return 'Only an administrator can do this for an administrator\'s account.';
     }
     return null;
@@ -4284,7 +4291,7 @@ class AuthManager extends BaseManager {
   /** The reason an administrator typed, trimmed; throws when there is none. */
   private recoveryReason(reason: unknown): string {
     const text = typeof reason === 'string' ? reason.trim() : '';
-    if (!text) throw new Error('A reason is required.');
+    if (!text) throw new RecoveryRefused('A reason is required.');
     return text.slice(0, 500);
   }
 
@@ -4332,7 +4339,7 @@ class AuthManager extends BaseManager {
     await this.requireRecoveryPermission(ctx);
     const why = this.recoveryReason(reason);
     const refused = await this.recoveryScopeRefusal(ctx, username);
-    if (refused) throw new Error(refused);
+    if (refused) throw new RecoveryRefused(refused);
     await this.auditRecovery(AUDIT_EVENT.RECOVERY_SESSIONS_END, ctx, username, why);
     await this.engine.getManager<UserManager>('UserManager')?.endSessions(username);
   }
@@ -4348,12 +4355,12 @@ class AuthManager extends BaseManager {
     await this.requireRecoveryPermission(ctx);
     const why = this.recoveryReason(reason);
     const refused = await this.recoveryScopeRefusal(ctx, username);
-    if (refused) throw new Error(refused);
+    if (refused) throw new RecoveryRefused(refused);
     const row = this.requireCredentialsStore().get(id);
     if (!row || row.username !== username || NOT_SIGN_IN_METHODS.has(row.kind)) return false;
     // Refused before it is recorded, as removeCredential would: the record says what was done.
     if ((WAY_IN_KINDS.has(row.kind) || row.kind === 'sms') && !(await this.keepsWayInWithout(username, id))) {
-      throw new Error('This is the last way into the account; send a recovery link instead of removing it');
+      throw new RecoveryRefused('This is the last way into the account; send a recovery link instead of removing it.');
     }
     await this.auditRecovery(AUDIT_EVENT.RECOVERY_CREDENTIAL_REMOVE, ctx, username, why, { credentialId: row.id, kind: row.kind, label: row.label });
     return this.removeCredential(ctx, username, id);

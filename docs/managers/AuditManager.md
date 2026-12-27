@@ -592,6 +592,8 @@ audited.
 | `sms-sendfail` | A text message the transport could not send, or threw on (#1707) | continue | yes |
 | `sms-throttle` | A text message not sent because the number was over its limit for the window (#1707) | continue | yes |
 | `sms-refuse` | A text message refused before the transport: none selected, not fully configured, or not an E.164 number (#1707) | continue | yes |
+| `recovery-sessions-end` | Sessions ended (#1698): an administrator ended every session of an account that could not sign in safely; user is who did it, resource the account, reason what they typed. Recorded before the sessions end | refuse | yes |
+| `recovery-credential-remove` | Credential removed for someone (#1698): an administrator removed a lost passkey or device from an account that could not sign in; user is who did it, resource the account, reason what they typed. Recorded before it is removed | refuse | yes |
 | `invitation-send` | Invitation sent (#2049): a one-time link emailed to a new user to set up their sign-in; user is who sent it, resource the account invited. A credential nobody knows exists is the worst case, so it is recorded before the link exists | refuse | yes |
 | `invitation-use` | Invitation used (#2049): the invited user opened their link and was signed in once; the link is spent | continue | yes |
 | `invitation-cancel` | Invitation cancelled (#2049): an administrator cancelled it or sent a new one, the email could not be sent, or the account was deleted; the link stops working | refuse | yes |

@@ -50,8 +50,8 @@ function routes(overrides: Record<string, unknown> = {}) {
   return { r, userManager, authManager };
 }
 
-const req = (username: string, extra: Record<string, unknown> = {}) => ({
-  session: { username, isAuthenticated: true, csrfToken: 't', save: (cb: () => void) => cb(), ...((extra.session as object) ?? {}) },
+const req = (username: string, { session, ...extra }: Record<string, unknown> = {}) => ({
+  session: { username, isAuthenticated: true, csrfToken: 't', save: (cb: () => void) => cb(), ...((session as object) ?? {}) } as Record<string, unknown>,
   body: {}, ip: '192.0.2.1', headers: {}, query: {}, params: { username: 'alice' }, method: 'POST', originalUrl: '/x',
   get: () => undefined,
   userContext: { username, roles: ['reader'], isAuthenticated: true, signIn: { fresh: true } },
@@ -148,7 +148,7 @@ describe('the setup page after a recovery link (#1698)', () => {
   test('the page says it is a recovery, and shows the vault note', async () => {
     const { r } = routes({ passkeyRelyingParty: () => null, hasCredential: () => false, userMayUseProvider: () => Promise.resolve(false) });
     const out = res();
-    vi.spyOn(r as never as { getCommonTemplateData: () => Promise<unknown> }, 'getCommonTemplateData').mockResolvedValue({});
+    vi.spyOn(r as never, 'getCommonTemplateData').mockResolvedValue({});
     await r.accountSetupPage(req('alice', { method: 'GET', session: { recoverySetup: true } }), out);
     expect(out.render).toHaveBeenCalledWith('account-setup', expect.objectContaining({ recovery: true }));
   });
