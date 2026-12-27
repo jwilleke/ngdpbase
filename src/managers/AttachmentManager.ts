@@ -57,6 +57,8 @@ import { keepAllowsInto } from '../ice/originalKeep.js';
 import type { OriginalKeep } from '../ice/types.js';
 import type FileManager from './FileManager.js';
 import type { FilePlace } from '../types/File.js';
+import type { FileVersionEntry } from '../types/Version.js';
+import { fileHistory } from '../utils/fileVersions.js';
 import { storeKindFromConfig } from '../utils/privateStoreDoor.js';
 import type NotificationManager from './NotificationManager.js';
 import { STAGED_RESTORE_FIX, stagedRestoreNotApplied } from '../utils/plainAttention.js';
@@ -2789,7 +2791,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const provider = this.attachmentProvider as BaseAttachmentProvider & {
       updateMetadata?: (
         id: string,
-        patch: import('../types/Asset.js').AssetMetadataPatch
+        patch: import('../types/Asset.js').AssetMetadataPatch,
+        by?: string
       ) => Promise<import('../types/Asset.js').AssetRecord | null>;
     };
 
@@ -2799,9 +2802,32 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       throw new Error('Attachment provider does not support metadata editing');
     }
 
-    const updated = await provider.updateMetadata(attachmentId, patch);
+    // #1853: who edited, by identity @id, so the provider records the version in the same write as the change.
+    const by = await this.userReference(context.username ?? '');
+    const updated = await this.writeAttachments(provider.updateMetadata(attachmentId, patch, by));
     if (updated) await this.recordAssetEdit(attachmentId, Object.keys(patch), context);
     return updated;
+  }
+
+  /**
+   * A readable file's version list (#1853), from where the file lives: the
+   * shared pool's record, or a vault's own index (sealed when the vault is,
+   * and read through `ctx`, so a locked vault throws instead of answering).
+   * What was recorded, with a version 1 marked `synthesized` in front when
+   * none was. Reads only: nothing is written back. Whether `ctx` may read the
+   * file is the caller's question (`FileManager.history`).
+   *
+   * @throws Error when the vault holding the file is locked
+   */
+  async fileVersionsIn(ctx: ActorContext, place: FilePlace, id: string): Promise<FileVersionEntry[] | null> {
+    if (!this.attachmentProvider) throw new Error('Attachment provider not initialized');
+    if (place.kind === 'public') {
+      return (this.attachmentProvider as unknown as { fileVersionsOf?: (id: string) => FileVersionEntry[] | null }).fileVersionsOf?.(id) ?? null;
+    }
+    const owner = place.kind === 'vault' ? place.owner : SHARED_FOLDER_OWNER;
+    const store = place.kind === 'vault' ? place.vault : place.folder;
+    const entry = (await this.attachmentProvider.listFilesInStore(await this.vaultLocation(ctx, owner, store))).find((f) => f.id === id);
+    return entry ? fileHistory(entry.versions, { by: entry.author ?? UNKNOWN_UPLOADER, at: entry.dateCreated }) : null;
   }
 
   /**

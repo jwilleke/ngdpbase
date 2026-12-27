@@ -191,10 +191,16 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
       await p.goto('/shared/executive');
       await expect(p.locator('[data-testid="shared-folder-new"]')).toBeVisible();
       const execPath = `/shared/executive/${encodeURIComponent(EXEC_TITLE)}`;
-      const added = await p.request.post(`${execPath}/save`, { form: { _csrf: await csrfFrom(p), content: `The ${WORD} board pack.`, 'system-category': 'general' } });
-      expect(added.ok()).toBe(true);
-      const edited = await p.request.post(`${execPath}/save`, { form: { _csrf: await csrfFrom(p), content: `The ${WORD} board pack, edited.`, 'system-category': 'general' } });
-      expect(edited.ok()).toBe(true);
+      // #2484: a page made in a shared folder is `shared`, whatever the create names. A later save by someone
+      // without page-categorize must name the page's own category, as the edit form's hidden field does;
+      // naming another (`general`) is refused with 403 "Only administrators can set a page's system category".
+      // The status and body are in the message, so a failure names its cause.
+      const saved = async (path: string, form: Record<string, string>, what: string): Promise<void> => {
+        const res = await p.request.post(`${path}/save`, { form: { _csrf: await csrfFrom(p), ...form } });
+        expect(res.ok(), `${what}: ${res.status()} ${(await res.text()).slice(0, 300)}`).toBe(true);
+      };
+      await saved(execPath, { content: `The ${WORD} board pack.`, 'system-category': 'general' }, 'the executive adds a page in /shared/executive');
+      await saved(execPath, { content: `The ${WORD} board pack, edited.`, 'system-category': 'shared' }, 'the executive edits it');
       await p.goto(execPath);
       await expect(p.getByText(`The ${WORD} board pack, edited.`)).toBeVisible();
       const up = await p.request.post(`/attachments/upload/${encodeURIComponent(`shared/executive/${EXEC_TITLE}`)}`, {
@@ -203,8 +209,9 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
       });
       expect(up.ok()).toBe(true);
       const scratch = `/shared/executive/${encodeURIComponent(`${EXEC_TITLE} scratch`)}`;
-      expect((await p.request.post(`${scratch}/save`, { form: { _csrf: await csrfFrom(p), content: 'scratch', 'system-category': 'general' } })).ok()).toBe(true);
-      expect((await p.request.post(`${scratch}/delete`, { form: { _csrf: await csrfFrom(p) } })).ok()).toBe(true);
+      await saved(scratch, { content: 'scratch', 'system-category': 'general' }, 'the executive adds a scratch page');
+      const removed = await p.request.post(`${scratch}/delete`, { form: { _csrf: await csrfFrom(p) } });
+      expect(removed.ok(), `the executive deletes it: ${removed.status()} ${(await removed.text()).slice(0, 300)}`).toBe(true);
       expect(await statusOf(p, scratch)).toBe(404);
     } finally {
       await exec.context.close();

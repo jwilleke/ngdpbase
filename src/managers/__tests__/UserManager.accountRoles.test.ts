@@ -48,6 +48,12 @@ describe('account roles at creation (#1539)', () => {
     expect(roleManager.applyRoleDiff).toHaveBeenCalledWith('molly', [], ['reader', 'vault-owner']);
   });
 
+  test('#2484 an executive made by an admin (roles=executive) holds vault-owner too: shared-page-write needs it to edit in /shared/executive', async () => {
+    const { manager, roleManager } = makeManager(['vault-owner']);
+    await manager.createUser(newUser(['executive']), ACTOR);
+    expect(roleManager.applyRoleDiff).toHaveBeenCalledWith('molly', [], ['executive', 'vault-owner']);
+  });
+
   test('an admin ticking no role still gives the account vault-owner', async () => {
     const { manager, roleManager } = makeManager(['vault-owner']);
     await manager.createUser(newUser([]), ACTOR);

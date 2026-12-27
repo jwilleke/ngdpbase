@@ -2,6 +2,7 @@ import type { StoreFileIO } from '../utils/privateStoreFiles.js';
 import type { UserCatalogPage } from '../utils/privateStoreCatalogs.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
 import type { ActorContext } from '../context/ActorContext.js';
+import type { FileVersionEntry } from './Version.js';
 /**
  * Provider type definitions for ngdpbase
  *
@@ -754,6 +755,8 @@ export interface StoreFileEntry {
   bodyText?: string;
   /** Pages of that PDF with too little text to read, left for OCR. Present when the text layer was read. */
   needsOcr?: number[];
+  /** The file's recorded versions (#1853). In this index, so sealed when the store is; absent on a file stored before they were kept. */
+  versions?: FileVersionEntry[];
 }
 
 /** What `storeFileInStore` is told about a file it stores in a private store. */
