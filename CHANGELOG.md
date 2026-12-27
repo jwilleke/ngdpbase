@@ -13,6 +13,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.65.0] - 2026-12-27
+
+### Added
+
+- __#1698 (#3171)__: admin recovery actions for a locked-out person, with no typed password.
+- __#1705 (#3170)__: a report-only script policy and a `/csp-report` endpoint (first step).
+- __#2074 (#3166)__: the Data plugin (first step).
+- __#2078 (#3157)__: change the database key by staged restore.
+- __#3158__: flag a second-factor approval from an unknown device.
+- __#3160__: a job vault pass (first step).
+- __#2002 (#3146)__: version ranges on add-on dependencies.
+- __#3138__: who read or changed my data, at `/profile/access`.
+- __#1627 (#3137)__: one table of setup security decisions (first step).
+- __#2276 (#3136)__: record write refusals at the permission door.
+- __#2007 (#3142)__: a person can delete their own account (first step).
+- __#3110 (#3115)__: a shared media card with edit and Block on every media list.
+- __#3102 (#3108)__: suggest keywords from media items and pages in the media edit dialog.
+- __#3132, #3127__: the `/search` query bar, and file hits for every signed-in reader.
+- __#1857 (#3121)__: one search over every file type from All sources.
+- __#3100__: an admin can encrypt the unencrypted files in a shared folder.
+- __#3112__: the encryption status badge on page view and Page Information.
+- __#3094__: seal a plaintext vault in place from its door.
+- __#3168__: the JSPWiki import converts `#` lists, `~` escapes and `[1]` footnotes.
+- __#3059__: the notification pages are unified.
+
+### Fixed
+
+- __#3152 (#3183)__: the favicon warning counts the theme's own icon.
+- __#3118 (#3123)__: a store whose `store.json` cannot be read is closed.
+- __#3186__: the audit log records the page owner on a refused read.
+- __#3176__: the plain-http sign-in warning clears when https returns.
+- __#2738 (#3119)__: a request or job context forged by an add-on is refused.
+- __#3141 (#3143)__: a vault page's writes ignore frontmatter audience.
+- __#3109 (#3111)__: poster frames for DV `.mov` videos.
+- __#3063 (#3074)__: H.264 `.mov` plays in the browser, and DV `.mov` shows a poster with a download.
+- __#3134__: a diff of a missing version is a 404, and the error page renders.
+- __#2739 (#3128)__: the page provider is handed to core only.
+- __#2721 (#3125)__: the backfill retries skipped accounts and reads the whole audit log.
+- __#2244__: the unused vault files list matches older mention names.
+- __#3101__: table rows are no longer broken by an escaped `[[{` in a cell.
+- __#3093__: the journal vault follows the site's encryption setting.
+- __#3002 (#3003)__: the agent token form uses the configured max TTL hours.
+- __#3096__: PM2 daemon handling is scoped to the active `PM2_HOME`.
+- __#3122__: the dashboard shows Active `<n>`, and notice retention is documented.
+
+### Changed
+
+- __#3083 (#3092)__: CI updates one behind PR branch on push to master.
+- __#3113__: kit sync to v2.0.0.
+- __#3106, #3095__: a search planning page, and plain-English vault and shared-folder definitions.
+
 ## [5.64.0] - 2026-12-25
 
 ### Added
