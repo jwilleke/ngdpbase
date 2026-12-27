@@ -7,7 +7,7 @@
 import express from 'express';
 import request from 'supertest';
 import logger from '../../utils/logger.js';
-import { CSP_REPORT_PATH, cspReportRateLimiter, mountCspReport } from '../cspReport';
+import { CSP_REPORT_PATH, cspReportHandlers, cspReportRateLimiter } from '../cspReport';
 
 vi.mock('../../utils/logger.js', () => ({
   default: { warn: vi.fn(), info: vi.fn(), error: vi.fn(), debug: vi.fn() }
@@ -15,7 +15,7 @@ vi.mock('../../utils/logger.js', () => ({
 
 function app() {
   const a = express();
-  mountCspReport(a);
+  a.post(CSP_REPORT_PATH, ...cspReportHandlers);
   a.use(express.json());
   a.post('/other', (req, res) => { res.json({ parsed: req.body !== undefined }); });
   return a;

@@ -49,7 +49,8 @@ import { resolveSessionSecurity, sessionCookieWithheld } from './utils/sessionSe
 import { resolveSessionSecret } from './utils/sessionSecret.js';
 import { pageUrl } from './utils/pageUrl.js';
 import { jsonForScript } from './utils/jsonForScript.js';
-import { securityHeaders, cspModeOf, newCspNonce } from './utils/securityHeaders.js';
+import { securityHeadersFromConfig, newCspNonce, CSP_REPORT_PATH } from './utils/securityHeaders.js';
+import { cspReportHandlers } from './middleware/cspReport.js';
 import { checkSessionAccount, type AccountEndReason } from './utils/sessionAccount.js';
 import { countsAsActivity, effectiveIdleTimeoutMs } from './utils/sessionIdle.js';
 import { anonymousSessionMs, checkSessionLimits, DEFAULT_ANONYMOUS_SESSION_MS, DEFAULT_SESSION_MAX_AGE_MS, sessionCapMs } from './utils/sessionLimits.js';
@@ -233,11 +234,10 @@ void (async (): Promise<void> => {
     // carries it (`nonce="<%= locals.cspNonce %>"`), so a strict script-src
     // (#1705) can allow exactly those and refuse an injected one.
     res.locals.cspNonce = newCspNonce();
-    const configured = engineReady
+    const config = engineReady
       ? engine.getManager<{ getProperty(key: string, fallback: unknown): unknown }>('ConfigurationManager')
-        ?.getProperty('ngdpbase.security.headers.csp-mode', 'report-only')
-      : 'report-only';
-    for (const [name, value] of Object.entries(securityHeaders(cspModeOf(configured)))) res.setHeader(name, value);
+      : undefined;
+    for (const [name, value] of Object.entries(securityHeadersFromConfig(config, res.locals.cspNonce as string))) res.setHeader(name, value);
     next();
   });
 
@@ -288,6 +288,11 @@ void (async (): Promise<void> => {
   app.get('/health/liveness', (_req: Request, res: Response): void => {
     res.status(200).json({ status: 'ok' });
   });
+
+  // #1705: browsers post what the report-only script policy would block. Here,
+  // ahead of the session and CSRF (a browser sends no token) and of the global
+  // body parser (the route reads its own 16 KB of two content types).
+  app.post(CSP_REPORT_PATH, ...cspReportHandlers);
 
   // Readiness gates traffic: 503 removes the pod from rotation as a circuit
   // breaker without terminating it. While the engine is still initializing it
