@@ -252,6 +252,7 @@ import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDeta
 import { isEmail, isUuid } from '../types/guards.js';
 import { ACCOUNTLESS_PERSON_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
+import { policiesInForce } from '../security/PolicyDecisionPoint.js';
 import type ExportManager from '../managers/ExportManager.js';
 import type ImportManager from '../managers/ImportManager.js';
 import type { RecentImport } from '../ice/types.js';
@@ -3082,14 +3083,15 @@ class WikiRoutes {
   private _anonymousReadIsGloballyAllowed(configManager: {
     getProperty?: (key: string, def?: unknown) => unknown;
   }, categoryDeniesAreLeftOut = false): boolean {
-    const policies = configManager?.getProperty?.('ngdpbase.access.policies', []) as Array<{
+    // #1640: a disabled policy is not in force, so it neither opens the sitemap nor closes it.
+    const policies = policiesInForce<{
       effect?: string;
       subjects?: Array<{ type?: string; value?: string }>;
       resources?: Array<{ type?: string; pattern?: string }>;
       actions?: string[];
-    }> | undefined;
+    }>(configManager?.getProperty?.('ngdpbase.access.policies', []));
 
-    if (!Array.isArray(policies) || policies.length === 0) return false;
+    if (policies.length === 0) return false;
 
     // Guard 1 — a page-scoped pattern makes an instance-wide answer unsound.
     const pageScoped = policies.some((p) =>

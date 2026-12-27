@@ -86,6 +86,20 @@ export const VAULTS_ADMIN_ACCESS_KEY = 'ngdpbase.vaults.admin-access';
  */
 type DecisionInput = ActorContext | JobSubject | null | undefined;
 
+/**
+ * Whether a policy is in force (#1640): everything but `"enabled": false`. The one reading of the
+ * flag, so the evaluator and every display that lists policies cannot disagree. Only the boolean
+ * `false` switches a policy off; `PolicyValidator` refuses any other value of `enabled`.
+ */
+export function isEnabledPolicy(policy: unknown): boolean {
+  return (policy as { enabled?: unknown } | null)?.enabled !== false;
+}
+
+/** The entries of a stored list that are in force (#1640). A value that is not a list is no policies. */
+export function policiesInForce<T>(list: unknown): T[] {
+  return Array.isArray(list) ? list.filter(isEnabledPolicy) as T[] : [];
+}
+
 function isPolicy(obj: unknown): obj is Policy {
   return typeof obj === 'object' && obj !== null && 'id' in obj && typeof (obj as Policy).id === 'string';
 }
@@ -174,6 +188,9 @@ export class PolicyDecisionPoint extends BaseManager {
    * - `ngdpbase.access.policies.enabled` false — its default when unset —
    *   means none;
    * - an entry without a string `id` is not a policy, and is skipped;
+   * - an entry with `"enabled": false` is a disabled policy, and is skipped (#1640). It stays in the
+   *   stored list, so `PolicyValidator` still reports it, and clearing the flag brings it back on the
+   *   next read. This is not `ngdpbase.access.policies.enabled`, the switch for the whole engine;
    * - two entries with the same `id` are both kept. Merging `id` arrays by id
    *   is the configuration merge's rule (between the layers), and within one
    *   layer a duplicate is an authoring error that `PolicyValidator` reports —
@@ -185,7 +202,7 @@ export class PolicyDecisionPoint extends BaseManager {
     const raw = configManager.getProperty(POLICIES_KEY, []);
     if (!Array.isArray(raw)) return [];
     const derived = configManager.getProperty(USER_PROFILE_KEY, 'anonymous') === 'private' ? [PRIVATE_PROFILES] : [];
-    return [...raw.filter(isPolicy), ...derived]
+    return [...raw.filter(isPolicy).filter(isEnabledPolicy), ...derived]
       // #1638: a policy written before a permission was split still grants
       // what the old name stood for; #2038: or renamed, said once per policy and name.
       .map((p) => {
