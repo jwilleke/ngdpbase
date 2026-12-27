@@ -60,7 +60,7 @@ describe('LinkParserHandler: a link names a file (#1854)', () => {
   });
 
   test('an NFD-stored name matches the NFC name typed', async () => {
-    const nfd: Rec = { id: 'r1', filename: 'Résumé.pdf', place: { kind: 'public' } };
+    const nfd: Rec = { id: 'r1', filename: 'Résumé.pdf'.normalize('NFD'), place: { kind: 'public' } };
     const { handler } = await setup([], () => [nfd]);
     const html = await handler.process('[Résumé.pdf]'.normalize('NFC'), ctxFor(null));
     expect(html).toContain('href="/attachments/r1"');
