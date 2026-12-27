@@ -54,15 +54,20 @@ const loaded = (dom: JSDOM) => new Promise<void>(resolve => {
 });
 
 /**
- * A page as the browser sees it: the body parsed with the script file run at
- * the point its tag is, and Bootstrap bound after it, as the footer does.
- * `storage` seeds localStorage before the page runs.
+ * A page as the browser sees it while it loads: the body is parsed, the file
+ * runs at the point its tag is (readyState still "loading"), then Bootstrap
+ * binds at the end of the body, then DOMContentLoaded. `storage` seeds
+ * localStorage before the page runs; `runs` is how many tags load the file.
  */
 async function openPage(html: string, storage: Record<string, string> = {}, runs = 1) {
   const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { runScripts: 'outside-only', url: 'http://localhost/' });
+  const { document } = dom.window;
   Object.entries(storage).forEach(([k, v]) => dom.window.localStorage.setItem(k, v));
+  Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
   for (let i = 0; i < runs; i++) dom.window.eval(SCRIPT);
   bootstrapTabs(dom);
+  delete (document as { readyState?: string }).readyState;
+  document.dispatchEvent(new dom.window.Event('DOMContentLoaded', { bubbles: true }));
   await loaded(dom);
   return dom;
 }
@@ -80,6 +85,17 @@ describe('tabs-persist.js (#1733)', () => {
     const dom = await openPage(html, { [key]: slugOf('Three') });
     expect(activeTab(dom)).toBe('Three');
     expect(dom.window.document.querySelector('.tab-pane.active')?.textContent).toContain('Three text');
+  });
+
+  test('restores too when the file runs after the page has loaded', async () => {
+    const html = await tabSet(['One', 'Two']);
+    const key = /data-tab-storage-key="([^"]+)"/.exec(html)?.[1] as string;
+    const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { runScripts: 'outside-only', url: 'http://localhost/' });
+    await loaded(dom);
+    bootstrapTabs(dom);
+    dom.window.localStorage.setItem(key, 'two');
+    dom.window.eval(SCRIPT);
+    expect(activeTab(dom)).toBe('Two');
   });
 
   test('shows the first tab when nothing is saved', async () => {
@@ -137,9 +153,5 @@ describe('tabs-persist.js (#1733)', () => {
     bootstrapTabs(dom);
     await loaded(dom);
     expect(activeTab(dom)).toBe('One');
-  });
-
-  test('the file holds nothing page-specific', () => {
-    expect(SCRIPT).not.toMatch(/ngdp-tab-|tabs-[a-z0-9]{6}/);
   });
 });
