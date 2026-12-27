@@ -305,6 +305,13 @@ describe('MarkupParser body plugins (#2786)', () => {
       expect(html).not.toContain('{/Tab');
     });
 
+    test('the saved-tab key and the static script tag survive the page render (#1733)', async () => {
+      const html = await render("[{Tabs}][{Tab name='One'}]first[{/Tab}][{Tab name='Two'}]second[{/Tab}][{/Tabs}]");
+      expect(html).toMatch(/<div class="ngdp-tabs"[^>]* data-tab-uid="([a-z0-9]+)" data-tab-storage-key="ngdp-tab-[^"]*-\1"/);
+      expect(html).toContain('<script src="/js/tabs-persist.js"></script>');
+      expect(html).not.toContain('localStorage');
+    });
+
     test('Template:PageTabs content still reaches TabsPlugin as it does today: the plugin reads Tab pairs from the raw body', async () => {
       const out = await (TabsPlugin as unknown as { execute(c: unknown): Promise<string> }).execute({
         bodyContent: "[{Tab name='A'}]a body[{/Tab}]",

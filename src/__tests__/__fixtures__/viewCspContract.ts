@@ -13,8 +13,12 @@
 /** The attribute every inline script in a view carries. */
 export const NONCE = 'nonce="<%= locals.cspNonce %>"';
 
-/** The inline-script tags in a template that would run, and lack the nonce. */
-export function scriptsWithoutNonce(source: string): string[] {
+/**
+ * The inline-script tags in a template that would run: no `src`, and no `type`
+ * or a JavaScript one. A data block (`application/json`, `application/ld+json`)
+ * is never executed and a `script-src` does not apply to it, so it is not listed.
+ */
+export function inlineScripts(source: string): string[] {
   // An attribute may hold an EJS tag, whose `%>` is not the end of the element.
   return [...source.matchAll(/<script\b((?:<%[\s\S]*?%>|[^>])*)>/g)]
     .filter(([, attrs]) => !/\bsrc\s*=/.test(attrs))
@@ -22,8 +26,12 @@ export function scriptsWithoutNonce(source: string): string[] {
       const type = /\btype\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1].toLowerCase();
       return !type || ['module', 'text/javascript', 'application/javascript'].includes(type);
     })
-    .filter(([, attrs]) => !attrs.includes(NONCE))
     .map(([tag]) => tag);
+}
+
+/** The inline-script tags in a template that would run, and lack the nonce. */
+export function scriptsWithoutNonce(source: string): string[] {
+  return inlineScripts(source).filter(tag => !tag.includes(NONCE));
 }
 
 /**
