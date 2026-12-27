@@ -4435,7 +4435,11 @@ class AuthManager extends BaseManager {
     return { outcome: 'sent', invitation };
   }
 
-  /** A recovery record: `user` who acted, `resource` the account, `reason` what they typed. Refuse on failure. */
+  /**
+   * A recovery record: `user` who acted, `resource` the account, `reason` what they typed.
+   * Refuses on failure: these events are declared `on-failure: refuse`, so `recordAuditEvent` throws when the
+   * write fails and the caller does not go on. The `onError` callback only adds a log line before that throw.
+   */
   private async auditRecovery(eventType: AuditEventName, ctx: PermissionSubject, username: string, reason: string, extra: Record<string, unknown> = {}): Promise<void> {
     const who = actorOf(ctx);
     await recordAuditEvent(this.engine.getManager('AuditManager'), {

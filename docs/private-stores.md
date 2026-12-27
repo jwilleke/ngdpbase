@@ -308,6 +308,8 @@ An administrator may help a person who cannot sign in, and none of it reaches a 
 - __End all sessions__ (`endSessionsFor`): raises the account's session generation; the password and credentials stay.
 - __Remove a lost passkey or device__ (`removeCredentialFor`): the person's own `removeCredential`, so a passkey's copy of the vault key goes with it and the last way in is kept.
 
+__The limits are in memory.__ The 3 sends an hour per account and the 20 actions in 15 minutes per administrator are counted in the running server, so a restart resets both. The audit record of each action is not affected: it is written first, and an action whose record cannot be written does not happen.
+
 The administrator's "New Password" field is gone for other people's accounts, and `PUT /admin/users/:username` refuses a password for anyone but the signed-in administrator.
 
 __The vault after a recovery link.__ The person's password wrap of the vault key was made with the old password, which nobody has, so choosing a new password on the setup page cannot re-wrap it (a re-wrap needs the old password, or the key from an unlocked session). The page says so: the private stores then open only with the 12 recovery words or a passkey copy the person added before. A person who has neither loses access to their encrypted stores; that is the cost of encryption nobody else can open.

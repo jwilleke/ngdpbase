@@ -1549,7 +1549,7 @@ class UserManager extends BaseManager {
       // #1698: an email changed by someone else starts the cooling-off for recovery links.
       // Not a person's own change, and not the system saving one the owner confirmed
       // by the emailed link (#2073): a job context (boot, schedule, operator) is the server acting.
-      const byOtherPerson = String(ctx.username).toLowerCase() !== username.toLowerCase()
+      const byOtherPerson = !sameUsername(ctx.username, username)
         && ((ctx as { origin?: string }).origin ?? 'request') === 'request';
       if (emailChanges && byOtherPerson) user.emailChangedByAdminAt = new Date().toISOString();
       if (updates.password) await setPassword(user, updates.password);
