@@ -36,6 +36,7 @@ import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/As
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
 import type { FileInventory, FilePlace, FileRecord, PlaceEntry } from '../types/File.js';
+import type { FileVersionEntry } from '../types/Version.js';
 import { pageUrl } from '../utils/pageUrl.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import { isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStoreLayoutFromConfig, SHARED_FOLDER_OWNER, systemCategoryVaults, type PrivateStoreLayout } from '../utils/privateStorePath.js';
@@ -121,6 +122,40 @@ class FileManager extends BaseManager {
   /** The file with this id, when `ctx` may read it. */
   async get(id: string, ctx: ActorContext): Promise<FileRecord | null> {
     return (await this.readable(ctx)).find((f) => f.id === id) ?? null;
+  }
+
+  /**
+   * A file's versions, oldest first (#1853): its upload, then each user edit
+   * of its metadata, with who and when. Readable by whoever may read the file
+   * (the public place, the requester's own vaults, a shared folder they may
+   * read), through the same rule {@link get} applies.
+   *
+   * A file stored before versions were kept shows a version 1 marked
+   * `synthesized`, from its upload time and uploader; it is never written back.
+   * A page linking to the file is not a version. No bytes are kept: this is a
+   * list of who changed what, not of copies.
+   *
+   * It refuses, never answers with an empty list: a file `ctx` may not read,
+   * or that is not there, throws `Permission denied`, and so does a vault of
+   * `ctx`'s that is locked. Pass `place` to name the vault asked about, so a
+   * locked one is told apart from a file that is not there.
+   *
+   * @throws Error 'Permission denied: …' when the file is not readable by `ctx`, or its vault is locked
+   */
+  async history(id: string, ctx: ActorContext, place?: FilePlace): Promise<FileVersionEntry[]> {
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    if (!attachments) throw new Error('FileManager requires AttachmentManager');
+    if (place && FileManager.isPlace(place) && (await this.lockedPlacesFor(ctx)).some((p) => samePlace(p.place, place))) {
+      throw new Error('Permission denied: this vault is locked, so its files\' history cannot be read');
+    }
+    let found: FilePlace | undefined = (await this.readablePairs(ctx)).find((p) => p.file.id === id)?.file.place;
+    if (!found) {
+      const folder = (await attachments.readableFolderAssetRecords(ctx)).find((f) => f.files.some((a) => a.id === id));
+      if (folder) found = { kind: 'shared-folder', folder: folder.folder };
+    }
+    const versions = found ? await attachments.fileVersionsIn(ctx, found, id) : null;
+    if (!versions) throw new Error('Permission denied: you cannot read this file, or it does not exist');
+    return versions;
   }
 
   /**
