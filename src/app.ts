@@ -800,13 +800,13 @@ void (async (): Promise<void> => {
   // sites pay nothing; on a secure one it is a boolean check per request.
   if (sessionSecure) {
     const sessionsOwner = engine.getManager('UserManager') as {
-      reportSessionCookieWithheld(request?: string): void;
+      reportSessionCookieWithheld(request?: { method: string; path: string }): void;
       reportSessionCookieServed(): void;
     } | null;
     app.use((req, _res, next) => {
-      // #3151: the report clears itself when https traffic returns. The path
-      // is logged without its query string, which can hold tokens.
-      if (sessionCookieWithheld(req)) sessionsOwner?.reportSessionCookieWithheld(`${req.method} ${req.path}`);
+      // #3151: the report clears itself when https traffic returns. The manager
+      // logs only the method and first path segment: share tokens are in the path.
+      if (sessionCookieWithheld(req)) sessionsOwner?.reportSessionCookieWithheld({ method: req.method, path: req.path });
       else if (req.secure === true) sessionsOwner?.reportSessionCookieServed();
       next();
     });

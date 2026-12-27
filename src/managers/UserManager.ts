@@ -577,24 +577,36 @@ class UserManager extends BaseManager {
   }
 
   /**
+   * "GET /share/…": the method and the first path segment only (#3151). Share
+   * links carry a bearer token in the path (`/share/:token/...`), so the rest
+   * of the path never goes to the error log, which is kept in files and backups.
+   * The first segment still tells a health check from a page from a share link.
+   */
+  private static describeRequestForLog(request: { method: string; path: string }): string {
+    const segments = request.path.split('/').filter(Boolean);
+    if (segments.length === 0) return `${request.method} /`;
+    return `${request.method} /${segments[0]}${segments.length > 1 ? '/…' : ''}`;
+  }
+
+  /**
    * The session cookie is `secure` and a request came over plain http, so
    * express-session sent no cookie and nobody can sign in (#2071). Sessions
    * are this manager's, so the report is too: an error in the log, the
    * dashboard's "needs your attention", and a notification for admins. The
    * log line and the notification happen once per process; the dashboard line
    * clears itself when https requests come back (`reportSessionCookieServed`,
-   * #3151). `request` is a short "GET /path" for the log, so the next report
-   * says what reached the site over plain http.
+   * #3151). `request` is logged as the method and first path segment only, so the next
+   * report says what reached the site over plain http without writing a share token.
    *
    * app.ts calls this on each such request, so a repeat is a timestamp and a boolean.
    */
-  reportSessionCookieWithheld(request?: string): void {
+  reportSessionCookieWithheld(request?: { method: string; path: string }): void {
     this.sessionCookieWithheldAt = Date.now();
     if (this.sessionCookieWithheldRaised) return;
     this.sessionCookieWithheldRaised = true;
     const first = !this.sessionCookieWithheldReported;
     this.sessionCookieWithheldReported = true;
-    logger.error(`🔐 ${SESSION_COOKIE_WITHHELD_MESSAGE}${request ? ` Request that raised this: ${request}.` : ''}`);
+    logger.error(`🔐 ${SESSION_COOKIE_WITHHELD_MESSAGE}${request ? ` Request that raised this: ${UserManager.describeRequestForLog(request)}.` : ''}`);
     // #2354: the dashboard says it in plain words; the developer message stays in the log and the notification.
     if (this.markNeedsAttention(SESSION_COOKIE_WITHHELD_DASHBOARD, 'ngdpbase.session.secure') && first) {
       void this.engine.getManager<NotificationManager>('NotificationManager')?.notifyAdmins({
