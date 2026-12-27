@@ -15,6 +15,7 @@
 import WikiRoutes from '../WikiRoutes';
 import type { Request, Response } from 'express';
 import { AUDIT_EVENT } from '../../utils/auditEventNames';
+import { recordIsAbout } from '../../providers/BaseAuditProvider';
 
 type Res = Response & {
   setHeader: ReturnType<typeof vi.fn>;
@@ -58,7 +59,8 @@ function makeRoutes(options: {
 
   const managers: Record<string, unknown> = {
     PageManager: pageManager,
-    AuditManager: { logAuditEvent, flushAuditQueue: vi.fn() }
+    AuditManager: { logAuditEvent, flushAuditQueue: vi.fn() },
+    IdentityManager: { identityIdOf: async (_ctx: unknown, name: string) => `urn:uuid:${name}` }
   };
 
   const routes = new WikiRoutes({ getManager: (n: string) => managers[n] ?? null });
@@ -132,6 +134,15 @@ describe('POST /my/takeout (#1387)', () => {
       expect.objectContaining({ username: 'molly' }),
       { store: 'vault', pagesOnly: false }
     );
+  });
+
+  test('#1825: the takeout row names the store owner by @id with the username, so the owner\'s access view lists it', async () => {
+    const { routes, logAuditEvent } = makeRoutes();
+    await (routes as unknown as { myTakeoutDownload: (q: Request, s: Response) => Promise<unknown> })
+      .myTakeoutDownload(post({ store: 'vault' }), newRes());
+    const row = logAuditEvent.mock.calls.map(c => c[0]).find(e => e.eventType === AUDIT_EVENT.STORE_TAKEOUT);
+    expect(row.metadata).toMatchObject({ owner: 'urn:uuid:molly', ownerUser: 'molly', store: 'vault' });
+    expect(recordIsAbout(row, 'molly', 'urn:uuid:molly')).toBe(true);
   });
 
   test('pagesOnly is carried through', async () => {
