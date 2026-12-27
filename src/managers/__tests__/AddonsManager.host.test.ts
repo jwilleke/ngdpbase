@@ -17,7 +17,7 @@ const HOST_KEYS = [
   'recordAuditEvent', 'addonAuditEventName', 'actorOf',
   'jobContextFromRequest', 'jobContextFromSystem', 'systemContext',
   'logger', 'guardedFetch', 'setEnabledForPerson',
-  'registerShim', 'registerReceiver', 'registerExportSource', 'registerJob', 'registerMaintenance',
+  'registerShim', 'registerReceiver', 'registerExportSource', 'registerDataSource', 'registerJob', 'registerMaintenance',
   'resolveEgressPolicy', 'validateUrl', 'createGuardedElasticsearchClient', 'refusedNodeMessage', 'isAtLeast',
   'zonedParts', 'keyedSerial', 'reviews', 'registerReviewHandler', 'allowSignedOutWrite', 'declareProtectedResource', 'access'
 ].sort();
@@ -262,6 +262,54 @@ describe('AddonsManager — host passed to register (#1813)', () => {
     expect(iceRegistry.registerExportSource).toHaveBeenCalledWith('lister', expect.objectContaining({ name: 'entries' }));
     expect(() => hostOf('lister').registerExportSource({ name: 'other' })).toThrow(/may register only the exportSources.*declared: entries/);
     expect(() => hostOf('ledger').registerExportSource({ name: 'entries' })).toThrow(/declared: none/);
+  });
+
+  describe('#2074: dataSources', () => {
+    const entries = { name: 'entries', read: async () => ({ columns: [], rows: [] }) };
+
+    test('the manifest\'s dataSources are what the host lets the add-on register, under its own slug', async () => {
+      await writeAddon('lister',
+        `function (engine, config, host) {
+          globalThis['${SLOT}'].lister = [engine, config, host];
+          host.registerDataSource({ name: 'entries', read: async () => ({ columns: [], rows: [] }) });
+        }`,
+        { dataSources: ['entries'] });
+      const manager = await load();
+      expect((await manager.getStatus()).find((s: any) => s.name === 'lister')).toMatchObject({ loaded: true, error: null });
+      expect(manager.dataSources.get('lister.entries')).toMatchObject({ owner: 'lister', name: 'entries' });
+
+      // a name the manifest does not list, and a name in another add-on's prefix, are refused
+      expect(() => hostOf('lister').registerDataSource({ ...entries, name: 'other' })).toThrow(/may register only the dataSources its manifest declares.*declared: entries/);
+      expect(() => hostOf('lister').registerDataSource({ ...entries, name: 'ledger.entries' })).toThrow(/is not one of them/);
+      // an add-on that declares none registers none
+      expect(() => hostOf('ledger').registerDataSource(entries)).toThrow(/declared: none/);
+      expect(manager.dataSources.ids()).toEqual(['lister.entries']);
+    });
+
+    test('shutting the add-on down drops its sources', async () => {
+      await writeAddon('lister',
+        `function (engine, config, host) {
+          globalThis['${SLOT}'].lister = [engine, config, host];
+          host.registerDataSource({ name: 'entries', read: async () => ({ columns: [], rows: [] }) });
+        }`,
+        { dataSources: ['entries'] });
+      const manager = await load();
+      expect(manager.dataSources.ids()).toEqual(['lister.entries']);
+      await manager.shutdown();
+      expect(manager.dataSources.ids()).toEqual([]);
+    });
+
+    test('an add-on whose register() fails after registering a source leaves none behind', async () => {
+      await writeAddon('lister',
+        `function (engine, config, host) {
+          host.registerDataSource({ name: 'entries', read: async () => ({ columns: [], rows: [] }) });
+          throw new Error('boom');
+        }`,
+        { dataSources: ['entries'] });
+      const manager = await load();
+      expect((await manager.getStatus()).find((s: any) => s.name === 'lister')).toMatchObject({ loaded: false });
+      expect(manager.dataSources.ids()).toEqual([]);
+    });
   });
 
   test('an undeclared audit event is refused through the host', async () => {
