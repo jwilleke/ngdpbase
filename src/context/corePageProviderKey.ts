@@ -14,8 +14,9 @@
  * `scripts/check-addon-boundary.ts`). Compared by identity, so a copy or an
  * object of the same shape is refused.
  *
- * What this does not close: `PageManager.provider` is private to TypeScript
- * only, so `(pm as any).provider` still reaches it at runtime.
+ * The field is closed too (#3126): `PageManager` keeps its provider in an ES
+ * private field, so `(pm as any).provider` and `pm['provider']` are `undefined`
+ * at runtime, however the name is spelled.
  */
 export const CORE_PAGE_PROVIDER_KEY: Readonly<{ purpose: string }> = Object.freeze({ purpose: 'core page provider (#2739)' });
 

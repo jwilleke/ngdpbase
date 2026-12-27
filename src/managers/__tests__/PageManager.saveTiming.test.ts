@@ -32,7 +32,7 @@ function makeManager(managers: Record<string, unknown> = {}) {
     slowSaveMs: number;
     savePage: (name: string, content: string, meta?: unknown, ctx?: unknown, opts?: unknown) => Promise<unknown>;
   };
-  manager.provider = provider;
+  manager.__setProviderForTest(provider);
   return { manager, provider, metrics, phases };
 }
 
@@ -81,7 +81,7 @@ describe('PageManager.savePage() phase timing (#1333)', () => {
     const manager = new PageManager({ getManager: vi.fn(withWriteDoorAllowing(() => null)) }) as unknown as {
       provider: unknown; savePage: (n: string, c: string, m?: unknown, x?: unknown) => Promise<unknown>;
     };
-    manager.provider = provider;
+    manager.__setProviderForTest(provider);
     await expect(manager.savePage('Timed', 'body', { title: 'Timed' }, JIM)).resolves.toBeDefined();
   });
 

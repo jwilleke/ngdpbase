@@ -24,7 +24,7 @@ function makeManager(addonsLoaded: boolean) {
     provider: unknown;
     savePage: (name: string, content: string, meta?: unknown, ctx?: unknown) => Promise<unknown>;
   };
-  manager.provider = provider;
+  manager.__setProviderForTest(provider);
   return manager;
 }
 

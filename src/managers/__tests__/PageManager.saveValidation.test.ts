@@ -42,7 +42,7 @@ function makeManager(errors: unknown[] = []) {
         : n === 'AuditManager' ? auditManager
           : null)
   });
-  (manager as unknown as { provider: unknown }).provider = provider;
+  manager.__setProviderForTest(provider);
   return { manager, provider, validationManager, auditManager };
 }
 
@@ -138,7 +138,7 @@ describe('validation failures never become save failures (#1037)', () => {
     };
     // #1815: only the write door's deciders, allowing.
     const manager = new PageManager({ getManager: withWriteDoorAllowing(() => null) });
-    (manager as unknown as { provider: unknown }).provider = provider;
+    manager.__setProviderForTest(provider);
 
     await manager.savePage('Page', '# Hi', {}, TEST_ACTOR);
 

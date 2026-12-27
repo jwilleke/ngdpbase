@@ -96,7 +96,7 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     manager = new PageManager(engine);
-    (manager as unknown as { provider: unknown }).provider = provider;
+    manager.__setProviderForTest(provider as never);
   };
 
   /** Molly walks through the `phr` door: a sealed `store.json`, its DEK in her session. */

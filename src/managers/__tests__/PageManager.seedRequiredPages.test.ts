@@ -38,6 +38,7 @@ vi.mock('../../utils/logger', () => ({
 
 import logger from '../../utils/logger';
 import PageManager from '../PageManager';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 const SYSTEM_CATEGORIES = {
   general: { label: 'general', storageLocation: { defaultstore: 'pages/' } },
@@ -175,7 +176,7 @@ describe('PageManager.seedRequiredPages() — seeded once per site (#1405)', () 
     await writeSource(1, 'Alpha', 'documentation');
     const pm = new PageManager(makeEngine());
     await pm.initialize();
-    const provider = (pm as unknown as { provider: { isPageDeleted?: (u: string) => boolean } }).provider;
+    const provider = pm.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { isPageDeleted?: (u: string) => boolean };
     provider.isPageDeleted = (u: string) => u === uuid(1);
 
     const report = await pm.seedShippedPages({ id: 'required-pages', label: 'required-pages', dir: requiredDir, stampKey: REQUIRED_SOURCE_HASH_KEY }, { origin: 'test', user: 'system' });
@@ -835,7 +836,7 @@ describe('PageManager.seedRequiredPages() — seeded once per site (#1405)', () 
       await pm.seedRequiredPages();
       await pm.savePage('Alpha', 'Second version.', { ...(await liveOf(1)).data }, ADMIN);
       expect(await pm.deletePage(uuid(1), ADMIN)).toBe(true);
-      const provider = (pm as unknown as { provider: { isPageDeleted(u: string): boolean; getVersionHistory(n: string, ctx: unknown): Promise<unknown[]> } }).provider;
+      const provider = pm.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { isPageDeleted(u: string): boolean; getVersionHistory(n: string, ctx: unknown): Promise<unknown[]> };
       expect(provider.isPageDeleted(uuid(1))).toBe(true);
 
       const report = await pm.syncShippedPages(pm.requiredPagesSource(), [uuid(1)], { force: true }, ADMIN);
