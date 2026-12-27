@@ -17,6 +17,7 @@ import os from 'os';
 import path from 'path';
 import { promises as fs } from 'fs';
 import WikiRoutes from '../WikiRoutes';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 const LIVE_UUID = '043c26b8-2161-4d7a-bac6-7b60edb6afc2';
 const SOURCE_UUID = '51d6f3a1-ca69-4284-972a-8dd2b2fd0bb2';
@@ -92,7 +93,7 @@ function makeRoutes(dirs: { requiredDir: string; pagesDir: string }) {
           // #1406: the route asks for the required-pages source up front; adopt never syncs.
           requiredPagesSource: () => ({ id: 'required-pages', label: 'required-pages', dir: dirs.requiredDir, stampKey: 'required-source-hash' }),
           syncShippedPages: vi.fn().mockResolvedValue({ synced: [], protected: [], missing: [], failed: [] }),
-          provider: { renamePageInIndex }
+          getCurrentPageProvider: keyedProvider({ renamePageInIndex })
         };
       }
       if (name === 'SearchManager') return { rebuildIndex: vi.fn().mockResolvedValue(undefined) };

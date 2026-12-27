@@ -186,14 +186,23 @@ export function searchExportSource(deps: SearchExportDeps): IceExportSource {
       if (out.people >= LOOK_AHEAD) out.capped = true;
     }
 
+    const mimeCategory = MIME_CATEGORIES.find(c => c === p.mimeCategory);
+    // #3120: as the search does, All sources takes the site's own files from FileManager
+    // with asset-read; the media library and add-on providers stay behind asset-upload.
+    const files = deps.engine.getManager<{ search?(c: ActorContext, f: Record<string, unknown>): Promise<Array<{ asset: FileHit }>> }>('FileManager');
+    const useFileManager = all && typeof files?.search === 'function';
     const assets = deps.engine.getManager<{ search(o: Record<string, unknown>, c: ActorContext): Promise<{ results: FileHit[] }> }>('AssetService');
     if (wantFiles && assets && await deps.permits(ctx, 'asset-upload')) {
-      const mimeCategory = MIME_CATEGORIES.find(c => c === p.mimeCategory);
-      out.files = (await assets.search({
+      out.files = ((await assets.search({
         query: p.q ?? '', ...(providers ? { types: providers } : {}), mimeCategory, year: p.year, pageSize: LOOK_AHEAD, offset: 0, sort: 'date', order: 'asc',
         wikiContext, userRoles: (ctx as { roles?: string[] }).roles ?? [], username: ctx.username
-      }, ctx))?.results ?? [];
+      }, ctx))?.results ?? []).filter(f => !useFileManager || f.providerId !== 'local');
       if (out.files.length >= LOOK_AHEAD) out.capped = true;
+    }
+    if (useFileManager && files?.search && await deps.permits(ctx, 'asset-read')) {
+      const hits = await files.search(ctx, { text: p.q ?? '', ...(mimeCategory ? { mimeCategory } : {}) });
+      if (hits.length >= LOOK_AHEAD) out.capped = true;
+      out.files.push(...hits.slice(0, LOOK_AHEAD).map(h => h.asset));
     }
     return out;
   }

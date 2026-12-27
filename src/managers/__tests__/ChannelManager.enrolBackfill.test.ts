@@ -42,6 +42,10 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
   /** Each call of the audit lookup, by account. */
   let lookups: string[];
   let searchFails: boolean;
+  /** What the audit log says about how far back it reaches (#2736); complete unless a test says otherwise. */
+  let auditWindow: { truncated: boolean; oldestTimestamp: string | null };
+  let windowFails: boolean;
+  let windowLookups: number;
   let acceptFails: boolean;
   /** Accounts ConsentManager finds inactive or gone. */
   let inactive: Set<string>;
@@ -78,6 +82,10 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
       AuditManager: {
         logAuditEvent: (e: Record<string, unknown>) => { audited.push(e); return Promise.resolve('evt'); },
         flushAuditQueue: () => Promise.resolve(),
+        credentialAddWindow: () => {
+          windowLookups++;
+          return windowFails ? Promise.reject(new Error('audit window unreadable')) : Promise.resolve(auditWindow);
+        },
         credentialAddEntries: (_ctx: unknown, username: string) => {
           lookups.push(username);
           if (searchFails) return Promise.reject(new Error('audit log unreadable'));
@@ -105,6 +113,9 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
     addedHow = {};
     lookups = [];
     searchFails = false;
+    auditWindow = { truncated: false, oldestTimestamp: null };
+    windowFails = false;
+    windowLookups = 0;
     acceptFails = false;
     inactive = new Set();
     warned = [];
@@ -347,6 +358,218 @@ describe('ChannelManager backfill of email second factors (#2721)', () => {
       expect(migrations()).toEqual([]);
       expect(warned).toEqual([]);
       expect(granted).toEqual([]);
+    });
+  });
+
+  describe('skipped accounts are tried again at the next start (#2736, part 1)', () => {
+    const marker = (): Record<string, unknown> => JSON.parse(fs.readFileSync(path.join(dir, MARKER), 'utf8')) as Record<string, unknown>;
+
+    test('the marker holds the ids of the skipped rows and no account name or address', async () => {
+      rows = [row('row-secret-1', 'zelda', FACTOR), row('r2', 'ann', FACTOR)];
+      inactive = new Set(['zelda']);
+      await build();
+      expect(marker().skippedIds).toEqual(['row-secret-1']);
+      expect(JSON.stringify(marker())).not.toContain('zelda');
+      expect(JSON.stringify(marker())).not.toContain('example.org');
+    });
+
+    test('a marker with no skipped rows keeps an empty list', async () => {
+      rows = [row('r1', 'ann', FACTOR)];
+      await build();
+      expect(marker().skippedIds).toEqual([]);
+    });
+
+    test('after the account is reactivated, the next start records its consent and drops the id', async () => {
+      rows = [row('r1', 'suspended', FACTOR)];
+      inactive = new Set(['suspended']);
+      const cm = await build();
+      expect(granted).toEqual([]);
+      expect(await cm.stateOf('suspended', { id: 'r1' }, 'signin-link')).toBe('off');
+      inactive = new Set();
+      audited = [];
+      const again = await build();
+      expect(granted.map((g) => ({ subject: g.subject, how: g.how, origin: g.origin }))).toEqual([{ subject: 'r1', how: 'second-factor-enrol', origin: 'boot' }]);
+      expect(await again.stateOf('suspended', { id: 'r1' }, 'signin-link')).toBe('on');
+      expect(marker().skippedIds).toEqual([]);
+      expect(migrations()).toEqual([expect.objectContaining({ result: 'success', metadata: expect.objectContaining({ count: 1, skipped: 0 }) })]);
+    });
+
+    test('an account still inactive keeps its id, and the retry is silent: no event, no warning', async () => {
+      rows = [row('r1', 'suspended', FACTOR)];
+      inactive = new Set(['suspended']);
+      await build();
+      audited = [];
+      warned = [];
+      await build();
+      expect(marker().skippedIds).toEqual(['r1']);
+      expect(migrations()).toEqual([]);
+      expect(warned).toEqual([]);
+      expect(granted).toEqual([]);
+    });
+
+    test('a transient error on the retry keeps the id and says so with a failure event', async () => {
+      rows = [row('r1', 'suspended', FACTOR)];
+      inactive = new Set(['suspended']);
+      await build();
+      inactive = new Set();
+      acceptFails = true;
+      audited = [];
+      await build();
+      expect(marker().skippedIds).toEqual(['r1']);
+      expect(migrations()).toEqual([expect.objectContaining({ result: 'failure', metadata: expect.objectContaining({ failed: 1 }) })]);
+      acceptFails = false;
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+      expect(marker().skippedIds).toEqual([]);
+    });
+
+    test('an id is dropped when the row is gone, already has a record, or turns out to be a notice row', async () => {
+      rows = [row('r1', 'a', FACTOR), row('r2', 'b', FACTOR), row('r3', 'c', FACTOR), row('r4', 'd', FACTOR)];
+      inactive = new Set(['a', 'b', 'c', 'd']);
+      await build();
+      expect(marker().skippedIds).toEqual(['r1', 'r2', 'r3', 'r4']);
+      inactive = new Set(['a', 'b', 'c', 'd']);
+      rows = rows.filter((r) => r.id !== 'r1');
+      recorded.add(`${SCOPE}|r2`);
+      addedAs = { r3: NOTICE };
+      addedHow = { r3: 'channel-verify' };
+      await build();
+      expect(marker().skippedIds).toEqual(['r4']);
+      expect(granted).toEqual([]);
+    });
+
+    test('only the skipped rows are looked at: a factor row with no record that is not on the list is left alone', async () => {
+      rows = [row('r1', 'suspended', FACTOR)];
+      inactive = new Set(['suspended']);
+      await build();
+      rows.push(row('r2', 'late', FACTOR));
+      inactive = new Set();
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+    });
+
+    test('a marker written before this change has no list and is read as empty: nothing is retried', async () => {
+      rows = [row('r1', 'ann', FACTOR)];
+      fs.writeFileSync(path.join(dir, MARKER), JSON.stringify({ at: AFTER, count: 0 }));
+      await build();
+      expect(granted).toEqual([]);
+      expect(lookups).toEqual([]);
+      expect(migrations()).toEqual([]);
+    });
+
+    test('a marker whose list is not a list of text is read as empty', async () => {
+      rows = [row('r1', 'ann', FACTOR)];
+      fs.writeFileSync(path.join(dir, MARKER), JSON.stringify({ at: AFTER, count: 0, skippedIds: [1, { id: 'r1' }] }));
+      await build();
+      expect(granted).toEqual([]);
+    });
+
+    test('an unreadable marker is not retried and does not stop the start', async () => {
+      rows = [row('r1', 'ann', FACTOR)];
+      fs.writeFileSync(path.join(dir, MARKER), '{not json');
+      await expect(build()).resolves.toBeDefined();
+      expect(granted).toEqual([]);
+    });
+  });
+
+  describe('a row older than the audit window is unresolved (#2736, part 2)', () => {
+    const OLDEST = '2026-12-09T00:00:00.000Z';
+    const OLD = '2026-12-08T09:00:00.000Z';
+    const event = (): Record<string, unknown> => migrations()[0].metadata as Record<string, unknown>;
+
+    test('a factor-labelled row with no entry, older than the window, is recorded and counted unresolved', async () => {
+      rows = [row('r1', 'ann', FACTOR, OLD)];
+      auditWindow = { truncated: false, oldestTimestamp: OLDEST };
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+      expect(event()).toEqual(expect.objectContaining({ count: 1, unresolved: 1 }));
+    });
+
+    test('a renamed row with no entry, older than the window, is counted unresolved and not recorded', async () => {
+      rows = [row('r1', 'ann', 'My work inbox', OLD)];
+      auditWindow = { truncated: false, oldestTimestamp: OLDEST };
+      await build();
+      expect(granted).toEqual([]);
+      expect(event()).toEqual(expect.objectContaining({ count: 0, unresolved: 1 }));
+    });
+
+    test('a row made at the oldest instant, or later, is inside the window: a missing entry is read as before', async () => {
+      rows = [row('r1', 'ann', FACTOR, OLDEST), row('r2', 'bo', FACTOR, '2026-12-10T00:00:00.000Z')];
+      auditWindow = { truncated: false, oldestTimestamp: OLDEST };
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1', 'r2']);
+      expect(event().unresolved).toBe(0);
+    });
+
+    test('a log that reports itself truncated, or has no readable record at all, puts every row with no entry outside the window', async () => {
+      rows = [row('r1', 'ann', FACTOR, AFTER), row('r2', 'bo', 'Renamed', AFTER)];
+      auditWindow = { truncated: true, oldestTimestamp: null };
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+      expect(event()).toEqual(expect.objectContaining({ count: 1, unresolved: 2 }));
+    });
+
+    test('a row that has its entry is decided by the entry, whatever the window says', async () => {
+      rows = [row('r1', 'ann', FACTOR, OLD), row('r2', 'bo', FACTOR, OLD)];
+      addedAs = { r1: FACTOR, r2: NOTICE };
+      addedHow = { r2: 'channel-verify' };
+      auditWindow = { truncated: true, oldestTimestamp: OLDEST };
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+      expect(event().unresolved).toBe(0);
+    });
+
+    test('the warning does not say a factor-labelled row was not recorded when it was', async () => {
+      rows = [row('r1', 'ann', FACTOR, OLD), row('r2', 'bo', 'Renamed', OLD), row('r3', 'cy', 'Renamed too', OLD)];
+      auditWindow = { truncated: false, oldestTimestamp: OLDEST };
+      await build();
+      const line = warned.find((w) => w.includes('credential-add')) ?? '';
+      expect(line).toContain('3 email row(s)');
+      expect(line).toContain('1 with the second-factor label were recorded');
+      expect(line).toContain('2 renamed ones were not');
+      expect(line).not.toMatch(/: not recorded/);
+    });
+
+    test('the window is asked for once for the whole pass, not per row', async () => {
+      rows = [row('r1', 'ann', FACTOR, OLD), row('r2', 'bo', FACTOR, OLD), row('r3', 'ann', 'X', OLD)];
+      auditWindow = { truncated: false, oldestTimestamp: OLDEST };
+      await build();
+      expect(windowLookups).toBe(1);
+    });
+
+    test('a window that cannot be read counts the rows failed: no marker, tried again at the next start', async () => {
+      rows = [row('r1', 'ann', FACTOR)];
+      windowFails = true;
+      await build();
+      expect(granted).toEqual([]);
+      expect(fs.existsSync(path.join(dir, MARKER))).toBe(false);
+      expect(migrations()).toEqual([expect.objectContaining({ result: 'failure' })]);
+      windowFails = false;
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+    });
+
+    test('a skipped row that is out of the window is recorded on the retry, and counted unresolved again', async () => {
+      rows = [row('r1', 'suspended', FACTOR, OLD)];
+      auditWindow = { truncated: false, oldestTimestamp: OLDEST };
+      inactive = new Set(['suspended']);
+      await build();
+      inactive = new Set();
+      audited = [];
+      await build();
+      expect(granted.map((g) => g.subject)).toEqual(['r1']);
+      expect(event()).toEqual(expect.objectContaining({ count: 1, unresolved: 1 }));
+    });
+
+    test('signInLinkGap counts an out-of-window factor-labelled row with the factor rows still to record, which the backfill clears', async () => {
+      rows = [row('r1', 'ann', FACTOR, OLD)];
+      auditWindow = { truncated: false, oldestTimestamp: OLDEST };
+      acceptFails = true;
+      const before = await build();
+      expect(await before.signInLinkGap()).toEqual(expect.objectContaining({ afterCutoverFactorNoRecord: 1, afterCutoverFactorUnresolved: 0 }));
+      acceptFails = false;
+      const after = await build();
+      expect(await after.signInLinkGap()).toEqual(expect.objectContaining({ afterCutoverNoRecord: 0, afterCutoverFactorNoRecord: 0 }));
     });
   });
 

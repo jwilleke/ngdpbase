@@ -17,6 +17,7 @@ import request from 'supertest';
 import nasSearchRoutes from '../routes/nasSearch';
 import { parseNasMounts } from '../src/nasSearch';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { sessionStub } from '../../../dist/src/test-support/sessionStub.js';
 
 const host = () => buildAddonHost('elasticsearch', {});
 
@@ -46,6 +47,7 @@ const provider = { searchNas };
 type Raw = Record<string, unknown> | string | null;
 function app(entries: Raw[], p: unknown = provider) {
   const a = express();
+  a.use(sessionStub());
   const engine = { createRouter: () => express.Router() };
   a.use('/addons/elasticsearch/api/nas-search', nasSearchRoutes(engine as never, () => p as never, parseNasMounts(entries).mounts, host()));
   return a;

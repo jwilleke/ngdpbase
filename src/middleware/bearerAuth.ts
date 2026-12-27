@@ -7,6 +7,7 @@ import { isDawarichApiKeyPath } from '../routes/DawarichCompatRoutes.js';
 import { tokenGateRefusal } from '../security/tokenRouteMap.js';
 import { bearerChallenge, metadataUrlFor, protectedResourceAt, resourceUriFor, type ProtectedResource } from '../security/protectedResources.js';
 import logger from '../utils/logger.js';
+import { markRequestSubject } from '../context/coreMint.js';
 
 type EngineLike = { getManager: (name: string) => unknown };
 type RoleLevelsLike = { roleRequiredAal?: () => Record<string, number> };
@@ -126,7 +127,7 @@ async function protectedResource(
       refuse(403, metadataUrl, 'Insufficient scope', `This endpoint needs one of: ${resource.scopes.join(', ')}. Ask the authorization server for a token with one of them.`, 'insufficient_scope', resource.scopes);
       return;
     }
-    req.userContext = await contextFor(req, engine, authManager, { ...result, viaToken: { ...result.viaToken, scopes: held } }, subject);
+    req.userContext = markRequestSubject(await contextFor(req, engine, authManager, { ...result, viaToken: { ...result.viaToken, scopes: held } }, subject));
     (req as Request & { bearerAuth?: boolean }).bearerAuth = true;
     logger.info(`[bearer:${OAUTH_PROVIDER_ID}] Authenticated request to ${resource.path} as: ${result.username}`);
     next();
@@ -208,7 +209,7 @@ export function bearerAuth(engine: EngineLike, pip: SubjectSource): RequestHandl
       if (result.success && result.username) {
         const subject = await pip.subjectFor(result.username);
         if (subject) {
-          req.userContext = await contextFor(req, engine, authManager, result, subject);
+          req.userContext = markRequestSubject(await contextFor(req, engine, authManager, result, subject));
           (req as Request & { bearerAuth?: boolean }).bearerAuth = true;
           logger.info(`[bearer:${matchedProvider}] Authenticated API request as: ${result.username}`);
 

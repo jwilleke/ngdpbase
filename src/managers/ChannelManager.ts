@@ -148,6 +148,18 @@ interface ConsentReader {
 /** What an account's `credential-add` entries say, by credential id (AuditManager.credentialAddEntries). */
 type AddEntries = Map<string, { label: string | null; how: string | null }>;
 
+/** How far back the audit log reaches (AuditManager.credentialAddWindow, #2736). */
+interface AuditWindow { truncated: boolean; oldestTimestamp: string | null }
+
+/** What one pass over the rows shares: each account's entries, and the log's window, each read once. */
+interface BackfillScans {
+  entries: Map<string, Promise<AddEntries>>;
+  window: Promise<AuditWindow> | null;
+}
+
+/** How a row with no consent record reads: a second factor, a notice address, or not told apart; `factor-unresolved` is a factor by its label only, its entry being out of the log's reach. */
+type RowKind = 'factor' | 'factor-unresolved' | 'notice' | 'unresolved';
+
 interface PendingVerification { username: string; channel: string; address: string; expiresAt: number }
 
 interface PreferenceFile { account: string | null; signInChannel: string | null; updatedAt: string; [field: string]: unknown }
@@ -295,13 +307,23 @@ class ChannelManager extends BaseManager {
    * missing record is still never consent. Marked by `enrol-backfill.json`,
    * written only once every row is done, so a failed run is tried again at
    * the next start. One `channel-migrate` event holds the count, never a name.
+   *
+   * #2736: a row whose account was inactive or gone is not done. The marker
+   * lists the ids of those rows (`skippedIds`, never a name) and each later
+   * start tries just them again: an id leaves the list once its row is
+   * recorded, has a record, is gone or turns out to be a notice row, and stays
+   * while the account is still inactive or the try failed. A marker with no
+   * list is read as empty. An account reactivated while the process runs is
+   * picked up at its next start, not before.
    */
   private async backfillEnrolledFactors(): Promise<void> {
     const file = this.storageDir ? path.join(this.storageDir, `${ENROL_BACKFILL}.json`) : null;
     if (!file || !this.cutoverAt) return;
+    let retry: { at: string; count: number; ids: Set<string> } | null = null;
     try {
       await fs.promises.access(file);
-      return;
+      retry = await this.readBackfillMarker(file);
+      if (retry.ids.size === 0) return;
     } catch {
       // No marker yet: the first start since the fix.
     }
@@ -316,25 +338,36 @@ class ChannelManager extends BaseManager {
     let count = 0;
     let failed = 0;
     let unresolved = 0;
-    let skipped = 0;
-    const scans = new Map<string, Promise<AddEntries>>();
+    let recordedUnresolved = 0;
+    const skippedIds: string[] = [];
+    const scans: BackfillScans = { entries: new Map(), window: null };
     for (const row of rows) {
       if (this.beforeCutover(row.createdAt)) continue;
+      if (retry && !retry.ids.has(row.id)) continue;
       try {
         if (await consent.hasRecordAbout(row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id)) continue;
         const kind = await this.enrolledAsFactor(ctx, row, scans);
-        if (kind === 'unresolved') unresolved++;
-        if (kind !== 'factor') continue;
-        if ((await consent.recordEnrolmentConsent(ctx, row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id, 'second-factor-enrol')).length > 0) count++;
+        if (kind === 'unresolved' || kind === 'factor-unresolved') unresolved++;
+        if (kind === 'notice' || kind === 'unresolved') continue;
+        if ((await consent.recordEnrolmentConsent(ctx, row.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, row.id, 'second-factor-enrol')).length > 0) {
+          count++;
+          if (kind === 'factor-unresolved') recordedUnresolved++;
+        }
       } catch (err) {
-        // An inactive or missing account takes no consent and will not sign in: not a failure, or one suspended account would re-run this at every start.
+        // An inactive or missing account takes no consent and will not sign in: not a failure, or one suspended account would re-run this at every start. Its row id is kept for the next start.
         if (err instanceof ConsentRefusedError && err.reason === 'no-active-account') {
-          skipped++;
+          skippedIds.push(row.id);
           continue;
         }
         failed++;
+        if (retry) skippedIds.push(row.id);
         logger.warn(`[ChannelManager] could not record the sign-in consent of an email second factor: ${err instanceof Error ? err.message : String(err)}`);
       }
+    }
+    const skipped = skippedIds.length;
+    if (retry) {
+      await this.finishBackfillRetry(file, ctx, retry, { count, failed, skipped, unresolved, skippedIds });
+      return;
     }
     if (failed > 0) {
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'failure', { count, failed, skipped, unresolved, what: 'second-factor-backfill' });
@@ -342,14 +375,56 @@ class ChannelManager extends BaseManager {
     }
     const at = new Date().toISOString();
     try {
-      await this.writeOwnerOnly(file, { at, count });
+      await this.writeOwnerOnly(file, { at, count, skippedIds });
     } catch (err) {
       logger.warn(`[ChannelManager] could not write the backfill marker; it runs again at the next start: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
     logger.info(`[ChannelManager] ${count} email second factor(s) recorded as sign-in links (#2721)`);
-    if (unresolved > 0) logger.warn(`[ChannelManager] ${unresolved} email row(s) renamed by their owner have no credential-add entry to tell a second factor from a notice address: not recorded (#2721)`);
+    if (unresolved > 0) logger.warn(this.unresolvedWarning(unresolved, recordedUnresolved));
     await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, 'success', { count, skipped, unresolved, at, what: 'second-factor-backfill' });
+  }
+
+  /** The marker's `at`, `count` and the row ids still to try. Anything but a list of text is an empty list; an unreadable marker is too, so a damaged file does not hold up the start. */
+  private async readBackfillMarker(file: string): Promise<{ at: string; count: number; ids: Set<string> }> {
+    try {
+      const body = JSON.parse(await fs.promises.readFile(file, 'utf8')) as { at?: unknown; count?: unknown; skippedIds?: unknown };
+      const ids = Array.isArray(body.skippedIds) && body.skippedIds.every((id) => typeof id === 'string') ? body.skippedIds : [];
+      return { at: typeof body.at === 'string' ? body.at : new Date().toISOString(), count: typeof body.count === 'number' ? body.count : 0, ids: new Set(ids) };
+    } catch (err) {
+      logger.warn(`[ChannelManager] could not read the backfill marker, so no skipped account is tried again: ${err instanceof Error ? err.message : String(err)}`);
+      return { at: new Date().toISOString(), count: 0, ids: new Set() };
+    }
+  }
+
+  /**
+   * After a retry of the skipped rows: rewrite the marker with the ids that
+   * remain, and say so in one event only when the pass recorded a row or
+   * failed, so an account that stays suspended is silent at each start.
+   */
+  private async finishBackfillRetry(
+    file: string,
+    ctx: ActorContext,
+    marker: { at: string; count: number; ids: Set<string> },
+    done: { count: number; failed: number; skipped: number; unresolved: number; skippedIds: string[] }
+  ): Promise<void> {
+    const changed = done.skippedIds.length !== marker.ids.size || done.skippedIds.some((id) => !marker.ids.has(id));
+    if (changed) {
+      try {
+        await this.writeOwnerOnly(file, { at: marker.at, count: marker.count + done.count, skippedIds: done.skippedIds });
+      } catch (err) {
+        logger.warn(`[ChannelManager] could not update the backfill marker; the skipped rows are tried again at the next start: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (done.count === 0 && done.failed === 0 && !changed) return;
+    if (done.count > 0) logger.info(`[ChannelManager] ${done.count} email second factor(s) of reactivated accounts recorded as sign-in links (#2736)`);
+    await this.audit(ctx, AUDIT_EVENT.CHANNEL_MIGRATE, done.failed > 0 ? 'failure' : 'success', {
+      count: done.count, ...(done.failed > 0 ? { failed: done.failed } : {}), skipped: done.skipped, unresolved: done.unresolved, retry: true, what: 'second-factor-backfill'
+    });
+  }
+
+  private unresolvedWarning(unresolved: number, recorded: number): string {
+    return `[ChannelManager] ${unresolved} email row(s) have no credential-add entry the audit log still holds, so the row label decided: ${recorded} with the second-factor label were recorded, ${unresolved - recorded} renamed ones were not (#2721, #2736)`;
   }
 
   /**
@@ -357,23 +432,48 @@ class ChannelManager extends BaseManager {
    * the person's to edit (`renameCredential`), so the `credential-add` entry
    * decides when one is found: the factor label, added some way other than
    * `channel-verify` (the notice route). Only when no entry can be found is the
-   * row's label read: the factor label is a factor (the audit was purged), any
-   * other label is `unresolved`, not guessed. `scans` holds one search of the
-   * log per account for the caller's whole pass, a failed one included. A
-   * search that fails throws: the caller counts it failed, never "not a factor".
+   * row's label read, and then the row is `unresolved` when the log cannot
+   * have held its entry (#2736: the log is truncated, or the row is older than
+   * the oldest record it holds). Such a row with the factor label is
+   * `factor-unresolved`: recorded, since a missing record means a password
+   * alone signs in, and still counted. Inside the window the factor label is
+   * a factor (the entry was never written), any other label is `unresolved`,
+   * not guessed. `scans` holds one search of the log per account and one read
+   * of its window for the caller's whole pass, a failed one included. A search
+   * that fails throws: the caller counts it failed, never "not a factor".
    */
-  private async enrolledAsFactor(ctx: ActorContext, row: AddressRow, scans: Map<string, Promise<AddEntries>>): Promise<'factor' | 'notice' | 'unresolved'> {
-    let scan = scans.get(row.username);
+  private async enrolledAsFactor(ctx: ActorContext, row: AddressRow, scans: BackfillScans): Promise<RowKind> {
+    let scan = scans.entries.get(row.username);
     if (!scan) {
       const audit = this.engine.getManager<{ credentialAddEntries?(c: ActorContext, username: string): Promise<AddEntries> }>('AuditManager');
       scan = audit?.credentialAddEntries
         ? audit.credentialAddEntries(ctx, row.username)
         : Promise.reject(new Error('the audit log cannot be searched for the credential-add entry'));
-      scans.set(row.username, scan);
+      scans.entries.set(row.username, scan);
     }
     const entry = (await scan).get(row.id);
-    if (!entry) return row.label === EMAIL_FACTOR_LABEL ? 'factor' : 'unresolved';
-    return entry.label === EMAIL_FACTOR_LABEL && entry.how !== 'channel-verify' ? 'factor' : 'notice';
+    if (entry) return entry.label === EMAIL_FACTOR_LABEL && entry.how !== 'channel-verify' ? 'factor' : 'notice';
+    if (await this.outsideAuditWindow(ctx, row, scans)) return row.label === EMAIL_FACTOR_LABEL ? 'factor-unresolved' : 'unresolved';
+    return row.label === EMAIL_FACTOR_LABEL ? 'factor' : 'unresolved';
+  }
+
+  /**
+   * Whether the log cannot hold this row's entry (#2736): it is truncated (no
+   * readable record, or a file that could not be read), or the row is older
+   * than the oldest record it holds. A log with no window to read counts as
+   * truncated, and one that cannot be read throws.
+   */
+  private async outsideAuditWindow(ctx: ActorContext, row: AddressRow, scans: BackfillScans): Promise<boolean> {
+    if (!scans.window) {
+      const audit = this.engine.getManager<{ credentialAddWindow?(c: ActorContext): Promise<AuditWindow> }>('AuditManager');
+      scans.window = audit?.credentialAddWindow ? audit.credentialAddWindow(ctx) : Promise.resolve({ truncated: true, oldestTimestamp: null });
+    }
+    const window = await scans.window;
+    if (window.truncated) return true;
+    if (window.oldestTimestamp === null) return false;
+    const created = row.createdAt ? Date.parse(row.createdAt) : NaN;
+    const oldest = Date.parse(window.oldestTimestamp);
+    return Number.isNaN(created) || Number.isNaN(oldest) || created < oldest;
   }
 
   private async writeOwnerOnly(file: string, body: unknown): Promise<void> {
@@ -562,18 +662,18 @@ class ChannelManager extends BaseManager {
     let noRecord = 0;
     let factorNoRecord = 0;
     let factorUnresolved = 0;
-    const scans = new Map<string, Promise<AddEntries>>();
+    const scans: BackfillScans = { entries: new Map(), window: null };
     for (const r of after) {
       if (await consent.hasRecordAbout(r.username, CHANNEL_SIGNIN_LINK_CONSENT_SCOPE, r.id)) continue;
       noRecord++;
-      let kind: 'factor' | 'notice' | 'unresolved';
+      let kind: RowKind;
       try {
         kind = await this.enrolledAsFactor(ctx, r, scans);
       } catch (err) {
         logger.warn(`[ChannelManager] could not tell second factors from notice addresses: ${err instanceof Error ? err.message : String(err)}`);
         return null;
       }
-      if (kind === 'factor') factorNoRecord++;
+      if (kind === 'factor' || kind === 'factor-unresolved') factorNoRecord++;
       else if (kind === 'unresolved') factorUnresolved++;
     }
     return { cutover: this.cutoverAt, emailRows: rows.length, afterCutover: after.length, afterCutoverNoRecord: noRecord, afterCutoverFactorNoRecord: factorNoRecord, afterCutoverFactorUnresolved: factorUnresolved };

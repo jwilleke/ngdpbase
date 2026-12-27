@@ -212,8 +212,9 @@ __Returns:__
 ```javascript
 {
   total: 15,           // Total notifications
-  active: 10,          // Non-expired
+  active: 10,          // Not expired and not resolved
   expired: 5,          // Expired
+  resolved: 0,         // Resolved
   byType: {
     system: 8,
     maintenance: 2,
@@ -247,7 +248,7 @@ __Parameters:__
 
 __Returns:__ `boolean` - Success status
 
-__Note:__ Dismissal is per-user. Other users still see the notification.
+__Note:__ Dismissal is per-user and deletes nothing. Other users still see the notification, and the notice stays stored.
 
 ---
 
@@ -259,13 +260,13 @@ Remove all expired notifications.
 async cleanupExpiredNotifications()
 ```
 
-Called automatically during periodic operations.
+Nothing calls it today, so expired notices stay stored indefinitely as history, as do resolved ones. See "States and retention" in [NotificationsPlugin](../plugins/NotificationsPlugin.md).
 
 ---
 
 ### clearAllActive()
 
-Clear all active (non-expired) notifications.
+Delete all active notifications. Expired and resolved ones are not deleted.
 
 ```javascript
 async clearAllActive()

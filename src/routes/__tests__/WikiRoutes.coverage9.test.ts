@@ -21,6 +21,7 @@ import { buildTestApp } from './__fixtures__/buildTestApp';
 import { csrfTestHeaders } from '../../middleware/__tests__/__fixtures__/csrfTestHelpers';
 import { readDoor } from './__fixtures__/pageReadDoor';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
+import { keyedProviderOf } from './__fixtures__/keyedProvider';
 
 vi.mock('../../utils/LocaleUtils', () => {
   const methods = {
@@ -253,7 +254,7 @@ function resetMocks() {
   mockPageManager.savePage.mockImplementation(async (name: string, content: string, metadata?: Record<string, unknown>) => doorSaveResult(name, content, metadata));
   mockPageManager.deletePage.mockResolvedValue(true);
   mockPageManager.pageExists.mockReturnValue(true);
-  mockPageManager.getCurrentPageProvider.mockReturnValue(null);
+  mockPageManager.getCurrentPageProvider.mockImplementation(keyedProviderOf(mockPageManager));
   mockPageManager.getPageUUID.mockReturnValue('test-uuid-1');
   
   mockVersionProvider.getVersionHistory.mockResolvedValue([

@@ -103,10 +103,11 @@ async function main(): Promise<void> {
       process.exit(1);
     }
     const { default: WikiEngine } = await import('../src/WikiEngine.js');
+    const { CORE_PAGE_PROVIDER_KEY } = await import('../src/context/corePageProviderKey.js');
     const engine = new WikiEngine();
     await engine.initialize();
-    const pm = engine.getManager('PageManager') as { getCurrentPageProvider(): ProviderLike | null } | null;
-    provider = pm?.getCurrentPageProvider() ?? null;
+    const pm = engine.getManager('PageManager') as { getCurrentPageProvider(key: unknown): ProviderLike | null } | null;
+    provider = pm?.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) ?? null;
     if (!provider) {
       console.error('✗ No page provider after engine start.');
       process.exit(1);

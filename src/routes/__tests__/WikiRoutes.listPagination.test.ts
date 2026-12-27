@@ -16,6 +16,7 @@ import path from 'path';
 import WikiRoutes from '../WikiRoutes';
 import { readDoor } from './__fixtures__/pageReadDoor';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 const admin = { username: 'admin', isAuthenticated: true, roles: ['admin'] };
 
@@ -47,7 +48,7 @@ function makeRoutes(history: unknown[]) {
     getVersionHistory: vi.fn().mockResolvedValue(history)
   };
   const pageManager = {
-    provider,
+    getCurrentPageProvider: keyedProvider(provider),
     pageExists: () => true,
     getPageMetadata: async () => ({ uuid: 'u1', title: 'TestPage' }),
     getPage: async () => ({ content: '', metadata: {} })

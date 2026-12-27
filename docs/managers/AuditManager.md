@@ -511,6 +511,7 @@ audited.
 | `shared-folder-key-create` | A shared folder's own key was made (#2124): which folder and who, never the key. Recorded before the key is saved, which cannot proceed without it | refuse | yes |
 | `shared-folder-create` | An administrator created a shared folder (#2125): which folder and who. Recorded before the folder is made, which cannot proceed without it | refuse | yes |
 | `shared-folder-remove` | An administrator removed an empty shared folder (#3066): which folder and who. Its place and its key are removed; recorded before anything is removed, which cannot proceed without it | refuse | yes |
+| `shared-folder-seal` | An administrator encrypted the files of a shared folder that were not encrypted (#3100): which folder and who. The folder's own key is used and no key is made; recorded before any file is changed, which cannot proceed without it | refuse | yes |
 | `shared-folder-access-change` | An administrator changed who may read and who may file in a shared folder on the Shared folders screen (#2126): which folder, who, and the roles before and after for each. Recorded once the folder's policies are written; a failed write is recorded as a failure, with the error, and a record that cannot be written puts the policies back | refuse | yes |
 | `proxy-switch` | A signed-in session started or stopped acting for someone under a proxy grant, or opens their private store: chosen, switched-back, ended because the grant no longer allows it (grant-ended, proxy-access-off), or vault-opened; user is the user represented, actor the user signed in (#1762) | continue | yes |
 | `authentication-success` | Sign-in succeeded | continue | yes |
@@ -536,6 +537,9 @@ audited.
 | `job-failed` | A background job failed | continue | yes |
 | `job-skipped` | Scheduled slots a job passed over, by its catch-up or overlap rule | continue | yes |
 | `job-interrupted` | A scheduled run stopped by shutdown and handed to the next start, which resumes it | continue | yes |
+| `job-vault-pass-granted` | A person's own request gave one background job a pass to read their sealed vault while they stay signed in: who, the run and the vaults, never a key (#1920) | continue | yes |
+| `job-vault-pass-used` | A background job read a person's sealed vault through its pass for the first time: who, the run and the vault, recorded once per run per vault (#1920) | continue | yes |
+| `job-vault-pass-ended` | A background job's pass to a person's sealed vault ended, because their session ended or the run finished: who, the run and why (#1920) | continue | yes |
 | `job-retry` | An administrator retried a scheduled run now instead of at its retry time | continue | yes |
 | `job-schedule-change` | A scheduled job's rule changed; its slots are counted again from then | continue | yes |
 | `page-raw-edit` | Page edited through the admin raw editor | continue | yes |
@@ -591,6 +595,8 @@ audited.
 | `sms-sendfail` | A text message the transport could not send, or threw on (#1707) | continue | yes |
 | `sms-throttle` | A text message not sent because the number was over its limit for the window (#1707) | continue | yes |
 | `sms-refuse` | A text message refused before the transport: none selected, not fully configured, or not an E.164 number (#1707) | continue | yes |
+| `recovery-sessions-end` | Sessions ended (#1698): an administrator ended every session of an account that could not sign in safely; user is who did it, resource the account, reason what they typed. Recorded before the sessions end | refuse | yes |
+| `recovery-credential-remove` | Credential removed for someone (#1698): an administrator removed a lost passkey or device from an account that could not sign in; user is who did it, resource the account, reason what they typed. Recorded before it is removed | refuse | yes |
 | `invitation-send` | Invitation sent (#2049): a one-time link emailed to a new user to set up their sign-in; user is who sent it, resource the account invited. A credential nobody knows exists is the worst case, so it is recorded before the link exists | refuse | yes |
 | `invitation-use` | Invitation used (#2049): the invited user opened their link and was signed in once; the link is spent | continue | yes |
 | `invitation-cancel` | Invitation cancelled (#2049): an administrator cancelled it or sent a new one, the email could not be sent, or the account was deleted; the link stops working | refuse | yes |
@@ -756,14 +762,14 @@ __Returns:__ `Promise<Object>`
 
 #### searchEntriesAbout(person, options, caller)
 
-The entries about one user, newest first, a page at a time ([#1537](https://github.com/jwilleke/ngdpbase/issues/1537)): the one audit log, filtered, never a second store. A row is about the user when the user is its `user` (the account acted on, or the user represented under a proxy grant), its `actor` (who actually did it under a proxy grant), or the owner of the resource it names, `metadata.owner` (where token, private-store and share rows carry it today; an add-on's rows carry it once [#1823](https://github.com/jwilleke/ngdpbase/issues/1823) lands). From [#2041](https://github.com/jwilleke/ngdpbase/issues/2041) on, `metadata.owner` is the owner's identity `@id`; older rows name the owner by username and are never rewritten. New rows also carry the owner's username in `metadata.ownerUser` (the database provider's `owner_user` column), so an account's rows still list after it is deleted. The manager looks up the user's `@id` (`IdentityManager.getByUserIdentifier`, system context, after the caller is decided) and hands it to the provider as `ownerId`, so both match. Reading it removes nothing.
+The entries about one user, newest first, a page at a time ([#1537](https://github.com/jwilleke/ngdpbase/issues/1537)): the one audit log, filtered, never a second store. A row is about the user when the user is its `user` (the account acted on, or the user represented under a proxy grant) or the owner of the resource it names, `metadata.owner` (where token, private-store and share rows carry it today; an add-on's rows carry it once [#1823](https://github.com/jwilleke/ngdpbase/issues/1823) lands). From [#2041](https://github.com/jwilleke/ngdpbase/issues/2041) on, `metadata.owner` is the owner's identity `@id`; older rows name the owner by username and are never rewritten. New rows also carry the owner's username in `metadata.ownerUser` (the database provider's `owner_user` column), so an account's rows still list after it is deleted. The manager looks up the user's `@id` (`IdentityManager.getByUserIdentifier`, system context, after the caller is decided) and hands it to the provider as `ownerId`, so both match. Being only a row's `actor` does not make it about the user ([#1825](https://github.com/jwilleke/ngdpbase/issues/1825)): under a proxy grant the actor acted for someone else, and the row is that person's data. Reading it removes nothing.
 
 ```javascript
-const page = await auditManager.searchEntriesAbout('jim', { limit: 50, offset: 0 }, ctx.subject);
+const page = await auditManager.searchEntriesAbout('jim', { limit: 50, offset: 0, view: 'normal' }, ctx.subject);
 ```
 
 - `person` (string): the username whose entries are listed
-- `options`: `limit` (default 100, capped by the provider: `ngdpbase.audit.provider.database.max-results`) and `offset`
+- `options`: `limit` (default 100, capped by the provider: `ngdpbase.audit.provider.database.max-results`), `offset`, and `view` ([#1825](https://github.com/jwilleke/ngdpbase/issues/1825)): `all` (the default) is every row about the user; `normal` leaves out the user's own actions and refusals, those whose `user` is the person and whose `actor` is unset or the person (a share link runs as the anonymous account, a proxy carries another `actor`, so neither is left out). The filter runs in the provider before `limit` and `offset`, so `total` and `hasMore` count what the view shows. The signed-in person's page is `/profile/access`, Normal by default and `?view=all` for every row.
 - `caller` (PermissionSubject): the request's subject. The PDP decides with it: `profile-manage` (every account holds it) when `caller.username` is `person`, `admin-system` for anyone else's. Under a proxy grant the subject's username is the user represented and the PDP bounds the answer by the grant. A refusal is `AuditQueryForbiddenError`.
 
 __Returns:__ the same page shape as `searchAuditLogs`. The database provider answers from indexed columns; the file provider from the records it holds in memory (the newest 10,000); a provider that cannot answer (the null provider) rejects rather than returning an empty page.

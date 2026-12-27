@@ -11,7 +11,7 @@ code: src/plugins/NotificationsPlugin.ts
 One list of notices behind both `/my/notifications` and `/admin/notifications`. It also runs on a wiki page.
 
 __Version:__ 1.0.0  
-__Issue:__ #3059
+__Issue:__ #3059, #3103
 
 ## Usage
 
@@ -35,6 +35,18 @@ __Issue:__ #3059
 ## Behaviour
 
 The plugin reads through `NotificationManager.queryNotifications` for the viewer's own subject. It changes nothing: its Dismiss, Dismiss selected and Clear All Active forms post to routes, which check the permission and the CSRF token. With no CSRF token in the context the list is read-only. Every field is escaped.
+
+## States and retention
+
+A notice is one of three states, from `NotificationManager.getStats()` and the coloured boxes: Active, Expired (its `expiresAt` has passed) or Resolved (the problem it reported was fixed). The System Notifications badge on `/admin` shows `Active <n>` from the same count, so it equals the Active box on `/admin/notifications`.
+
+Nothing deletes a notice on a schedule, and there is no retention setting. Expired and resolved notices stay stored indefinitely as history, and a stored notice stays on the All, Expired or Resolved filter whatever anyone dismisses.
+
+- __Dismiss__ and __Dismiss selected__ are offered for Active notices only. They hide the notice for the person who dismissed it and delete nothing; other people still see it.
+- __Clear All Active__ deletes Active notices only. It never deletes an Expired or a Resolved one.
+- `NotificationManager.cleanupExpiredNotifications()` exists but nothing calls it, so it is not a retention policy.
+
+A purge action or a scheduled sweep of old Expired and Resolved notices would be a separate change.
 
 ## Routes it posts to
 

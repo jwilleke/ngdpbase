@@ -19,6 +19,7 @@ import { promises as fsp } from 'fs';
 import apiRoutes from '../routes/api';
 import FormsDataManager, { FormDefinitionSchema } from '../managers/FormsDataManager';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { sessionStub } from '../../../dist/src/test-support/sessionStub.js';
 import { asExecuted, TEST_PLUGIN_MANAGER } from '../../../dist/src/test-support/plugins.js';
 import { resolveSubmitPermission, declaredPermissionNames } from '../managers/submitPermission';
 import formsAddon from '../index';
@@ -171,6 +172,7 @@ describe('POST /api/forms/submit/:formId — a form with submitPermission', () =
     const engine = { getManager: (name: string) => managers[name], createRouter: () => express.Router() };
     const addon = { callHandler: async (id: string, s: unknown) => { handled.push([id, s]); return { ok: true }; } };
     const a = express();
+    a.use(sessionStub());
     // Counts reads of the body: a refused caller's body is never looked at.
     a.use((req, _res, next) => {
       let parsed: unknown;
@@ -284,6 +286,7 @@ describe('GET /api/forms/schema/:formId — a form with submitPermission', () =>
     };
     const engine = { getManager: (name: string) => managers[name], createRouter: () => express.Router() };
     const a = express();
+    a.use(sessionStub());
     a.use('/api/forms', apiRoutes(engine as never, { callHandler: async () => ({ ok: true }) }, host()));
     return a;
   }

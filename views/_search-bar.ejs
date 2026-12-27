@@ -1,0 +1,81 @@
+<%
+/*
+ * _search-bar.ejs — the shared search bar (#2302; /media/search reuses it, #3105)
+ *
+ * Expected locals:
+ *   searchBar : { menus, q, fulltext, density, signedIn, densityUrl }
+ *               (src/utils/searchBarMenus.ts). Each menu names its typed key;
+ *               the bar knows nothing of the page that draws it.
+ *   results   : selector of the element the density applies to
+ *
+ * The markup is the contract for public/js/wiki-search-bar.js. The page
+ * listens for `search-bar:change` on [data-search-bar], reads
+ * WikiSearchBar.params(root) for its search, and hands the answer back with
+ * WikiSearchBar.setResult(root, answer).
+ */
+var _sb = searchBar;
+var _sbResults = typeof results !== 'undefined' ? results : '';
+%>
+<div class="sb-bar mb-3" data-search-bar
+     data-density="<%= _sb.density %>"
+     data-signed-in="<%= _sb.signedIn ? 'true' : 'false' %>"
+     data-density-url="<%= _sb.densityUrl %>"
+     data-results="<%= _sbResults %>">
+    <div class="d-flex gap-2">
+        <div class="position-relative flex-grow-1">
+            <input type="text" class="form-control pe-5" data-sb-input aria-label="Search"
+                   placeholder="Search, or filter with author:, keyword:, sort:&hellip;"
+                   autocomplete="off" value="<%= _sb.q %>">
+            <button type="button" class="btn btn-sm btn-link text-muted position-absolute top-50 end-0 translate-middle-y me-1"
+                    data-sb-clear aria-label="Clear the search" title="Clear the search"><i class="fas fa-times"></i></button>
+        </div>
+        <button type="button" class="btn btn-primary" data-sb-submit>
+            <i class="fas fa-search"></i> <span class="d-none d-sm-inline">Search</span>
+        </button>
+        <div class="dropdown">
+            <button type="button" class="btn btn-outline-secondary" data-sb-gear data-bs-toggle="dropdown"
+                    data-bs-auto-close="outside" aria-expanded="false" aria-label="Search settings" title="Search settings">
+                <i class="fas fa-cog"></i>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end p-3" style="min-width:16rem;">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="sb-fulltext" data-sb-fulltext<%= _sb.fulltext ? ' checked' : '' %>>
+                    <label class="form-check-label" for="sb-fulltext">Full text</label>
+                    <div class="form-text">Off: titles only. On: the text of each page too.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="sb-strip d-flex flex-wrap align-items-center gap-2 border rounded bg-body-tertiary mt-2 px-2 py-1">
+        <span class="fw-semibold me-auto" data-sb-count aria-live="polite">Count: 0</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-sb-filters-btn aria-expanded="false" hidden>
+            <i class="fas fa-filter"></i> Filters
+        </button>
+        <div class="sb-menus d-flex flex-wrap align-items-center gap-1" data-sb-menus>
+            <% _sb.menus.forEach(function (m) {
+                 var fixed = m.options.some(function (o) { return o.default; }); %>
+            <select class="form-select form-select-sm" aria-label="<%= m.label %>"
+                    data-sb-key="<%= m.key %>"<% if (m.param) { %> data-sb-param="<%= m.param %>"<% } %><% if (m.facet) { %> data-sb-facet="<%= m.facet %>"<% } %><% if (m.legacy) { %> data-sb-legacy="<%= m.legacy.join(' ') %>"<% } %><% if (fixed) { %> data-sb-fixed<% } %>>
+                <% if (!fixed) { %><option value=""><%= m.label %></option><% } %>
+                <% m.options.forEach(function (o) { %>
+                <option value="<%= o.value %>"<% if (o.params) { %> data-sb-params="<%= o.params %>"<% } %><% if (o.legacy) { %> data-sb-legacy-values="<%= o.legacy.join(' ') %>"<% } %><% if (o.default) { %> data-sb-default selected<% } %>><%= o.label %></option>
+                <% }); %>
+            </select>
+            <% }); %>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Density">
+                <button type="button" class="btn btn-outline-secondary" data-sb-density="comfortable" aria-pressed="false" title="Comfortable" aria-label="Comfortable"><i class="fas fa-th-list"></i></button>
+                <button type="button" class="btn btn-outline-secondary" data-sb-density="compact" aria-pressed="false" title="Compact" aria-label="Compact"><i class="fas fa-bars"></i></button>
+            </div>
+        </div>
+    </div>
+</div>
+<style>
+.sb-strip .form-select { width: auto; max-width: 10rem; padding-right: 2.25rem; text-overflow: ellipsis; }
+/* The Filters button folds the menus away on a phone; d-flex would otherwise keep them shown. */
+.sb-menus[hidden] { display: none !important; }
+@media (max-width: 575.98px) {
+    .sb-menus { flex-direction: column; align-items: stretch !important; width: 100%; }
+    .sb-strip .form-select { max-width: none; width: 100% !important; }
+}
+</style>
+<script src="/js/wiki-search-bar.js"></script>

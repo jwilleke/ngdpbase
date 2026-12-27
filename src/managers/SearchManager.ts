@@ -552,7 +552,9 @@ class SearchManager extends BaseManager {
         lastModified: match.document.lastModified,
         systemCategory: match.document.category,
         userKeywords: match.document.tags.join(','),
-        tags: match.document.tags.join(' ')
+        tags: match.document.tags.join(' '),
+        ...(match.document.author ? { author: match.document.author } : {}),
+        ...(match.document.editor ? { editor: match.document.editor } : {})
       }
     }));
 
@@ -621,11 +623,14 @@ class SearchManager extends BaseManager {
       );
       // #1458: the same merge as the text path — the requester's own private
       // pages are in no shared index and come from their own stores.
+      // #2302: and the same author and editor, so author:<other> leaves out the requester's own pages.
       const merged = await this.mergeOwnPrivateResults(results, wikiContext, {
         query: options.query,
         categories: options.categories,
         userKeywords: options.userKeywords,
-        searchIn: options.searchIn
+        searchIn: options.searchIn,
+        ...(people.author ? { authors: people.author } : {}),
+        ...(people.editor ? { editors: people.editor } : {})
       }, wanted);
       logger.info(`[SearchManager] Advanced search completed user=${username} results=${merged.length}`);
       return merged;

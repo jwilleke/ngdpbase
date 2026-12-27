@@ -24,6 +24,7 @@
 
 import VariableManager from '../VariableManager';
 import type { WikiEngine } from '../../types/WikiEngine';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 function makeEngine(): WikiEngine {
   return {
@@ -507,5 +508,31 @@ describe('#1104 documented variables', () => {
     const result = vm.expandVariables(`[{$${name}}]`);
     expect(typeof result).toBe('string');
     expect(result).not.toContain('[Error:');
+  });
+});
+
+describe('#2739 the page variables read the provider with the core key', () => {
+  /** A PageManager that, like the real one, hands the provider out only for the core key. */
+  function engineWithKeyedPageManager(): WikiEngine {
+    const provider = {
+      pageCache: new Map([['A', {}], ['B', {}], ['C', {}]]),
+      getProviderInfo: () => ({ name: 'VersioningFileProvider', description: 'File storage with version history' })
+    };
+    return {
+      getManager: vi.fn((name: string) =>
+        name === 'PageManager' ? { getCurrentPageProvider: (key?: unknown) => (key === CORE_PAGE_PROVIDER_KEY ? provider : null) } : null)
+    };
+  }
+
+  test('[{$totalpages}] counts the pages', async () => {
+    const vm = new VariableManager(engineWithKeyedPageManager());
+    await vm.initialize();
+    expect(vm.expandVariables('[{$totalpages}]')).toBe('3');
+  });
+
+  test('[{$pageprovider}] names the provider', async () => {
+    const vm = new VariableManager(engineWithKeyedPageManager());
+    await vm.initialize();
+    expect(vm.expandVariables('[{$pageprovider}]')).toBe('VersioningFileProvider');
   });
 });

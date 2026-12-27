@@ -24,7 +24,7 @@ import session from 'express-session';
 import sessionFileStore from 'session-file-store';
 import fs from 'fs-extra';
 import { constants as fsConstants } from 'fs';
-import { runReadinessChecks, buildReadinessReport, instanceDataFolderWritable, type ReadinessReport } from './utils/healthChecks.js';
+import { runReadinessChecks, buildReadinessReport, instanceDataFolderWritable, pageProviderWired, type ReadinessReport } from './utils/healthChecks.js';
 import { resolveListenPort } from './utils/resolveListenPort.js';
 import { loadMergedConfigSync } from './utils/addonConfigLayer.js';
 
@@ -49,12 +49,14 @@ import { resolveSessionSecurity, sessionCookieWithheld } from './utils/sessionSe
 import { resolveSessionSecret } from './utils/sessionSecret.js';
 import { pageUrl } from './utils/pageUrl.js';
 import { jsonForScript } from './utils/jsonForScript.js';
-import { securityHeaders, cspModeOf, newCspNonce } from './utils/securityHeaders.js';
+import { securityHeadersFromConfig, newCspNonce, CSP_REPORT_PATH } from './utils/securityHeaders.js';
+import { cspReportHandlers } from './middleware/cspReport.js';
 import { checkSessionAccount, type AccountEndReason } from './utils/sessionAccount.js';
 import { countsAsActivity, effectiveIdleTimeoutMs } from './utils/sessionIdle.js';
 import { anonymousSessionMs, checkSessionLimits, DEFAULT_ANONYMOUS_SESSION_MS, DEFAULT_SESSION_MAX_AGE_MS, sessionCapMs } from './utils/sessionLimits.js';
 import { throttlePerCopyWarning } from './utils/LoginThrottle.js';
 import { sweepOrphanedKeys } from './utils/privateStoreUnlock.js';
+import { bindJobVaultPassAudit } from './utils/jobVaultPassAudit.js';
 import { endSession, type SessionEndReason } from './utils/sessionEnd.js';
 import type PageManager from './managers/PageManager.js';
 import type BackgroundJobManager from './managers/BackgroundJobManager.js';
@@ -62,6 +64,7 @@ import type { StrongerSignInWays } from './managers/AuthManager.js';
 import { OIDC_INTERACTION_PREFIX, OIDC_MOUNT, type OidcManager } from './managers/OidcManager.js';
 import { registerOidcRoutes } from './routes/OidcRoutes.js';
 import { pidLockPath } from './utils/pidLock.js';
+import { markRequestSubject } from './context/coreMint.js';
 
 // Project root — reliable because PM2/server.sh always run from the project directory.
 // __dirname would resolve to dist/src/ after compilation, so it cannot be used for
@@ -232,11 +235,10 @@ void (async (): Promise<void> => {
     // carries it (`nonce="<%= locals.cspNonce %>"`), so a strict script-src
     // (#1705) can allow exactly those and refuse an injected one.
     res.locals.cspNonce = newCspNonce();
-    const configured = engineReady
+    const config = engineReady
       ? engine.getManager<{ getProperty(key: string, fallback: unknown): unknown }>('ConfigurationManager')
-        ?.getProperty('ngdpbase.security.headers.csp-mode', 'report-only')
-      : 'report-only';
-    for (const [name, value] of Object.entries(securityHeaders(cspModeOf(configured)))) res.setHeader(name, value);
+      : undefined;
+    for (const [name, value] of Object.entries(securityHeadersFromConfig(config, res.locals.cspNonce as string))) res.setHeader(name, value);
     next();
   });
 
@@ -288,6 +290,11 @@ void (async (): Promise<void> => {
     res.status(200).json({ status: 'ok' });
   });
 
+  // #1705: browsers post what the report-only script policy would block. Here,
+  // ahead of the session and CSRF (a browser sends no token) and of the global
+  // body parser (the route reads its own 16 KB of two content types).
+  app.post(CSP_REPORT_PATH, ...cspReportHandlers);
+
   // Readiness gates traffic: 503 removes the pod from rotation as a circuit
   // breaker without terminating it. While the engine is still initializing it
   // reports not-ready, which is precisely the "up but not yet serving" state
@@ -319,9 +326,7 @@ void (async (): Promise<void> => {
         {
           // Non-null provider means the engine finished wiring storage.
           name: 'pageProvider',
-          run: () => !!(engineForCheck.getManager('PageManager') as {
-            getCurrentPageProvider?: () => unknown;
-          } | null)?.getCurrentPageProvider?.()
+          run: () => pageProviderWired(engineForCheck.getManager('PageManager'))
         },
         {
           // FAST_STORAGE holds sessions, config, logs and the page index.
@@ -737,6 +742,9 @@ void (async (): Promise<void> => {
     .then((ended) => { if (ended > 0) logger.info(`[SESSION] Ended ${ended} session(s) that no longer belong to their account (#1937)`); })
     .catch((err: unknown) => logger.error('[SESSION] Could not sweep sessions of closed accounts at startup (#1937):', err));
 
+  // #1920: a job's pass to its owner's sealed vault is audited as granted, used and ended.
+  bindJobVaultPassAudit(engine);
+
   // #1626: a session that expires in the store, or is destroyed by a path that
   // could not reach endSessionKeys, leaves its unlocked keys with no owner.
   // Sweep them: any bag whose handle no live session holds is dropped.
@@ -979,7 +987,7 @@ void (async (): Promise<void> => {
           // #1762 slice 4: a session acting for someone carries the represented
           // person's subject, rebuilt from the live grant on every request; a
           // dead grant drops it back to `self`. AuthManager builds it, here only.
-          req.userContext = await authManagerForRoles?.subjectActingFor?.(req, self) ?? self;
+          req.userContext = markRequestSubject(await authManagerForRoles?.subjectActingFor?.(req, self) ?? self);
           if (req.userContext.viaProxy) res.locals.actingFor = { name: req.userContext.username };
           // #1762 slice 7: the header's person picker, only for someone a live grant lets act for another.
           const actingForChoices = authManagerForRoles?.actingForChoices?.(req);
@@ -987,11 +995,11 @@ void (async (): Promise<void> => {
           if (actingForChoices && actingForChoices.grants.length > 0) res.locals.actingForPicker = { ...actingForChoices, returnTo: req.method === 'GET' ? req.originalUrl : '/' };
           logger.info(`[SESSION] Restored session for user: ${sessionContext.username}${req.userContext.viaProxy ? ` acting for ${req.userContext.username}` : ''}`);
         } else {
-          req.userContext = { ...pip.anonymousSubject(), ipAddress: req.ip };
+          req.userContext = markRequestSubject({ ...pip.anonymousSubject(), ipAddress: req.ip });
           logger.info('[SESSION] User not found or inactive, treating as Anonymous');
         }
       } else {
-        req.userContext = { ...pip.anonymousSubject(), ipAddress: req.ip };
+        req.userContext = markRequestSubject({ ...pip.anonymousSubject(), ipAddress: req.ip });
         logger.info('[SESSION] Restored session for user: Anonymous');
       }
       next();

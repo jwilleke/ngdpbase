@@ -28,6 +28,9 @@ export interface StoreSearchDocument {
   /** Frontmatter `system-category`, empty when the page carries none. */
   category: string;
   lastModified: string;
+  /** Frontmatter `author` and `editor` as stored (an identity @id or a username, #2097); absent in an index saved before #2302. */
+  author?: string;
+  editor?: string;
 }
 
 /** The file: `{ version, documents: { [uuid]: StoreSearchDocument } }`. */
@@ -46,6 +49,10 @@ export interface StoreSearchQuery {
   categories?: string[];
   /** `user-keywords` / tags; a document matches when it carries one of them. */
   userKeywords?: string[];
+  /** Stored `author` values (an identity @id or a username); a document matches when its author is one of them, any case. */
+  authors?: string[];
+  /** As `authors`, for the last editor. */
+  editors?: string[];
   /** Which fields the free text is matched in: `title`, `content`, `category`, `keywords`, or `all`. */
   searchIn?: string[];
   /** Longest snippet returned. Default 200, as the Lunr provider's default is. */
@@ -92,7 +99,9 @@ export function storeSearchDocument(args: {
     // Folded so a tag written in both places is held once.
     tags: [...new Set(tags)],
     category: toStr(metadata['system-category']),
-    lastModified: toStr(metadata['lastModified'])
+    lastModified: toStr(metadata['lastModified']),
+    ...(toStr(metadata['author']) ? { author: toStr(metadata['author']) } : {}),
+    ...(toStr(metadata['editor']) ? { editor: toStr(metadata['editor']) } : {})
   };
 }
 
@@ -167,6 +176,8 @@ export function matchStoreSearch(
   const fields = fieldsOf(ask.searchIn);
   const categories = (ask.categories ?? []).map((c) => c.toLowerCase()).filter(Boolean);
   const keywords = (ask.userKeywords ?? []).map((k) => k.toLowerCase()).filter(Boolean);
+  const authors = (ask.authors ?? []).map((a) => a.toLowerCase()).filter(Boolean);
+  const editors = (ask.editors ?? []).map((e) => e.toLowerCase()).filter(Boolean);
   const maxLength = ask.snippetLength ?? 200;
   const out: StoreSearchMatch[] = [];
 
@@ -178,6 +189,8 @@ export function matchStoreSearch(
 
     if (categories.length > 0 && !categories.includes(category)) continue;
     if (keywords.length > 0 && !keywords.some((k) => tags.includes(k))) continue;
+    if (authors.length > 0 && !authors.includes((document.author ?? '').toLowerCase())) continue;
+    if (editors.length > 0 && !editors.includes((document.editor ?? '').toLowerCase())) continue;
 
     let score = 0;
     let matchedAll = true;

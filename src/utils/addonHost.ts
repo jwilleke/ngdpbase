@@ -19,6 +19,8 @@
  *   neither act for a user nor be the system job at the page door;
  * - `setEnabledForPerson` sets this add-on's own per-person switch (#1963),
  *   bound to its slug, so it can never set another add-on's;
+ * - `registerDataSource` (#2074) registers rows core's `[{Data}]` plugin shows, under this add-on's slug,
+ *   and only the names its manifest's `dataSources` declares;
  * - `registerShim`, `registerReceiver` and `registerExportSource` (#1979, #2174,
  *   ICE) register into the import and export engine under this add-on's slug,
  *   and only the names its manifest declares;
@@ -47,6 +49,7 @@
 
 import type { Logger } from 'winston';
 import { ApiContext, ApiError, sendApiError } from '../context/ApiContext.js';
+import { isCoreMinted, markJobContext } from '../context/coreMint.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { jobContextFromRequest, jobContextFromSystem, type JobContext } from '../context/JobContext.js';
 import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
@@ -62,6 +65,7 @@ import { addonAuditEventName } from './auditEventNames.js';
 import { auditDeclarationsFrom } from './auditRegistry.js';
 import logger from './logger.js';
 import type { IceExportSource, IceReceiver, IceShim } from '../ice/types.js';
+import type { AddonDataSource, DataSourceRegistry } from './dataSources.js';
 import type { AddonReviews, ReviewHandler } from '../types/Request.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import type { JobDefinition, JobRunContext } from '../managers/BackgroundJobManager.js';
@@ -210,6 +214,17 @@ export interface AddonHost {
    */
   readonly registerExportSource: (source: IceExportSource) => string;
   /**
+   * #2074: register a data source — rows core's `[{Data source='<slug>.<name>'}]`
+   * plugin shows as a table, list or count, so you write no display code. Id
+   * `<slug>.<source.name>`; refused when the manifest's `dataSources` does not
+   * name it. You return columns and rows, never HTML: core escapes every
+   * value. `read(viewer, params)` is yours: return only what that viewer may
+   * see, because the page cache key is not an access check. Name the manager
+   * topics it reads in `dependsOn`; a source that names none keeps its pages
+   * out of the cache. Returns the source's id.
+   */
+  readonly registerDataSource: (source: AddonDataSource) => string;
+  /**
    * #2737: `BackgroundJobManager.registerJob`, for this add-on. A run the
    * server starts (a scheduled slot, origin `schedule` or `boot`) gets `ctx`
    * stamped as this add-on's, as `systemContext` is: it still acts as its job
@@ -231,8 +246,8 @@ export type MaintenanceSpec = Parameters<BackgroundJobManager['registerMaintenan
 /** BackgroundJobManager, as the host reaches it (#2737). */
 type JobRegistry = Pick<BackgroundJobManager, 'registerJob' | 'registerMaintenance' | 'getRegisteredJobIds'>;
 
-/** What the host may register for an add-on: the shim, receiver and export source names its manifest declares (#1979, #2174). */
-export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'exportSources'>;
+/** What the host may register for an add-on: the shim, receiver, export source and data source names its manifest declares (#1979, #2174, #2074). */
+export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'exportSources' | 'dataSources'>;
 
 /** RequestManager, as the host reaches it (#2072). */
 interface ReviewDoor extends AddonReviews {
@@ -290,14 +305,19 @@ export function buildAddonHost(
   addonDefaults: Record<string, unknown>,
   setEnabledForPerson: PersonSwitchSetter = noPersonSwitch,
   engine?: Parameters<typeof systemContext>[0],
-  manifest?: AddonIceDeclaration | null
+  manifest?: AddonIceDeclaration | null,
+  dataSources?: DataSourceRegistry
 ): AddonHost {
   const declared = addonDeclaredAuditEvents(addonDefaults);
 
   const names = (list: unknown): ReadonlySet<string> =>
     new Set(Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : []);
-  const iceDeclared = { shim: names(manifest?.shims), receiver: names(manifest?.receivers), exportSource: names(manifest?.exportSources) };
-  const iceRegistry = (what: 'shim' | 'receiver' | 'exportSource', name: unknown): IceRegistry => {
+  const iceDeclared = {
+    shim: names(manifest?.shims), receiver: names(manifest?.receivers), exportSource: names(manifest?.exportSources),
+    dataSource: names(manifest?.dataSources)
+  };
+  /** One check for every door: the manifest names what this add-on may register. */
+  const refuseUndeclaredName = (what: keyof typeof iceDeclared, name: unknown): void => {
     const allowed = iceDeclared[what];
     if (typeof name !== 'string' || !allowed.has(name)) {
       const message =
@@ -306,6 +326,9 @@ export function buildAddonHost(
       logger.error(`[addons] ${message}`);
       throw new Error(message);
     }
+  };
+  const iceRegistry = (what: 'shim' | 'receiver' | 'exportSource', name: unknown): IceRegistry => {
+    refuseUndeclaredName(what, name);
     const registry = engine?.getManager('ImportManager') as Partial<IceRegistry> | null | undefined;
     const method = what === 'shim' ? 'registerShim' : what === 'receiver' ? 'registerReceiver' : 'registerExportSource';
     if (typeof registry?.[method] !== 'function') {
@@ -391,11 +414,31 @@ export function buildAddonHost(
 
   // #2259: what an add-on mints is stamped with its slug, so core can tell it from core's own system job.
   // Frozen (#2737), so add-on code (strict mode) cannot delete the stamp.
-  const asAddon = (job: JobContext): JobContext => Object.freeze({ ...job, addon: slug });
+  // #2738: the copy is re-marked, as the spread loses the mark.
+  const asAddon = (job: JobContext): JobContext => Object.freeze(markJobContext({ ...job, addon: slug }));
 
   // #2737: a run the server starts for an add-on's job is the add-on's, as what it mints is.
-  const asAddonRun = (ctx: JobRunContext): JobRunContext =>
-    ctx.origin === 'schedule' || ctx.origin === 'boot' ? Object.freeze({ ...ctx, addon: slug }) : ctx;
+  // #2738: a copy is re-marked only when what it was copied from is core's own, so a run is never laundered.
+  const asAddonRun = (ctx: JobRunContext): JobRunContext => {
+    const stamped = ctx.origin === 'schedule' || ctx.origin === 'boot' ? { ...ctx, addon: slug } : { ...ctx };
+    return Object.freeze(isCoreMinted(ctx) ? markJobContext(stamped) : stamped);
+  };
+
+  // #2738: `host.ApiContext` is core's class with a `from` that takes only a request core's middleware wrote.
+  // A proxy, not a subclass: the constructor is private and `instanceof` must keep answering for the real class.
+  const hostApiContext = new Proxy(ApiContext, {
+    get: (target, prop) => {
+      if (prop !== 'from') return Reflect.get(target, prop, target) as unknown;
+      return (req: Parameters<typeof ApiContext.from>[0], eng: Parameters<typeof ApiContext.from>[1]): ApiContext => {
+        if (!isCoreMinted(req?.userContext)) {
+          const message = `Add-on '${slug}' passed ApiContext.from a request that the session middleware did not write a userContext on. Pass the req your route was called with; an add-on cannot build a request for a user.`;
+          logger.error(`[addons] ${message}`);
+          throw new Error(message);
+        }
+        return ApiContext.from(req, eng);
+      };
+    }
+  });
   // A job id taken from core or another add-on would run this add-on's code with the context of whoever starts it.
   const jobRegistry = (id: unknown): JobRegistry => {
     const refuse = (why: string): never => {
@@ -414,19 +457,20 @@ export function buildAddonHost(
   };
 
   return Object.freeze({
-    ApiContext,
+    ApiContext: hostApiContext,
     ApiError,
     sendApiError,
     recordAuditEvent: hostRecordAuditEvent,
     addonAuditEventName: hostAddonAuditEventName,
     actorOf,
     jobContextFromRequest: (ctx: ApiContext, now?: Date) => {
-      if (!(ctx instanceof ApiContext)) {
+      if (!(ctx instanceof ApiContext) || !isCoreMinted(ctx.subject)) {
         const message = `Add-on '${slug}' passed something that is not a request to jobContextFromRequest. Build one with ApiContext.from(req, engine) in the route and pass that; an add-on cannot name a user or turn another context into one.`;
         logger.error(`[addons] ${message}`);
         throw new Error(message);
       }
-      return jobContextFromRequest(ctx, now);
+      // Frozen, as asAddon's are: the add-on holds a context core made, and cannot rewrite who it is for.
+      return Object.freeze(jobContextFromRequest(ctx, now));
     },
     jobContextFromSystem: (_principal: string, reason: string, now?: Date) => asAddon(jobContextFromSystem(systemPrincipalOf(engine), reason, now)),
     systemContext: (reason: string) => asAddon(systemContext(engine, reason)),
@@ -436,6 +480,11 @@ export function buildAddonHost(
     registerShim: (shim: IceShim) => iceRegistry('shim', shim?.name).registerShim(slug, shim),
     registerReceiver: (receiver: IceReceiver) => iceRegistry('receiver', receiver?.name).registerReceiver(slug, receiver),
     registerExportSource: (source: IceExportSource) => iceRegistry('exportSource', source?.name).registerExportSource(slug, source),
+    registerDataSource: (source: AddonDataSource) => {
+      refuseUndeclaredName('dataSource', source?.name);
+      if (!dataSources) throw new Error('registerDataSource is not available: this host was built without a site\'s data source registry');
+      return dataSources.register(slug, source);
+    },
     registerJob: (def: JobDefinition) => jobRegistry(def?.id).registerJob({ ...def, run: (progress, ctx) => def.run(progress, asAddonRun(ctx)) }),
     registerMaintenance: (spec: MaintenanceSpec) => jobRegistry(spec?.id).registerMaintenance({ ...spec, run: (ctx) => spec.run(asAddonRun(ctx)) }),
     resolveEgressPolicy,

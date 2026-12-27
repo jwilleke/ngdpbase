@@ -151,7 +151,8 @@ describe('the Shared folders screen under /admin (#2126)', () => {
       ['GET /admin/shared-folders', (r, res) => r.adminSharedFolders(req(), res)],
       ['POST /admin/shared-folders', (r, res) => r.adminSharedFoldersMake(req({ name: 'payroll' }), res)],
       ['POST /admin/shared-folders/:folder/access', (r, res) => r.adminSharedFolderAccess(req({ read: ['editor'], file: 'editor' }, { folder: 'finance' }), res)],
-      ['POST /admin/shared-folders/:folder/remove', (r, res) => r.adminSharedFolderRemove(req({}, { folder: 'finance' }), res)]
+      ['POST /admin/shared-folders/:folder/remove', (r, res) => r.adminSharedFolderRemove(req({}, { folder: 'finance' }), res)],
+      ['POST /admin/shared-folders/:folder/encrypt', (r, res) => r.adminSharedFolderEncrypt(req({}, { folder: 'finance' }), res)]
     ];
 
     test.each(routesUnderTest)('%s, signed in without admin-system: 403', async (_name, call) => {
@@ -355,6 +356,80 @@ describe('the Shared folders screen under /admin (#2126)', () => {
       const html = ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' }, { filename: VIEW });
       expect(html).toContain('action="/admin/shared-folders/finance/remove"');
       expect(html).toContain('Remove this folder');
+    });
+  });
+
+  describe('encrypting the files that are not encrypted (#3100)', () => {
+    const place = (): string => path.join(dir, 'pages', 'vaults', 'shared-folders', 'finance');
+    const htmlOf = async (): Promise<string> => {
+      const res = newRes();
+      await routes.adminSharedFolders(req(), res);
+      const [, data] = res.render.mock.calls[0] as [string, Record<string, unknown>];
+      return ejs.render(TEMPLATE, { ...data, lockedUnless: () => '' }, { filename: VIEW });
+    };
+
+    test('a folder holding a file in the clear shows Needs attention with the count and the one button', async () => {
+      fs.writeFileSync(path.join(place(), 'Budget.md'), 'in the clear');
+      fs.mkdirSync(path.join(place(), 'versions'));
+      fs.writeFileSync(path.join(place(), 'versions', 'v1.md'), 'in the clear');
+      const html = await htmlOf();
+      expect(html).toContain('data-folder-badge="needs-attention"');
+      expect(html).toContain('Needs attention');
+      expect(html).toContain('2 files are not encrypted');
+      expect(html).toContain('action="/admin/shared-folders/finance/encrypt"');
+      expect(html).toContain('Encrypt these files');
+      expect(html).toMatch(/action="\/admin\/shared-folders\/finance\/encrypt"[^]*name="_csrf"/);
+    });
+
+    test('an encrypted folder with nothing in the clear shows Encrypted and no button', async () => {
+      const html = await htmlOf();
+      expect(html).toContain('data-folder-badge="encrypted"');
+      expect(html).not.toContain('Needs attention');
+      expect(html).not.toContain('/encrypt"');
+    });
+
+    test('a folder with a key whose store.json is missing shows Needs attention and the button, with no files to count', async () => {
+      fs.rmSync(path.join(place(), 'store.json'));
+      const html = await htmlOf();
+      expect(html).toContain('data-folder-badge="needs-attention"');
+      expect(html).toContain('action="/admin/shared-folders/finance/encrypt"');
+    });
+
+    test('a store.json that cannot be read shows Needs attention and no button, and says what to do in plain words', async () => {
+      fs.writeFileSync(path.join(place(), 'store.json'), '{ not json');
+      const html = await htmlOf();
+      expect(html).toContain('data-folder-badge="needs-attention"');
+      expect(html).not.toContain('/encrypt"');
+      const note = html.match(/data-folder-attention="([^"]*)"/)?.[1] ?? '';
+      expect(note).toMatch(/whoever runs the server/);
+    });
+
+    test('the words on the screen never name a key or store.json', async () => {
+      fs.writeFileSync(path.join(place(), 'Budget.md'), 'in the clear');
+      const html = await htmlOf();
+      const attention = html.match(/<div class="[^"]*shared-folder-attention[^]*?<\/form>/)?.[0] ?? '';
+      expect(attention).not.toBe('');
+      expect(attention).not.toMatch(/store\.json|\bkey\b|dekWrap/i);
+    });
+
+    test('the button seals the folder, records it, and comes back to the screen', async () => {
+      fs.writeFileSync(path.join(place(), 'Budget.md'), 'in the clear');
+      const res = newRes();
+      await routes.adminSharedFolderEncrypt(req({}, { folder: 'finance' }), res);
+      expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/shared-folders\?success=.*finance/));
+      expect(fs.readFileSync(path.join(place(), 'Budget.md')).includes(Buffer.from('in the clear'))).toBe(false);
+      expect(audited.map((e) => [e.eventType, e.user, e.resource])).toEqual([['shared-folder-seal', 'ann', 'shared/finance']]);
+      expect((await folders.folderEncryption('finance')).state).toBe('encrypted');
+    });
+
+    test('a folder that cannot be sealed is refused, said why in plain words, and left as it was', async () => {
+      fs.writeFileSync(path.join(place(), 'Budget.md'), 'in the clear');
+      fs.writeFileSync(path.join(place(), 'store.json'), '{ not json');
+      const res = newRes();
+      await routes.adminSharedFolderEncrypt(req({}, { folder: 'finance' }), res);
+      expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/shared-folders\?error=/));
+      expect(fs.readFileSync(path.join(place(), 'Budget.md'), 'utf8')).toBe('in the clear');
+      expect(audited).toEqual([]);
     });
   });
 

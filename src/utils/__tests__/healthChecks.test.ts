@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
-import { buildReadinessReport, instanceDataFolderWritable, runReadinessChecks, type ReadinessCheck } from '../healthChecks.js';
+import { buildReadinessReport, instanceDataFolderWritable, pageProviderWired, runReadinessChecks, type ReadinessCheck } from '../healthChecks.js';
+import PageManager from '../../managers/PageManager.js';
 
 /**
  * #1079 — the container and k8s probes pointed at `/`, a full page render
@@ -130,3 +131,25 @@ describe('instanceDataFolderWritable (v4.17.1)', () => {
   });
 });
 
+
+describe('pageProviderWired (#2739)', () => {
+  // The real PageManager hands its provider out only for the core key, so a
+  // readiness check that asked without it would report not-ready forever.
+  const pageManagerWith = (provider: unknown) => {
+    const pm = new PageManager({ getManager: () => null } as never);
+    (pm as unknown as { provider: unknown }).provider = provider;
+    return pm;
+  };
+
+  it('is true when the PageManager has a provider', () => {
+    expect(pageProviderWired(pageManagerWith({ savePage: vi.fn() }))).toBe(true);
+  });
+
+  it('is false while the PageManager has no provider yet', () => {
+    expect(pageProviderWired(pageManagerWith(null))).toBe(false);
+  });
+
+  it('is false when there is no PageManager', () => {
+    expect(pageProviderWired(null)).toBe(false);
+  });
+});

@@ -130,7 +130,11 @@ const NotificationsPlugin: SimplePlugin = {
 
 function card(n: NotificationRow, o: { esc: (s: string) => string; basePath: string; csrf: string; canManage: boolean }): string {
   const { esc } = o;
-  const when = (d: Date | string): string => `${new Date(d).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  // An unreadable date (a hand-edited file) shows a dash: toISOString throws on one (#3103).
+  const when = (d: Date | string): string => {
+    const date = new Date(d);
+    return Number.isNaN(date.getTime()) ? '—' : `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  };
   const tone = n.state === 'active' ? (LEVEL_CLASS[n.level] ?? 'info') : 'secondary';
   const faded = n.state === 'active' ? '' : ' opacity-75';
   const badges = [

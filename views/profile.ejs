@@ -50,6 +50,7 @@
                                     <% if (user.lastLogin) { %>
                                         <p><strong>Last Login:</strong> <%= new Date(user.lastLogin).toLocaleString() %></p>
                                     <% } %>
+                                    <p><a href="/profile/access"><i class="fas fa-eye"></i> Who has read or changed your data</a></p>
                                         </div>
                                     </details>
                                 </div>
@@ -323,7 +324,8 @@
                                     <details id="profile-unused-vault-files">
                                         <%- include('_card-summary', { icon: 'fa-box-open', title: 'Unused files in your vaults' }) %>
                                         <div class="mt-3">
-                                    <p class="small text-muted">Files in your vaults that no page in that vault uses — for example a copy left behind when a page moved to another vault. Only you see this.</p>
+                                    <p class="small text-muted mb-1">These files are stored in your vaults, but no page in the same vault links to them. That happens when a file was uploaded without a page, when the page that used it was deleted or moved to another vault, or when a file came across from an older version of this site.</p>
+                                    <p class="small text-muted">Open a file to see what it is. If you leave it, nothing changes: the file stays in your vault and no page shows it. Delete it only if you do not need it. Only you see this.</p>
                                     <% unusedVaultFiles.forEach(function(v) { %>
                                         <h6 class="mt-3"><i class="fas fa-lock"></i> <%= v.vault %></h6>
                                         <% if (v.locked) { %>
@@ -529,8 +531,11 @@
                                             </div>
                                             <div class="col-md-2">
                                                 <label class="form-label small mb-1" for="agent-token-ttl">Hours</label>
+                                                <%# #3002: max and default follow ngdpbase.auth.agent-token.*-ttl-hours (WikiRoutes); 24 only when not passed. %>
+                                                <% const tokenMaxTtl = typeof agentTokenMaxTtlHours !== 'undefined' && Number(agentTokenMaxTtlHours) > 0 ? Number(agentTokenMaxTtlHours) : 24; %>
+                                                <% const tokenDefaultTtl = typeof agentTokenDefaultTtlHours !== 'undefined' && Number(agentTokenDefaultTtlHours) > 0 ? Math.min(Number(agentTokenDefaultTtlHours), tokenMaxTtl) : Math.min(24, tokenMaxTtl); %>
                                                 <input type="number" class="form-control form-control-sm" id="agent-token-ttl"
-                                                       value="24" min="1" max="24">
+                                                       value="<%= tokenDefaultTtl %>" min="1" max="<%= tokenMaxTtl %>">
                                             </div>
                                             <div class="col-md-2 d-grid">
                                                 <button type="submit" class="btn btn-sm btn-success" id="agent-token-create-btn">Create</button>
@@ -610,6 +615,11 @@
                     </div>
                     <script src="/js/audience-typeahead.js" defer></script>
                     <script src="/js/proxy-access.js" defer></script>
+                    <% } %>
+
+                    <!-- #2007: Delete account — shown to someone who holds account-delete; the route asks for a fresh sign-in. -->
+                    <% if (typeof canDeleteAccount !== 'undefined' && canDeleteAccount === true) { %>
+                    <%- include('_profile-delete-account', { csrfToken: csrfToken, user: user }) %>
                     <% } %>
 
                     <!-- User Preferences Section -->

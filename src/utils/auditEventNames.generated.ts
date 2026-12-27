@@ -113,6 +113,12 @@ export const AUDIT_EVENT = {
   JOB_SKIPPED: 'job-skipped',
   /** A background job started, and who asked for it */
   JOB_STARTED: 'job-started',
+  /** A background job's pass to a person's sealed vault ended, because their session ended or the run finished: who, the run and why (#1920) */
+  JOB_VAULT_PASS_ENDED: 'job-vault-pass-ended',
+  /** A person's own request gave one background job a pass to read their sealed vault while they stay signed in: who, the run and the vaults, never a key (#1920) */
+  JOB_VAULT_PASS_GRANTED: 'job-vault-pass-granted',
+  /** A background job read a person's sealed vault through its pass for the first time: who, the run and the vault, recorded once per run per vault (#1920) */
+  JOB_VAULT_PASS_USED: 'job-vault-pass-used',
   /** A manager changed state: degraded, disabled, failed or recovered */
   MANAGER_STATE_CHANGE: 'manager-state-change',
   /** OpenID Connect: an app's sign-in request was allowed and a code issued (#1575) */
@@ -169,6 +175,10 @@ export const AUDIT_EVENT = {
   REAUTH_PROMPT: 'reauth-prompt',
   /** Step-up: the user re-authenticated, with the factor used */
   REAUTH_SUCCESS: 'reauth-success',
+  /** Credential removed for someone (#1698): an administrator removed a lost passkey or device from an account that could not sign in; user is who did it, resource the account, reason what they typed. Recorded before it is removed */
+  RECOVERY_CREDENTIAL_REMOVE: 'recovery-credential-remove',
+  /** Sessions ended (#1698): an administrator ended every session of an account that could not sign in safely; user is who did it, resource the account, reason what they typed. Recorded before the sessions end */
+  RECOVERY_SESSIONS_END: 'recovery-sessions-end',
   /** Recovery words still waiting to be confirmed were downloaded as a file or opened to print (#2144): who, which words (the shared folders' or a user's vault key), the set's id and how, never the words. Recorded before the words are sent, which cannot proceed without it */
   RECOVERY_WORDS_EXPORT: 'recovery-words-export',
   /** A request was approved and the add-on's handler carried it out (#2072): who decided, its id, kind and handler; never the note, summary or details */
@@ -209,6 +219,8 @@ export const AUDIT_EVENT = {
   SHARED_FOLDER_READ: 'shared-folder-read',
   /** An administrator removed an empty shared folder (#3066): which folder and who. Its place and its key are removed; recorded before anything is removed, which cannot proceed without it */
   SHARED_FOLDER_REMOVE: 'shared-folder-remove',
+  /** An administrator encrypted the files of a shared folder that were not encrypted (#3100): which folder and who. The folder's own key is used and no key is made; recorded before any file is changed, which cannot proceed without it */
+  SHARED_FOLDER_SEAL: 'shared-folder-seal',
   /** The organization's 12 recovery words for shared folders were made and saved (#2124): the admin who was shown them, and which set (an id, never the words). Recorded before the words are saved, which cannot proceed without it */
   SHARED_FOLDER_WORDS_CREATE: 'shared-folder-words-create',
   /** An administrator discarded the organization's shared-folders recovery words before the admin shown them confirmed saving them (#2124): who, which set (an id) and who it was shown to. Recorded before the words are removed, which cannot proceed without it */

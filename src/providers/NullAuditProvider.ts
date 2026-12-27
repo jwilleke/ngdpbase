@@ -1,5 +1,5 @@
 import BaseAuditProvider, { WikiEngine, AuditFilters, AuditSearchResults, AuditStats } from './BaseAuditProvider.js';
-import type { AuditReport } from './BaseAuditProvider.js';
+import type { AuditReport, CredentialAddRead } from './BaseAuditProvider.js';
 
 /**
  * NullAuditProvider - No-op audit provider
@@ -77,6 +77,11 @@ class NullAuditProvider extends BaseAuditProvider {
       offset,
       hasMore: false
     });
+  }
+
+  /** Nothing is kept, so no entry can be found and the log reaches back to nowhere (#2736). */
+  override credentialAddRead(_resource?: string): Promise<CredentialAddRead> {
+    return Promise.resolve({ results: [], truncated: true, oldestTimestamp: null });
   }
 
   /**

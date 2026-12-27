@@ -13,6 +13,7 @@ import { jobContextFromRequest } from '../../context/JobContext';
  */
 const TEST_REQUESTER = jobContextFromRequest({ username: 'tester' });
 import type { WikiEngine } from '../../types/WikiEngine';
+import { markJobContext } from '../../context/coreMint';
 
 function makeEngine(notificationManager?: unknown): WikiEngine {
   return {
@@ -123,7 +124,7 @@ describe('BackgroundJobManager', () => {
       const mgr = await makeManager();
       mgr.registerJob({ id: 'boom.job', displayName: 'Boom', run: async () => ({ success: true }) });
       // Break the logging step executeJob runs before its try/catch.
-      const runId = await mgr.enqueue('boom.job', { ...TEST_REQUESTER, get viaToken(): never { throw new Error('poisoned context'); } } as never);
+      const runId = await mgr.enqueue('boom.job', markJobContext({ ...TEST_REQUESTER, get viaToken(): never { throw new Error('poisoned context'); } }) as never);
       await new Promise((r) => setTimeout(r, 20));
       const run = mgr.getStatus(runId);
       expect(run?.status).toBe('failed');

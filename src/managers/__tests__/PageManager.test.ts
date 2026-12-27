@@ -12,6 +12,8 @@ import { ANONYMOUS_SUBJECT } from '../UserManager';
 import type { WikiEngine } from '../../types/WikiEngine';
 import { withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
 import { PageTitleConflictError, pageTitleConflictLink, pageTitleConflictText } from '../../utils/pageTitleConflict';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
+import logger from '../../utils/logger';
 
 // Mock ConfigurationManager
 const mockConfigurationManager = {
@@ -97,15 +99,38 @@ describe('PageManager', () => {
 
   describe('getCurrentPageProvider()', () => {
     test('should return the provider instance', () => {
-      const provider = pageManager.getCurrentPageProvider();
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       expect(provider).toBe(pageManager.provider);
       expect(provider).toBeTruthy();
     });
 
     test('should return provider with correct interface', () => {
-      const provider = pageManager.getCurrentPageProvider();
+      const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
       expect(provider.getProviderInfo).toBeDefined();
       expect(typeof provider.getProviderInfo).toBe('function');
+    });
+
+    // #2739: an add-on holds this same PageManager through engine.getManager.
+    test('returns null without the core key', () => {
+      expect(pageManager.provider).toBeTruthy();
+      expect(pageManager.getCurrentPageProvider()).toBeNull();
+    });
+
+    test('returns null for a key of the same shape or a copy of the core key', () => {
+      expect(pageManager.getCurrentPageProvider({ purpose: CORE_PAGE_PROVIDER_KEY.purpose })).toBeNull();
+      expect(pageManager.getCurrentPageProvider(Object.freeze({ ...CORE_PAGE_PROVIDER_KEY }))).toBeNull();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY.purpose)).toBeNull();
+    });
+
+    test('returns null when called through a computed name', () => {
+      expect(pageManager['getCurrent' + 'PageProvider']()).toBeNull();
+    });
+
+    test('logs the refusal under a stable message', () => {
+      const warn = vi.spyOn(logger, 'warn');
+      pageManager.getCurrentPageProvider();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('[PageManager] getCurrentPageProvider refused: caller has no core key (#2739)'));
+      warn.mockRestore();
     });
   });
 

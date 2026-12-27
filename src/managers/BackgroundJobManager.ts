@@ -8,18 +8,35 @@ import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from './ConfigurationManager.js';
 import { describeJobContext, withoutKeyHandle, type JobContext } from '../context/JobContext.js';
 import { scheduleContext } from '../context/bootActions.js';
-import { actorOf } from '../context/ActorContext.js';
+import { actorOf, isJobContext } from '../context/ActorContext.js';
+import { markJobContext } from '../context/coreMint.js';
 import { parseSchedule, type Schedule, type ScheduleInput } from '../utils/schedule.js';
 import { selectSlots, CATCH_UP_ALL_CAP, type CatchUp, type Overlap } from '../utils/jobSlots.js';
 import { assertJobId, checkpointJson, selectJobStateBackend, type JobRunRecord, type JobState, type JobStateProvider } from '../providers/jobState.js';
 import FileJobStateProvider from '../providers/FileJobStateProvider.js';
 import SqliteJobStateProvider, { runsStartedAfter } from '../providers/SqliteJobStateProvider.js';
 
-/** A JobContext a JavaScript caller actually supplied: an object naming who and from where. */
+/**
+ * A JobContext a JavaScript caller actually supplied: an object naming who and from where,
+ * and one core made (#2738). A literal an add-on wrote by hand names anyone, so it is refused.
+ */
 function isUsableContext(value: unknown): value is JobContext {
   return typeof value === 'object' && value !== null
     && typeof (value as { username?: unknown }).username === 'string'
-    && typeof (value as { origin?: unknown }).origin === 'string';
+    && typeof (value as { origin?: unknown }).origin === 'string'
+    && isJobContext(value as JobContext);
+}
+
+/**
+ * A context read back from the job state on disk (#2738). Core wrote it, as JSON, so the
+ * mark is gone; it is set again, but only on something shaped like a context, and with the
+ * key handle stripped as every stored context is.
+ */
+function rehydrated(stored: JobContext): JobContext {
+  const shaped = typeof stored === 'object' && stored !== null
+    && typeof stored.username === 'string' && typeof stored.origin === 'string' && typeof stored.requestedAt === 'string';
+  if (!shaped) return stored;
+  return markJobContext(withoutKeyHandle(markJobContext({ ...stored })));
 }
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT, type AuditEventName } from '../utils/auditEventNames.js';
@@ -942,7 +959,7 @@ class BackgroundJobManager extends BaseManager {
     // which decides as `job:<id>` when a policy names the job, else with the
     // system principal's roles, as before.
     const requestedBy = rerun?.requestedBy
-      ?? { ...scheduleContext(this.engine, `${job.schedule.rrule} slot ${slotIso}${resume ? ` (attempt ${resume.attempt}, resumed: ${resume.reason})` : ''}`), job: job.def.id };
+      ?? markJobContext({ ...scheduleContext(this.engine, `${job.schedule.rrule} slot ${slotIso}${resume ? ` (attempt ${resume.attempt}, resumed: ${resume.reason})` : ''}`), job: job.def.id });
     const runId = rerun?.runId ?? resume?.runId ?? randomUUID();
     const attempt = resume?.attempt ?? 1;
     const run: JobRun = {
@@ -1184,7 +1201,7 @@ class BackgroundJobManager extends BaseManager {
         runId,
         jobId,
         displayName: this.jobs.get(jobId)?.displayName ?? jobId,
-        requestedBy: { username: 'unknown', origin: 'request', requestedAt: new Date().toISOString(), reason: 'refused: no context supplied' },
+        requestedBy: markJobContext({ username: 'unknown', origin: 'request', requestedAt: new Date().toISOString(), reason: 'refused: no context supplied' }),
         status: 'failed',
         result: { success: false, error: detail },
         startedAt: new Date(),
@@ -1405,18 +1422,20 @@ class BackgroundJobManager extends BaseManager {
       await this.reportCutOff(def, r, `it is not restarted: ${r.attempt} attempt(s) were cut off, the limit is ${maxAttempts} — run it again once the cause is fixed`);
       return;
     }
-    if (!r.requestedBy) {
+    // #2738: a context read from disk has lost its mark; `rehydrated` gives it back, and the copy below keeps it.
+    const asked = r.requestedBy ? rehydrated(r.requestedBy) : null;
+    if (!r.requestedBy || !asked || !isJobContext(asked)) {
       await this.reportCutOff(def, r, 'it is not restarted: the record does not say who asked — run it again');
       return;
     }
-    if (def.permission && !(await this.stillHolds(r.requestedBy, def.permission))) {
+    if (def.permission && !(await this.stillHolds(asked, def.permission))) {
       await this.reportCutOff(def, r, `it is not restarted: ${r.requestedBy.username} no longer holds ${def.permission}`);
       return;
     }
     logger.info(`[BackgroundJobManager] '${def.id}' run ${r.runId} (${reason}) restarted as ${r.requestedBy.username}, attempt ${attempt}`);
     await this.sendNotification('info', `${def.displayName} restarted`,
       `It was ${interrupted ? 'interrupted by a shutdown' : 'cut off by a restart'} at ${r.startedAt} and has been restarted (attempt ${attempt}).`);
-    this.startHandRun(def, { ...r.requestedBy, reason: `${r.requestedBy.reason ?? 'started by hand'} — restarted (${reason})` }, { runId: r.runId, attempt, reason });
+    this.startHandRun(def, markJobContext({ ...asked, reason: `${r.requestedBy.reason ?? 'started by hand'} — restarted (${reason})` }), { runId: r.runId, attempt, reason });
   }
 
   /** Whether the person who started a run still holds the job's permission — by policy, as at the time it is asked (P2). */
@@ -1565,7 +1584,7 @@ class BackgroundJobManager extends BaseManager {
     const error = `cut off by a restart (started ${when}); ${why}`;
     await this.stateProvider?.recordRun(def.id, { ...r, status: 'failed', completedAt: this.clock().toISOString(), error });
     logger.error(`[BackgroundJobManager] '${def.id}' run ${r.runId} ${error}`);
-    const by = r.requestedBy ?? scheduleContext(this.engine, `recovering ${def.id}`);
+    const by = r.requestedBy ? rehydrated(r.requestedBy) : scheduleContext(this.engine, `recovering ${def.id}`);
     await this.recordSchedulerEvent(def, AUDIT_EVENT.JOB_FAILED, 'job-failed', { runId: r.runId, attempt: r.attempt, startedAt: when }, error, by);
     await this.sendNotification('error', `${def.displayName} did not finish`,
       `It was started${r.requestedBy ? ` by ${r.requestedBy.username}` : ''} at ${when} and cut off by a server restart; ${why}.`);
@@ -1623,13 +1642,15 @@ class BackgroundJobManager extends BaseManager {
       if (this.handoffs.has(run.runId)) run.interrupted = true;
       controller.abort(new Error('the server is shutting down'));
     }
-    const ctx: JobRunContext = {
+    // #2738: the context the job runs with is core's own when the one it was started with was.
+    const runContext: JobRunContext = {
       ...run.requestedBy,
       signal: controller.signal,
       slot: options.slot,
       resume: options.resume,
       checkpoint: options.checkpoint
     };
+    const ctx: JobRunContext = isJobContext(run.requestedBy) ? markJobContext(runContext) : runContext;
 
     try {
       const result = await runWithTimeout(def.run(reportProgress, ctx), controller, options.timeoutMs);

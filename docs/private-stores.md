@@ -187,6 +187,17 @@ A vault page and a shared-folder page say where they are stored and whether that
 4. The swap: the vault is renamed to `<vault>.pre-seal-<pid>-<ts>`, the staging folder to the vault, and the pre-seal backup is removed in the same call. A failed second rename puts the original back.
 5. A failure before the swap removes the staging folder, and the user's `user-keys.json` if this seal created it. The vault is left exactly as it was.
 
+### Encrypting a shared folder in place ([#3100](https://github.com/jwilleke/ngdpbase/issues/3100))
+
+An administrator encrypts the files a shared folder holds in the clear from Admin → Shared folders. A folder shows Encrypted, Needs attention or Not encrypted ([#3064](https://github.com/jwilleke/ngdpbase/issues/3064)); on Needs attention (files in the clear, or a folder key with no `store.json` saying the folder is encrypted) the button "Encrypt these files" runs `POST /admin/shared-folders/<folder>/encrypt` (`admin-system`). `SharedFolderManager.sealFolder` records `shared-folder-seal` first (on-failure refuse), takes the folder's key from `keys.json` (no new key and no recovery words), and `sealFolderInPlace()` in `src/utils/privateStoreDoor.ts` runs the same staging-and-swap as `sealStoreInPlace()` through one shared core, `sealTreeInPlace()`:
+
+1. Copy into `<folder>.sealing-<pid>-<ts>-<hex>`, sealing each plain file with the folder key. A file already sealed that opens with the folder key is copied verbatim: never left out, never sealed twice. One sealed with another key refuses the whole seal.
+2. `store.json` (`{ kind: 'shared-folder', encrypt: true, created }`, `created` kept when the old one reads) is written last, so a folder with no files, or no `store.json`, is still marked. A `store.json` that is not an object or not JSON is refused: nothing is changed.
+3. Writes through the store I/O are refused while it runs (`storeSealLock`); reads go on. Before the swap the folder is scanned again (every relative path, size and mtime): any file added, changed or deleted since the first scan refuses the seal and leaves the folder as it was.
+4. The swap renames the folder to `<folder>.pre-seal-<stamp>` (beside it, because the rename is atomic only on one filesystem), then the staging folder to the folder, and removes the pre-seal copy in the same call. A failed second rename puts the original back. The unwrapped folder key is zeroed when the call ends.
+
+`sweepSealLeftovers()` runs once at start (`PageManager.initialize`, before the unsealed-vault check). A `.sealing-*` folder is removed always. A `.pre-seal-*` folder is removed only when its folder exists; when the folder is missing (a crash between the two renames) it is put back as the folder, so the sweep never deletes the only copy.
+
 Directory scans skip `.sealing-*` and `.pre-seal-*` folders (`isValidStoreId`). After the seal the owner's session holds the DEK, and `PageManager.afterVaultSealed` drops cached pages, rebuilds the vault's search index and runs the start-up check again, so the dashboard item clears once no vault is left in the clear. The audit record is a `store-create` with `sealedInPlace: true`. The legacy private-attachment migration, the boot listing of plain stores' pages (`indexPlainStorePages`) and `ShareManager.isEncryptedVault` treat a sealed kind's vault as sealed too.
 
 Every file in a store goes through that I/O — the page files, their version blobs, the trash blobs, the attachments, its pages' footnotes and comments, and all five indexes. `store.json` is the one exception and cannot be sealed: it holds the wrapped DEK needed to open everything else.
@@ -288,6 +299,25 @@ An administrator has no list, search or upload access to another user's containe
 - for an encrypted store there is no key an administrator could hold: the KEK is wrapped by the owner's password and their 12 words
 
 Private page titles are kept out of logs and audit records by `src/utils/redactPrivateNames.ts`: a name in any of its three forms (plain, URL path, URL-encoded) keeps its owner and store and loses its title, so a line stays diagnosable without saying which page. Code that knows a page is private logs its uuid instead.
+
+### Account recovery by an administrator ([#1698](https://github.com/jwilleke/ngdpbase/issues/1698))
+
+An administrator may help a person who cannot sign in, and none of it reaches a private store: no action here reads, writes or re-wraps `user-keys.json` or any vault file, and none gives an administrator a key. Admin → Users → Edit shows an "Account recovery" panel with three actions, each with a typed reason that is recorded:
+
+- __Send a recovery link__ (`AuthManager.sendRecoveryLink`): a one-time email link to the address on file, never shown to the administrator. It signs the person in once, ends their other sessions and sends them to choose a new password on the setup page. Refused for the administrator's own account, for an administrator's account unless the actor is one, within 72 hours after an administrator changed the account's email, and past 3 sends an hour for the account.
+- __End all sessions__ (`endSessionsFor`): raises the account's session generation; the password and credentials stay.
+- __Remove a lost passkey or device__ (`removeCredentialFor`): the person's own `removeCredential`, so a passkey's copy of the vault key goes with it and the last way in is kept.
+
+__The limits are in memory.__ The 3 sends an hour per account and the 20 actions in 15 minutes per administrator are counted in the running server, so a restart resets both. The audit record of each action is not affected: it is written first, and an action whose record cannot be written does not happen.
+
+The administrator's "New Password" field is gone for other people's accounts, and `PUT /admin/users/:username` refuses a password for anyone but the signed-in administrator.
+
+__The vault after a recovery link.__ The person's password wrap of the vault key was made with the old password, which nobody has, so choosing a new password on the setup page cannot re-wrap it (a re-wrap needs the old password, or the key from an unlocked session). The page says so: the private stores then open only with the 12 recovery words or a passkey copy the person added before. A person who has neither loses access to their encrypted stores; that is the cost of encryption nobody else can open.
+
+__With no working email path__ (no address on file, email not set up, or delivery failing) the panel offers only "End all sessions" and "Remove a lost passkey or device", states why no link can be sent, and never makes a link. The ways back in then are:
+
+- the person's 12 recovery words, on the sign-in page ("forgot password", [#1452](https://github.com/jwilleke/ngdpbase/issues/1452)); or
+- for a lone administrator, the site operator runs `reset-admin-password` from the server with the server stopped (`node dist/scripts/reset-admin-password.js <username> <new-password>`; `--list` shows the accounts).
 
 ### Why a refusal is 404, not 403
 

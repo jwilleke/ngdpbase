@@ -78,6 +78,7 @@
     "scripts/audit-coverage.ts",
     "scripts/backfill-page-author.ts",
     "scripts/trim-media-videocodec.ts",
+    "scripts/pr-auto-update.ts",
     "scripts/backfill-person-memberof.ts",
     "scripts/backfill-roles-from-users.ts",
     "scripts/check-addon-boundary.ts",

@@ -13,6 +13,7 @@ import os from 'os';
 import path from 'path';
 import apiRoutes from '../routes/api';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { sessionStub } from '../../../dist/src/test-support/sessionStub.js';
 
 /** The host core hands the forms add-on (#1813); its ApiContext is the stub below. */
 const host = () => buildAddonHost('forms', {});
@@ -79,6 +80,7 @@ const noopAddon = {
 
 function makeContext(engine: ReturnType<typeof makeEngine>) {
   const app = express();
+  app.use(sessionStub());
   app.use(express.json());
   app.use('/api/forms', apiRoutes(engine as never, noopAddon, host()));
   return app;
@@ -257,6 +259,7 @@ describe('POST /api/forms/submit/:formId — choices, amounts and the handler', 
     });
     const addon = { callHandler: async (_id: string, s: unknown) => (opts.handler ? opts.handler(s as { data: Record<string, unknown> }) : { ok: true }) };
     const app = express();
+    app.use(sessionStub());
     app.use(express.json());
     app.use('/api/forms', apiRoutes(engine as never, addon as never, host()));
     return { app, saved };
@@ -352,7 +355,7 @@ describe('POST /api/forms/submit/:formId — checklist', () => {
     });
     const addon = { callHandler: async (_id: string, s: { data: unknown }) => { seen.push(s.data); return { ok: true }; } };
     const app = express();
-    app.use((req, _res, next) => { (req as unknown as { userContext: unknown }).userContext = { username: 'molly' }; next(); });
+    app.use(sessionStub({ username: 'molly' }));
     app.use(express.json());
     app.use('/api/forms', apiRoutes(engine as never, addon as never, host()));
     return { app, seen, viewers };
@@ -465,7 +468,7 @@ describe('POST /api/forms/submit/:formId — lines', () => {
     });
     const addon = { callHandler: async (_id: string, s: { data: unknown }) => { seen.push(s.data); return handler(s); } };
     const app = express();
-    app.use((req, _res, next) => { (req as unknown as { userContext: unknown }).userContext = { username: 'molly' }; next(); });
+    app.use(sessionStub({ username: 'molly' }));
     app.use(express.json());
     app.use('/api/forms', apiRoutes(engine as never, addon as never, host()));
     return { app, seen, viewers };
@@ -554,7 +557,7 @@ describe('POST /api/forms/submit/:formId — submission email', () => {
       }
     });
     const app = express();
-    app.use((req, _res, next) => { (req as unknown as { userContext: unknown }).userContext = { username: 'molly' }; next(); });
+    app.use(sessionStub({ username: 'molly' }));
     app.use(express.json());
     app.use('/api/forms', apiRoutes(engine as never, noopAddon, host()));
     const res = await request(app).post('/api/forms/submit/test-form').send({
@@ -766,6 +769,7 @@ describe('POST /api/forms/submit/:formId — formVersion (#1973)', () => {
       FormsDataManager: { getDefinition: () => form, orphanedFrom: () => undefined, saveSubmission: async (s: Record<string, unknown>) => { saved.push(s); return s; } }
     });
     const app = express();
+    app.use(sessionStub());
     app.use(express.json());
     app.use('/api/forms', apiRoutes(engine as never, { callHandler: async (_id: string, s: unknown) => { handled.push(s as Record<string, unknown>); return { ok: true }; } }, host()));
     return { app, saved, handled };
@@ -795,6 +799,7 @@ describe('POST /api/forms/submit/:formId — an orphaned form (#2597)', () => {
       FormsDataManager: { getDefinition: () => form, orphanedFrom: () => orphanedFrom, saveSubmission: async (s: Record<string, unknown>) => { saved.push(s); return s; } }
     });
     const app = express();
+    app.use(sessionStub());
     app.use(express.json());
     app.use('/api/forms', apiRoutes(engine as never, { callHandler: async (_id: string, s: unknown) => { handled.push(s as Record<string, unknown>); return { ok: true }; } }, host()));
     return { app, saved, handled };
@@ -839,6 +844,7 @@ describe('POST /api/forms/submit/:formId — a form that needs review (#2072)', 
     const site = { getManager: (n: string) => (n === 'ReviewManager' ? { fileRequest, registerHandler: () => undefined } : undefined) };
     const handler = vi.fn(async () => ({ ok: true }));
     const app = express();
+    app.use(sessionStub());
     app.use(express.json());
     app.use('/api/forms', apiRoutes(engine as never, { callHandler: handler }, buildAddonHost('forms', {}, undefined, site as never)));
     return { app, saved, discarded, handler };

@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import ConsentManager, { ConsentRefusedError } from '../ConsentManager';
 import { isJobContext } from '../../context/ActorContext';
+import { markJobContext } from '../../context/coreMint';
 
 interface Subj { username: string; isAuthenticated: boolean; roles: string[]; ipAddress?: string; viaProxy?: unknown; viaToken?: unknown; viaShare?: unknown }
 const person = (username: string, over: Partial<Subj> = {}): never =>
@@ -131,11 +132,11 @@ describe('ConsentManager channel scopes (#2662)', () => {
     });
 
     test.each(['boot', 'schedule', 'system'])('accepting from a %s job is refused, and nothing is recorded', async (origin) => {
-      const ctx = { username: 'ann', origin, requestedAt: new Date().toISOString(), reason: 'x' };
+      const ctx = markJobContext({ username: 'ann', origin, requestedAt: new Date().toISOString(), reason: 'x' });
       await expect(cm.accept(ctx as never, scope, seen, 'profile', ROW)).rejects.toBeInstanceOf(ConsentRefusedError);
       expect(audited).toEqual([]);
       expect(lines('ann')).toEqual([]);
-      expect(await cm.accept({ ...ctx, origin: 'request' }, scope, seen, 'sign-up', ROW)).toHaveLength(1);
+      expect(await cm.accept(markJobContext({ ...ctx, origin: 'request' }), scope, seen, 'sign-up', ROW)).toHaveLength(1);
     });
 
     test('on-failure refuse: a failed audit write refuses the acceptance and stores nothing', async () => {
@@ -176,7 +177,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
 
     test('withdrawing from a job is refused, and without profile-manage too', async () => {
       await cm.accept(person('ann'), scope, seen, 'profile', ROW);
-      const job = { username: 'ann', origin: 'schedule', requestedAt: new Date().toISOString(), reason: 'x' };
+      const job = markJobContext({ username: 'ann', origin: 'schedule', requestedAt: new Date().toISOString(), reason: 'x' });
       await expect(cm.withdrawOwn(job as never, scope, ROW, 'profile')).rejects.toBeInstanceOf(ConsentRefusedError);
       holdsProfileManage.delete('ann');
       await expect(cm.withdrawOwn(person('ann'), scope, ROW, 'profile')).rejects.toBeInstanceOf(ConsentRefusedError);
@@ -201,7 +202,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
 
   describe('recordEnrolmentConsent: the start-up backfill of #2721', () => {
     const boot = (over: Record<string, unknown> = {}): never =>
-      ({ username: 'system', origin: 'boot', requestedAt: new Date().toISOString(), reason: 'backfill (#2721)', ...over }) as never;
+      markJobContext({ username: 'system', origin: 'boot', requestedAt: new Date().toISOString(), reason: 'backfill (#2721)', ...over }) as never;
 
     test('a boot job records the person\'s sign-in consent for the row they enrolled, audited first, by the system', async () => {
       const [record, ...more] = await cm.recordEnrolmentConsent(boot(), 'ann', 'channel-signin-link', ROW, 'second-factor-enrol');

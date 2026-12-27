@@ -263,4 +263,56 @@ describe('WikiRoutes.searchPages — GET /search (post-#693 swap)', () => {
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.render).toHaveBeenCalledWith('error', expect.objectContaining({ code: 403 }));
   });
+
+  // #2302: /search renders the search bar over the picker.
+  describe('the search bar (#2302)', () => {
+    const barOf = (res: ReturnType<typeof makeRes>) =>
+      (res.render.mock.calls[0][1] as { assetPickerBar: { menus: Array<{ key: string; options: Array<{ value: string; default?: boolean }> }>; q: string; fulltext: boolean; density: string; signedIn: boolean } }).assetPickerBar;
+
+    it('renders the bar with Source (default Files), Author, Editor, Keyword, Category and sort (default Newest)', async () => {
+      const routes = makeRoutes();
+      const res = makeRes();
+      await routes.searchPages(makeReq(), res);
+      const bar = barOf(res);
+      expect(bar.menus.map(m => m.key)).toEqual(['source', 'author', 'editor', 'keyword', 'category', 'sort']);
+      expect(bar.menus[0].options.find(o => o.default)?.value).toBe('files');
+      expect(bar.menus[5].options.find(o => o.default)?.value).toBe('newest');
+    });
+
+    it('the Keyword menu lists every keyword, from the keyword catalog', async () => {
+      const routes = makeRoutes();
+      (routes.engine.getManager as ReturnType<typeof vi.fn>).mockImplementation((name: string) => (name === 'SearchManager'
+        ? { getAllUserKeywords: vi.fn().mockResolvedValue(['budget', 'minutes']), getAllSystemKeywords: vi.fn().mockResolvedValue([]), getAllCategories: vi.fn().mockResolvedValue([]) }
+        : null));
+      const res = makeRes();
+      await routes.searchPages(makeReq(), res);
+      expect(barOf(res).menus[3].options.map(o => o.value)).toEqual(['budget', 'minutes']);
+    });
+
+    it('the density comes from the person\'s preference; a visitor starts Comfortable', async () => {
+      const routes = makeRoutes();
+      const signedIn = makeRes();
+      await routes.searchPages(makeReq({ userContext: { username: 'molly', roles: ['reader'], isAuthenticated: true, authenticated: true, preferences: { 'display.searchDensity': 'compact' } } }), signedIn);
+      expect(barOf(signedIn)).toMatchObject({ density: 'compact', signedIn: true });
+      const visitor = makeRes();
+      await routes.searchPages(makeReq(), visitor);
+      expect(barOf(visitor)).toMatchObject({ density: 'comfortable', signedIn: false });
+      const odd = makeRes();
+      await routes.searchPages(makeReq({ userContext: { username: 'molly', roles: ['reader'], isAuthenticated: true, authenticated: true, preferences: { 'display.searchDensity': 'huge' } } }), odd);
+      expect(barOf(odd).density).toBe('comfortable');
+    });
+
+    it('legacy aliases still seed the bar: attachmentQuery and mediaQuery as the text, searchIn as Full text', async () => {
+      const routes = makeRoutes();
+      const a = makeRes();
+      await routes.searchPages(makeReq({ query: { attachmentQuery: 'cat.jpg', searchIn: 'all' } }), a);
+      expect(barOf(a)).toMatchObject({ q: 'cat.jpg', fulltext: true });
+      const b = makeRes();
+      await routes.searchPages(makeReq({ query: { mediaQuery: 'sunset', searchIn: ['content'] } }), b);
+      expect(barOf(b)).toMatchObject({ q: 'sunset', fulltext: true });
+      const c = makeRes();
+      await routes.searchPages(makeReq({ query: { q: 'author:jim', searchIn: 'title' } }), c);
+      expect(barOf(c)).toMatchObject({ q: 'author:jim', fulltext: false });
+    });
+  });
 });

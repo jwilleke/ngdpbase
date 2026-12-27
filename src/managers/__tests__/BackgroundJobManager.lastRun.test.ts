@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import BackgroundJobManager, { type JobDefinition } from '../BackgroundJobManager';
 import FileJobStateProvider from '../../providers/FileJobStateProvider';
+import { markJobContext } from '../../context/coreMint';
 
 let dir: string;
 let clock: number;
@@ -43,8 +44,8 @@ function manager(options: { noState?: boolean } = {}): BackgroundJobManager {
   return new BackgroundJobManager(engine, { ...(options.noState ? {} : { stateProvider: provider() }), now: () => new Date(clock) });
 }
 
-const jim = { username: 'jim', origin: 'request' as const, requestedAt: '2026-10-30T09:00:00.000Z' };
-const ann = { username: 'ann', origin: 'request' as const, requestedAt: '2026-10-30T09:00:00.000Z' };
+const jim = markJobContext({ username: 'jim', origin: 'request' as const, requestedAt: '2026-10-30T09:00:00.000Z' });
+const ann = markJobContext({ username: 'ann', origin: 'request' as const, requestedAt: '2026-10-30T09:00:00.000Z' });
 
 /** An on-demand job, like pages.reindex; each run ends as `outcome` says. */
 function handJob(outcome: { next: 'ok' | 'fail' | 'throw' }): JobDefinition {

@@ -59,9 +59,28 @@
     <div class="card mb-3" id="shared-folder-<%= f.name %>">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><a href="/shared/<%= encodeURIComponent(f.name) %>"><code>/shared/<%= f.name %></code></a></h5>
-            <%- include('_shared-folder-badge', { encrypted: !!(locals.encrypted && locals.encrypted[f.name]) }) %>
+            <% const enc = locals.encryption && locals.encryption[f.name] ? locals.encryption[f.name] : null; %>
+            <%- include('_shared-folder-badge', { encrypted: !!(locals.encrypted && locals.encrypted[f.name]), state: enc ? enc.state : undefined }) %>
         </div>
         <div class="card-body">
+            <%# #3100: a folder with files that are not encrypted, or not marked as encrypted, says so in plain words and offers the one button. A folder whose record cannot be read offers none. %>
+            <% if (enc && enc.state === 'needs-attention' && enc.unreadable) { %>
+            <div class="alert alert-warning shared-folder-attention" data-folder-attention="This folder cannot be checked or encrypted from here. Ask whoever runs the server to look at it.">
+                This folder cannot be checked or encrypted from here. Ask whoever runs the server to look at it.
+            </div>
+            <% } else if (enc && enc.state === 'needs-attention') { %>
+            <div class="alert alert-warning shared-folder-attention" data-folder-attention="<%= enc.plaintextFiles %>">
+                <% if (enc.plaintextFiles > 0) { %>
+                <p class="mb-2"><%= enc.plaintextFiles %> <%= enc.plaintextFiles === 1 ? 'file is' : 'files are' %> not encrypted.</p>
+                <% } else { %>
+                <p class="mb-2">This folder is not yet marked as encrypted.</p>
+                <% } %>
+                <form method="POST" action="/admin/shared-folders/<%= encodeURIComponent(f.name) %>/encrypt" class="shared-folder-encrypt mb-0" onsubmit="return confirm('Encrypt the files in <%= f.name %>? Nobody can change them while this runs, and it is recorded in the audit log.');">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <button type="submit" class="btn btn-warning btn-sm"<%- lockedUnless('admin-system') %><%= unavailable ? ' disabled' : '' %>><i class="fas fa-lock"></i> Encrypt these files</button>
+                </form>
+            </div>
+            <% } %>
             <form method="POST" action="/admin/shared-folders/<%= encodeURIComponent(f.name) %>/access" class="shared-folder-access">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <div class="table-responsive">

@@ -15,6 +15,7 @@
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
+import { markJobContext } from '../../context/coreMint';
 import { jobContextFromSchedule, jobContextFromRequest, type JobContext } from '../../context/JobContext';
 
 const JOB = 'accounting-dues.issue-invoices';
@@ -61,7 +62,7 @@ async function build(policies: unknown[]) {
 }
 
 /** The context a scheduled slot of the job runs under, as BackgroundJobManager builds it. */
-const scheduledRun = (): JobContext => ({ ...jobContextFromSchedule('svc', 'slot 2026-11-01T05:00:00.000Z'), job: JOB });
+const scheduledRun = (): JobContext => markJobContext({ ...jobContextFromSchedule('svc', 'slot 2026-11-01T05:00:00.000Z'), job: JOB });
 
 describe('a job named by a policy acts as itself (#1999)', () => {
   test('it holds exactly what its policy grants', async () => {

@@ -107,7 +107,9 @@ describe('RoleManager (#617 follow-up)', () => {
     await manager.create(role);
 
     // #2018: core's own read, under the system context (no PIP here, so the principal is 'system').
-    const SYS = { username: 'system', origin: 'boot' as const, requestedAt: new Date(0).toISOString(), reason: 'test: role lookup' };
+    // From the module instance the manager under test imports: the mark does not cross vi.resetModules (#2738).
+    const { markJobContext } = await import('../../context/coreMint');
+    const SYS = markJobContext({ username: 'system', origin: 'boot' as const, requestedAt: new Date(0).toISOString(), reason: 'test: role lookup' });
     expect(await manager.getById(SYS, role['@id'])).toMatchObject({ namedPosition: 'admin' });
     expect(await manager.getById(SYS, 'urn:role:nope')).toBeNull();
     // Anyone else asks identity-read of the PDP; with none to ask, refused (closed).

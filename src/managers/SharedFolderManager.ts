@@ -62,6 +62,7 @@ import {
   type WrappedBlob
 } from '../utils/privateStoreCrypto.js';
 import type { Lockbox } from '../utils/shareLockbox.js';
+import { SealRefusedError, plaintextFilesIn, sealFolderInPlace } from '../utils/privateStoreDoor.js';
 import { isValidStoreId, privateStoreLayoutFromConfig, SHARED_FOLDER_OWNER, storeMetaPath } from '../utils/privateStorePath.js';
 import {
   permitsInSharedFolder,
@@ -254,6 +255,20 @@ export interface SharedFoldersWordsInfo {
 }
 
 /** The door said no: not allowed, or the request does not fit the state. Nothing was changed. */
+/**
+ * How a shared folder stands for the Shared folders screen (#3100): `encrypted`
+ * (its key, `store.json` saying so, nothing in the clear), `needs-attention`
+ * (files in the clear, or a key with no `store.json` saying the folder is
+ * encrypted, or a `store.json` that cannot be read), or `not-encrypted` (no key).
+ */
+export interface FolderEncryption {
+  state: 'encrypted' | 'needs-attention' | 'not-encrypted';
+  /** How many files in it are not encrypted. */
+  plaintextFiles: number;
+  /** Its `store.json` cannot be read: nothing can be done from the screen. */
+  unreadable: boolean;
+}
+
 export class SharedFolderRefusedError extends Error {
   override readonly name = 'SharedFolderRefusedError';
 }
@@ -742,6 +757,93 @@ class SharedFolderManager extends BaseManager {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * How folder `name` stands (#3100). Needs attention when it has its key and
+   * holds files that are not encrypted, or its `store.json` is missing or does
+   * not say it is encrypted (a folder whose key was made but whose place was
+   * never finished), or that file cannot be read (`unreadable`: not something
+   * the screen can fix). Never throws; a name that is not a folder, or a folder
+   * with no key, is `not-encrypted` and counts nothing. Walks the folder, so it
+   * is for the admin screen, not for every page view (`isEncrypted` reads one file).
+   */
+  async folderEncryption(name: string): Promise<FolderEncryption> {
+    const none: FolderEncryption = { state: 'not-encrypted', plaintextFiles: 0, unreadable: false };
+    try {
+      if (!FOLDER_ID.test(name) || !isValidStoreId(name) || !this.file?.folders[name]) return none;
+      const where = this.pagesPlace();
+      if (!where) return none;
+      const meta = storeMetaPath(where.pagesDirectory, SHARED_FOLDER_OWNER, name, where.layout);
+      let sealed = false;
+      try {
+        const parsed = JSON.parse(await fsp.readFile(meta, 'utf8')) as { encrypt?: unknown } | null;
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return { state: 'needs-attention', plaintextFiles: 0, unreadable: true };
+        sealed = parsed.encrypt === true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return { state: 'needs-attention', plaintextFiles: 0, unreadable: true };
+      }
+      const { files } = await plaintextFilesIn(path.dirname(meta), where.layout);
+      return { state: sealed && files === 0 ? 'encrypted' : 'needs-attention', plaintextFiles: files, unreadable: false };
+    } catch (err) {
+      logger.warn(`[SharedFolderManager] could not tell how shared folder '${name}' stands: ${err instanceof Error ? err.message : String(err)}`);
+      return { state: 'needs-attention', plaintextFiles: 0, unreadable: true };
+    }
+  }
+
+  /**
+   * Encrypt the files of folder `name` that are not encrypted, where they
+   * stand, with the folder's own key (#3100, epic #3064). Admins only (as
+   * `createFolderKey`). No key is made and no recovery words: the folder's key
+   * is the one in the keys file. Recorded as `shared-folder-seal` before any
+   * file changes (on-failure refuse); the unwrapped key is zeroed when it ends,
+   * however it ends. A folder that is already encrypted, one with no key, and
+   * one whose `store.json` cannot be read are refused, said why. Writes to the
+   * folder are refused while it runs and nothing is lost if it stops: see
+   * `sealFolderInPlace`. The folder's page and search caches are refreshed after.
+   */
+  async sealFolder(ctx: ActorContext, name: string): Promise<{ files: number }> {
+    await this.requireAdmin(ctx);
+    this.requireUsable();
+    if (!FOLDER_ID.test(name) || !isValidStoreId(name)) throw new SharedFolderRefusedError(`'${name}' is not a folder name: lower case letters, digits and single hyphens`);
+    if (!this.folderNames().includes(name)) throw new SharedFolderRefusedError(`There is no shared folder '${name}', or it has no key`);
+    const where = this.pagesPlace();
+    if (!where) throw new SharedFoldersUnavailableError('There is no folder for pages on this site');
+    const status = await this.folderEncryption(name);
+    if (status.unreadable) throw new SharedFolderRefusedError(`Shared folder '${name}': its record of being encrypted cannot be read, so nothing was changed. Ask whoever runs the server to look at it`);
+    if (status.state === 'encrypted') throw new SharedFolderRefusedError(`Shared folder '${name}' is already encrypted`);
+    const who = actorOf(ctx);
+    await recordAuditEvent(this.engine.getManager<AuditEventSink>('AuditManager'), {
+      eventType: AUDIT_EVENT.SHARED_FOLDER_SEAL,
+      ...who,
+      action: 'shared-folder-seal',
+      result: 'success',
+      severity: 'high',
+      resource: sharedFolderResource(name),
+      resourceType: 'shared-folder',
+      metadata: { ...who.metadata, folder: name, plaintextFiles: status.plaintextFiles }
+    });
+    const dek = this.folderKey(name);
+    if (!dek) throw new SharedFolderRefusedError(`Shared folder '${name}' has no key`);
+    let sealed: { files: number; kept: number };
+    try {
+      sealed = await sealFolderInPlace({ pagesDirectory: where.pagesDirectory, owner: SHARED_FOLDER_OWNER, store: name, dek, layout: where.layout });
+    } catch (err) {
+      if (err instanceof SealRefusedError) throw new SharedFolderRefusedError(err.message);
+      throw err;
+    } finally {
+      dek.fill(0);
+    }
+    logger.info(`🗂️  [SharedFolderManager] ${ctx.username} encrypted shared folder '${name}' in place: ${sealed.files} file(s) sealed, ${sealed.kept} already were (#3100)`);
+    // The caches hold what was read before the swap. A failure here leaves the folder sealed, so it is logged, not thrown.
+    try {
+      await this.mayInFolder(ctx, SHARED_FOLDER_READ, name);
+      const pages = this.engine.getManager<{ afterVaultSealed?: (c: ActorContext, owner: string, store: string) => Promise<void> }>('PageManager');
+      await pages?.afterVaultSealed?.(ctx, SHARED_FOLDER_OWNER, name);
+    } catch (err) {
+      logger.warn(`[SharedFolderManager] shared folder '${name}' is encrypted, but its caches could not be refreshed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return { files: sealed.files };
   }
 
   /**

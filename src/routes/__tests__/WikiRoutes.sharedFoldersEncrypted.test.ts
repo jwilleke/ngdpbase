@@ -17,6 +17,7 @@ describe('shared folder routes pass the encrypted status (#3075)', () => {
     foldersReadableBy: vi.fn(async () => ['finance', 'legacy']),
     mayInFolder: vi.fn(async () => true),
     isEncrypted: vi.fn(async (n: string) => n === 'finance'),
+    folderEncryption: vi.fn(async (n: string) => ({ state: n === 'finance' ? 'encrypted' : 'not-encrypted', plaintextFiles: 0, unreadable: false })),
     folderAccess: vi.fn(async () => ({ read: [], file: [], others: [] })),
     grantableRoles: () => ['admin'],
     unavailableReason: () => null,

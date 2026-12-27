@@ -22,6 +22,7 @@ import path from 'path';
 import WikiRoutes from '../WikiRoutes';
 import { JobActionError } from '../../managers/BackgroundJobManager';
 import { readDoor } from './__fixtures__/pageReadDoor';
+import { keyedProviderOf } from './__fixtures__/keyedProvider';
 
 vi.mock('../../utils/LocaleUtils', () => {
   const methods = {
@@ -241,7 +242,7 @@ function resetMocks() {
   mockPageManager.getAllPageNames.mockResolvedValue(['Welcome', 'TestPage']);
   mockPageManager.savePage.mockResolvedValue(true);
   mockPageManager.pageExists.mockReturnValue(true);
-  mockPageManager.getCurrentPageProvider.mockReturnValue(null);
+  mockPageManager.getCurrentPageProvider.mockImplementation(keyedProviderOf(mockPageManager));
   mockPageManager.getPageUUID.mockReturnValue(null);
 
   mockPolicyInformationPoint.checkPagePermission.mockResolvedValue(true);

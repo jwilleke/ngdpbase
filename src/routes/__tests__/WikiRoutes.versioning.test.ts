@@ -8,6 +8,7 @@ import { policyShaped } from './__fixtures__/policyShaped';
 import { readDoor } from './__fixtures__/pageReadDoor';
 import request from 'supertest';
 import WikiRoutes from '../WikiRoutes';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 describe('WikiRoutes - Version Management API', () => {
   let app;
@@ -26,8 +27,9 @@ describe('WikiRoutes - Version Management API', () => {
 
     // Mock PageManager. #1462 slice 3: the restore itself is the manager's —
     // the provider is only asked whether there is any history to restore from.
+    // #2739: like the real PageManager, the provider only for core's key.
     mockPageManager = {
-      provider: mockProvider,
+      getCurrentPageProvider: vi.fn((key) => (key === CORE_PAGE_PROVIDER_KEY ? mockProvider : null)),
       pageExists: vi.fn(),
       // #1542: a restore opens the current page and asks the page door.
       getPage: vi.fn(async () => ({ content: '# Test', metadata: { title: 'TestPage', uuid: 'u1' } })),

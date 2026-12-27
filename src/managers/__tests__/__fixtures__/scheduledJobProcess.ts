@@ -19,6 +19,7 @@
  */
 import BackgroundJobManager from '../../BackgroundJobManager.js';
 import FileJobStateProvider from '../../../providers/FileJobStateProvider.js';
+import { markJobContext } from '../../../context/coreMint';
 
 const [stateDir, mode, started] = process.argv.slice(2);
 const byHand = started === 'hand';
@@ -72,7 +73,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
 
 if (byHand) {
   clock = Date.parse('2026-10-09T10:00:05Z');
-  await manager.enqueue('test.close', { username: 'jim', origin: 'request', requestedAt: '2026-10-09T10:00:05.000Z' });
+  await manager.enqueue('test.close', markJobContext({ username: 'jim', origin: 'request', requestedAt: '2026-10-09T10:00:05.000Z' }));
 } else {
   await manager.tick();
   clock = Date.parse('2026-10-09T10:00:05Z');

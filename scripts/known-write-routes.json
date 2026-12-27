@@ -81,6 +81,7 @@
   "POST /admin/settings/theme",
   "POST /admin/shared-folders",
   "POST /admin/shared-folders/:folder/access",
+  "POST /admin/shared-folders/:folder/encrypt",
   "POST /admin/shared-folders/:folder/remove",
   "POST /admin/upgrade/fix",
   "POST /admin/users",
@@ -90,6 +91,9 @@
   "POST /admin/users/:username/invitation/cancel",
   "POST /admin/users/:username/proxy-access",
   "POST /admin/users/:username/proxy-access/:id/revoke",
+  "POST /admin/users/:username/recovery/credentials/:id/remove",
+  "POST /admin/users/:username/recovery/end-sessions",
+  "POST /admin/users/:username/recovery/send-link",
   "POST /admin/variables/test",
   "POST /api/admin/cache/clear",
   "POST /api/admin/cache/clear/:region",
@@ -188,6 +192,7 @@
   "POST /profile/contact-details",
   "POST /profile/credentials/:id/remove",
   "POST /profile/credentials/:id/rename",
+  "POST /profile/delete-account",
   "POST /profile/proxy-access",
   "POST /profile/proxy-access/:id/revoke",
   "POST /profile/second-factor/email",
@@ -217,5 +222,6 @@
   "PUT /admin/users/:username",
   "PUT /api/calendar/events/:id",
   "PUT /api/footnotes/:pageUuid/:footnoteId",
-  "PUT /api/user/pinned-pages/order"
+  "PUT /api/user/pinned-pages/order",
+  "PUT /api/user/search-density"
 ]

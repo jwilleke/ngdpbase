@@ -9,6 +9,7 @@
 import express, { type Request, type Response } from 'express';
 import request from 'supertest';
 import { bearerAuth } from '../bearerAuth';
+import { isCoreMinted } from '../../context/coreMint';
 
 const LEVELS: Record<string, number> = { admin: 2, 'user-admin': 2, editor: 1, contributor: 1, executive: 1, 'vault-owner': 1, reader: 1 };
 
@@ -58,7 +59,7 @@ function build(opts: { cap?: number; roleManager?: boolean } = {}) {
   app.use(bearerAuth(engine as never, pip as never));
   const route = (req: Request, res: Response) => {
     const ctx = req.userContext as { username: string; roles: string[]; bearerWithoutLevel?: boolean };
-    res.json({ username: ctx.username, roles: ctx.roles, bearerWithoutLevel: ctx.bearerWithoutLevel ?? false });
+    res.json({ username: ctx.username, roles: ctx.roles, bearerWithoutLevel: ctx.bearerWithoutLevel ?? false, minted: isCoreMinted(ctx), frozen: Object.isFrozen(ctx) });
   };
   app.all('/api/page/ingest', route);
   app.all('/api/page-source/:page', route);
@@ -69,6 +70,14 @@ function build(opts: { cap?: number; roleManager?: boolean } = {}) {
 }
 
 const post = (app: express.Express, path: string, token: string) => request(app).post(path).set('Authorization', 'Bearer ' + token);
+
+describe('#2738 a bearer request\'s subject is one core made', () => {
+  test('req.userContext is marked and frozen, so a route cannot rewrite who it is', async () => {
+    const res = await post(build(), '/api/page/ingest', 'authentik-admin');
+    expect(res.body.minted).toBe(true);
+    expect(res.body.frozen).toBe(true);
+  });
+});
 
 describe('#3035 a credential with no sign-in level is stepped down (missing fails closed)', () => {
   test('an Authentik bearer JWT for an admin account keeps neither admin nor user-admin, and keeps its AAL1 roles', async () => {

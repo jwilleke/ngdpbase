@@ -27,9 +27,15 @@ import { moreInformationFooter } from './moreInformationFooter.js';
 import { jspwikiBullets } from './jspwikiBullets.js';
 import { bulletMarkers } from './bulletMarkers.js';
 import { tightenLists } from './tightenLists.js';
+import { jspwikiFootnotes } from './jspwikiFootnotes.js';
+import { jspwikiStarBullets } from './jspwikiStarBullets.js';
+import { jspwikiOrderedLists } from './jspwikiOrderedLists.js';
+import { jspwikiRuleSpacing } from './jspwikiRuleSpacing.js';
+import { jspwikiTildeEscapes } from './jspwikiTildeEscapes.js';
 
 export type { FixResult, FixStep, FixChange, FixStepResult } from './types.js';
 export { buildBlockMap } from './blocks.js';
+export { undefinedFootnotes } from './jspwikiFootnotes.js';
 export type { BlockMap, ListInfo, ListItem, ItemBlock } from './blocks.js';
 
 /**
@@ -43,9 +49,32 @@ export type { BlockMap, ListInfo, ListItem, ItemBlock } from './blocks.js';
  */
 export const FIX_STEPS: readonly FixStep[] = [jspwikiCodeMarkers, jspwikiHeadings, jspwikiItalic, jspwikiLinkLeftovers, jspwikiInsert, jspwikiIndent, jspwikiDefinitions, styleClosers, moreInformationFooter, jspwikiBullets, bulletMarkers, tightenLists];
 
+/**
+ * The steps that run only when the source is known to be JSPWiki (#1343),
+ * in the order they run. Each reads a construct that is valid Markdown or NCM
+ * with another meaning (`# item` a heading, `[1]` a page link, `~` the start of
+ * subscript, `*text*` emphasis, `text` over `----` a setext heading), so they
+ * are not in {@link FIX_STEPS}: an ordinary save, ingest or Convert to NCM
+ * never runs them, and a `#` in a stored page stays a heading.
+ *
+ * Order matters: footnotes first, so `[1]` is a footnote before any link step
+ * reads it and `~[1]` is still seen as escaped; `~` last, so the steps before
+ * it never see a backslash it wrote.
+ *
+ * Run them once. They are idempotent, but the JSPWiki import runs them from
+ * `JSPWikiConverter` and the funnel pass after the import (`applyFixSteps`)
+ * does not pass a source.
+ */
+export const JSPWIKI_SOURCE_STEPS: readonly FixStep[] = [jspwikiFootnotes, jspwikiStarBullets, jspwikiOrderedLists, jspwikiRuleSpacing, jspwikiTildeEscapes];
+
 export interface RunFixesOptions {
   /** Run exactly these step ids, in registry order. Default: every step. */
   steps?: readonly string[];
+  /**
+   * The page is known to be JSPWiki: run {@link JSPWIKI_SOURCE_STEPS} first,
+   * then the selected shared steps. Never guessed from the content.
+   */
+  source?: 'jspwiki';
 }
 
 /** The steps an id list selects (default every step), in registry order. */
@@ -60,7 +89,8 @@ export function selectFixSteps(options: RunFixesOptions = {}): FixStep[] {
 export function runFixes(body: string, options: RunFixesOptions = {}): FixResult {
   let content = body;
   const changes: FixResult['changes'] = [];
-  for (const step of selectFixSteps(options)) {
+  const steps = options.source === 'jspwiki' ? [...JSPWIKI_SOURCE_STEPS, ...selectFixSteps(options)] : selectFixSteps(options);
+  for (const step of steps) {
     const r = step.apply(content);
     if (!r.lines.length) continue;
     content = r.content;

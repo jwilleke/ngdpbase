@@ -185,6 +185,16 @@ describe('AgentTokenManager (#946)', () => {
       expect(record.expiresAt).toBeTruthy();
     });
 
+    test('#3002 ttlHoursBounds reports the configured default and max the form should offer', async () => {
+      const m = await makeManager({
+        'ngdpbase.auth.agent-token.max-ttl-hours': 2160,
+        'ngdpbase.auth.agent-token.default-ttl-hours': 48
+      });
+      expect(m.ttlHoursBounds()).toEqual({ defaultTtlHours: 48, maxTtlHours: 2160 });
+      const d = await makeManager();
+      expect(d.ttlHoursBounds().maxTtlHours).toBe(24);
+    });
+
     test('enforces the per-user live-token cap', async () => {
       const m = await makeManager({ 'ngdpbase.auth.agent-token.max-per-user': 2 });
       await m.mint(subject('jim'), 'a', ['page-ingest']);

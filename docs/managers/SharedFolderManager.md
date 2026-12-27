@@ -30,7 +30,7 @@ Everything else it asks for:
 | A folder's files | AttachmentManager, through the file door |
 | The admin's "I have saved the words" | ConsentManager, scope `shared-folders-recovery-words` |
 | Whether the shared-folders key is saved off the server | BackupManager (`ngdpbase.backup.shared-folders-key-saved-fingerprint`) |
-| The audit records | AuditManager (`shared-folder-words-create`, `shared-folder-words-replace`, `shared-folder-words-discard`, `recovery-words-export`, `shared-folder-key-create`, `shared-folder-create`, `shared-folder-access-change`, `shared-folder-remove`, `shared-folder-read`; the writes are the page and file doors' own) |
+| The audit records | AuditManager (`shared-folder-words-create`, `shared-folder-words-replace`, `shared-folder-words-discard`, `recovery-words-export`, `shared-folder-key-create`, `shared-folder-create`, `shared-folder-access-change`, `shared-folder-remove`, `shared-folder-seal`, `shared-folder-read`; the writes are the page and file doors' own) |
 | Who may read and file in each folder, as policies | ConfigurationManager (`ngdpbase.access.policies`), written by `setFolderAccess` for the Shared folders screen (#2126) |
 
 ## The server key
@@ -118,6 +118,8 @@ Admin → Shared folders (`/admin/shared-folders`, `views/admin-shared-folders.e
 | `openFolderKey(ctx, folderId)` | the folder's key, with the server key, for a caller permitted `shared-folder-read` on it |
 | `folderNames()` | the folders there are |
 | `createFolder(ctx, name)` | make a folder: its key and its sealed place for pages (`admin-system`); refused when shared folders are turned off |
+| `folderEncryption(name)` | how a folder stands: `encrypted`, `needs-attention` (files in the clear, no `store.json` saying it is encrypted, or one that cannot be read: `unreadable`) or `not-encrypted` (no key), with the count of files in the clear (#3100) |
+| `sealFolder(ctx, name)` | encrypt the files of a folder in place with its own key (`admin-system`); recorded as `shared-folder-seal` first (on-failure refuse); refuses a folder with no key, one already encrypted and one whose `store.json` cannot be read; zeroes the unwrapped key when it ends (#3100, see `private-stores.md`) |
 | `removeFolder(ctx, name)` | remove a folder that holds nothing: its place, its key and the screen's access policies for it (`admin-system` and a fresh sign-in); allowed with shared folders off |
 | `ensureShippedFolders(ctx)` | make `/shared/default` and `/shared/executive` once the words are confirmed; returns those made now |
 | `ensureShippedFoldersAtBoot()` | the same at start, under the system context; logs and never blocks start-up |

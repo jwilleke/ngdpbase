@@ -20,6 +20,7 @@ import VersioningFileProvider from '../../providers/VersioningFileProvider';
 import WikiRoutes from '../WikiRoutes';
 import { TEST_ACTOR } from '../../test-support/actors';
 import { isStaleSave, versionTokenOf } from '../../utils/pageVersionToken';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 const ORIGINAL_CREATED = '2026-06-17T10:20:59.212Z';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -65,7 +66,7 @@ describe('GET /api/page-metadata/:page timestamps (#2290)', () => {
     await provider.initialize();
 
     const pageManager = {
-      provider,
+      getCurrentPageProvider: keyedProvider(provider),
       readPage: vi.fn(async (name: string) => {
         const page = await provider.getPage(name);
         return page ? { ok: true, value: page } : { ok: false, refusal: 'not-found' };

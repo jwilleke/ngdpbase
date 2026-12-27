@@ -31,6 +31,8 @@
  * would turn a partial outage into a total one.
  */
 
+import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
+
 /** One named readiness condition. `run` may be sync or async. */
 export interface ReadinessCheck {
   name: string;
@@ -110,4 +112,17 @@ export async function instanceDataFolderWritable(
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether the engine finished wiring page storage: the PageManager has a
+ * provider. Asks with the core key (#2739); without it the PageManager answers
+ * `null` and readiness would report not-ready forever.
+ *
+ * @param pageManager - The engine's PageManager, or null before it exists
+ */
+export function pageProviderWired(
+  pageManager: { getCurrentPageProvider?: (key?: unknown) => unknown } | null | undefined
+): boolean {
+  return !!pageManager?.getCurrentPageProvider?.(CORE_PAGE_PROVIDER_KEY);
 }

@@ -15,6 +15,7 @@
 import WikiRoutes from '../WikiRoutes';
 import { ANONYMOUS_SUBJECT } from '../../managers/UserManager';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
+import { keyedProvider } from './__fixtures__/keyedProvider';
 
 const readOnlyAdmin = { username: 'admindemo', isAuthenticated: true, roles: ['demo-admin'] };
 const fullAdmin = { username: 'admin', isAuthenticated: true, roles: ['admin'] };
@@ -71,7 +72,7 @@ function makeRoutes(granted: string[]) {
           getAllProperties: () => ({ 'ngdpbase.session.secret': 'top-secret' })
         };
       }
-      if (name === 'PageManager') return { provider: { getDeletedPages: () => [] } };
+      if (name === 'PageManager') return { getCurrentPageProvider: keyedProvider({ getDeletedPages: () => [] }) };
       return null;
     })
   };

@@ -1026,7 +1026,7 @@
                         <summary class="card-summary">
                             <i class="fas fa-bell"></i>
                             <strong>System Notifications</strong>
-                            <span class="badge bg-primary ms-auto"><%= notifications ? notifications.length : 0 %></span>
+                            <span class="badge bg-primary ms-auto" title="Active notifications, as on the Notifications page">Active <%= typeof activeNotificationCount !== 'undefined' ? activeNotificationCount : 0 %></span>
                         </summary>
                         <div class="mt-3">
                             <% if (notifications && notifications.length > 0) { %>

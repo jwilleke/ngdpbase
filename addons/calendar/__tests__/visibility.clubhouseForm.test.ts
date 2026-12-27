@@ -14,6 +14,7 @@ import express from 'express';
 import calendarAddon from '../index';
 import type CalendarDataManager from '../managers/CalendarDataManager';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { mintedSubject } from '../../../dist/src/test-support/sessionStub.js';
 
 const who = vi.hoisted(() => ({ permissions: new Set<string>() }));
 vi.mock('../../../dist/src/context/ApiContext', async () => {
@@ -45,7 +46,7 @@ const submission = {
   submittedBy: 'ann', submitterName: 'Ann',
   data: { name: 'Ann', email: 'ann@example.com', date: '2026-12-05', startTime: '10:00', endTime: '12:00' }
 };
-const submit = () => handler(submission, { engine: {}, req: {}, decider: null });
+const submit = () => handler(submission, { engine: {}, req: { userContext: mintedSubject() }, decider: null });
 const stored = () => manager.query({ calendarId: 'clubhouse' }).length;
 
 async function start(calendars: Record<string, unknown> | unknown[] | undefined) {
@@ -185,7 +186,7 @@ describe('the clubhouse reservation form handler', () => {
       reviewer = new Set();
       who.permissions = new Set(['form-submit', 'calendar-manage']);
       await start({ clubhouse: entry('private') });
-      expect((await held({ req: {}, decider: { username: 'rita' } })).ok).toBe(false);
+      expect((await held({ req: { userContext: mintedSubject() }, decider: { username: 'rita' } })).ok).toBe(false);
       expect(stored()).toBe(0);
     });
 

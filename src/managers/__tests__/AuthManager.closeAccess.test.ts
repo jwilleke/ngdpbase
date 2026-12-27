@@ -102,6 +102,23 @@ describe('AuthManager.closeAccess — the one deactivation step (#1765)', () => 
     expect(rows.map(r => r.label)).toEqual(['New phone']);
   });
 
+  // #2007: a person deleting their own account has already lost their roles, so no
+  // step may lean on a permission they no longer hold. closeAccess swallows a step's
+  // failure into a log line, so only its effects can tell.
+  test('delete works when the caller is the account itself with no roles and policy permits nothing', async () => {
+    const am = await started();
+    const pdp = (am as unknown as { engine: { getManager(n: string): Record<string, unknown> } }).engine.getManager('PolicyDecisionPoint');
+    await am.addCredential(subject('admin'), 'ann', PASSKEY);
+    pdp.permits = () => Promise.resolve(false);
+    pdp.holds = () => Promise.resolve(false);
+    const self = { username: 'ann', roles: [], isAuthenticated: true } as never;
+    await am.closeAccess('ann', 'delete', self);
+    expect(calls).toEqual(['sessions:ann:account-deleted', 'token:tok-ann:ann', 'grant:ann:grant-ann', 'share:share-ann:ann', 'consent:ann:ann', 'channels:ann']);
+    pdp.permits = () => Promise.resolve(true);
+    pdp.holds = () => Promise.resolve(true);
+    expect(await am.listCredentials(subject('admin'), 'ann')).toEqual([]);
+  });
+
   test('one failing owner does not stop the rest', async () => {
     const am = await started();
     (am as unknown as { engine: { getManager(n: string): unknown } }).engine.getManager('AgentTokenManager');

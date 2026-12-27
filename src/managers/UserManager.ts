@@ -28,7 +28,9 @@ import type { JobContext } from '../context/JobContext.js';
 import type { ShareGrant } from '../types/Share.js';
 import { assertHeadlessBootstrapPassword } from '../utils/headlessAdminPassword.js';
 import { UserCreateError } from '../utils/userCreateError.js';
+import { ACCOUNT_DELETE_PERMISSION } from '../utils/delegation.js';
 import { setPassword } from '../utils/passwordChange.js';
+import { bumpSessionGeneration } from '../utils/sessionGeneration.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { requireLookupPermission } from '../utils/contactAccess.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
@@ -47,6 +49,23 @@ import type NotificationManager from './NotificationManager.js';
 /** Account fields whose change alters what the account may do or who holds it. Preferences are not among them. */
 /** The role whose accounts never share an email (#2073, operator 2026-10-25). */
 const ADMIN_ROLE = 'admin';
+
+export type AccountDeleteRefusal = 'not-signed-in' | 'delegated' | 'confirmation' | 'system' | 'sign-in-not-fresh' | 'sole-administrator';
+
+/**
+ * Why `deleteOwnAccount` refused (#2007). The message is written for the
+ * person and is safe to show them; `code` is for the route to choose a status.
+ */
+export class AccountDeleteRefused extends Error {
+  public readonly code: AccountDeleteRefusal;
+
+  constructor(code: AccountDeleteRefusal, message: string) {
+    super(message);
+    this.name = 'AccountDeleteRefused';
+    this.code = code;
+  }
+}
+
 
 
 /**
@@ -898,6 +917,30 @@ class UserManager extends BaseManager {
     });
   }
 
+  /**
+   * Whether `username` holds the site administrator role and `ctx` does not:
+   * a recovery action on that account is not the actor's to take (#1698). A
+   * lookup about a named account, not a gate on the request: permission to act
+   * is still asked of policy.
+   */
+  async isAboveActor(ctx: ActorContext, username: string): Promise<boolean> {
+    const read = this.lifecycleContext(`compare the roles of ${username} and the person recovering it`, ctx);
+    const rm = this.roleManager();
+    return (await rm.hasRole(read, username, ADMIN_ROLE)) && !(await rm.hasRole(read, actorOf(ctx).user, ADMIN_ROLE));
+  }
+
+  /**
+   * End every session of an account (#1698) without touching its password:
+   * raises the session generation, so a session stamped with an older one is
+   * signed out on its next request (#1482). The caller has already checked who
+   * may do this and recorded it; this is only the write. `false` when there is
+   * no such account.
+   */
+  async endSessions(username: string): Promise<boolean> {
+    if (!this.provider) throw new Error('Provider not initialized');
+    return this.patchAccount(username, (user) => { bumpSessionGeneration(user); });
+  }
+
   /** Run `task` inside the account's key: one read-merge-write at a time per account (#2025). Not re-entrant. */
   private inAccountKey<T>(username: string, task: () => Promise<T>): Promise<T> {
     return this.accountWrites.run(normalizeUsername(username), task);
@@ -1329,11 +1372,14 @@ class UserManager extends BaseManager {
    * invitation signed them in). Only for their own account, signed in as
    * themselves (no token, share link or proxy), under `account-security`,
    * and only while the account has no password: a password already set is
-   * changed on the profile, which asks for the current one. `false`,
-   * changing nothing, otherwise. The length rule is the route's, as for
+   * changed on the profile, which asks for the current one. `replace` is for
+   * the one case where the person was signed in by an administrator-sent
+   * recovery link (#1698) and has lost the old password: the route passes it
+   * only for a session that came in through that link. `false`, changing
+   * nothing, otherwise. The length rule is the route's, as for
    * every password form. Recorded like any password change (`user-edit`).
    */
-  async setFirstPassword(username: string, newPassword: string, ctx: PermissionSubject): Promise<boolean> {
+  async setFirstPassword(username: string, newPassword: string, ctx: PermissionSubject, options: { replace?: boolean } = {}): Promise<boolean> {
     if (!this.provider || !username || !newPassword || ctx?.username !== username) return false;
     if (ctx.viaToken || ctx.viaShare || ctx.viaProxy) return false;
     const pdp = this.engine.getManager<{ permits(subject: ActorContext, action: string): Promise<boolean> }>('PolicyDecisionPoint');
@@ -1341,7 +1387,7 @@ class UserManager extends BaseManager {
     const provider = this.provider;
     const edit = await this.inAccountKey(username, async () => {
       const user = await provider.getUser(username);
-      if (!user || user.isExternal || user.isActive === false || user.password) return null;
+      if (!user || user.isExternal || user.isActive === false || (user.password && options.replace !== true)) return null;
       return this.editAccount(username, { password: newPassword }, ctx);
     });
     if (!edit) return false;
@@ -1409,6 +1455,8 @@ class UserManager extends BaseManager {
     const currentPasswordPlain =
       typeof updates.currentPassword === 'string' ? updates.currentPassword : undefined;
     delete updates.currentPassword;
+    // #1698: this field is written below, by this method only; a request cannot set or clear it.
+    delete (updates as { emailChangedByAdminAt?: unknown }).emailChangedByAdminAt;
 
     // Everything that can refuse the edit is checked before anything is written.
     if (updates.password) {
@@ -1498,6 +1546,12 @@ class UserManager extends BaseManager {
         }
       }
       Object.assign(user, userFieldUpdates);
+      // #1698: an email changed by someone else starts the cooling-off for recovery links.
+      // Not a person's own change, and not the system saving one the owner confirmed
+      // by the emailed link (#2073): a job context (boot, schedule, operator) is the server acting.
+      const byOtherPerson = !sameUsername(ctx.username, username)
+        && ((ctx as { origin?: string }).origin ?? 'request') === 'request';
+      if (emailChanges && byOtherPerson) user.emailChangedByAdminAt = new Date().toISOString();
       if (updates.password) await setPassword(user, updates.password);
       await this.writeAccounts(this.provider.updateUser(username, user));
     } catch (error) {
@@ -1513,6 +1567,78 @@ class UserManager extends BaseManager {
    * Delete user
    */
   async deleteUser(username: string, ctx: ActorContext): Promise<boolean> {
+    await this.removeAccount(username, ctx, false);
+    return true;
+  }
+
+  /**
+   * A person deletes their own account (#2007, slice 1). The person is `ctx`;
+   * `typedUsername` is what they typed to confirm. Everything that can refuse
+   * does so here, before any role is removed or any record written, in this
+   * order: not signed in, a delegated credential, a wrong confirmation, a
+   * system account, a sign-in that is not fresh (the `account-delete` step-up),
+   * the only administrator while others use the site. Then the same removal an
+   * administrator's `deleteUser` runs, plus the person's own profile page
+   * (Jim, 2026-12-22); the audit record says `self: true`.
+   *
+   * A token, share or proxy credential is refused here whatever the policy
+   * says, so it holds even when step-up is switched off (@guswillecke,
+   * 2026-12-26). Throws `AccountDeleteRefused`.
+   */
+  async deleteOwnAccount(ctx: PermissionSubject, typedUsername: string): Promise<{ profilePages: { deleted: number; failed: number } }> {
+    if (!this.provider) {
+      throw new Error('Provider not initialized');
+    }
+    if (!ctx || ctx.isAuthenticated !== true || !ctx.username) {
+      throw new AccountDeleteRefused('not-signed-in', 'Sign in to delete your account.');
+    }
+    if (ctx.viaToken || ctx.viaShare || ctx.viaProxy) {
+      throw new AccountDeleteRefused('delegated', 'An account can only be deleted by the person themselves, not through a token, a share link or a proxy.');
+    }
+    if (typeof typedUsername !== 'string' || typedUsername !== ctx.username) {
+      throw new AccountDeleteRefused('confirmation', 'Type your username exactly to confirm.');
+    }
+    const username = ctx.username;
+    const user = await this.provider.getUser(username);
+    if (!user) {
+      throw new Error('User not found');
+    }
+    if (user.isSystem) {
+      throw new AccountDeleteRefused('system', 'This account cannot be deleted.');
+    }
+    // `permits` includes the step-up: it fails when the sign-in is older than `max-age-minutes`.
+    const pdp = this.engine.getManager<{ permits(subject: unknown, action: string): Promise<boolean> }>('PolicyDecisionPoint');
+    if (!pdp || !(await pdp.permits(ctx, ACCOUNT_DELETE_PERMISSION))) {
+      throw new AccountDeleteRefused('sign-in-not-fresh', 'Sign in again to delete your account.');
+    }
+    await this.assertNotSoleAdministrator(username, ctx);
+
+    const profilePages = await this.removeAccount(username, ctx, true);
+    return { profilePages };
+  }
+
+  /**
+   * Refuse while `username` is the only active administrator and another
+   * ordinary account uses the site (Jim, 2026-12-22: "refuse only while the
+   * person is the sole administrator of something others use"). The site
+   * `admin` role is the one administrator concept there is. A disabled or
+   * system account is no hand-over; a site with no other ordinary account has
+   * nobody who relies on it.
+   */
+  private async assertNotSoleAdministrator(username: string, ctx: ActorContext): Promise<void> {
+    const read = this.lifecycleContext(`check whether ${username} is the only administrator before they delete their account`, ctx);
+    const rm = this.roleManager();
+    if (!(await rm.hasRole(read, username, ADMIN_ROLE))) return;
+    const holders = new Set((await rm.holdersOf(read, ADMIN_ROLE)).map((h) => h.toLowerCase()));
+    const accounts = Array.from((await this.provider!.getAllUsers()).values()).filter((u): u is User => u != null);
+    const others = accounts.filter((u) => !sameUsername(u.username, username) && !u.isSystem);
+    const anotherAdmin = others.some((u) => u.isActive !== false && holders.has(u.username.toLowerCase()));
+    if (anotherAdmin || others.length === 0) return;
+    throw new AccountDeleteRefused('sole-administrator', 'You are the only administrator. Make another account an administrator, then delete this one.');
+  }
+
+  /** The removal `deleteUser` and `deleteOwnAccount` share. `self` is the person deleting their own account. */
+  private async removeAccount(username: string, ctx: ActorContext, self: boolean): Promise<{ deleted: number; failed: number }> {
     if (!this.provider) {
       throw new Error('Provider not initialized');
     }
@@ -1535,7 +1661,7 @@ class UserManager extends BaseManager {
       severity: 'high',
       resource: username,
       resourceType: 'user',
-      metadata: { username, roles, isExternal: user.isExternal === true, ...(reason ? { reason } : {}), ...who.metadata }
+      metadata: { username, roles, isExternal: user.isExternal === true, ...(self ? { self: true } : {}), ...(reason ? { reason } : {}), ...who.metadata }
     }, (err) => logger.warn(`[UserManager] Audit record failed for user-delete of ${username}:`, err));
 
     // #2015: the account's role memberships go first, all or nothing — while
@@ -1562,6 +1688,26 @@ class UserManager extends BaseManager {
     }
     // #1765: the one deactivation step — sessions, tokens, app grants, shares, credentials.
     await this.closeAccess(username, 'delete', ctx);
+
+    // #2007: a person deleting their own account takes their profile page
+    // with it (Jim, 2026-12-22); an administrator's delete keeps it. This runs
+    // BEFORE syncPersonOnDelete: finding the pages the person wrote needs
+    // their Person record. A system job deletes it, through the write door,
+    // scoped to this person's own user-profile pages (#1815); the person's own
+    // context has no roles left. A failure is counted, never thrown: the
+    // account is gone and the caller is told.
+    const profilePages = { deleted: 0, failed: 0 };
+    if (self) {
+      const job = systemContext(this.engine, `delete the profile page of ${username}, who deleted their own account (#2007, #1815)`);
+      const outcome = await this.engine.getManager<PageManager>('PageManager')
+        ?.deleteUserProfilePages(job, username)
+        .catch((err: unknown) => {
+          logger.error(`[UserManager] The profile page of ${username} was not deleted:`, err);
+          return undefined;
+        });
+      profilePages.deleted = outcome?.deleted.length ?? 0;
+      profilePages.failed = outcome ? outcome.failed.length : 1;
+    }
     await this.syncPersonOnDelete(username, ctx);
 
     // #2008: a test account's profile page goes with it; an ordinary
@@ -1570,15 +1716,15 @@ class UserManager extends BaseManager {
     // #1815 (operator, 2026-11-04, decision 6): deleted by a system job,
     // through the write door, now that `user-delete` has passed; a user admin
     // is given no `page-delete` of their own. The reason names who asked.
-    if (user.isTest === true) {
+    if (user.isTest === true && !self) {
       const job = systemContext(this.engine, `delete the profile page of test account ${username}, after user-delete by ${actorOf(ctx).user} (#2008, #1815)`);
       await this.engine.getManager<PageManager>('PageManager')
         ?.deleteTestArtifacts(job, { author: username, systemCategory: 'user-profile' })
         .catch((err: unknown) => logger.error(`[UserManager] The profile page of test account ${username} was not deleted:`, err));
     }
 
-    logger.info(`👤 Deleted user: ${username}`);
-    return true;
+    logger.info(`👤 Deleted user: ${username}${self ? ' (their own request)' : ''}`);
+    return profilePages;
   }
 
   /** Hand the account to AuthManager's one deactivation step (#1765); a failure there is logged, never thrown. */
@@ -1595,6 +1741,21 @@ class UserManager extends BaseManager {
     return Array.from(allUsers.values())
       .filter((user): user is User => user != null)
       .map(publicRecord);
+  }
+
+  /**
+   * The usernames a name typed by a reader names (#2302): every account whose
+   * display name or username is exactly `name`, any case. The search bar shows
+   * display names only, so `author:"Jim Willeke"` is resolved here; a closed
+   * account is kept, since the pages it wrote still name it. Nothing is shown
+   * from this: a search only narrows results the reader may already open.
+   */
+  async usernamesNamed(name: string): Promise<string[]> {
+    const wanted = name.trim().toLowerCase();
+    if (!wanted) return [];
+    return (await this.getUsers())
+      .filter((u) => u.username.toLowerCase() === wanted || (u.displayName ?? '').trim().toLowerCase() === wanted)
+      .map((u) => u.username);
   }
 
   async getUser(username: string): Promise<Omit<User, 'password'> | undefined> {

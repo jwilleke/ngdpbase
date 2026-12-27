@@ -13,6 +13,7 @@ import path from 'node:path';
 import BackgroundJobManager, { type JobRunContext } from '../BackgroundJobManager';
 import FileJobStateProvider from '../../providers/FileJobStateProvider';
 import { jobContextFromRequest, jobContextFromSystem, type JobContext } from '../../context/JobContext';
+import { markJobContext } from '../../context/coreMint';
 
 const token = { id: 'tok-1', name: 'reader', scopes: ['page-read'] };
 
@@ -127,10 +128,10 @@ describe('#2047 — no key handle reaches a job or its run record', () => {
     m.registerJob({ id: 'test.job', displayName: 'Test Job', run: (_p, ctx) => { seen.push(ctx); return Promise.resolve({ success: true }); } });
 
     // Built by hand, as a caller that skipped jobContextFromRequest would: the handle is still in it.
-    const asked: JobContext = {
+    const asked: JobContext = markJobContext({
       username: 'mom', origin: 'request', requestedAt: new Date().toISOString(),
       viaProxy: { kind: 'proxy', grantId: 'grant-1', actor: 'jim', scopes: ['page-read', 'vault-proxy'], keyHandle: 'h-jim' }
-    };
+    });
     const runId = await m.enqueue('test.job', asked);
     // The file state is written before the work starts: wait for the run to finish.
     for (let i = 0; i < 100 && m.getStatus(runId)?.status !== 'completed'; i++) await settle();

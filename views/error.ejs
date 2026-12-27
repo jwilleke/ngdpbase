@@ -1,7 +1,17 @@
+<%
+  // #2418: a route may pass none of these. A bare read of a local that was not
+  // passed throws a ReferenceError, and the error page is the last page that can fail.
+  const errorObject = (typeof error === 'object' && error) ? error : null;
+  const errorStatus = errorObject ? errorObject.status : undefined;
+  const errorText = (typeof error === 'string') ? error : '';
+  const headingText = (typeof title !== 'undefined' && title) ? title : '';
+  const messageText = (typeof message !== 'undefined' && message) ? message : '';
+  const returnUrl = (typeof originalUrl !== 'undefined' && originalUrl) ? originalUrl : '/';
+%>
 <%- include('header', { 
-  title: title || 'Error',
-  appName: appName || 'ngdpbase',
-  currentUser: currentUser || null
+  title: headingText || 'Error',
+  appName: (typeof appName !== 'undefined' && appName) || 'ngdpbase',
+  currentUser: (typeof currentUser !== 'undefined' && currentUser) || null
 }) %>
 
 <div class="container" data-trail-skip>
@@ -11,11 +21,11 @@
         <div class="card-header bg-danger text-white">
           <h4 class="mb-0">
             <i class="fas fa-exclamation-triangle"></i>
-            Error <%= error.status %>
+            Error <%= errorStatus || '' %>
           </h4>
         </div>
         <div class="card-body">
-          <h5 class="card-title"><%= title || error %></h5>
+          <h5 class="card-title"><%= headingText || errorText %></h5>
           <% if (typeof conflictingPage !== 'undefined' && conflictingPage) { %>
             <% if (conflictingPage.tooClose) { %>
               <p class="card-text">That name is too close to the name of an existing page, "<a href="<%= conflictingPage.url %>"><%= conflictingPage.title %></a>".</p>
@@ -23,7 +33,7 @@
               <p class="card-text">A page called "<a href="<%= conflictingPage.url %>"><%= conflictingPage.title %></a>" already exists.</p>
             <% } %>
           <% } else { %>
-            <p class="card-text"><%= message %></p>
+            <p class="card-text"><%= messageText %></p>
           <% } %>
 
           <% if (typeof details !== 'undefined' && details) { %>
@@ -38,14 +48,14 @@
                 </a>
               <% }) %>
             </div>
-          <% } else if (error.status === 403) { %>
+          <% } else if (errorStatus === 403) { %>
             <div class="alert alert-warning">
               <strong>Access Denied:</strong> You need to be logged in with appropriate permissions to access this page.
             </div>
-            <a href="/login?redirect=<%= encodeURIComponent(originalUrl || '/') %>" class="btn btn-primary">
+            <a href="/login?redirect=<%= encodeURIComponent(returnUrl) %>" class="btn btn-primary">
               <i class="fas fa-sign-in-alt"></i> Login
             </a>
-          <% } else if (error.status === 404) { %>
+          <% } else if (errorStatus === 404) { %>
             <div class="alert alert-info">
               <strong>Not Found:</strong> The page you're looking for doesn't exist.
             </div>
