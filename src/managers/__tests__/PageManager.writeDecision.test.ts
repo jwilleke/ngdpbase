@@ -647,6 +647,12 @@ describe('PageManager write door by system-category (#2255)', () => {
       .rejects.toBeInstanceOf(PageRuleRefusedError);
   });
 
+  test('#2484 a save of an existing shared-folder page by a non-admin names the page\'s own category (shared), as the edit form does; naming another is refused', async () => {
+    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'shared', 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, undefined, 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'general', 'shared')).toEqual({ ok: false, reason: SYSTEM_CATEGORY_ADMIN_ONLY });
+  });
+
   test('setting a system-category needs page-categorize (admin); nobody may ask for shared', async () => {
     expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'documentation', 'general')).toEqual({ ok: false, reason: SYSTEM_CATEGORY_ADMIN_ONLY });
     expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'general', 'general')).toMatchObject({ ok: true, category: 'general' });
