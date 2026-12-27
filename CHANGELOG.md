@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#1825 (#3218)__: audit rows name the vault owner (slice 2).
 - __#3222__: an access policy can be disabled with `"enabled": false`.
 - __#3225__: an add-on job's schedule and enabled setting are read under `ngdpbase.addons`.
-- __#1854 (#3216)__: a bracket link can link a file by name.
+- __#1854 (#3216, #3234)__: a bracket link can link a file by name, in the page render too.
 - __#3227__: a recent sign-in activity page on the profile.
 - __#3169 (#3233)__: the install form shows the setup decisions.
 
