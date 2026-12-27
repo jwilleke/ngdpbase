@@ -11878,6 +11878,10 @@ ${panes}
     }
     const pages = await pageManager.listVaultPages(subject, SHARED_FOLDER_OWNER, folder);
     pages.sort((a: { title: string }, b: { title: string }) => a.title.localeCompare(b.title));
+    // #2164: the Upload file button shows when this folder is a place the viewer may upload to. It
+    // only shows; POST /files/upload and FileManager.put still decide who can upload.
+    const files = this.engine.getManager<FileManager>('FileManager');
+    const mayUpload = files ? (await files.placesWritableBy(subject)).some(p => p.kind === 'shared-folder' && p.folder === folder) : false;
     const commonData = await this.getCommonTemplateData(req);
     res.set('Cache-Control', 'no-store');
     return res.render('shared-folder', {
@@ -11887,6 +11891,7 @@ ${panes}
       folders: [],
       pages: pages.map((p: { name: string; title: string }) => ({ title: p.title, url: pageUrl(p.name) })),
       mayFile,
+      mayUpload,
       encrypted: await folders.isEncrypted(folder)
     });
   }
