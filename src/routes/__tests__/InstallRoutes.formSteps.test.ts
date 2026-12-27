@@ -27,7 +27,7 @@ async function get() {
       ? { getProperty: (key: string, fallback: unknown) => (key === 'ngdpbase.system-category' ? CATEGORIES : fallback) }
       : null
   };
-  const router = new InstallRoutes(engine as never).getRouter();
+  const router = new InstallRoutes(engine).getRouter();
   const layer = (router as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: Handler }> } }> })
     .stack.find((l) => l.route?.path === '/' && l.route.methods.get);
   const res = { render: vi.fn(), redirect: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() };

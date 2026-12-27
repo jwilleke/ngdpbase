@@ -68,6 +68,11 @@ describe('install form decision steps (#3169)', () => {
     expect(answers.filter(([, value]) => value !== '')).toEqual([]);
   });
 
+  test('every field after the administrator row is inside the form, so it is posted', async () => {
+    const names = Object.keys(posted(await page()));
+    expect(names).toEqual(expect.arrayContaining(['orgName', 'orgDescription', 'sessionSecret', 'decision[passwordMinLength]']));
+  });
+
   test('a decision title and summary are escaped, never markup', async () => {
     const steps = describeDecisions(CATEGORIES).map((s, i) => i === 0
       ? { ...s, title: '<img src=x onerror=alert(1)>', summary: '<script>alert(2)</script>' }
