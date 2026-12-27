@@ -26,21 +26,19 @@
           <% } else if (step === 'password') { %>
             <p>
               This makes a new set of <strong><%= wordCount %> recovery words</strong> for all of your encrypted vaults.
-              Your old words stop working once you finish. Nothing changes until you have typed the new words back.
-            </p>
-            <p>
-              Have a pen and paper, or somewhere safe to keep them, ready before you continue. Nobody at this site can
-              recover your vaults for you.
+              Your old words stop working once you finish. Have a pen and paper ready.
             </p>
             <form method="post" action="<%= baseUrl %>" autocomplete="off">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <div class="mb-3">
                 <label for="new-words-password" class="form-label">Your password</label>
                 <input type="password" class="form-control" id="new-words-password" name="password" required autocomplete="current-password">
-                <div class="form-text">Asked again because it opens your vault key. An account that signs in only with a passkey cannot make new words here.</div>
+                <div class="form-text">Asked again because it opens your vault key.</div>
               </div>
-              <button type="submit" class="btn btn-primary">Make new recovery words</button>
-              <a class="btn btn-outline-secondary" href="/my/vaults">Cancel</a>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary">Make new recovery words</button>
+                <a class="btn btn-outline-secondary" href="/my/vaults">Cancel</a>
+              </div>
             </form>
 
           <% } else if (step === 'words') { %>
@@ -51,24 +49,28 @@
             </div>
             <%- include('_recovery-words-show', { words: words, copyId: 'new-words', listId: '', downloadAction: baseUrl + '/download', printAction: baseUrl + '/print', exportFields: null }) %>
             <p>On the next page you will type all <%= wordCount %> back. They will not be shown again, and cannot be downloaded or printed once you finish.</p>
-            <a class="btn btn-primary" href="<%= baseUrl %>/confirm">I have written them down</a>
-            <form method="post" action="<%= baseUrl %>/cancel" class="d-inline">
-              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-              <button type="submit" class="btn btn-outline-secondary">Cancel</button>
-            </form>
+            <div class="d-flex flex-wrap gap-2">
+              <a class="btn btn-primary" href="<%= baseUrl %>/confirm">I have written them down</a>
+              <form method="post" action="<%= baseUrl %>/cancel" class="d-inline">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="btn btn-outline-secondary">Cancel</button>
+              </form>
+            </div>
 
           <% } else if (step === 'confirm') { %>
             <p>Type your new <%= wordCount %> recovery words, in order. Nothing is changed until they match.</p>
-            <form method="post" action="<%= baseUrl %>/confirm" autocomplete="off">
+            <form method="post" action="<%= baseUrl %>/confirm" autocomplete="off" id="new-words-confirm-form">
               <input type="hidden" name="_csrf" value="<%= csrfToken %>">
               <%- include('_recovery-words-typeback') %>
               <%- include('_recovery-words-consent') %>
-              <button type="submit" class="btn btn-primary">Confirm</button>
             </form>
-            <form method="post" action="<%= baseUrl %>/cancel" class="mt-2">
-              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-              <button type="submit" class="btn btn-outline-secondary">Cancel</button>
-            </form>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="submit" class="btn btn-primary" form="new-words-confirm-form">Confirm</button>
+              <form method="post" action="<%= baseUrl %>/cancel" class="d-inline">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="btn btn-outline-secondary">Cancel</button>
+              </form>
+            </div>
 
           <% } else if (step === 'exhausted') { %>
             <p>The words did not match, so nothing was changed. Your old recovery words still work.</p>
