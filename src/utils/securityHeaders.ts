@@ -14,11 +14,15 @@
  *   site cannot be framed by another, which stops clickjacking) and
  *   `form-action 'self'` (a form cannot post to another origin).
  *
- * It deliberately has no `script-src`. The views still rely on inline
- * `<script>` blocks and inline event handlers, so a script policy that did
- * not allow them would break the app, and one that allowed them would not
- * stop script injection. The strict, nonce-based script policy is its own
- * piece of work (#1489).
+ * The enforced policy deliberately has no `script-src`. The views still rely
+ * on inline `<script>` blocks and inline event handlers, so a script policy
+ * that did not allow them would break the app, and one that allowed them
+ * would not stop script injection. The strict, nonce-based script policy is
+ * its own piece of work (#1489). Its first step (#1705) sends one as a
+ * second, report-only policy: the browser reports what it would block to
+ * `/csp-report` and blocks nothing. `ngdpbase.security.headers.script-src-mode`
+ * (`report-only` by default, or `off`) turns it on and off; there is no
+ * enforce value yet, and `csp-mode` `off` silences it too.
  *
  * `ngdpbase.security.headers.csp-mode` decides how the policy is sent:
  * `report-only` (the shipped default: the browser reports what the policy
@@ -33,13 +37,37 @@ export type CspMode = 'report-only' | 'enforce' | 'off';
 
 export const CSP_POLICY = "object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'";
 
+export type ScriptSrcMode = 'report-only' | 'off';
+
+/** Where a browser posts what the script policy would have blocked (#1705). */
+export const CSP_REPORT_PATH = '/csp-report';
+
+/** The CDN origins the views and add-ons load scripts from today (#1705). */
+const SCRIPT_CDNS = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://code.jquery.com';
+
+/** The report-only script policy for one response, allowing its nonce (#1705). */
+function scriptPolicy(nonce: string): string {
+  return `script-src 'self' 'nonce-${nonce}' ${SCRIPT_CDNS}; report-uri ${CSP_REPORT_PATH}`;
+}
+
 /** A configured value read as a mode; anything unrecognised is report-only. */
 export function cspModeOf(value: unknown): CspMode {
   return value === 'enforce' || value === 'off' ? value : 'report-only';
 }
 
-/** The headers a response carries in `mode`. */
-export function securityHeaders(mode: CspMode): Record<string, string> {
+/** A configured script-src-mode; only `off` turns it off, and nothing reads as enforce (#1705). */
+export function scriptSrcModeOf(value: unknown): ScriptSrcMode {
+  return value === 'off' ? 'off' : 'report-only';
+}
+
+/**
+ * The headers a response carries in `mode`. With `script` in report-only the
+ * script policy rides in `Content-Security-Policy-Report-Only`: joined with a
+ * comma after the base policy when that header is already there (each policy is
+ * evaluated alone), by itself when the base policy is enforced. It is never in
+ * `Content-Security-Policy`, and `mode` `off` sends nothing.
+ */
+export function securityHeaders(mode: CspMode, script?: { mode: ScriptSrcMode; nonce: string }): Record<string, string> {
   if (mode === 'off') return {};
   const headers: Record<string, string> = {
     'X-Content-Type-Options': 'nosniff',
@@ -51,7 +79,22 @@ export function securityHeaders(mode: CspMode): Record<string, string> {
   } else {
     headers['Content-Security-Policy-Report-Only'] = CSP_POLICY;
   }
+  if (script?.mode === 'report-only') {
+    const existing = headers['Content-Security-Policy-Report-Only'];
+    const policy = scriptPolicy(script.nonce);
+    headers['Content-Security-Policy-Report-Only'] = existing ? `${existing}, ${policy}` : policy;
+  }
   return headers;
+}
+
+/** The headers for one response, with both modes read from configuration (`undefined` before it is up). */
+export function securityHeadersFromConfig(
+  config: { getProperty(key: string, fallback: unknown): unknown } | undefined,
+  nonce: string
+): Record<string, string> {
+  const mode = cspModeOf(config?.getProperty('ngdpbase.security.headers.csp-mode', 'report-only'));
+  const scriptMode = scriptSrcModeOf(config?.getProperty('ngdpbase.security.headers.script-src-mode', 'report-only'));
+  return securityHeaders(mode, { mode: scriptMode, nonce });
 }
 
 /**
