@@ -226,7 +226,7 @@ describe('PageManager.savePage() audit emission (#1121)', () => {
           ? { logAuditEvent: vi.fn(async () => { throw new Error('audit down'); }) }
           : null
       ))
-    }) as unknown as { provider: unknown; savePage: (n: string, c: string, m?: unknown, ctx?: unknown) => Promise<unknown> };
+    }) as unknown as { __setProviderForTest: (p: unknown) => void; savePage: (n: string, c: string, m?: unknown, ctx?: unknown) => Promise<unknown> };
     broken.__setProviderForTest(provider);
 
     await expect(broken.savePage('Still Saves', 'body', { title: 'Still Saves' }, JIM))
