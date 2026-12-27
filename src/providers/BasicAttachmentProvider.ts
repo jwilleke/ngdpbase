@@ -1178,17 +1178,74 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
     pageName: string,
     mentioned: boolean
   ): Promise<boolean> {
-    const files = await this.readStoreIndex(location);
-    const entry = files[id];
-    if (!entry) return false;
-    const has = entry.mentions.includes(pageName);
-    if (has === mentioned) return true;
-    entry.mentions = mentioned
-      ? [...entry.mentions, pageName]
-      : entry.mentions.filter((m) => m !== pageName);
-    entry.dateModified = new Date().toISOString();
-    await this.writeStoreIndex(location, files);
-    return true;
+    return this.inStoreQueue(location, async () => {
+      const files = await this.readStoreIndex(location);
+      const entry = files[id];
+      if (!entry) return false;
+      const has = entry.mentions.includes(pageName);
+      if (has === mentioned) return true;
+      entry.mentions = mentioned
+        ? [...entry.mentions, pageName]
+        : entry.mentions.filter((m) => m !== pageName);
+      entry.dateModified = new Date().toISOString();
+      await this.writeStoreIndex(location, files);
+      return true;
+    });
+  }
+
+  /**
+   * A user's description or filename edit of one store file (#3200, of #1853):
+   * the change and its version in one write of the store's own index, so the
+   * list is sealed when the store is and never reaches the shared index. The
+   * stored `fileName` (the uuid on disk) is not touched: a filename edit
+   * changes `name` only. Null when this store does not list `id`.
+   */
+  async updateFileMetadataInStore(
+    location: StoreFileLocation,
+    id: string,
+    updates: { description?: string; name?: string },
+    by: string
+  ): Promise<StoreFileEntry | null> {
+    return this.inStoreQueue(location, async () => {
+      const files = await this.readStoreIndex(location);
+      const entry = files[id];
+      if (!entry) return null;
+      const fields = [
+        ...(updates.description !== undefined ? ['description'] : []),
+        ...(updates.name !== undefined ? ['filename'] : [])
+      ];
+      if (fields.length === 0) return entry;
+      if (updates.description !== undefined) entry.description = updates.description;
+      if (updates.name !== undefined) entry.name = updates.name;
+      const at = new Date().toISOString();
+      entry.versions = appendFileVersion(entry.versions, { at, by, kind: 'metadata', fields });
+      entry.dateModified = at;
+      await this.writeStoreIndex(location, files);
+      logger.info(`[BasicAttachmentProvider] Updated metadata for ${id} in ${location.owner}'s store '${location.store}' (${fields.join(', ')})`);
+      return entry;
+    });
+  }
+
+  /** A store entry as the asset record a caller of the edit door gets back. */
+  storeEntryAsAssetRecord(entry: StoreFileEntry, location: StoreFileLocation): AssetRecord {
+    return this.schemaToAssetRecord(this.storeEntryToSchema(entry, location));
+  }
+
+  /** The last write queued per store index, so a read-change-write of one index never overlaps another (#3200). */
+  private readonly storeQueues = new Map<string, Promise<unknown>>();
+
+  /**
+   * Run `work` after every earlier write queued for this store's index: two
+   * edits, or an edit and a page link, at once each read what the one before
+   * wrote. A failure of one does not stop the next.
+   */
+  private inStoreQueue<T>(location: StoreFileLocation, work: () => Promise<T>): Promise<T> {
+    const key = this.storeIndexFile(location);
+    const run = (this.storeQueues.get(key) ?? Promise.resolve()).then(work, work);
+    const tail = run.catch(() => undefined);
+    this.storeQueues.set(key, tail);
+    void tail.then(() => { if (this.storeQueues.get(key) === tail) this.storeQueues.delete(key); });
+    return run;
   }
 
   /**

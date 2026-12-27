@@ -24458,7 +24458,10 @@ ${description}
         return res.status(403).json({ error: 'Access denied' });
       }
 
-      const existing = await attachmentManager.getAttachmentMetadata(req.params.attachmentId);
+      // #3200: a file in the caller's own vault or a shared folder is in its store's index, not the shared pool's.
+      // Whether this caller may edit it is the manager's asset-edit rule, checked on the way in.
+      const existing = await attachmentManager.getAttachmentMetadata(req.params.attachmentId)
+        ?? await attachmentManager.isOwnPrivateStoreFile(req.params.attachmentId, wikiContext.userContext);
       if (!existing) {
         return res.status(404).json({ error: 'Not found' });
       }
