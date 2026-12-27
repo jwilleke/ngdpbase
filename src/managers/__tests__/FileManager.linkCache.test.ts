@@ -94,7 +94,7 @@ describe('a cached page drops a file link when the file goes (#1854)', () => {
     };
     const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
     managers.ValidationManager = new ValidationManager(engine);
-    cache = new CacheManager(engine as never);
+    cache = new CacheManager(engine);
     await cache.initialize();
     managers.CacheManager = cache;
     const provider = new FileSystemProvider(engine);
@@ -118,7 +118,7 @@ describe('a cached page drops a file link when the file goes (#1854)', () => {
       wikiContext: { pageName: 'Lab Results', userContext: READER },
       pageContext: { userContext: READER },
       cacheDependencies: deps
-    } as never);
+    });
   });
 
   beforeEach(async () => {
