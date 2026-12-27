@@ -54,7 +54,7 @@ Confusing overlaps baked into the defaults:
 
 ### Search integration
 
-- Lunr boosts (`ngdpbase.search.provider.lunr.boost`): `systemcategory` 8, `userkeywords` 6, `keywords` 4 — keywords already outrank body text; #884 plans further field-weighting/keyword-first work.
+- Lunr boosts (`ngdpbase.search.provider.minisearch.boost`): `systemcategory` 8, `userkeywords` 6, `keywords` 4 — keywords already outrank body text; #884 plans further field-weighting/keyword-first work.
 - Page JSON-LD merges `user-keywords` + `system-keywords` into schema.org `keywords` (deduplicated) — `docs/schemas.md:315`.
 - Media: EXIF/IPTC `Keywords` → `keywords` on the ImageObject record (`docs/schemas.md:328`); PDF `Keywords`/`dc:subject` likewise for documents.
 - Page search-index entries stay page-text-only: image keywords do __not__ bleed into embedding pages (parked "hybrid" idea in `docs/schemas.md:89` — revisit on operator pain).

@@ -46,8 +46,8 @@ function makeEngine(configOverrides = {}, extraManagers = {}) {
     'ngdpbase.search.provider.elasticsearch.indexname':      'ngdpbase-pages',
     'ngdpbase.search.provider.elasticsearch.connecttimeout': 5000,
     'ngdpbase.search.provider.elasticsearch.requesttimeout': 30000,
-    'ngdpbase.search.provider.lunr.maxresults':              50,
-    'ngdpbase.search.provider.lunr.snippetlength':           200,
+    'ngdpbase.search.provider.minisearch.maxresults':              50,
+    'ngdpbase.search.provider.minisearch.snippetlength':           200,
     ...configOverrides
   };
 
@@ -400,8 +400,8 @@ describe('advancedSearch()', () => {
 // ---------------------------------------------------------------------------
 // advancedSearch() — no-query / browse-all ACL parity (#731 / #732)
 // ---------------------------------------------------------------------------
-// #731 Slice 1 found a no-query private-page leak in LunrSearchProvider and
-// added 6 guards (LunrSearchProvider.privateFilter.test.ts). ES enforces ACL
+// #731 Slice 1 found a no-query private-page leak in MiniSearchProvider and
+// added 6 guards (MiniSearchProvider.privateFilter.test.ts). ES enforces ACL
 // inside the ES query itself, so its no-query/`match_all` path cannot have
 // that leak — these guard that it stays so. ES's model collapses Lunr's
 // creator/admin/audience cases into "principals present → public-OR-in-

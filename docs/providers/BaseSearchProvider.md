@@ -14,7 +14,7 @@ Follows the same provider pattern as `BasePageProvider`, `BaseAttachmentProvider
 
 ## Implementations
 
-- [LunrSearchProvider](LunrSearchProvider.md) — in-memory Lunr.js index (default)
+- [MiniSearchProvider](MiniSearchProvider.md) — in-memory MiniSearch index (default)
 - [ElasticsearchSearchProvider](ElasticsearchSearchProvider.md) — external Elasticsearch cluster (addon)
 
 ## Contract

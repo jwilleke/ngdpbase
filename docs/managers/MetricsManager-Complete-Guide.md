@@ -199,7 +199,7 @@ recordSearchRebuild(durationMs: number): void
 
 - Increments: `{app}_search_rebuilds_total`
 - Records: `{app}_search_rebuild_duration_ms`
-- Called from: `LunrSearchProvider.buildIndex()`
+- Called from: `MiniSearchProvider.buildIndex()`
 
 ---
 
@@ -317,7 +317,7 @@ This means disabling telemetry has no measurable runtime cost.
 | Page save | `src/routes/WikiRoutes.ts` | `savePage()` | `recordPageSave` |
 | Page delete | `src/routes/WikiRoutes.ts` | `deletePage()` | `recordPageDelete` |
 | Login attempt | `src/routes/WikiRoutes.ts` | `processLogin()` | `recordLoginAttempt` |
-| Search rebuild | `src/providers/LunrSearchProvider.ts` | `buildIndex()` | `recordSearchRebuild` |
+| Search rebuild | `src/providers/MiniSearchProvider.ts` | `buildIndex()` | `recordSearchRebuild` |
 | Page index save | `src/providers/VersioningFileProvider.ts` | `savePageIndex()` | `recordPageIndexSave` |
 | HTTP requests | `app.js` | Express middleware | `recordHttpRequest` |
 | Engine init | `src/WikiEngine.ts` | `initialize()` | `recordEngineInit` |

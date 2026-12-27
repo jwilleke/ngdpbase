@@ -81,9 +81,9 @@ describe('SearchManager', () => {
       await expect(newSearchManager.initialize()).resolves.not.toThrow();
     });
 
-    test('should load LunrSearchProvider by default', async () => {
+    test('should load MiniSearchProvider by default', async () => {
       expect(searchManager.provider).toBeDefined();
-      expect(searchManager.providerClass).toBe('LunrSearchProvider');
+      expect(searchManager.providerClass).toBe('MiniSearchProvider');
     });
 
     test('should build search index during initialization', async () => {
@@ -264,7 +264,7 @@ describe('SearchManager', () => {
   describe('Provider info', () => {
     test('should have provider loaded', () => {
       expect(searchManager.provider).toBeDefined();
-      expect(searchManager.providerClass).toBe('LunrSearchProvider');
+      expect(searchManager.providerClass).toBe('MiniSearchProvider');
     });
   });
 
@@ -350,7 +350,7 @@ describe('SearchManager', () => {
 
   describe('getAllSystemKeywords()', () => {
     test('returns empty array when provider lacks the method', async () => {
-      // LunrSearchProvider does not implement getAllSystemKeywords
+      // MiniSearchProvider does not implement getAllSystemKeywords
       const result = await searchManager.getAllSystemKeywords();
       expect(Array.isArray(result)).toBe(true);
     });
@@ -425,7 +425,7 @@ describe('SearchManager', () => {
 
     test('includes providerClass', async () => {
       const result = await searchManager.backup();
-      expect(result.providerClass).toBe('LunrSearchProvider');
+      expect(result.providerClass).toBe('MiniSearchProvider');
     });
 
     test('returns minimal backup when provider is null', async () => {
@@ -696,5 +696,48 @@ describe('SearchManager', () => {
       warn.mockRestore();
     });
   });
-});
 
+  // #1744: the default provider was lunrsearchprovider. Sites that still name
+  // it, in any case, load MiniSearchProvider and are told the new name.
+  describe('legacy lunrsearchprovider name (#1744)', () => {
+    const engineNaming = (name: string) => ({
+      getManager: vi.fn((manager: string) => {
+        if (manager === 'ConfigurationManager') {
+          return {
+            getProperty: vi.fn((key: string, defaultValue: unknown) => {
+              if (key === 'ngdpbase.search.enabled') return true;
+              if (key === 'ngdpbase.search.provider.default') return 'minisearchprovider';
+              if (key === 'ngdpbase.search.provider') return name;
+              return defaultValue;
+            })
+          };
+        }
+        if (manager === 'PageManager') return mockPageManager;
+        return null;
+      })
+    });
+
+    test.each(['lunrsearchprovider', 'LunrSearchProvider', 'LunrSearchprovider'])('%s loads MiniSearchProvider with a deprecation warning', async (name) => {
+      const logger = (await import('../../utils/logger.js')).default;
+      const warn = vi.spyOn(logger, 'warn');
+      const sm = new SearchManager(engineNaming(name) as WikiEngine);
+      await sm.initialize();
+      expect(sm.providerClass).toBe('MiniSearchProvider');
+      expect(sm.provider).toBeDefined();
+      expect(warn.mock.calls.some((c) => String(c[0]).includes('lunrsearchprovider is now minisearchprovider'))).toBe(true);
+      warn.mockRestore();
+    });
+
+    test('minisearchprovider loads MiniSearchProvider without a deprecation warning', async () => {
+      const logger = (await import('../../utils/logger.js')).default;
+      const warn = vi.spyOn(logger, 'warn');
+      warn.mockClear();
+      const warnCalls = () => warn.mock.calls.map((c) => c.map(String).join(' '));
+      const sm = new SearchManager(engineNaming('minisearchprovider') as WikiEngine);
+      await sm.initialize();
+      expect(sm.providerClass).toBe('MiniSearchProvider');
+      expect(warnCalls().filter((w) => w.includes('lunrsearchprovider'))).toEqual([]);
+      warn.mockRestore();
+    });
+  });
+});

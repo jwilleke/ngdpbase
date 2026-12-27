@@ -1,16 +1,16 @@
 /**
- * LunrSearchProvider — user-keyword splitting (#862).
+ * MiniSearchProvider — user-keyword splitting (#862).
  *
  * `buildDocumentFromPageData` joins user-keywords with COMMAS (keywords may
  * contain spaces). Before #862 the consumers split on whitespace, so a page
  * with more than one keyword never matched searchByUserKeywords, and
  * multi-word keywords shattered into individual words.
  *
- * Same harness as LunrSearchProvider.test.ts: compiled provider from dist/,
+ * Same harness as MiniSearchProvider.test.ts: compiled provider from dist/,
  * documents injected directly.
  */
 
-import LunrSearchProvider from '../../../dist/src/providers/LunrSearchProvider';
+import MiniSearchProvider from '../../../dist/src/providers/MiniSearchProvider';
 
 function makeEngine() {
   return {
@@ -18,9 +18,9 @@ function makeEngine() {
       if (name === 'ConfigurationManager') {
         return {
           getProperty: (key, def) => {
-            if (key === 'ngdpbase.search.provider.lunr.stemming') return false;
-            if (key.startsWith('ngdpbase.search.provider.lunr.boost')) return 1;
-            if (key === 'ngdpbase.search.provider.lunr.maxresults') return 100;
+            if (key === 'ngdpbase.search.provider.minisearch.stemming') return false;
+            if (key.startsWith('ngdpbase.search.provider.minisearch.boost')) return 1;
+            if (key === 'ngdpbase.search.provider.minisearch.maxresults') return 100;
             return def;
           },
           getResolvedDataPath: (_key, def) => def
@@ -54,7 +54,7 @@ function makeDoc(id, userKeywords: string) {
 let provider;
 
 beforeEach(() => {
-  provider = new LunrSearchProvider(makeEngine());
+  provider = new MiniSearchProvider(makeEngine());
   provider['documents'] = {
     // The #862 repro: comma-joined multi-keyword doc must match each keyword.
     'Falcon 9': makeDoc('Falcon 9', 'rocketry,spacecraft'),
