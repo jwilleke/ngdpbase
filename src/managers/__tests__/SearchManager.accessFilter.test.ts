@@ -97,9 +97,9 @@ describe('search hits are the pages the searcher may open (#1962)', () => {
     managers.PolicyInformationPoint = pip;
 
     const pageManager = new PageManager(engine);
-    (pageManager as unknown as { provider: unknown }).provider = {
+    pageManager.__setProviderForTest({
       getPageMetadata: async (name: string) => corpus[name] ?? null
-    };
+    });
     managers.PageManager = pageManager;
 
     searchManager = new SearchManager(engine);

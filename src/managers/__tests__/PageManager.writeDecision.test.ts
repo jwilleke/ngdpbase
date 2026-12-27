@@ -101,7 +101,7 @@ function makeSite({ systemRoles = ['admin'] }: { systemRoles?: string[] } = {}) 
     const page = pages.get(name);
     return page ? { ...page, title: page.metadata.title, uuid: page.metadata.uuid } : null;
   };
-  (pageManager as unknown as { provider: unknown }).provider = {
+  pageManager.__setProviderForTest({
     getPage: async (name: string) => asPage(name),
     getPageMetadata: async (name: string) => pages.get(name)?.metadata ?? null,
     pageExists: (name: string) => pages.has(name),
@@ -118,7 +118,7 @@ function makeSite({ systemRoles = ['admin'] }: { systemRoles?: string[] } = {}) 
       restored.push(uuid);
       return { ok: true, title: String(t.metadata.title) };
     }
-  };
+  });
 
   const put = (name: string, metadata: Record<string, unknown> = {}) =>
     pages.set(name, { content: 'body', metadata: { title: name.split('/').pop(), uuid: `u-${name}`, 'system-category': 'general', ...metadata } });
@@ -645,6 +645,12 @@ describe('PageManager write door by system-category (#2255)', () => {
     // Written for the person, so a route may show it as written (#2494).
     await expect(site.pageManager.savePage('Fresh', 'new', { 'system-category': 'shared' }, request('bob') as never, OPTS))
       .rejects.toBeInstanceOf(PageRuleRefusedError);
+  });
+
+  test('#2484 a save of an existing shared-folder page by a non-admin names the page\'s own category (shared), as the edit form does; naming another is refused', async () => {
+    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'shared', 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, undefined, 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'general', 'shared')).toEqual({ ok: false, reason: SYSTEM_CATEGORY_ADMIN_ONLY });
   });
 
   test('setting a system-category needs page-categorize (admin); nobody may ask for shared', async () => {

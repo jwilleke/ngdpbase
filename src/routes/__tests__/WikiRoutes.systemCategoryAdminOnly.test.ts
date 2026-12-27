@@ -47,8 +47,7 @@ function makeEngine({ existing, granted, category = 'general' }: { existing: boo
   };
   const engine = { getManager: vi.fn((n: string) => managers[n] ?? null) };
   // The real rule, on a stand-in page store.
-  const rule = Object.create(PageManager.prototype) as PageManager;
-  (rule as unknown as { engine: unknown }).engine = engine;
+  const rule = new PageManager(engine);
   const pageManager = {
     getPage: vi.fn().mockResolvedValue(existingPage),
     getPageMetadata: vi.fn().mockResolvedValue(existingPage?.metadata ?? null),

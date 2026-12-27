@@ -76,6 +76,7 @@ Run E2E against an instance you start for the run, never against one an operator
 - Start it with `node dist/src/app.js`, the way CI does, and stop it by its own PID. `./server.sh` is for long-running pm2-managed instances; from a worktree it can reach another instance by pm2 name or by path — the reasons are in the [bootstrap guide](bootstrap-developer-guide.md#multiple-instances-on-one-machine). Set `FAST_STORAGE`, `SLOW_STORAGE`, `PORT`, `NGDPBASE_BASE_URL=http://localhost:<port>`, `NGDPBASE_SYSTEM_USER`, `PUID` and `PGID`.
 - The forms specs skip unless `ngdpbase.addons.forms.enabled` is true in the folder's `config/app-custom-config.json`. The seed sets it ([#2193](https://github.com/jwilleke/ngdpbase/issues/2193)). `forms-shipped.spec.ts` also needs the fixture add-on in `tests/e2e/fixtures/addons/shipped-forms-e2e`; its header names the keys that load it.
 - Some specs run only when asked, because they need the instance set up for them: `admin-backup.spec.ts` stages and cancels restores only with `E2E_RESTORE=1`, and `page-notes-off.spec.ts` checks a system-category only when `E2E_NOTES_OFF_CATEGORY` names one with `comments` and `footnotes` false in the folder's config. `share-assets.spec.ts` makes and opens a link to an encrypted vault only when `E2E_SEALED_VAULT` names the admin's default vault and the folder's config makes it encrypted (`"encrypt": true` on its system-category, `general` for `default`); with `E2E_SHARE_PUBLIC_BASE_URL` set to the folder's `ngdpbase.share.public-base-url` it also checks the link starts with it. `consent.spec.ts` raises the terms version only with `E2E_CONSENT_BUMP=1` (CI sets it), since that asks every account on the instance to accept again. `reauth-return.spec.ts` waits for a sign-in to go stale only with `E2E_STEP_UP_WINDOW=1` (CI sets it): it shortens the site's step-up window while it runs, in its own project, and puts it back; without it, only its checks that need no stale sign-in run. `recovery-words.spec.ts` runs only when `E2E_SEALED_VAULT` names a system-category vault with `encrypt: true` in the folder's config, and raises the recovery-words page's version only with `E2E_CONSENT_BUMP=1`. `shared-folders-words.spec.ts` makes the site's shared-folders recovery words (once per site: it downloads, prints and types them back, which makes `/shared/default` and `/shared/executive`, then makes a new set, signing in again with `E2E_ADMIN_PASS` when the step-up asks) only with `E2E_SHARED_FOLDERS_WORDS=1`, and raises their page's version only with `E2E_CONSENT_BUMP=1` too. `shared-folders.spec.ts` makes the recovery words if none exist (which makes `/shared/default` and `/shared/executive`), a closed folder (folders cannot be deleted yet; the admin reads, adds, edits and deletes in it, an executive account reads it but may not file in it, and the test account gets a 404), and two test accounts, one holding the executive role, only with `E2E_SHARED_FOLDERS=1`. `admin-addons-update.spec.ts` checks an installed add-on's row and the "npm couldn't be reached" answer only when `E2E_ADDON_UPDATE_SLUG` names an add-on the instance has installed (in `ngdpbase.addons.install` and `<data>/addons/addons-lock.json`) with `ngdpbase.managers.addons-manager.install.registry` set to a host that cannot be reached; its CSRF and refusal checks always run.
+- Where the instance offers passkeys, `auth.setup.ts` enrols one named `e2e-virtual` on the admin account and signs in with it, and the passkey stays for the whole run: `subject:aal` is capped at what the account can reach now, so without it the run's admin reads AAL1 and a policy asking for AAL2 (`shared-folder-admin`) refuses it ([#3204](https://github.com/jwilleke/ngdpbase/issues/3204)). `global-teardown.ts` removes it first, before its page sweep, and a setup that fails after enrolling removes it too ([#3210](https://github.com/jwilleke/ngdpbase/issues/3210)). Removing a passkey asks for a fresh sign-in, so on an instance whose step-up window is shorter than the run the teardown is refused and fails the run, naming the account: nothing else can clear it (a password is not a fresh AAL2 factor, so the next setup's removal is refused too), and until it is removed the account's password sign-in acts without its admin role. Remove the `e2e-virtual` row on the account's `/profile` after signing in with another second factor, or run against an instance whose step-up window outlasts the run.
 - A sign-in by an account that has not accepted the site's terms lands on `/consent` ([#1603](https://github.com/jwilleke/ngdpbase/issues/1603)). A spec that signs in an account of its own uses `signInWithPassword` from `tests/e2e/fixtures/helpers.ts`, which accepts when asked; `auth.setup.ts` does the same for the admin.
 - Run `PORT=<port> npm run test:e2e`, then stop the server and remove the folder.
 
@@ -86,6 +87,59 @@ The admin password has one source:
 - Seed with `NGDPBASE_ADMIN_PASSWORD` set: the seed points the key at `"$NGDPBASE_ADMIN_PASSWORD"`. Start the server with the same variable (an unset ref stops the boot), and run the suite with it set too.
 - `E2E_ADMIN_PASS` overrides what the suite signs in with. `playwright.config.ts` resolves it from the shell, then `.env`, then `NGDPBASE_ADMIN_PASSWORD`, then `admin123`. Set it only when the admin's password is none of these.
 - A wrong password fails `auth.setup.ts` with the reason and the likely cause, and the rest of the run does not start. Fix the password; do not chase the specs.
+
+### Hosts without root: Playwright's missing libraries
+
+On a host where you cannot use `sudo`, Playwright's `chrome-headless-shell` may not start because shared libraries are missing. `npx playwright install-deps` is still the normal way to install them, and CI keeps using it. The steps below are only for a host without root ([#3205](https://github.com/jwilleke/ngdpbase/issues/3205)). They put the libraries in a folder you own and use them for one test command.
+
+1. Check what is missing. Playwright keeps its browsers in `$PLAYWRIGHT_BROWSERS_PATH`, or `~/.cache/ms-playwright` when that is unset. Run `ldd` on the headless shell and look for `not found`. A browser folder left over from an older Playwright version may match too, so a line can repeat:
+
+   ```bash
+   ldd "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | grep 'not found'
+   ```
+
+   The case this section was written for lists `libatk-1.0.so.0`, `libatk-bridge-2.0.so.0`, `libatspi.so.0`, `libXcomposite.so.1` and `libXdamage.so.1`.
+
+2. Download the packages from the same Debian release as the host, so the library versions match the host's glibc and its other libraries (`grep PRETTY_NAME /etc/os-release`). This was checked on Debian 13 (trixie), where the five packages are `libatk1.0-0t64`, `libatk-bridge2.0-0t64`, `libatspi2.0-0t64`, `libxcomposite1` and `libxdamage1`. Earlier releases name the first three `libatk1.0-0`, `libatk-bridge2.0-0` and `libatspi2.0-0`. `apt-get download` needs no root, but `apt-get update` does, and a host without root may have no package lists (`ls /var/lib/apt/lists` is empty). So point apt at folders you own. Keep the folder outside the repo:
+
+   ```bash
+   LIBS="$HOME/.cache/playwright-user-libs"
+   mkdir -p "$LIBS/apt/state/lists/partial" "$LIBS/apt/cache/archives/partial" "$LIBS/debs" "$LIBS/root"
+   cat > "$LIBS/apt.conf" <<EOF
+   Dir::State "$LIBS/apt/state";
+   Dir::Cache "$LIBS/apt/cache";
+   Debug::NoLocking "true";
+   APT::Sandbox::User "";
+   EOF
+   APT_CONFIG="$LIBS/apt.conf" apt-get update
+   cd "$LIBS/debs" && APT_CONFIG="$LIBS/apt.conf" apt-get download libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxcomposite1 libxdamage1
+   ```
+
+   `apt-get update` may print `rm: cannot remove '/var/cache/apt/archives/partial/*.deb': Permission denied`. The index was still fetched; ignore it.
+
+3. Unpack the packages into the folder. This extracts files only and installs nothing:
+
+   ```bash
+   cd "$HOME/.cache/playwright-user-libs/debs" && for d in *.deb; do dpkg-deb -x "$d" ../root; done
+   ```
+
+4. Confirm nothing is left missing. This must print nothing:
+
+   ```bash
+   LD_LIBRARY_PATH="$HOME/.cache/playwright-user-libs/root/usr/lib/x86_64-linux-gnu" ldd "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | grep 'not found'
+   ```
+
+   If it names another library, find the Debian package that holds it (`apt-cache search <name>`), download and unpack that one the same way, and add it to the list in step 2.
+
+5. Set `LD_LIBRARY_PATH` on the test command only. Never put it in a shell profile, and never in CI:
+
+   ```bash
+   cd <repo> && LD_LIBRARY_PATH="$HOME/.cache/playwright-user-libs/root/usr/lib/x86_64-linux-gnu" PORT=<port> npx playwright test --project=chromium
+   ```
+
+If the shell sets `NODE_ENV=production`, start the throwaway instance with `NODE_ENV=test`, as CI does. Otherwise the site sends a secure session cookie over plain http, the browser never keeps it, and `auth.setup.ts` fails at sign-in even though the browser started.
+
+Remove `~/.cache/playwright-user-libs` once the host gets the libraries another way.
 
 ## How you know you are done
 

@@ -112,7 +112,7 @@ describe('a vault page\'s footnotes and comments live in its vault (#1839)', () 
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     pages = new PageManager(engine);
-    (pages as unknown as { provider: unknown }).provider = provider;
+    pages.__setProviderForTest(provider as never);
     footnotes = new FootnoteManager(engine);
     comments = new CommentManager(engine);
     await footnotes.initialize();

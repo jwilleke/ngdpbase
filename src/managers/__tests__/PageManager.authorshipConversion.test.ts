@@ -36,6 +36,7 @@ import { authorshipSite, type AuthorshipSite } from '../../test-support/authorsh
 import { fakeIdentityManager } from '../../test-support/identities';
 import { systemContext } from '../../context/bootActions';
 import { allowingWriteDoor } from '../../__tests__/__fixtures__/pageWriteDoor';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 const JIM = 'urn:uuid:11111111-1111-4111-8111-111111111111';
 const ANN = 'urn:uuid:22222222-2222-4222-8222-222222222222';
@@ -311,7 +312,7 @@ describe('#2097 page authorship conversion', () => {
       purgeDeletedPage(uuid: string): Promise<boolean>;
       finishAuthorshipConversion(...args: unknown[]): Promise<unknown>;
     };
-    const provider = (site.pageManager as unknown as { provider: Provider }).provider;
+    const provider = site.pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as Provider;
     // The purge lands while the tombstone is being converted: after its
     // fields (three slow lookups) and its file have been read, before the
     // file's two lookups end and it is written.
@@ -332,7 +333,7 @@ describe('#2097 page authorship conversion', () => {
   // Review fix 3. Sabotage: letting a page's own error end the pass turned the
   // first red; not rebuilding when an earlier run left the search stale turned the second.
   test('a page that fails for its own reason is skipped and named by its error class; the rest convert', async () => {
-    const provider = (site.pageManager as unknown as { provider: { convertPageReferences(...args: unknown[]): Promise<unknown> } }).provider;
+    const provider = site.pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { convertPageReferences(...args: unknown[]): Promise<unknown> };
     const real = provider.convertPageReferences.bind(provider);
     provider.convertPageReferences = async (...args: unknown[]) => {
       if (args[1] === uuids.a) throw Object.assign(new Error(`EACCES: permission denied, open '${site.pagesDir}/x.md'`), { code: 'EACCES' });

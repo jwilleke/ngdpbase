@@ -55,7 +55,7 @@ function makeDoor(opts: { knownUsers?: string[]; existing?: Record<string, unkno
     ConfigurationManager: { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: (_k: string, d: string) => d }
   };
   const pm = new PageManager({ getManager: vi.fn(withWriteDoorAllowing((name: string) => managers[name] ?? null)) });
-  (pm as unknown as { provider: unknown }).provider = provider;
+  pm.__setProviderForTest(provider);
   return { pm, provider, events, search };
 }
 

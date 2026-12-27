@@ -9,6 +9,7 @@ vi.unmock('../PageManager');
 import PageManager from '../PageManager';
 import logger from '../../utils/logger';
 import { ALLOWING_PIP, withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 const TITLE = 'Secret Diary';
 const NAME = `vaults/jim/default/${TITLE}`;
@@ -38,7 +39,7 @@ function makeManager(opts: { existing?: Stored[]; managers?: Record<string, unkn
     deletePage: (id: string, ctx: unknown) => Promise<boolean>;
     restoreVersion: (id: string, version: number, ctx: unknown) => Promise<unknown>;
   };
-  manager.provider = provider;
+  manager.__setProviderForTest(provider);
   return manager;
 }
 
@@ -89,7 +90,7 @@ describe('PageManager names a private page by its uuid in its log lines (#2178)'
 
   test('a failing audit write names a private page saved under its bare title by its uuid', async () => {
     const manager = makeManager({ managers: { AuditManager: failingAudit } });
-    (manager.provider as { savePage: ReturnType<typeof vi.fn> }).savePage.mockResolvedValueOnce({ name: TITLE, uuid: UUID });
+    (manager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> }).savePage.mockResolvedValueOnce({ name: TITLE, uuid: UUID });
     await manager.savePage(TITLE, 'body', { title: TITLE, private: true }, JIM);
     await settle();
 
@@ -99,7 +100,7 @@ describe('PageManager names a private page by its uuid in its log lines (#2178)'
 
   test('a failing audit write still names a public page', async () => {
     const manager = makeManager({ managers: { AuditManager: failingAudit } });
-    (manager.provider as { savePage: ReturnType<typeof vi.fn> }).savePage.mockResolvedValueOnce({ name: 'Garden Plan', uuid: UUID });
+    (manager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> }).savePage.mockResolvedValueOnce({ name: 'Garden Plan', uuid: UUID });
     await manager.savePage('Garden Plan', 'body', { title: 'Garden Plan' }, JIM);
     await settle();
 

@@ -104,7 +104,7 @@ describe('the upgrade clean-up reaches a vault page on disk (#2514)', () => {
     provider = new FileSystemProvider(engine);
     await provider.initialize();
     manager = new PageManager(engine);
-    manager.provider = provider;
+    manager.__setProviderForTest(provider as never);
   });
 
   afterEach(async () => {

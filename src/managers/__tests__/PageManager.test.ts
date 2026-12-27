@@ -61,7 +61,7 @@ describe('PageManager', () => {
   });
 
   afterEach(async () => {
-    if (pageManager.provider) {
+    if (pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)) {
       await pageManager.shutdown();
     }
   });
@@ -75,8 +75,8 @@ describe('PageManager', () => {
     });
 
     test('should initialize provider', async () => {
-      expect(pageManager.provider).toBeTruthy();
-      expect(pageManager.provider.initialized).toBe(true);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)).toBeTruthy();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).initialized).toBe(true);
     });
 
     test('should get configuration from ConfigurationManager', async () => {
@@ -93,14 +93,14 @@ describe('PageManager', () => {
       const disabledManager = new PageManager(mockEngine);
       await disabledManager.initialize();
 
-      expect(disabledManager.provider).toBeNull();
+      expect(disabledManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)).toBeNull();
     });
   });
 
   describe('getCurrentPageProvider()', () => {
     test('should return the provider instance', () => {
       const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
-      expect(provider).toBe(pageManager.provider);
+      expect(provider).toBe(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY));
       expect(provider).toBeTruthy();
     });
 
@@ -112,7 +112,7 @@ describe('PageManager', () => {
 
     // #2739: an add-on holds this same PageManager through engine.getManager.
     test('returns null without the core key', () => {
-      expect(pageManager.provider).toBeTruthy();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)).toBeTruthy();
       expect(pageManager.getCurrentPageProvider()).toBeNull();
     });
 
@@ -137,40 +137,40 @@ describe('PageManager', () => {
   describe('Proxy Methods', () => {
     test('getPage() should delegate to provider', async () => {
       const mockPage = { title: 'Test', content: '# Test' };
-      pageManager.provider.getPage = vi.fn().mockResolvedValue(mockPage);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue(mockPage);
 
       const result = await pageManager.getPage('Test', TEST_ACTOR);
 
-      expect(pageManager.provider.getPage).toHaveBeenCalledWith('Test', TEST_ACTOR);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage).toHaveBeenCalledWith('Test', TEST_ACTOR);
       expect(result).toBe(mockPage);
     });
 
     test('getPageContent() should delegate to provider', async () => {
-      pageManager.provider.getPageContent = vi.fn().mockResolvedValue('# Content');
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageContent = vi.fn().mockResolvedValue('# Content');
 
       const result = await pageManager.getPageContent('Test', TEST_ACTOR);
 
-      expect(pageManager.provider.getPageContent).toHaveBeenCalledWith('Test', TEST_ACTOR);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageContent).toHaveBeenCalledWith('Test', TEST_ACTOR);
       expect(result).toBe('# Content');
     });
 
     test('getPageMetadata() should delegate to provider', async () => {
       const mockMetadata = { title: 'Test', uuid: '123' };
-      pageManager.provider.getPageMetadata = vi.fn().mockResolvedValue(mockMetadata);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageMetadata = vi.fn().mockResolvedValue(mockMetadata);
 
       const result = await pageManager.getPageMetadata('Test', TEST_ACTOR);
 
-      expect(pageManager.provider.getPageMetadata).toHaveBeenCalledWith('Test', TEST_ACTOR);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageMetadata).toHaveBeenCalledWith('Test', TEST_ACTOR);
       expect(result).toBe(mockMetadata);
     });
 
     test('savePage() should delegate to provider', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await pageManager.savePage('Test', '# Content', { category: 'General' }, TEST_ACTOR);
 
       // #1462 slice 2: one door — the save also stamps who wrote it.
-      expect(pageManager.provider.savePage).toHaveBeenCalledWith(
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage).toHaveBeenCalledWith(
         'Test',
         '# Content',
         { category: 'General', author: TEST_ACTOR.username, editor: TEST_ACTOR.username },
@@ -179,40 +179,40 @@ describe('PageManager', () => {
     });
 
     test('deletePage() should delegate to provider', async () => {
-      pageManager.provider.deletePage = vi.fn().mockResolvedValue(undefined);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).deletePage = vi.fn().mockResolvedValue(undefined);
       // #1815: delete decides on the page it finds, so the page is there.
-      pageManager.provider.getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'Test' } });
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'Test' } });
 
       await pageManager.deletePage('Test', TEST_ACTOR);
 
-      expect(pageManager.provider.deletePage).toHaveBeenCalledWith('Test', TEST_ACTOR);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).deletePage).toHaveBeenCalledWith('Test', TEST_ACTOR);
     });
 
     test('pageExists() should delegate to provider', () => {
-      pageManager.provider.pageExists = vi.fn().mockReturnValue(true);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).pageExists = vi.fn().mockReturnValue(true);
 
       const result = pageManager.pageExists('Test', TEST_ACTOR);
 
-      expect(pageManager.provider.pageExists).toHaveBeenCalledWith('Test', TEST_ACTOR);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).pageExists).toHaveBeenCalledWith('Test', TEST_ACTOR);
       expect(result).toBe(true);
     });
 
     test('getAllPages() should delegate to provider', async () => {
       const mockPages = [{ title: 'Page1' }, { title: 'Page2' }];
-      pageManager.provider.getAllPages = vi.fn().mockResolvedValue(mockPages);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getAllPages = vi.fn().mockResolvedValue(mockPages);
 
       const result = await pageManager.getAllPages();
 
-      expect(pageManager.provider.getAllPages).toHaveBeenCalled();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getAllPages).toHaveBeenCalled();
       expect(result).toBe(mockPages);
     });
 
     test('refreshPageList() should delegate to provider', async () => {
-      pageManager.provider.refreshPageList = vi.fn().mockResolvedValue(undefined);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).refreshPageList = vi.fn().mockResolvedValue(undefined);
 
       await pageManager.refreshPageList();
 
-      expect(pageManager.provider.refreshPageList).toHaveBeenCalled();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).refreshPageList).toHaveBeenCalled();
     });
   });
 
@@ -224,11 +224,11 @@ describe('PageManager', () => {
     });
 
     test('savePage() stamps author and editor from the acting context', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await pageManager.savePage('Test Page', '# Test Content', { category: 'General' }, { username: 'testuser' });
 
-      expect(pageManager.provider.savePage).toHaveBeenCalledWith(
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage).toHaveBeenCalledWith(
         'Test Page',
         '# Test Content',
         {
@@ -242,11 +242,11 @@ describe('PageManager', () => {
     });
 
     test('savePage() names the anonymous subject when that is who acted', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await pageManager.savePage('Test Page', '# Test Content', {}, ANONYMOUS_SUBJECT);
 
-      expect(pageManager.provider.savePage).toHaveBeenCalledWith(
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage).toHaveBeenCalledWith(
         'Test Page',
         '# Test Content',
         { author: ANONYMOUS_SUBJECT.username, editor: ANONYMOUS_SUBJECT.username },
@@ -257,41 +257,41 @@ describe('PageManager', () => {
 
     // #1354: `editor` is who made this version, from the save's context.
     test('savePage() records the signed-in user as editor, not the stored editor (#1354)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
-      pageManager.provider.getPage = vi.fn().mockResolvedValue({
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue({
         content: 'old', metadata: { title: 'Cell', author: 'jim', editor: 'system' }
       });
 
       // The save route carries the stored frontmatter forward, editor included.
       await pageManager.savePage('Cell', 'new', { title: 'Cell', editor: 'system' }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.editor).toBe('alice');
       expect(saved.author).toBe('jim');
     });
 
     test('savePage() never makes the editor the author of a page that has none (#1354)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
-      pageManager.provider.getPage = vi.fn().mockResolvedValue({
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue({
         content: 'old', metadata: { title: 'Year 1925' }
       });
 
       await pageManager.savePage('Year 1925', 'new', { title: 'Year 1925', author: 'alice' }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved).not.toHaveProperty('author');
       expect(saved.editor).toBe('alice');
     });
 
     test('savePage() takes the editor from a system job\'s own context (#1354)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       // A context-free system write is a JobContext: it names its principal,
       // so the editor comes from it rather than from the caller's metadata.
       const job = { username: 'system', origin: 'boot', requestedAt: new Date().toISOString(), reason: 'migration' };
       await pageManager.savePage('Migrated', 'x', { editor: 'somebody-else' }, job);
 
-      expect(pageManager.provider.savePage.mock.calls[0][2].editor).toBe('system');
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2].editor).toBe('system');
     });
 
     // ---------------------------------------------------------------------
@@ -299,7 +299,7 @@ describe('PageManager', () => {
     // ---------------------------------------------------------------------
 
     test('savePage() — top-level private:true → emits private:true only (#802 Slice 4: system-location retired)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       mockConfigurationManager.getProperty.mockImplementation((key, dv) => {
         if (key === 'ngdpbase.user-keywords') return { private: { storageLocation: 'private' } };
         if (key === 'ngdpbase.system-category') return {};
@@ -309,7 +309,7 @@ describe('PageManager', () => {
       // #1815: a save into alice's vault is alice's own, signed in.
       await pageManager.savePage('Secret', 'body', { private: true }, { username: 'alice', isAuthenticated: true });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.private).toBe(true);
       // #802 Slice 4: PageManager no longer mirrors private:true to the
       // legacy system-location storage hint. Providers route off
@@ -323,18 +323,18 @@ describe('PageManager', () => {
       // tools or hand-edits introduce a stray 'private' it gets cleaned out on
       // save. But it does NOT make the page private; only the top-level
       // `private: true` field does.
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await pageManager.savePage('P', 'body', { 'user-keywords': ['private', 'notes'] }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.private).toBeUndefined();          // not promoted to private
       expect(saved['system-location']).toBeUndefined();
       expect(saved['user-keywords']).toEqual(['notes']); // 'private' stripped defensively
     });
 
     test('savePage() — both signals present → strips keyword, keeps top-level', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       mockConfigurationManager.getProperty.mockImplementation((key, dv) => {
         if (key === 'ngdpbase.user-keywords') return { private: { storageLocation: 'private' } };
         if (key === 'ngdpbase.system-category') return {};
@@ -347,42 +347,42 @@ describe('PageManager', () => {
         // #1815: a save into alice's vault is alice's own, signed in.
       }, { username: 'alice', isAuthenticated: true });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.private).toBe(true);
       expect(saved['user-keywords']).toEqual(['notes']);
     });
 
     test('savePage() — non-private save does NOT add private or system-location', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await pageManager.savePage('Public', 'body', { 'user-keywords': ['notes'] }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.private).toBeUndefined();
       expect(saved['system-location']).toBeUndefined();
       expect(saved['user-keywords']).toEqual(['notes']); // unchanged
     });
 
     test('savePage() — incoming private:false reaches the provider as the move-out signal, adding nothing else (#1456)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await pageManager.savePage('P', 'body', { private: false }, { username: 'alice' });
 
       // An unticked Private box on a private page moves it out of its store,
       // so the provider must see the explicit false (it strips `private` from
       // a public page's frontmatter itself — FileSystemProvider-privateStore).
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.private).toBe(false);
       expect(saved['system-location']).toBeUndefined();
       expect(saved['user-keywords'] ?? []).not.toContain('private');
     });
 
     test('savePage() — leaves user-keywords untouched when no `private` to strip', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await pageManager.savePage('P', 'body', { 'user-keywords': ['notes', 'wip'] }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved['user-keywords']).toEqual(['notes', 'wip']);
     });
 
@@ -391,72 +391,72 @@ describe('PageManager', () => {
     // ---------------------------------------------------------------------
 
     test('savePage() — lifecycle keyword in user-keywords becomes status field (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       await pageManager.savePage('P', 'body', { 'user-keywords': ['draft', 'travel'] }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.status).toBe('draft');
       expect(saved['user-keywords']).toEqual(['travel']);
     });
 
     test('savePage() — highest lifecycle state wins across both keyword arrays (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       await pageManager.savePage('P', 'body', {
         'user-keywords': ['draft'],
         'system-keywords': ['review', 'general']
       }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.status).toBe('review');
       expect(saved['user-keywords']).toEqual([]);
       expect(saved['system-keywords']).toEqual(['general']);
     });
 
     test('savePage() — explicit status wins over keyword-derived lifecycle (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       await pageManager.savePage('P', 'body', {
         status: 'review',
         'user-keywords': ['published']
       }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.status).toBe('review');
       expect(saved['user-keywords']).toEqual([]);
     });
 
     test('savePage() — capture moves user-keywords → system-keywords (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       await pageManager.savePage('P', 'body', { 'user-keywords': ['capture', 'travel'] }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved['user-keywords']).toEqual(['travel']);
       expect(saved['system-keywords']).toEqual(['capture']);
       expect(saved.status).toBeUndefined();
     });
 
     test('savePage() — capture does not duplicate in system-keywords (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       await pageManager.savePage('P', 'body', {
         'user-keywords': ['capture'],
         'system-keywords': ['capture']
       }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved['system-keywords']).toEqual(['capture']);
       expect(saved['user-keywords']).toEqual([]);
     });
 
     test('savePage() — explicit default status (published) maps to absence (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       await pageManager.savePage('P', 'body', { status: 'published', 'user-keywords': ['travel'] }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.status).toBeUndefined();
       expect(saved['user-keywords']).toEqual(['travel']);
     });
 
     test('savePage() — status catalog is config-driven: custom order wins (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       mockConfigurationManager.getProperty.mockImplementation((key, dv) => {
         if (key === 'ngdpbase.status') {
           return {
@@ -469,24 +469,24 @@ describe('PageManager', () => {
       });
       await pageManager.savePage('P', 'body', { 'user-keywords': ['idea', 'travel'] }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.status).toBe('idea');
       expect(saved['user-keywords']).toEqual(['travel']);
       // 'draft' is NOT in the custom catalog — stays an ordinary keyword
-      pageManager.provider.savePage.mockClear();
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mockClear();
       await pageManager.savePage('P', 'body', { 'user-keywords': ['draft'] }, { username: 'alice' });
-      expect(pageManager.provider.savePage.mock.calls[0][2]['user-keywords']).toEqual(['draft']);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2]['user-keywords']).toEqual(['draft']);
     });
 
     test('savePage() — clean vocabulary passes through untouched (#893)', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       await pageManager.savePage('P', 'body', {
         status: 'draft',
         'user-keywords': ['travel'],
         'system-keywords': ['general']
       }, { username: 'alice' });
 
-      const saved = pageManager.provider.savePage.mock.calls[0][2];
+      const saved = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage.mock.calls[0][2];
       expect(saved.status).toBe('draft');
       expect(saved['user-keywords']).toEqual(['travel']);
       expect(saved['system-keywords']).toEqual(['general']);
@@ -500,14 +500,14 @@ describe('PageManager', () => {
     });
 
     test('deletePage() deletes as the subject it was given', async () => {
-      pageManager.provider.deletePage = vi.fn().mockResolvedValue(undefined);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).deletePage = vi.fn().mockResolvedValue(undefined);
       // #1815: delete decides on the page it finds, so the page is there.
-      pageManager.provider.getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'Test Page' } });
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'Test Page' } });
 
       await pageManager.deletePage('Test Page', { username: 'testuser' });
 
       // #947: the acting user is passed through so the tombstone records who deleted it
-      expect(pageManager.provider.deletePage).toHaveBeenCalledWith(
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).deletePage).toHaveBeenCalledWith(
         'Test Page',
         // #1179: the context names the deleter on the tombstone.
         expect.objectContaining({ username: 'testuser' })
@@ -518,11 +518,11 @@ describe('PageManager', () => {
   describe('Backup and Restore', () => {
     test('backup() should delegate to provider and wrap result', async () => {
       const providerBackup = { pages: [{ title: 'Test' }] };
-      pageManager.provider.backup = vi.fn().mockResolvedValue(providerBackup);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).backup = vi.fn().mockResolvedValue(providerBackup);
 
       const result = await pageManager.backup();
 
-      expect(pageManager.provider.backup).toHaveBeenCalled();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).backup).toHaveBeenCalled();
       expect(result.managerName).toBe('PageManager');
       expect(result.timestamp).toBeTruthy();
       expect(result.providerBackup).toBe(providerBackup);
@@ -536,16 +536,16 @@ describe('PageManager', () => {
         providerBackup: providerBackup
       };
 
-      pageManager.provider.restore = vi.fn().mockResolvedValue(undefined);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).restore = vi.fn().mockResolvedValue(undefined);
 
       await pageManager.restore(managerBackup);
 
-      expect(pageManager.provider.restore).toHaveBeenCalledWith(providerBackup);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).restore).toHaveBeenCalledWith(providerBackup);
     });
 
     test('backup() should return null providerBackup if provider lacks backup method', async () => {
       // Remove backup method from provider
-      delete pageManager.provider.backup;
+      delete pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).backup;
 
       // Should return result with null providerBackup when provider lacks backup method
       const result = await pageManager.backup();
@@ -557,16 +557,16 @@ describe('PageManager', () => {
   describe('shutdown()', () => {
     test('should call provider shutdown', async () => {
       // Mock shutdown method
-      pageManager.provider.shutdown = vi.fn().mockResolvedValue(undefined);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).shutdown = vi.fn().mockResolvedValue(undefined);
 
       await pageManager.shutdown();
 
-      expect(pageManager.provider.shutdown).toHaveBeenCalled();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).shutdown).toHaveBeenCalled();
     });
 
     test('should handle provider without shutdown method', async () => {
       // Remove shutdown method
-      delete pageManager.provider.shutdown;
+      delete pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).shutdown;
 
       // Should still work (provider.shutdown() will be undefined)
       await expect(pageManager.shutdown()).resolves.not.toThrow();
@@ -575,17 +575,17 @@ describe('PageManager', () => {
 
   describe('getPageUUID()', () => {
     test('should delegate to provider', () => {
-      pageManager.provider.getPageUUID = vi.fn().mockReturnValue('test-uuid-001');
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageUUID = vi.fn().mockReturnValue('test-uuid-001');
 
       const result = pageManager.getPageUUID('My Page', TEST_ACTOR);
 
       // #1418: the caller's context reaches the provider — a sealed page resolves only through it.
-      expect(pageManager.provider.getPageUUID).toHaveBeenCalledWith('My Page', TEST_ACTOR);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageUUID).toHaveBeenCalledWith('My Page', TEST_ACTOR);
       expect(result).toBe('test-uuid-001');
     });
 
     test('should return null when provider returns null', () => {
-      pageManager.provider.getPageUUID = vi.fn().mockReturnValue(null);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageUUID = vi.fn().mockReturnValue(null);
 
       expect(pageManager.getPageUUID('unknown', TEST_ACTOR)).toBeNull();
     });
@@ -593,10 +593,10 @@ describe('PageManager', () => {
 
   describe('isSharedIndexable() (#1419)', () => {
     test('asks the provider as the anonymous subject — stated, not a default', () => {
-      pageManager.provider.pageExists = vi.fn().mockReturnValue(false);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).pageExists = vi.fn().mockReturnValue(false);
 
       expect(pageManager.isSharedIndexable('Sealed Diary')).toBe(false);
-      expect(pageManager.provider.pageExists).toHaveBeenCalledWith('Sealed Diary', ANONYMOUS_SUBJECT);
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).pageExists).toHaveBeenCalledWith('Sealed Diary', ANONYMOUS_SUBJECT);
     });
   });
 
@@ -608,17 +608,17 @@ describe('PageManager', () => {
         if (name === 'CacheManager') return { bump };
         return null;
       });
-      pageManager.provider.invalidatePageCache = vi.fn().mockReturnValue('My Page');
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).invalidatePageCache = vi.fn().mockReturnValue('My Page');
 
       expect(pageManager.invalidatePageCache('My Page')).toBe('My Page');
-      expect(pageManager.provider.invalidatePageCache).toHaveBeenCalledWith('My Page');
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).invalidatePageCache).toHaveBeenCalledWith('My Page');
       expect(bump).toHaveBeenCalledWith('PageManager');
     });
 
     test('a page in no process cache (a sealed page) still bumps the version', () => {
       const bump = vi.fn().mockResolvedValue('v2');
       mockEngine.getManager.mockImplementation((name) => (name === 'CacheManager' ? { bump } : name === 'ConfigurationManager' ? mockConfigurationManager : null));
-      pageManager.provider.invalidatePageCache = vi.fn().mockReturnValue(null);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).invalidatePageCache = vi.fn().mockReturnValue(null);
 
       expect(pageManager.invalidatePageCache('Sealed Diary')).toBeNull();
       expect(bump).toHaveBeenCalledWith('PageManager');
@@ -658,7 +658,7 @@ describe('PageManager', () => {
           if (name === 'ValidationManager') return { checkConflicts: mockCheckConflicts, sanitizeMetadata: (m: unknown) => m };
           return null;
         }));
-        pageManager.provider.getPageByUUID = vi.fn(async () => (holder ? { name: holder.title, uuid: 'other-uuid-1234', metadata: { title: holder.title } } : null));
+        pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageByUUID = vi.fn(async () => (holder ? { name: holder.title, uuid: 'other-uuid-1234', metadata: { title: holder.title } } : null));
         return pageManager.savePage('speed', '# Speed', { uuid: 'new-uuid' }, TEST_ACTOR).catch((e: unknown) => e);
       };
 
@@ -689,7 +689,7 @@ describe('PageManager', () => {
           };
           return null;
         }));
-        pageManager.provider.getPageByUUID = vi.fn(async () => (holder ? { name: holder.title, uuid: 'other-uuid-1234', metadata: { title: holder.title } } : null));
+        pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPageByUUID = vi.fn(async () => (holder ? { name: holder.title, uuid: 'other-uuid-1234', metadata: { title: holder.title } } : null));
         return pageManager.savePage(typed, '# Plans', { uuid: 'new-uuid' }, TEST_ACTOR).catch((e: unknown) => e);
       };
 
@@ -724,7 +724,7 @@ describe('PageManager', () => {
 
     test('should proceed normally when no conflict', async () => {
       const mockCheckConflicts = vi.fn().mockResolvedValue({ hasConflict: false, conflictType: null });
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
       mockEngine.getManager.mockImplementation(withWriteDoorAllowing((name) => {
         if (name === 'ConfigurationManager') return mockConfigurationManager;
         if (name === 'ValidationManager') return { checkConflicts: mockCheckConflicts, sanitizeMetadata: (m: unknown) => m };
@@ -734,7 +734,7 @@ describe('PageManager', () => {
       await pageManager.savePage('New Page', '# Hello', { uuid: 'new-uuid' }, TEST_ACTOR);
 
       expect(mockCheckConflicts).toHaveBeenCalled();
-      expect(pageManager.provider.savePage).toHaveBeenCalledWith(
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage).toHaveBeenCalledWith(
         'New Page',
         '# Hello',
         { uuid: 'new-uuid', author: TEST_ACTOR.username, editor: TEST_ACTOR.username },
@@ -752,7 +752,7 @@ describe('PageManager', () => {
         providerClass: 'OtherProvider',
         providerBackup
       };
-      pageManager.provider.restore = vi.fn().mockResolvedValue(undefined);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).restore = vi.fn().mockResolvedValue(undefined);
       // Should not throw — just warns
       await expect(pageManager.restore(managerBackup)).resolves.not.toThrow();
     });
@@ -773,7 +773,7 @@ describe('PageManager', () => {
         timestamp: new Date().toISOString(),
         providerBackup: { pages: [] }
       };
-      delete pageManager.provider.restore;
+      delete pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).restore;
       // provider.restore undefined → else branch
       await expect(pageManager.restore(managerBackup)).resolves.not.toThrow();
     });
@@ -784,25 +784,25 @@ describe('PageManager', () => {
         timestamp: new Date().toISOString(),
         providerBackup: { pages: [] }
       };
-      pageManager.provider.restore = vi.fn().mockRejectedValue(new Error('restore fail'));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).restore = vi.fn().mockRejectedValue(new Error('restore fail'));
       await expect(pageManager.restore(managerBackup)).rejects.toThrow('restore fail');
     });
   });
 
   describe('deletePage() acting user', () => {
     test('a subject with no username still deletes', async () => {
-      pageManager.provider.deletePage = vi.fn().mockResolvedValue(true);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).deletePage = vi.fn().mockResolvedValue(true);
       // #1815: delete decides on the page it finds, so the page is there.
-      pageManager.provider.getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'TestPage' } });
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'TestPage' } });
       await expect(pageManager.deletePage('TestPage', { roles: [] })).resolves.toBe(true);
     });
 
     test('the subject given is the one handed to the provider', async () => {
-      pageManager.provider.deletePage = vi.fn().mockResolvedValue(true);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).deletePage = vi.fn().mockResolvedValue(true);
       // #1815: delete decides on the page it finds, so the page is there.
-      pageManager.provider.getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'TestPage' } });
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue({ uuid: 'uuid-1', content: 'x', metadata: { title: 'TestPage' } });
       await expect(pageManager.deletePage('TestPage', { username: 'alice' })).resolves.toBe(true);
-      expect(pageManager.provider.deletePage).toHaveBeenCalledWith(
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).deletePage).toHaveBeenCalledWith(
         'TestPage',
         expect.objectContaining({ username: 'alice' })
       );
@@ -835,23 +835,23 @@ describe('PageManager', () => {
     // #1179/#1382: the context is mandatory and positional — not an option bag
     // a caller can leave out — and the provider is handed the one it was given.
     test('savePage refuses without a context', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
 
       await expect(
         pageManager.savePage('Diary', '# secret', { private: true, author: 'molly' }, undefined)
       ).rejects.toThrow(/ActorContext/);
 
-      expect(pageManager.provider.savePage).not.toHaveBeenCalled();
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage).not.toHaveBeenCalled();
     });
 
     test('a store write forwards the caller\'s context to the provider', async () => {
-      pageManager.provider.savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
-      pageManager.provider.getPage = vi.fn().mockResolvedValue(null);
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage = vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }));
+      pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).getPage = vi.fn().mockResolvedValue(null);
       const molly = actor('molly');
 
       await pageManager.savePage('Diary', '# secret', { private: true, author: 'molly' }, molly);
 
-      expect(pageManager.provider.savePage).toHaveBeenCalledWith(
+      expect(pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY).savePage).toHaveBeenCalledWith(
         'Diary',
         '# secret',
         { private: true, author: 'molly', editor: 'molly' },
@@ -865,7 +865,7 @@ describe('PageManager.getPrivatePageOwner (#1398)', () => {
   const OWNER_CTX = { username: 'alice', roles: ['editor'], isAuthenticated: true };
   const withProvider = (provider: Record<string, unknown>): PageManager => {
     const pm = new PageManager(mockEngine);
-    (pm as unknown as { provider: unknown }).provider = provider;
+    pm.__setProviderForTest(provider);
     return pm;
   };
 
@@ -915,7 +915,7 @@ describe('PageManager.getPrivatePageOwner (#1398)', () => {
 describe('PageManager.checkPrivatePageAccess — the private container rule (#1382)', () => {
   const withProvider = (provider: Record<string, unknown>): PageManager => {
     const pm = new PageManager(mockEngine);
-    (pm as unknown as { provider: unknown }).provider = provider;
+    pm.__setProviderForTest(provider);
     return pm;
   };
   const DIARY = 'vaults/alice/default/Diary';

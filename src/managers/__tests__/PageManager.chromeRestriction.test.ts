@@ -30,8 +30,8 @@ describe('#950 chrome restriction reporting', () => {
     // and leak between cases.
     warn.mockClear();
     const mod = await import('../PageManager');
-    const PageManager = (mod.default ?? mod) as unknown as { prototype: ChromeWarner };
-    routes = Object.create(PageManager.prototype) as ChromeWarner;
+    const PageManager = (mod.default ?? mod) as unknown as new (engine: unknown) => ChromeWarner;
+    routes = new PageManager({ getManager: () => null });
   });
 
   afterEach(() => {

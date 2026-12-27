@@ -46,7 +46,7 @@ function makeManager(pages: Info[], { auditFails = false } = {}) {
       failed: Array<{ title: string; uuid: string; error: string }>;
     }>;
   };
-  manager.provider = provider;
+  manager.__setProviderForTest(provider);
   return { manager, deleted, events, order };
 }
 

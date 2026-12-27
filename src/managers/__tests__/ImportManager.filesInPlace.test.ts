@@ -92,7 +92,7 @@ describe('files, a folder and a zip into a place the user chose (#1855)', () => 
     provider = new VersioningFileProvider(engine);
     await provider.initialize();
     const pages = new PageManager(engine);
-    (pages as unknown as { provider: unknown }).provider = provider;
+    pages.__setProviderForTest(provider as never);
     managers['PageManager'] = pages;
 
     attachments = withFilesDoor(new AttachmentManager(engine));

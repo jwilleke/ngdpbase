@@ -121,7 +121,7 @@ describe('the upgrade clean-up with real user records and vault pages (#2509)', 
       ...over
     };
     const m = new PageManager({ getManager: vi.fn(withWriteDoorAllowing((name: string) => (stand[name] ?? null))) }) as unknown as TestManager;
-    m.provider = provider;
+    m.__setProviderForTest(provider);
     return m;
   }
 

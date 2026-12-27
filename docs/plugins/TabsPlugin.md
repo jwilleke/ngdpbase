@@ -10,7 +10,7 @@ relatedModules:
 
 # TabsPlugin
 
-Parses `[{Tab name='…'}]…[{/Tab}]` body blocks and renders them as a Bootstrap 5 nav-tabs / nav-pills / nav-underline component. Active-tab state is persisted in `localStorage` per page when enabled.
+Parses `[{Tab name='…'}]…[{/Tab}]` body blocks and renders them as a Bootstrap 5 nav-tabs / nav-pills / nav-underline component. Active-tab state is persisted in `localStorage` per page when enabled: the plugin puts `data-tab-uid` and `data-tab-storage-key` on the wrapper and loads the static `/js/tabs-persist.js`, so no inline script is written ([#1733](https://github.com/jwilleke/ngdpbase/issues/1733)).
 
 ## Usage
 

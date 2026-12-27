@@ -22,14 +22,14 @@ function makeManager(filtered: string[]) {
     }
   } as never;
   const pm = new PageManager(engine);
-  (pm as unknown as { provider: unknown }).provider = {
+  pm.__setProviderForTest({
     getAllPageInfo: async () => [
       { title: 'Zeta', uuid: 'z', filePath: '', metadata: { title: 'Zeta' } },
       { title: 'Alpha', uuid: 'a', filePath: '', metadata: { title: 'Alpha' } },
       { title: 'Diary', uuid: 'd', filePath: '', metadata: { title: 'Diary', private: true } }
     ],
     getAllPages: async () => ['Alpha', 'Diary', 'Zeta']
-  };
+  });
   return { pm, seen };
 }
 

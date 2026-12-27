@@ -77,7 +77,7 @@ describe('ReferringPagesPlugin and private pages (#2425)', () => {
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     pageManager = new PageManager(engine);
-    (pageManager as unknown as { provider: unknown }).provider = provider;
+    pageManager.__setProviderForTest(provider as never);
     managers.PageManager = pageManager;
     rendering = new RenderingManager(engine);
     managers.RenderingManager = rendering;

@@ -15,7 +15,7 @@ import logger from '../utils/logger.js';
 import { CONFIG_KEY_ALLOWLIST, isProbedKey } from '../utils/configKeyAllowlist.js';
 import BaseManager, { BackupData, type ManagerStatus } from './BaseManager.js';
 import { isSet, STORAGE_ENV_NAMES } from '../utils/instanceDataLocation.js';
-import { configFilePaths, enabledEntries, installCompletePath, mergeArrays, readConfigFilesSync } from '../utils/configFiles.js';
+import { configFilePaths, deepMergeObjects, enabledEntries, installCompletePath, isPlainObject, mergeArrays, readConfigFilesSync } from '../utils/configFiles.js';
 import {
   migrateStoredPageWritePolicies,
   NARROWED_WRITES_KEY,
@@ -31,7 +31,7 @@ import {
 } from '../utils/pageWritePolicies.js';
 import { legacyStoreKeys, legacyStoreKeysReason } from '../utils/legacyStoreKeys.js';
 import { backUpBeforeRewrite, clipText, stripPolicyPriority } from '../utils/upgradeLeftovers.js';
-import { addonProblemSubject, mergeConfigWithAddons, type AddonDefaults } from '../utils/addonConfigLayer.js';
+import { addonProblemSubject, mergeConfigWithAddons, PERMISSIONS_KEY as PERMISSION_DEFINITIONS_KEY, type AddonDefaults } from '../utils/addonConfigLayer.js';
 import type { AddonDatabaseDeclaration } from '../utils/addonDatabaseRules.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
@@ -1168,7 +1168,13 @@ class ConfigurationManager extends BaseManager {
     // site's; `undefined` takes the key out of the custom file, so the layers
     // beneath are in force again (an empty list would replace them all).
     const declared = this.declaredConfig?.[key];
-    const mergedWith = (own: unknown): unknown => (Array.isArray(declared) && Array.isArray(own) ? mergeArrays(declared, own) : own);
+    const mergedWith = (own: unknown): unknown => {
+      if (Array.isArray(declared) && Array.isArray(own)) return mergeArrays(declared, own);
+      // #1639: the permission map merges per entry and per field, so a site overlay
+      // holding one permission's changed fields leaves every other permission in force, now as after a restart.
+      if (key === PERMISSION_DEFINITIONS_KEY && isPlainObject(declared) && isPlainObject(own)) return deepMergeObjects(declared, own);
+      return own;
+    };
     // #2270: what the site removed is left out of the policies in force whenever either the policy list
     // or the record of it changes, and is never stored in the policy list: a list posted back from the
     // list in force is made into the list it was made from. All worked out here, before anything changes.

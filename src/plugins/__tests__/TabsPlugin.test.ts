@@ -6,7 +6,7 @@
  * - Single tab rendering
  * - Multiple tabs with active first
  * - Style variants: tabs (default), pills, underline
- * - Persist localStorage script on/off
+ * - Persist on/off: wrapper attributes and the static script tag, no inline body (#1733)
  * - No engine graceful degradation
  *
  * @jest-environment node
@@ -124,23 +124,35 @@ describe('TabsPlugin', () => {
   });
 
   describe('persist script', () => {
-    test('includes localStorage script when persist=true', async () => {
-      const body = "[{Tab name='A'}]Content[{/Tab}]";
-      const result = await TabsPlugin.execute(
-        { bodyContent: body, engine: makeEngine(makeConfigManager('tabs', true)), pageName: 'P' },
-        {}
-      );
-      expect(result).toContain('localStorage');
-      expect(result).toContain('shown.bs.tab');
+    const body = "[{Tab name='A'}]Content[{/Tab}]";
+    const render = (persist: boolean, pageName = 'P') =>
+      TabsPlugin.execute({ bodyContent: body, engine: makeEngine(makeConfigManager('tabs', persist)), pageName }, {});
+
+    test('persist=true writes no script body, only the static file and the wrapper\'s attributes (#1733)', async () => {
+      const result = await render(true);
+      expect(result).not.toContain('localStorage');
+      expect(result.match(/<script/gi)).toHaveLength(1); // the src tag below, no inline body
+      expect(result).toMatch(/<script src="\/js\/tabs-persist\.js"><\/script>/);
+      expect(result).toMatch(/<div class="ngdp-tabs" id="tabs-([a-z0-9]+)" data-tab-uid="\1" data-tab-storage-key="ngdp-tab-P-\1">/);
     });
 
-    test('omits localStorage script when persist=false', async () => {
-      const body = "[{Tab name='A'}]Content[{/Tab}]";
-      const result = await TabsPlugin.execute(
-        { bodyContent: body, engine: makeEngine(makeConfigManager('tabs', false)) },
-        {}
-      );
-      expect(result).not.toContain('localStorage');
+    test('the tag has no defer or async, so it runs before Bootstrap loads, as the inline body did', async () => {
+      const tag = /<script[^>]*tabs-persist\.js[^>]*>/.exec(await render(true))?.[0] ?? '';
+      expect(tag).not.toMatch(/\b(defer|async)\b/);
+    });
+
+    test('persist=false writes neither the attributes nor the script tag', async () => {
+      const result = await render(false);
+      expect(result).not.toContain('data-tab-storage-key');
+      expect(result).not.toContain('data-tab-uid');
+      expect(result).not.toContain('<script');
+      expect(result).toContain('class="ngdp-tabs"');
+    });
+
+    test('a page name is escaped as an attribute value, so it cannot close the tag or add one', async () => {
+      const result = await render(true, 'x"><img src=1 onerror=alert(1)>&');
+      expect(result).not.toContain('<img');
+      expect(result).toMatch(/data-tab-storage-key="ngdp-tab-x&quot;&gt;&lt;img src=1 onerror=alert\(1\)&gt;&amp;-[a-z0-9]+"/);
     });
   });
 

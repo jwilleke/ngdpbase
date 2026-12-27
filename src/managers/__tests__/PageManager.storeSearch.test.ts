@@ -91,7 +91,7 @@ describe('a private store\'s own saved search index (#1458)', () => {
     provider = new FileSystemProvider(engine);
     await provider.initialize();
     manager = new PageManager(engine);
-    (manager as unknown as { provider: unknown }).provider = provider;
+    manager.__setProviderForTest(provider as never);
   };
 
   /** Make `molly`'s `vault` an encrypted store and unlock it for her session. */

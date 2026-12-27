@@ -105,9 +105,9 @@ describe('the upgrade clean-up asks the real permission check about a page autho
     };
     managers.UserManager = { getUser: async (u: string) => accounts[u] };
     const m = new PageManager(engine) as unknown as TestManager;
-    m.provider = {
+    m.__setProviderForTest({
       getAllPageInfo: vi.fn(async () => pageMeta.map((metadata, i) => ({ title: String(metadata.title), uuid: String(metadata.uuid), filePath: files[i], metadata: { ...metadata } })))
-    };
+    });
     // The page's own read and save go through the door, which is not what is asked here.
     m.getPage = async (name: string) => {
       const meta = pageMeta.find((p) => p.title === name);

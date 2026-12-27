@@ -48,7 +48,7 @@ function makeEngine(opts: EngineOpts = {}) {
     (declared === 'choice' ? prefs?.['journal.defaultPrivate'] !== false : declared));
   // #1813: a vault page's name is PageManager's, so the stand-in asks the real method.
   const privatePageName = (owner: string, title: string, vault?: string): string =>
-    PageManager.prototype.privatePageName.call({ engine }, owner, title, vault);
+    new PageManager(engine).privatePageName(owner, title, vault);
   const engine = {
     getManager: vi.fn((name: string) => {
       if (name === 'PageManager') return { getPage, getPageBySlug, savePage, privatePageName };

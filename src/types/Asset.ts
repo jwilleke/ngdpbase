@@ -454,7 +454,7 @@ export interface AssetProvider {
    * and refreshes the provider's index entry. Returns the refreshed record,
    * or null if the asset was not found.
    */
-  updateMetadata?(id: string, patch: AssetMetadataPatch): Promise<AssetRecord | null>;
+  updateMetadata?(id: string, patch: AssetMetadataPatch, by?: string): Promise<AssetRecord | null>;
 
   /**
    * Optional liveness check for the underlying storage backend.

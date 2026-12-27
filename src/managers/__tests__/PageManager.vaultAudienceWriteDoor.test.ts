@@ -57,7 +57,7 @@ function makeManager(opts: { existing?: Stored[]; audienceAdmits?: boolean; refu
     deletePage: (id: string, ctx: unknown) => Promise<boolean>;
     getRawPageContent: (id: string, ctx: unknown) => Promise<{ content: string } | null>;
   };
-  manager.provider = provider;
+  manager.__setProviderForTest(provider);
   return { manager, provider, pip };
 }
 

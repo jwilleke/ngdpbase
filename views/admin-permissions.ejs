@@ -1,0 +1,118 @@
+<%- include('header', { pageName: '' }) %>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1>Permissions</h1>
+    <a href="/admin" class="btn btn-outline-secondary">
+        <i class="fas fa-arrow-left"></i> Back to Dashboard
+    </a>
+</div>
+
+<%# #1639: every permission entry with its audit and step-up settings. A change
+    is written to the custom configuration through ConfigurationManager, so it
+    is recorded as config-change and needs config-manage. Each row's controls
+    belong to that row's form through the HTML form attribute, because a form
+    cannot wrap table cells. %>
+<div class="alert alert-info">
+    <p class="mb-0">
+        Each permission is the one declaration of its action. <strong>Audit</strong> says whether using it is
+        recorded and what happens when the record cannot be written; <strong>step-up</strong> says using it needs a
+        fresh sign-in. Changes are saved to <code>app-custom-config.json</code>, recorded in the audit log, and take
+        effect at once. Which roles may use a permission is decided by the access policies, shown here read-only;
+        edit them in <a href="/admin/configuration">Configuration</a>. Permissions are not created or deleted here.
+        See also <a href="/admin/roles">Roles</a>.
+    </p>
+</div>
+
+<% if (successMessage) { %>
+    <div class="alert alert-success" role="status"><%= successMessage %></div>
+<% } %>
+<% if (errorMessage) { %>
+    <div class="alert alert-danger" role="alert"><%= errorMessage %></div>
+<% } %>
+
+<div class="table-responsive">
+    <table class="table table-sm align-middle" data-testid="admin-permissions">
+        <thead>
+            <tr>
+                <th>Permission</th>
+                <th>Source</th>
+                <th>Audit</th>
+                <th>On failure</th>
+                <th>Step-up</th>
+                <th>Granted by</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            <% permissions.forEach(function (p) { %>
+            <% const formId = 'perm-form-' + p.name; %>
+            <tr id="<%= p.name %>" data-permission="<%= p.name %>">
+                <td>
+                    <code><%= p.name %></code>
+                    <% if (!p.grantable) { %><span class="badge bg-secondary ms-1" title="A record, not an action anyone may hold">record</span><% } %>
+                    <div class="small text-muted"><%= p.description %></div>
+                </td>
+                <td>
+                    <span class="badge <%= p.source === 'shipped' ? 'bg-primary' : p.source === 'add-on' ? 'bg-info' : 'bg-secondary' %>"><%= p.source %></span>
+                    <% if (p.customised) { %><span class="badge bg-warning text-dark ms-1" title="The site's configuration changes this entry">customised</span><% } %>
+                </td>
+                <td>
+                    <% if (p.auditOverriddenByLegacy) { %>
+                        <span><%= p.auditDeclared ? (p.auditEnabled ? 'On' : 'Off') : 'Not recorded' %></span>
+                        <div class="small text-muted">Set in <code>ngdpbase.audit.events</code></div>
+                    <% } else { %>
+                        <select form="<%= formId %>" name="auditEnabled" class="form-select form-select-sm" aria-label="Audit <%= p.name %>"<%- canEdit ? '' : ' disabled' %>>
+                            <option value="true" <%= p.auditEnabled ? 'selected' : '' %>>On</option>
+                            <option value="false" <%= !p.auditEnabled ? 'selected' : '' %>><%= p.auditDeclared ? 'Off' : 'Off (not declared)' %></option>
+                        </select>
+                    <% } %>
+                </td>
+                <td>
+                    <% if (p.auditOverriddenByLegacy) { %>
+                        <span><%= p.onFailure || '—' %></span>
+                    <% } else { %>
+                        <select form="<%= formId %>" name="onFailure" class="form-select form-select-sm" aria-label="On failure <%= p.name %>"<%- canEdit ? '' : ' disabled' %>>
+                            <% if (!p.onFailure) { %><option value="" selected>—</option><% } %>
+                            <option value="continue" <%= p.onFailure === 'continue' ? 'selected' : '' %>>continue</option>
+                            <option value="refuse" <%= p.onFailure === 'refuse' ? 'selected' : '' %>>refuse</option>
+                        </select>
+                    <% } %>
+                </td>
+                <td>
+                    <select form="<%= formId %>" name="stepUp" class="form-select form-select-sm" aria-label="Step-up <%= p.name %>"<%- canEdit && !p.stepUpByLegacyList ? '' : ' disabled' %>>
+                        <option value="true" <%= p.stepUp || p.stepUpByLegacyList ? 'selected' : '' %>>Required</option>
+                        <option value="false" <%= !(p.stepUp || p.stepUpByLegacyList) ? 'selected' : '' %>>Not required</option>
+                    </select>
+                    <% if (p.stepUpByLegacyList) { %><div class="small text-muted">Set in the retired step-up list</div><% } %>
+                </td>
+                <td class="small">
+                    <% if (p.grants.length === 0) { %>
+                        <span class="text-muted">No policy</span>
+                    <% } else { %>
+                        <ul class="list-unstyled mb-0">
+                            <% p.grants.forEach(function (g) { %>
+                                <li>
+                                    <%= g.effect === 'deny' ? 'Denied to' : 'Allowed to' %>
+                                    <strong><%= g.subject %></strong><% if (g.subjectType === 'job') { %> (job)<% } %>
+                                    — <%= g.policy %><% if (g.limited) { %> <span class="text-muted">(some resources only)</span><% } %>
+                                </li>
+                            <% }); %>
+                        </ul>
+                    <% } %>
+                </td>
+                <td>
+                    <form method="POST" action="/admin/permissions" id="<%= formId %>">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="permission" value="<%= p.name %>">
+                    </form>
+                    <button type="submit" form="<%= formId %>" class="btn btn-sm btn-primary"<%- lockedUnless('config-manage') %>>
+                        <i class="fas fa-save me-1" aria-hidden="true"></i>Save
+                    </button>
+                </td>
+            </tr>
+            <% }); %>
+        </tbody>
+    </table>
+</div>
+
+<%- include('footer') %>
