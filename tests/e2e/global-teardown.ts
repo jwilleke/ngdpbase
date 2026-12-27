@@ -1,5 +1,6 @@
-import { request, type FullConfig } from '@playwright/test';
+import { request, type APIRequestContext, type FullConfig } from '@playwright/test';
 import fs from 'fs';
+import { E2E_PASSKEY_LABEL, removeE2EPasskeys } from './fixtures/helpers';
 
 /**
  * #2008 — the end-of-run sweep: delete every page carrying the `test-artifact`
@@ -26,10 +27,11 @@ export default async function globalTeardown(config: FullConfig): Promise<void> 
   }
   const baseURL = config.projects.find((p) => p.use?.baseURL)?.use.baseURL;
   const api = await request.newContext({ baseURL, storageState: STORAGE_STATE });
+  let origin = '';
   try {
     // The origin the instance serves after its redirects (an https base URL
     // answers plain http with 308), so the POST below is not redirected.
-    const origin = new URL((await api.get('/health/liveness')).url()).origin;
+    origin = new URL((await api.get('/health/liveness')).url()).origin;
     const html = await (await api.get(`${origin}/login`)).text();
     const csrfToken = (html.match(/<meta name="csrf-token" content="([^"]+)"/) ?? [])[1];
     if (!csrfToken) throw new Error('[teardown] could not obtain a CSRF token from /login');
@@ -55,6 +57,26 @@ export default async function globalTeardown(config: FullConfig): Promise<void> 
         body.failed.map((f) => `  ${f.title}: ${f.error}`).join('\n'));
     }
   } finally {
+    if (origin) await removeRunPasskey(api, origin);
     await api.dispose();
+  }
+}
+
+/**
+ * #3204: the passkey `auth.setup.ts` enrolled stays for the whole run, so the
+ * run's admin reaches AAL2; it goes here. Removing it is step-up gated, so a
+ * sign-in older than the instance's step-up window is refused. That does not
+ * fail the run: the passkey's key lived only in the run's virtual
+ * authenticator, and the next run's setup removes it before it enrols.
+ */
+async function removeRunPasskey(api: APIRequestContext, origin: string): Promise<void> {
+  try {
+    const { removed, refused } = await removeE2EPasskeys(api, origin);
+    console.log(`[teardown] Removed ${removed} '${E2E_PASSKEY_LABEL}' passkey(s).`);
+    if (refused.length > 0) {
+      console.warn(`[teardown] Could not remove ${refused.length} '${E2E_PASSKEY_LABEL}' passkey(s) (${refused.join('; ')}); the next run's auth.setup.ts removes them.`);
+    }
+  } catch (err) {
+    console.warn(`[teardown] Could not remove the '${E2E_PASSKEY_LABEL}' passkey (${err instanceof Error ? err.message : String(err)}); the next run's auth.setup.ts removes it.`);
   }
 }

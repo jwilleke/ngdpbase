@@ -1,5 +1,5 @@
 import { test as setup, type Page } from '@playwright/test';
-import { waitForServerReady, TEST_PAGE_PREFIX, acceptTermsIfAsked, openProfileCards } from './fixtures/helpers';
+import { waitForServerReady, TEST_PAGE_PREFIX, acceptTermsIfAsked, openProfileCards, instanceOrigin, E2E_PASSKEY_LABEL, removeE2EPasskeys } from './fixtures/helpers';
 
 const STORAGE_STATE = './tests/e2e/.auth/user.json';
 
@@ -82,8 +82,6 @@ setup('authenticate', async ({ page }) => {
   await purgeStaleTestPages(page);
 });
 
-const E2E_PASSKEY_LABEL = 'e2e-virtual';
-
 /**
  * #1895: fail the setup, naming the likely cause, unless the browser session
  * is signed in. Asks the server (`/profile` answers 200 to a signed-in user
@@ -117,31 +115,30 @@ async function assertSignedIn(page: Page, adminUser: string, step: string): Prom
   );
 }
 
-/** Remove every passkey this suite enrolled — leftovers from a crashed run, or this run's. */
-async function removeE2EPasskeys(page: Page): Promise<void> {
-  // The label is an editable input since passkeys could be renamed (#1591); a
-  // cell-text match found nothing from then on, so every run's passkey stayed
-  // until the account passed WebAuthn's 64-entry excludeCredentials limit and
-  // enrolment failed. Matched on the input's value. The bound clears a
-  // backlog, not just one leftover.
-  for (let i = 0; i < 100; i++) {
-    await page.goto('/profile');
-    await openProfileCards(page); // #2248
-    const row = page.locator('tr', { has: page.locator(`input[name="label"][value="${E2E_PASSKEY_LABEL}"]`) }).first();
-    if ((await row.count()) === 0) return;
-    await row.getByRole('button', { name: 'Remove' }).click();
-    await page.waitForURL(/\/profile\?/);
-  }
+/**
+ * Remove every passkey this suite enrolled that a crashed run, or a teardown
+ * that could not, left behind. Every run enrolling one more would pass
+ * WebAuthn's 64-entry excludeCredentials limit, and enrolment would fail.
+ */
+async function removeLeftoverE2EPasskeys(page: Page): Promise<void> {
+  const { removed, refused } = await removeE2EPasskeys(page.request, await instanceOrigin(page));
+  if (removed > 0) console.log(`[auth.setup] Removed ${removed} '${E2E_PASSKEY_LABEL}' passkey(s) left by an earlier setup.`);
+  if (refused.length > 0) throw new Error(`[auth.setup] could not remove a leftover '${E2E_PASSKEY_LABEL}' passkey: ${refused.join('; ')}`);
 }
 
 /**
  * #448: admin and user-admin require AAL2, and a password sign-in is AAL1, so
  * the admin acts without those roles until they sign in with a passkey. Where
  * the instance offers passkeys, enrol one on a Chromium virtual authenticator,
- * sign out, sign back in with it, then REMOVE it: the session keeps its AAL2
- * sign-in record, so nothing stays in the instance's credentials store — the
- * suite also runs against real instances. Where passkeys are off, the admin's
- * AAL2 default is unreachable and acts at AAL1, so the password session stands.
+ * sign out and sign back in with it. The passkey stays enrolled until the run
+ * ends, and `global-teardown.ts` removes it, so nothing stays in the
+ * instance's credentials store — the suite also runs against real instances.
+ * It used to be removed here, on the grounds that the session keeps its AAL2
+ * sign-in record; but `subject:aal` is capped at what the account can reach
+ * now (#2261, #1690), and without a passkey that is AAL1, so a policy that
+ * asks for AAL2 (`shared-folder-admin`) refused the run's admin (#3204).
+ * Where passkeys are off, the admin's AAL2 default is unreachable and acts at
+ * AAL1, so the password session stands.
  *
  * Skipping is the one optional path, taken only when the signed-in profile
  * page has no enrol control. Once the step signs out it must sign back in: a
@@ -157,7 +154,7 @@ async function upgradeToPasskeySession(page: Page, adminUser: string): Promise<v
     return;
   }
 
-  await removeE2EPasskeys(page);
+  await removeLeftoverE2EPasskeys(page);
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
@@ -179,8 +176,7 @@ async function upgradeToPasskeySession(page: Page, adminUser: string): Promise<v
     await page.waitForLoadState('domcontentloaded');
     await acceptTermsIfAsked(page); // #1603
     await assertSignedIn(page, adminUser, 'passkey sign-in');
-
-    await removeE2EPasskeys(page);
+    console.log(`[auth.setup] Signed in with the '${E2E_PASSKEY_LABEL}' passkey; it stays enrolled until global-teardown.ts removes it (#3204).`);
   } finally {
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId }).catch(() => undefined);
   }

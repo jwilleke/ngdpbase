@@ -311,6 +311,41 @@ async function instanceOrigin(page: import('@playwright/test').Page): Promise<st
   return new URL(res.url()).origin;
 }
 
+/** The name `auth.setup.ts` gives the passkey it enrols on a virtual authenticator (#448). */
+const E2E_PASSKEY_LABEL = 'e2e-virtual';
+
+/**
+ * Remove every passkey named {@link E2E_PASSKEY_LABEL} from the signed-in
+ * account, with the Remove form of each row on /profile. `auth.setup.ts`
+ * clears a crashed run's leftovers with it before it enrols; the global
+ * teardown removes this run's at the end (#3204). Matched on the label
+ * input's value, not the cell text, since passkeys can be renamed (#1591).
+ * Returns how many were removed, and the status and Location of each removal
+ * the server did not make (a stale sign-in is sent to step-up first).
+ */
+async function removeE2EPasskeys(request: import('@playwright/test').APIRequestContext, origin: string): Promise<{ removed: number; refused: string[] }> {
+  const html = await (await request.get(`${origin}/profile`)).text();
+  const csrfToken = (html.match(/<meta name="csrf-token" content="([^"]+)"/) ?? [])[1];
+  if (!csrfToken) throw new Error('[helpers] removeE2EPasskeys: could not obtain a CSRF token from /profile');
+  const ids = html.split('<tr')
+    .filter((row) => new RegExp(`<input[^>]*name="label"[^>]*value="${E2E_PASSKEY_LABEL}"`).test(row))
+    .map((row) => (row.match(/action="\/profile\/credentials\/([^"]+)\/remove"/) ?? [])[1])
+    .filter((id): id is string => Boolean(id));
+  let removed = 0;
+  const refused: string[] = [];
+  for (const id of ids) {
+    const res = await request.post(`${origin}/profile/credentials/${id}/remove`, {
+      headers: { 'X-CSRF-Token': csrfToken },
+      form: { _csrf: csrfToken },
+      maxRedirects: 0
+    });
+    const location = res.headers()['location'] ?? '';
+    if (location.startsWith('/profile?success=')) removed++;
+    else refused.push(`${res.status()} ${location || '(no Location)'}`);
+  }
+  return { removed, refused };
+}
+
 /**
  * #1603: a sign-in by an account that has not accepted the site's terms at
  * their current version lands on the consent prompt (`/consent`) and goes
@@ -383,6 +418,8 @@ export {
   acceptTermsIfAsked,
   signInWithPassword,
   instanceOrigin,
+  E2E_PASSKEY_LABEL,
+  removeE2EPasskeys,
   createPluginPage,
   waitForServerReady,
   waitForPageReady,
