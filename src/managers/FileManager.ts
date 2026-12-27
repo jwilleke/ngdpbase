@@ -35,6 +35,7 @@ import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, typ
 import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
+import { FILE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type { FileInventory, FilePlace, FileRecord, PlaceEntry } from '../types/File.js';
 import type { FileVersionEntry } from '../types/Version.js';
 import { pageUrl } from '../utils/pageUrl.js';
@@ -421,6 +422,8 @@ class FileManager extends BaseManager {
       info: { ...file.info, mimeType: vetted.mediaType, ...(vetted.removed.length > 0 ? { size: vetted.bytes.length } : {}) }
     }, options, vetted.text ? { text: vetted.text.text, needsOcr: vetted.text.needsOcr } : undefined);
     const cleaned = vetted.removed.map(r => r.detail);
+    // #1854: a page linking this file by name re-renders.
+    await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
     // #1183, #2149: recorded here, at the owner's door, so every write path is covered.
     await this.recordFileEvent('upload', ctx, cleaned.length > 0 ? { ...stored.record, cleaned } : stored.record, options.wikiContext);
     return cleaned.length > 0 ? { ...stored.metadata, cleaned } : stored.metadata;

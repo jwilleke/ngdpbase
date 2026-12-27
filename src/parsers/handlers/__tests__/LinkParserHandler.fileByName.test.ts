@@ -41,7 +41,7 @@ async function setup(pages: string[], files: () => Rec[]) {
   return { handler, fileManager };
 }
 
-function ctxFor(user: string | null, deps: CacheDependencies | null = null) {
+function ctxFor(user: string | null, deps: unknown = null) {
   return {
     wikiContext: { pageName: 'Home', userContext: user ? { username: user, isAuthenticated: true, roles: [] } : null },
     pageContext: { userContext: user ? { username: user, isAuthenticated: true, roles: [] } : null },

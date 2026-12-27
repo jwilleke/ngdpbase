@@ -24,6 +24,12 @@ export const USER_DATA_TOPIC = 'UserManager';
 export const ATTACHMENT_DATA_TOPIC = 'AttachmentManager';
 /** Page footnotes: each page's footnote file. FootnoteManager bumps it after every write to one (#2454). */
 export const FOOTNOTE_DATA_TOPIC = 'FootnoteManager';
+/**
+ * Files by name (#1854): which names resolve to which file. FileManager bumps
+ * it after a put; a delete or a move is an attachment write and bumps
+ * ATTACHMENT_DATA_TOPIC, so a render that resolves a name depends on both.
+ */
+export const FILE_DATA_TOPIC = 'FileManager';
 /** The media library index. MediaManager bumps it after every scan, rebuild or metadata change. */
 export const MEDIA_DATA_TOPIC = 'MediaManager';
 
