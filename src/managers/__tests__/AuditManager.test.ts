@@ -784,6 +784,12 @@ describe('#1537 searchEntriesAbout', () => {
     return { am, permits, searchEntriesAbout };
   }
 
+  test('the access view is passed to the provider with the paging, for the person\'s own page (#1825)', async () => {
+    const { am, searchEntriesAbout } = managerWith({ jim: ['profile-manage'] });
+    await am.searchEntriesAbout('jim', { limit: 25, offset: 25, view: 'normal' }, { username: 'jim', roles: [], isAuthenticated: true });
+    expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 25, offset: 25, view: 'normal' });
+  });
+
   test('a person reads their own entries with profile-manage, through the PDP with their subject', async () => {
     const { am, permits, searchEntriesAbout } = managerWith({ jim: ['profile-manage'] });
     const caller = { username: 'jim', roles: [], isAuthenticated: true };
