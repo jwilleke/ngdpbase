@@ -8,6 +8,7 @@
  */
 import UserManager from '../UserManager';
 import type { ActorContext } from '../../context/ActorContext';
+import { jobContextFromSystem } from '../../context/JobContext';
 
 const ADMIN = { username: 'admin', isAuthenticated: true, roles: ['admin'] } as ActorContext;
 const ALICE = { username: 'alice', isAuthenticated: true, roles: ['reader'] } as ActorContext;
@@ -56,6 +57,21 @@ describe('an email changed by someone else is marked (#1698)', () => {
     const { manager, store } = makeManager();
     await manager.updateUser('alice', { email: 'other@example.net' }, ADMIN);
     expect(Date.parse(String(store.get('alice').emailChangedByAdminAt))).toBeGreaterThan(Date.now() - 5000);
+  });
+
+  test('a person\'s own confirmed change, saved by the system for the link, does not stamp it', async () => {
+    const { manager, store } = makeManager();
+    const confirmed = jobContextFromSystem('system', 'confirm the new email of account alice by the link sent to it (#2073)');
+    await manager.updateUser('alice', { email: 'other@example.net' }, confirmed);
+    expect(store.get('alice').email).toBe('other@example.net');
+    expect(store.get('alice').emailChangedByAdminAt).toBeUndefined();
+  });
+
+  test('a person changing their own email does not stamp it, whatever the letter case of the name', async () => {
+    const { manager, store } = makeManager({ selfEmail: true });
+    await manager.updateUser('alice', { email: 'other@example.net' }, { ...ALICE, username: 'Alice' } as ActorContext);
+    expect(store.get('alice').email).toBe('other@example.net');
+    expect(store.get('alice').emailChangedByAdminAt).toBeUndefined();
   });
 
   test('a change of something else leaves it unset', async () => {
