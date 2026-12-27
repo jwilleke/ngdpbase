@@ -131,7 +131,7 @@ describe('TabsPlugin', () => {
     test('persist=true writes no script body, only the static file and the wrapper\'s attributes (#1733)', async () => {
       const result = await render(true);
       expect(result).not.toContain('localStorage');
-      expect(result).not.toMatch(/<script>/);
+      expect(result.match(/<script/gi)).toHaveLength(1); // the src tag below, no inline body
       expect(result).toMatch(/<script src="\/js\/tabs-persist\.js"><\/script>/);
       expect(result).toMatch(/<div class="ngdp-tabs" id="tabs-([a-z0-9]+)" data-tab-uid="\1" data-tab-storage-key="ngdp-tab-P-\1">/);
     });
