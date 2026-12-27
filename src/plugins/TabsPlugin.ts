@@ -7,6 +7,10 @@ function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
+function escapeAttribute(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 const TabsPlugin: SimplePlugin = {
   name: 'TabsPlugin',
   description: 'Renders Bootstrap nav-tabs from [{Tab name="..."}]content[{/Tab}] body blocks',
@@ -50,19 +54,12 @@ const TabsPlugin: SimplePlugin = {
         `role="tabpanel" aria-labelledby="tab-${uid}-${t.slug}">\n${t.content}\n</div>`;
     }).join('\n');
 
-    const persistScript = persist ? `
-<script>
-(function(){
-  var key=${JSON.stringify(storageKey)};
-  var saved=localStorage.getItem(key);
-  if(saved){var el=document.getElementById('tab-${uid}-'+saved);if(el)el.click();}
-  document.querySelectorAll('#tabs-${uid} .nav-link').forEach(function(btn){
-    btn.addEventListener('shown.bs.tab',function(){localStorage.setItem(key,btn.dataset.bsTarget.replace('#pane-${uid}-',''));});
-  });
-})();
-</script>` : '';
+    // The key and uid go on the wrapper for public/js/tabs-persist.js to read, so the
+    // script is one static file for every page and needs no CSP nonce (#1733).
+    const persistAttrs = persist ? ` data-tab-uid="${uid}" data-tab-storage-key="${escapeAttribute(storageKey)}"` : '';
+    const persistScript = persist ? '\n<script src="/js/tabs-persist.js"></script>' : '';
 
-    return `<div class="ngdp-tabs" id="tabs-${uid}">
+    return `<div class="ngdp-tabs" id="tabs-${uid}"${persistAttrs}>
 <ul class="nav ${navClass} mb-3" role="tablist">
 ${navItems}
 </ul>

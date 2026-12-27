@@ -81,7 +81,7 @@ const slugOf = (name: string) => name.toLowerCase();
 describe('tabs-persist.js (#1733)', () => {
   test('restores the saved tab, though Bootstrap binds after the file runs', async () => {
     const html = await tabSet(['One', 'Two', 'Three']);
-    const key = /data-tab-storage-key="([^"]+)"/.exec(html)?.[1] as string;
+    const key = /data-tab-storage-key="([^"]+)"/.exec(html)?.[1];
     const dom = await openPage(html, { [key]: slugOf('Three') });
     expect(activeTab(dom)).toBe('Three');
     expect(dom.window.document.querySelector('.tab-pane.active')?.textContent).toContain('Three text');
@@ -89,7 +89,7 @@ describe('tabs-persist.js (#1733)', () => {
 
   test('restores too when the file runs after the page has loaded', async () => {
     const html = await tabSet(['One', 'Two']);
-    const key = /data-tab-storage-key="([^"]+)"/.exec(html)?.[1] as string;
+    const key = /data-tab-storage-key="([^"]+)"/.exec(html)?.[1];
     const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { runScripts: 'outside-only', url: 'http://localhost/' });
     await loaded(dom);
     bootstrapTabs(dom);
@@ -105,7 +105,7 @@ describe('tabs-persist.js (#1733)', () => {
 
   test('shows the first tab when the saved one is no longer on the page', async () => {
     const html = await tabSet(['One', 'Two']);
-    const key = /data-tab-storage-key="([^"]+)"/.exec(html)?.[1] as string;
+    const key = /data-tab-storage-key="([^"]+)"/.exec(html)?.[1];
     const dom = await openPage(html, { [key]: 'gone' });
     expect(activeTab(dom)).toBe('One');
   });
