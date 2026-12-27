@@ -315,6 +315,13 @@ describe('make new recovery words while signed in (#1925)', () => {
       expect(authenticate).not.toHaveBeenCalled();
     });
 
+    test('a wait over 90 seconds is shown in whole minutes, and Retry-After stays in seconds', async () => {
+      for (let i = 0; i < 5; i++) await startAs('rita');
+      const res = await startAs('rita');
+      expect(res.render.mock.calls.at(-1)?.[1]).toMatchObject({ retryAfterText: expect.stringMatching(/^1[0-5] minutes$/) });
+      expect(res.set).toHaveBeenCalledWith('Retry-After', expect.stringMatching(/^\d{3}$/));
+    });
+
     test('another user is not held up by the first user\'s starts', async () => {
       for (let i = 0; i < 6; i++) await startAs('rita');
       const res = await startAs('sam');
