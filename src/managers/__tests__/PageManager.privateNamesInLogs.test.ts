@@ -107,10 +107,11 @@ describe('PageManager names a private page by its uuid in its log lines (#2178)'
   });
 
   test('a write refused by the audience names a private page by its uuid', async () => {
-    const existing = [{ title: NAME, uuid: UUID, content: 'old', metadata: { title: TITLE, uuid: UUID, private: true, audience: ['bob'] } }];
+    // A public page marked private: a vault page's audience is not enforced (#3141).
+    const existing = [{ title: TITLE, uuid: UUID, content: 'old', metadata: { title: TITLE, uuid: UUID, private: true, audience: ['bob'] } }];
     // The audience leaves jim out (#1815: the allowing PIP would admit him).
     const pip = { ...ALLOWING_PIP, audienceAdmits: async () => false };
-    await expect(makeManager({ existing, managers: { PolicyInformationPoint: pip } }).savePage(NAME, 'body', { title: TITLE }, JIM)).rejects.toThrow();
+    await expect(makeManager({ existing, managers: { PolicyInformationPoint: pip } }).savePage(TITLE, 'body', { title: TITLE }, JIM)).rejects.toThrow();
 
     namesOnlyByUuid('#1964');
   });

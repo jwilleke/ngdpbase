@@ -1,0 +1,230 @@
+<%#
+  _media-card-actions.ejs — edit dialog and Block handling for media lists (#3110).
+
+  Include once, after the card grid, on a page that renders _media-card.ejs
+  with canEditMedia. Renders nothing unless the caller may edit media metadata
+  (asset-edit). Saves through the same endpoint as the item page's edit form,
+  PATCH /media/api/item/:id, via csrfFetch.
+
+  Locals:
+    canEditMedia {boolean} — caller holds asset-edit
+%>
+<% if (typeof canEditMedia !== 'undefined' && canEditMedia) { %>
+<div class="modal fade" id="mediaCardEditModal" tabindex="-1" aria-labelledby="mediaCardEditTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form id="mediaCardEditForm">
+                <div class="modal-header py-2">
+                    <h5 class="modal-title" id="mediaCardEditTitle"><i class="fas fa-pen"></i> Edit metadata</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small text-truncate mb-2" id="mediaCardEditFilename"></p>
+                    <div class="mb-2">
+                        <label class="form-label mb-0" for="mediaCardEditTitleInput" style="font-size:0.85em;">Title</label>
+                        <input type="text" class="form-control form-control-sm" id="mediaCardEditTitleInput">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label mb-0" for="mediaCardEditDescription" style="font-size:0.85em;">Caption / Description</label>
+                        <textarea class="form-control form-control-sm" id="mediaCardEditDescription" rows="2"></textarea>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label mb-0" for="mediaCardEditKeywords" style="font-size:0.85em;">Keywords (comma-separated)</label>
+                        <input type="text" class="form-control form-control-sm" id="mediaCardEditKeywords" autocomplete="off">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label mb-0" for="mediaCardEditDate" style="font-size:0.85em;">Date taken</label>
+                        <input type="datetime-local" class="form-control form-control-sm" id="mediaCardEditDate" step="1">
+                    </div>
+                    <div class="text-muted" style="font-size:0.75em;">
+                        Writes into the file's EXIF/IPTC/XMP. A one-time <code>_original</code> backup is kept beside the file.
+                    </div>
+                    <div class="text-danger mt-1" id="mediaCardEditError" role="alert" style="font-size:0.85em;"></div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-sm btn-primary" id="mediaCardEditSave">
+                        <i class="fas fa-save"></i> Save
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <div id="mediaCardToast" class="toast align-items-center" role="status" aria-live="polite" aria-atomic="true">
+        <div class="d-flex">
+            <div class="toast-body" id="mediaCardToastBody"></div>
+            <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+        </div>
+    </div>
+</div>
+
+<script nonce="<%= locals.cspNonce %>">
+(function () {
+    var IGNORE_KEYWORD = 'ngdpbaseignore';
+    var modalEl = document.getElementById('mediaCardEditModal');
+    var form = document.getElementById('mediaCardEditForm');
+    if (!modalEl || !form) return;
+    var currentId = null;
+    var modal = null;
+
+    function api(id) { return '/media/api/item/' + encodeURIComponent(id); }
+    function send(url, init) { return (window.csrfFetch || fetch)(url, init); }
+
+    function toast(message, kind) {
+        var el = document.getElementById('mediaCardToast');
+        document.getElementById('mediaCardToastBody').textContent = message;
+        el.classList.remove('text-bg-success', 'text-bg-danger');
+        el.classList.add(kind === 'danger' ? 'text-bg-danger' : 'text-bg-success');
+        if (window.bootstrap && bootstrap.Toast) bootstrap.Toast.getOrCreateInstance(el, { delay: 4000 }).show();
+    }
+
+    function cardFor(id) {
+        var cards = document.querySelectorAll('.media-card');
+        for (var i = 0; i < cards.length; i++) {
+            if (cards[i].getAttribute('data-media-id') === id) return cards[i];
+        }
+        return null;
+    }
+
+    function removeCard(id) {
+        var card = cardFor(id);
+        if (!card) return;
+        var col = card.closest('.col') || card;
+        col.parentNode.removeChild(col);
+    }
+
+    function keywordsOf(item) {
+        var kw = item && item.metadata ? item.metadata.keywords : null;
+        if (!kw) return [];
+        return (Array.isArray(kw) ? kw : [kw]).map(String).filter(Boolean);
+    }
+
+    async function loadItem(id) {
+        var resp = await fetch(api(id), { headers: { 'Accept': 'application/json' } });
+        if (!resp.ok) throw new Error('Could not load this item (' + resp.status + ')');
+        return resp.json();
+    }
+
+    async function patchItem(id, patch) {
+        var resp = await send(api(id), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch)
+        });
+        var data = await resp.json().catch(function () { return {}; });
+        if (!resp.ok) throw new Error(data.error || ('Save failed (' + resp.status + ')'));
+        return data;
+    }
+
+    function toInputDate(value) {
+        if (!value) return '';
+        var s = String(value).replace(' ', 'T');
+        var m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?)/.exec(s);
+        return m ? m[1] : '';
+    }
+
+    async function openEditor(id) {
+        currentId = id;
+        var errEl = document.getElementById('mediaCardEditError');
+        errEl.textContent = '';
+        try {
+            var item = await loadItem(id);
+            var meta = item.metadata || {};
+            document.getElementById('mediaCardEditFilename').textContent = item.filename || '';
+            document.getElementById('mediaCardEditTitleInput').value = meta.title || '';
+            document.getElementById('mediaCardEditDescription').value = meta.description || meta.caption || '';
+            document.getElementById('mediaCardEditKeywords').value = keywordsOf(item).join(', ');
+            document.getElementById('mediaCardEditDate').value = toInputDate(meta.dateTimeOriginal);
+            if (!modal) modal = new bootstrap.Modal(modalEl);
+            modal.show();
+        } catch (err) {
+            toast(err.message || String(err), 'danger');
+        }
+    }
+
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (!currentId) return;
+        var errEl = document.getElementById('mediaCardEditError');
+        var saveBtn = document.getElementById('mediaCardEditSave');
+        errEl.textContent = '';
+
+        var title = document.getElementById('mediaCardEditTitleInput').value.trim();
+        var description = document.getElementById('mediaCardEditDescription').value.trim();
+        var keywords = document.getElementById('mediaCardEditKeywords').value
+            .split(',').map(function (k) { return k.trim(); }).filter(Boolean);
+        var dateRaw = document.getElementById('mediaCardEditDate').value;
+
+        // Same contract as the item page: empty clears the field (null).
+        var patch = {
+            title: title || null,
+            description: description || null,
+            keywords: keywords.length ? keywords : null
+        };
+        if (dateRaw) patch.dateTimeOriginal = dateRaw.replace('T', ' ');
+
+        saveBtn.disabled = true;
+        try {
+            var data = await patchItem(currentId, patch);
+            if (modal) modal.hide();
+            if (data.removed) {
+                // The ngdpbaseignore keyword took the item out of the library.
+                removeCard(currentId);
+                toast('Saved. The item is now blocked and hidden from the media library.', 'success');
+                return;
+            }
+            var card = cardFor(currentId);
+            if (card) {
+                var label = card.querySelector('.media-card-title');
+                var newLabel = data.metadata && data.metadata.title ? data.metadata.title
+                    : (title || (data.metadata && (data.metadata.description || data.metadata.caption)) || data.filename);
+                if (label && newLabel) label.textContent = newLabel;
+                var img = card.querySelector('img.card-img-top');
+                if (img) img.src = img.src.split('&_r=')[0] + '&_r=' + Date.now();
+            }
+            toast('Metadata saved.', 'success');
+        } catch (err) {
+            errEl.textContent = err.message || String(err);
+        } finally {
+            saveBtn.disabled = false;
+        }
+    });
+
+    async function blockItem(btn) {
+        var id = btn.getAttribute('data-media-id');
+        var name = btn.getAttribute('data-media-name') || 'this item';
+        if (!window.confirm('Block "' + name + '"?\n\nIt will be hidden from the media library and search. '
+            + 'The file stays on disk; the "' + IGNORE_KEYWORD + '" keyword is written into it.')) return;
+        btn.disabled = true;
+        try {
+            var item = await loadItem(id);
+            var keywords = keywordsOf(item);
+            if (keywords.map(function (k) { return k.toLowerCase(); }).indexOf(IGNORE_KEYWORD) === -1) {
+                keywords.push(IGNORE_KEYWORD);
+            }
+            var data = await patchItem(id, { keywords: keywords });
+            if (data.removed) {
+                removeCard(id);
+                toast('Blocked "' + name + '". It is hidden from the media library.', 'success');
+            } else {
+                toast('The item was not blocked. Try again or edit its keywords on the item page.', 'danger');
+                btn.disabled = false;
+            }
+        } catch (err) {
+            toast(err.message || String(err), 'danger');
+            btn.disabled = false;
+        }
+    }
+
+    document.addEventListener('click', function (e) {
+        var edit = e.target.closest ? e.target.closest('.media-card-edit') : null;
+        if (edit) { e.preventDefault(); openEditor(edit.getAttribute('data-media-id')); return; }
+        var block = e.target.closest ? e.target.closest('.media-card-block') : null;
+        if (block) { e.preventDefault(); blockItem(block); }
+    });
+})();
+</script>
+<% } %>

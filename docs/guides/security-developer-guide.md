@@ -346,6 +346,12 @@ Every request other than GET, HEAD and OPTIONS from a caller who is not signed i
 
 An account deleted or turned off loses every way in at once, through `AuthManager.closeAccess` ([#1765](https://github.com/jwilleke/ngdpbase/issues/1765)): its sessions in the live session store, and, on delete, its tokens, app grants, shares, proxy grants, credentials and consent records ([#1603](https://github.com/jwilleke/ngdpbase/issues/1603)). A session is also held to its account on every request, so one the close missed, or one whose username a new account took, is refused ([#1937](https://github.com/jwilleke/ngdpbase/issues/1937)). The rules are in [authentication-developer-guide.md](authentication-developer-guide.md#standing-rules). A new kind of access an account can hold is closed there, and anything that names an account only by its username must not outlive it: a new account can take the name.
 
+## A person deletes their own account ([#2007](https://github.com/jwilleke/ngdpbase/issues/2007))
+
+`UserManager.deleteOwnAccount(ctx, typedUsername)` behind `POST /profile/delete-account` is the one door. Every refusal comes before any role is removed or any record is written, in this order: not signed in, a token, share or proxy credential (always refused, even with step-up off), a typed name that is not the username, a system account, a sign-in that is not fresh (`account-delete`, a step-up permission, never delegated), and the only administrator while others use the site. Then the same removal as `deleteUser`, recorded as `user-delete` with `self: true`, and the person's own `user-profile` pages go through `PageManager.deleteUserProfilePages`, a system job scoped to that person's pages, never the test-artifact path. That runs before `syncPersonOnDelete`, because finding what a person wrote needs their Person record. An administrator's delete keeps the profile page.
+
+What the person is told: pages they wrote stay, without their account name; security records are kept for a limited time; it cannot be undone. A name typed inside a page's text or title stays as written, and copies in backups stay until they expire. A step of `closeAccess` must work when the caller is the account itself with no roles left, so it carries no permission check of its own; a test pins that.
+
 ## Consent
 
 What a user accepted (the site's terms, an add-on's documents) is `ConsentManager`'s ([#1603](https://github.com/jwilleke/ngdpbase/issues/1603); [ConsentManager.md](../managers/ConsentManager.md)). The rules that bind code:
