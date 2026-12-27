@@ -88,6 +88,59 @@ The admin password has one source:
 - `E2E_ADMIN_PASS` overrides what the suite signs in with. `playwright.config.ts` resolves it from the shell, then `.env`, then `NGDPBASE_ADMIN_PASSWORD`, then `admin123`. Set it only when the admin's password is none of these.
 - A wrong password fails `auth.setup.ts` with the reason and the likely cause, and the rest of the run does not start. Fix the password; do not chase the specs.
 
+### Hosts without root: Playwright's missing libraries
+
+On a host where you cannot use `sudo`, Playwright's `chrome-headless-shell` may not start because shared libraries are missing. `npx playwright install-deps` is still the normal way to install them, and CI keeps using it. The steps below are only for a host without root ([#3205](https://github.com/jwilleke/ngdpbase/issues/3205)). They put the libraries in a folder you own and use them for one test command.
+
+1. Check what is missing. Playwright keeps its browsers in `$PLAYWRIGHT_BROWSERS_PATH`, or `~/.cache/ms-playwright` when that is unset. Run `ldd` on the headless shell and look for `not found`. A browser folder left over from an older Playwright version may match too, so a line can repeat:
+
+   ```bash
+   ldd "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | grep 'not found'
+   ```
+
+   The case this section was written for lists `libatk-1.0.so.0`, `libatk-bridge-2.0.so.0`, `libatspi.so.0`, `libXcomposite.so.1` and `libXdamage.so.1`.
+
+2. Download the packages from the same Debian release as the host, so the library versions match the host's glibc and its other libraries (`grep PRETTY_NAME /etc/os-release`). This was checked on Debian 13 (trixie), where the five packages are `libatk1.0-0t64`, `libatk-bridge2.0-0t64`, `libatspi2.0-0t64`, `libxcomposite1` and `libxdamage1`. Earlier releases name the first three `libatk1.0-0`, `libatk-bridge2.0-0` and `libatspi2.0-0`. `apt-get download` needs no root, but `apt-get update` does, and a host without root may have no package lists (`ls /var/lib/apt/lists` is empty). So point apt at folders you own. Keep the folder outside the repo:
+
+   ```bash
+   LIBS="$HOME/.cache/playwright-user-libs"
+   mkdir -p "$LIBS/apt/state/lists/partial" "$LIBS/apt/cache/archives/partial" "$LIBS/debs" "$LIBS/root"
+   cat > "$LIBS/apt.conf" <<EOF
+   Dir::State "$LIBS/apt/state";
+   Dir::Cache "$LIBS/apt/cache";
+   Debug::NoLocking "true";
+   APT::Sandbox::User "";
+   EOF
+   APT_CONFIG="$LIBS/apt.conf" apt-get update
+   cd "$LIBS/debs" && APT_CONFIG="$LIBS/apt.conf" apt-get download libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxcomposite1 libxdamage1
+   ```
+
+   `apt-get update` may print `rm: cannot remove '/var/cache/apt/archives/partial/*.deb': Permission denied`. The index was still fetched; ignore it.
+
+3. Unpack the packages into the folder. This extracts files only and installs nothing:
+
+   ```bash
+   cd "$HOME/.cache/playwright-user-libs/debs" && for d in *.deb; do dpkg-deb -x "$d" ../root; done
+   ```
+
+4. Confirm nothing is left missing. This must print nothing:
+
+   ```bash
+   LD_LIBRARY_PATH="$HOME/.cache/playwright-user-libs/root/usr/lib/x86_64-linux-gnu" ldd "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | grep 'not found'
+   ```
+
+   If it names another library, find the Debian package that holds it (`apt-cache search <name>`), download and unpack that one the same way, and add it to the list in step 2.
+
+5. Set `LD_LIBRARY_PATH` on the test command only. Never put it in a shell profile, and never in CI:
+
+   ```bash
+   cd <repo> && LD_LIBRARY_PATH="$HOME/.cache/playwright-user-libs/root/usr/lib/x86_64-linux-gnu" PORT=<port> npx playwright test --project=chromium
+   ```
+
+If the shell sets `NODE_ENV=production`, start the throwaway instance with `NODE_ENV=test`, as CI does. Otherwise the site sends a secure session cookie over plain http, the browser never keeps it, and `auth.setup.ts` fails at sign-in even though the browser started.
+
+Remove `~/.cache/playwright-user-libs` once the host gets the libraries another way.
+
 ## How you know you are done
 
 - `npm test`
