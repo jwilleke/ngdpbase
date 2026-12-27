@@ -106,6 +106,8 @@ interface BaseAttachmentProvider {
   listFilesInStore(location: StoreFileLocation): Promise<StoreFileEntry[]>;
   filesInStoreForPage(location: StoreFileLocation, pageName: string): Promise<StoreFileEntry[]>;
   setFileMentionInStore(location: StoreFileLocation, id: string, pageName: string, mentioned: boolean): Promise<boolean>;
+  updateFileMetadataInStore(location: StoreFileLocation, id: string, updates: { description?: string; name?: string }, by: string): Promise<StoreFileEntry | null>;
+  storeEntryAsAssetRecord(entry: StoreFileEntry, location: StoreFileLocation): AssetRecord;
   deleteFileInStore(location: StoreFileLocation, id: string): Promise<StoreFileEntry | null>;
   readStoreRenumbered(location: StoreFileLocation): Promise<Map<string, string>>;
   noteStoreRenumbered(location: StoreFileLocation, pairs: ReadonlyMap<string, string>): Promise<void>;
@@ -1439,6 +1441,23 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
+   * The store file `ctx` may edit (#3200), or null when none of its readable
+   * stores lists it (a locked vault, someone else's vault, no such id): the
+   * caller then falls through to the shared pool, as every door does. A file
+   * the caller can read but not `asset-edit` (a shared folder it may open but
+   * not file in) is refused with an error: the caller already holds that
+   * file's id, so the refusal tells it nothing it could not read.
+   */
+  private async editableStoreFile(ctx: ActorContext, attachmentId: string): Promise<{ location: StoreFileLocation; entry: StoreFileEntry } | null> {
+    const found = await this.locateOwnStoreFile(ctx, attachmentId, 'edit');
+    if (!found) return null;
+    if (!(await this.mayInVault(ctx, STORE_FILE_PERMISSION.edit, found.location.owner, found.location.store, attachmentId))) {
+      throw new Error('Permission denied: You do not have permission to edit this file');
+    }
+    return found;
+  }
+
+  /**
    * A file from the requester's own private stores — or null when none of the
    * stores it can open lists it, or the PIP refuses. An encrypted store's
    * bytes come back decrypted; a plain store's come back as they are, and in
@@ -2694,6 +2713,18 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     return await this.writeAttachments(this.attachmentProvider.deleteAttachment(attachmentId));
   }
 
+  /**
+   * A vault or shared folder file's entry has a field for a description and a
+   * filename only (#3200). Title, keywords and the original date wait on a
+   * storage change (#3211): refuse them, so an edit never half-applies.
+   */
+  private assertStoreEditFields(fields: string[]): void {
+    const unsupported = fields.filter((f) => f !== 'description' && f !== 'filename');
+    if (unsupported.length > 0) {
+      throw new Error(`A file in a vault or shared folder takes a description or filename edit only; ${unsupported.join(', ')} cannot be edited there yet. Edit the description or filename alone.`);
+    }
+  }
+
   /** #1204: an attachment's metadata changed; field NAMES only, at the door both edit paths pass through. */
   private async recordAssetEdit(attachmentId: string, fields: string[], context: ActorContext): Promise<void> {
     const sink = this.engine.getManager('AuditManager') as AuditEventSink | null;
@@ -2739,6 +2770,17 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       name: await this.userReference(context.username ?? ''),
       email: (context as { email?: string }).email || undefined
     };
+
+    // #3200: a file in a vault or shared folder is in its store's own index, and its edit is a version there.
+    const own = await this.editableStoreFile(context, attachmentId);
+    if (own) {
+      this.assertStoreEditFields(fields.filter((f) => f !== 'editor'));
+      const by = await this.userReference(context.username ?? '');
+      const done = await this.writeAttachments(this.attachmentProvider.updateFileMetadataInStore(
+        own.location, attachmentId, { description: updates.description, name: typeof updates.filename === 'string' ? updates.filename : undefined }, by));
+      if (done) await this.recordAssetEdit(attachmentId, fields, context);
+      return done !== null;
+    }
 
     const ok = await this.writeAttachments(this.attachmentProvider.updateAttachmentMetadata(attachmentId, updates));
     if (ok) await this.recordAssetEdit(attachmentId, fields, context);
@@ -2786,6 +2828,18 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const allowed = await this.checkPermission('asset-edit', context);
     if (!allowed) {
       throw new Error('Permission denied: You do not have permission to edit attachment metadata');
+    }
+
+    // #3200: a vault or shared folder file takes a description edit only here, recorded in its store's own index.
+    const own = await this.editableStoreFile(context, attachmentId);
+    if (own) {
+      this.assertStoreEditFields(Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined));
+      const by = await this.userReference(context.username ?? '');
+      const entry = await this.writeAttachments(this.attachmentProvider.updateFileMetadataInStore(
+        own.location, attachmentId, { description: patch.description === undefined ? undefined : patch.description ?? '' }, by));
+      if (!entry) return null;
+      await this.recordAssetEdit(attachmentId, Object.keys(patch), context);
+      return this.attachmentProvider.storeEntryAsAssetRecord(entry, own.location);
     }
 
     const provider = this.attachmentProvider as BaseAttachmentProvider & {
