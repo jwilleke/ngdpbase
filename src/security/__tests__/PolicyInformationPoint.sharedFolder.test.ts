@@ -169,7 +169,7 @@ describe('shared folders answer to permission alone (#2125)', () => {
 
   test('an executive files only in shared/executive (and shared/default, as every account), and is refused elsewhere (#2095)', async () => {
     const exec = user('eve', ['reader', 'vault-owner', 'executive']);
-    for (const action of ['edit', 'delete']) expect(await decide(exec, action, BOARD)).toBe(true);
+    for (const action of ['edit', 'delete', 'rename']) expect(await decide(exec, action, BOARD)).toBe(true);
     expect(await permitsInSharedFolder(pdp, exec, 'shared-folder-file', 'executive')).toBe(true);
     expect(await permitsInSharedFolder(pdp, exec, 'shared-folder-file', 'default')).toBe(true);
     for (const action of ['page-create', 'asset-upload', 'asset-delete']) {
@@ -181,6 +181,18 @@ describe('shared folders answer to permission alone (#2125)', () => {
     for (const action of ['page-create', 'asset-upload', 'asset-delete']) {
       expect(await permitsInVault(pdp as never, exec, action, { owner: SHARED_FOLDER_OWNER, vault: 'finance', resource: LEDGER })).toBe(false);
     }
+  });
+
+  test('#2484 an executive account as createUser makes it (executive + vault-owner) is what edits in /shared/executive; one without vault-owner reads and creates, but cannot edit, delete or rename', async () => {
+    // The e2e makes the account with POST /admin/users roles=executive; createUser adds the account-roles (vault-owner),
+    // so this is the shape a real sign-in has. Without it the `shared` category's page-edit is not granted (shared-page-write).
+    const made = user('eve', ['executive', 'vault-owner']);
+    for (const action of ['view', 'edit', 'delete', 'rename']) expect(await decide(made, action, BOARD)).toBe(true);
+    for (const action of ['edit', 'delete', 'rename']) expect(await decide(made, action, LEDGER)).toBe(false);
+    const executiveOnly = user('eve', ['executive']);
+    expect(await decide(executiveOnly, 'view', BOARD)).toBe(true);
+    expect(await permitsInSharedFolder(pdp, executiveOnly, 'shared-folder-file', 'executive')).toBe(true);
+    for (const action of ['edit', 'delete', 'rename']) expect(await decide(executiveOnly, action, BOARD)).toBe(false);
   });
 
   test("a user's own vault stays closed to an executive (#2095)", async () => {
