@@ -37,8 +37,8 @@
  */
 import type Database from 'better-sqlite3-multiple-ciphers';
 import BaseAuditProvider, {
-  AUDIT_RETENTION_INTERVAL_MS, recordOwner, recordOwnerUser, toStoredAuditRecord,
-  type AuditFilters, type AuditReport, type AuditSearchResults, type AuditStats, type PersonEntriesOptions
+  AUDIT_RETENTION_INTERVAL_MS, SIGN_IN_ACTIVITY_CREDENTIAL_ACTIONS, SIGN_IN_ACTIVITY_MAX, SIGN_IN_ACTIVITY_TOKEN_EVENTS, recordOwner, recordOwnerUser, toStoredAuditRecord,
+  type AuditFilters, type AuditReport, type AuditSearchResults, type AuditStats, type PersonEntriesOptions, type SignInActivityRead
 } from './BaseAuditProvider.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
@@ -376,6 +376,42 @@ class DatabaseAuditProvider extends BaseAuditProvider {
         }
         : { sql: `WHERE ${about.sql}`, params: about.params };
       return Promise.resolve(this.page(where, 'timestamp DESC, row_id DESC', limit, offset));
+    } catch (err) {
+      return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  /**
+   * One person's sign-in activity (#1766): the rows {@link recordIsSignInActivity}
+   * names, from the retained table, newest first. The same test as the file
+   * provider's, in the query: the person's `user` on a sign-in or failed
+   * attempt, the `resource` of a credential change or a recovery removal, the
+   * owner of a token, and any row done for them under a proxy grant.
+   */
+  override signInActivityRead(person: string, options: { ownerId?: string } = {}): Promise<SignInActivityRead> {
+    try {
+      this.flushBeforeRead();
+      const marks = (list: readonly string[]): string => list.map(() => '?').join(', ');
+      const owner = options.ownerId ? ' OR owner = ?' : '';
+      const sql = `WHERE (user = ? AND actor IS NOT NULL AND actor <> '' AND actor <> ?)
+        OR (event_type IN (?, ?) AND user = ?)
+        OR (event_type = ? AND action IN (${marks(SIGN_IN_ACTIVITY_CREDENTIAL_ACTIONS)}) AND resource = ?)
+        OR (event_type = ? AND resource = ?)
+        OR (event_type IN (${marks(SIGN_IN_ACTIVITY_TOKEN_EVENTS)}) AND (owner = ? OR owner_user = ?${owner}))`;
+      const params = [
+        person, person,
+        AUDIT_EVENT.AUTHENTICATION_SUCCESS, AUDIT_EVENT.AUTHENTICATION_FAILED, person,
+        AUDIT_EVENT.USER_EDIT, ...SIGN_IN_ACTIVITY_CREDENTIAL_ACTIONS, person,
+        AUDIT_EVENT.RECOVERY_CREDENTIAL_REMOVE, person,
+        ...SIGN_IN_ACTIVITY_TOKEN_EVENTS, person, person, ...(options.ownerId ? [options.ownerId] : [])
+      ];
+      const rows = this.requireDb()
+        .prepare(`SELECT record FROM audit_events ${sql} ORDER BY timestamp DESC, row_id DESC LIMIT ?`)
+        .all(...params, SIGN_IN_ACTIVITY_MAX + 1) as { record: string }[];
+      return Promise.resolve({
+        results: rows.slice(0, SIGN_IN_ACTIVITY_MAX).map((r) => JSON.parse(r.record) as AuditEvent),
+        truncated: rows.length > SIGN_IN_ACTIVITY_MAX
+      });
     } catch (err) {
       return Promise.reject(err instanceof Error ? err : new Error(String(err)));
     }

@@ -122,6 +122,19 @@ export interface CredentialAddRead {
   oldestTimestamp: string | null;
 }
 
+/**
+ * One person's sign-in activity (#1766), newest first. `truncated` when part of
+ * the log could not be read, or there were more rows than
+ * {@link SIGN_IN_ACTIVITY_MAX}, so the page can say the list may be short.
+ */
+export interface SignInActivityRead {
+  results: AuditEvent[];
+  truncated: boolean;
+}
+
+/** The most rows one person's sign-in activity returns; the newest are kept. */
+export const SIGN_IN_ACTIVITY_MAX = 20000;
+
 export interface PersonEntriesOptions {
   limit?: number;
   offset?: number;
@@ -257,6 +270,33 @@ export function recordOwnerUser(record: Record<string, unknown>): string | null 
 export function recordIsAbout(record: Record<string, unknown>, person: string, ownerId?: string): boolean {
   const owner = recordOwner(record);
   return record.user === person || owner === person || recordOwnerUser(record) === person || (Boolean(ownerId) && owner === ownerId);
+}
+
+/** The `user-edit` actions that change a credential, and the token events: what the sign-in activity page lists beside sign-ins. */
+export const SIGN_IN_ACTIVITY_CREDENTIAL_ACTIONS: readonly string[] = ['credential-add', 'credential-remove', 'credential-rename'];
+export const SIGN_IN_ACTIVITY_TOKEN_EVENTS: readonly string[] = [AUDIT_EVENT.TOKEN_MINT, AUDIT_EVENT.TOKEN_REVOKE, AUDIT_EVENT.TOKEN_EXTEND];
+
+/**
+ * Whether a record belongs on `person`'s sign-in activity page (#1766), and so
+ * is theirs to read: their sign-ins and failed attempts (the account is the
+ * `user`), changes to their credentials and tokens by anyone (the account is
+ * the `resource`, or the token's owner as {@link recordIsAbout} reads it),
+ * their recovery removals, and anything done for them under a proxy grant (they
+ * are the `user`, another person the `actor`). Never a row where they are only
+ * the actor on someone else's data, and never a row about another account.
+ */
+export function recordIsSignInActivity(record: Record<string, unknown>, person: string, ownerId?: string): boolean {
+  const type = record.eventType;
+  const proxied = record.user === person && typeof record.actor === 'string' && record.actor !== '' && record.actor !== person;
+  if (proxied) return true;
+  if (type === AUDIT_EVENT.AUTHENTICATION_SUCCESS || type === AUDIT_EVENT.AUTHENTICATION_FAILED) return record.user === person;
+  if (type === AUDIT_EVENT.USER_EDIT) return SIGN_IN_ACTIVITY_CREDENTIAL_ACTIONS.includes(record.action as string) && record.resource === person;
+  if (type === AUDIT_EVENT.RECOVERY_CREDENTIAL_REMOVE) return record.resource === person;
+  if (SIGN_IN_ACTIVITY_TOKEN_EVENTS.includes(type as string)) {
+    const owner = recordOwner(record);
+    return owner === person || recordOwnerUser(record) === person || (Boolean(ownerId) && owner === ownerId);
+  }
+  return false;
 }
 
 /**
@@ -712,6 +752,16 @@ abstract class BaseAuditProvider extends BaseProvider {
    */
   searchEntriesAbout(_person: string, _options: PersonEntriesOptions = {}): Promise<AuditSearchResults> {
     return Promise.reject(new Error(`${this.constructor.name} cannot list the entries about one person`));
+  }
+
+  /**
+   * One person's sign-in activity, newest first (#1766): the rows
+   * {@link recordIsSignInActivity} names, from the whole retained log, not a
+   * window. A provider that cannot answer says so, rather than returning an
+   * empty list that reads as "nothing happened".
+   */
+  signInActivityRead(_person: string, _options: { ownerId?: string } = {}): Promise<SignInActivityRead> {
+    return Promise.reject(new Error(`${this.constructor.name} cannot list the sign-in activity of one person`));
   }
 
   /**
