@@ -308,7 +308,10 @@ describe('make new recovery words while signed in (#1925)', () => {
       const res = await startAs('rita');
       expect(res.status).toHaveBeenCalledWith(429);
       expect(res.set).toHaveBeenCalledWith('Retry-After', expect.stringMatching(/^\d+$/));
-      expect(res.render).not.toHaveBeenCalled();
+      // A page in the same card with a way back, not a bare string.
+      expect(step(res)).toBe('too-many');
+      expect(res.render.mock.calls.at(-1)?.[1]).toMatchObject({ retryAfterSeconds: expect.any(Number) });
+      expect(res.send).not.toHaveBeenCalled();
       expect(authenticate).not.toHaveBeenCalled();
     });
 
@@ -324,7 +327,9 @@ describe('make new recovery words while signed in (#1925)', () => {
       const res = await finishAs('rita');
       expect(res.status).toHaveBeenCalledWith(429);
       expect(res.set).toHaveBeenCalledWith('Retry-After', expect.stringMatching(/^\d+$/));
-      expect(res.render).not.toHaveBeenCalled();
+      expect(step(res)).toBe('too-many');
+      expect(res.render.mock.calls.at(-1)?.[1]).toMatchObject({ retryAfterSeconds: expect.any(Number) });
+      expect(res.send).not.toHaveBeenCalled();
       expect(res.redirect).not.toHaveBeenCalled();
       expect(await onDisk()).toEqual(created.envelope);
     });
