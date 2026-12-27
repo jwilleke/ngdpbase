@@ -134,11 +134,32 @@ describe('UserManager.reportSessionCookieServed (#3151)', () => {
     expect(notes).toHaveLength(1);
   });
 
-  test('the log line names the request path that triggered it, without the query string', () => {
+  test('the log line names the method and the first path segment only', () => {
     const { manager } = makeManager();
-    manager.reportSessionCookieWithheld('GET /wiki/Main');
+    manager.reportSessionCookieWithheld({ method: 'GET', path: '/wiki/Main' });
     const errors = vi.mocked(logger.error).mock.calls.map((c) => String(c[0]));
-    expect(errors[0]).toContain('GET /wiki/Main');
+    expect(errors[0]).toContain('GET /wiki/…');
+    expect(errors[0]).not.toContain('Main');
+  });
+
+  test('a share link token in the path never reaches the log or the admin notice', async () => {
+    const { manager, notes } = makeManager();
+    manager.reportSessionCookieWithheld({ method: 'GET', path: '/share/abc123/file/1' });
+    await Promise.resolve();
+    const logged = vi.mocked(logger.error).mock.calls.map((c) => c.map(String).join(' ')).join('\n');
+    expect(logged).toContain('GET /share/…');
+    expect(logged).not.toContain('abc123');
+    expect(JSON.stringify(notes)).not.toContain('abc123');
+  });
+
+  test('a one-segment path is logged whole, and the root as /', () => {
+    const { manager } = makeManager();
+    manager.reportSessionCookieWithheld({ method: 'POST', path: '/login' });
+    expect(String(vi.mocked(logger.error).mock.calls[0][0])).toContain('POST /login.');
+    vi.mocked(logger.error).mockClear();
+    const other = makeManager().manager;
+    other.reportSessionCookieWithheld({ method: 'GET', path: '/' });
+    expect(String(vi.mocked(logger.error).mock.calls[0][0])).toContain('GET /.');
   });
 
   test('with nothing reported, an https request changes nothing', () => {
