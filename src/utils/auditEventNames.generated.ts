@@ -113,6 +113,12 @@ export const AUDIT_EVENT = {
   JOB_SKIPPED: 'job-skipped',
   /** A background job started, and who asked for it */
   JOB_STARTED: 'job-started',
+  /** A background job's pass to a person's sealed vault ended, because their session ended or the run finished: who, the run and why (#1920) */
+  JOB_VAULT_PASS_ENDED: 'job-vault-pass-ended',
+  /** A person's own request gave one background job a pass to read their sealed vault while they stay signed in: who, the run and the vaults, never a key (#1920) */
+  JOB_VAULT_PASS_GRANTED: 'job-vault-pass-granted',
+  /** A background job read a person's sealed vault through its pass for the first time: who, the run and the vault, recorded once per run per vault (#1920) */
+  JOB_VAULT_PASS_USED: 'job-vault-pass-used',
   /** A manager changed state: degraded, disabled, failed or recovered */
   MANAGER_STATE_CHANGE: 'manager-state-change',
   /** OpenID Connect: an app's sign-in request was allowed and a code issued (#1575) */

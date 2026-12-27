@@ -95,6 +95,13 @@ export interface JobContext {
    */
   job?: string;
   /**
+   * The run this context is handed to (#1920), set by the job manager on the
+   * context a run receives and never by a caller: it names the run whose pass
+   * to its owner's sealed vault `dekFor` looks up. An id, not a key.
+   * `jobContextFromRequest` never copies it from a request.
+   */
+  runId?: string;
+  /**
    * The add-on whose host minted this context (#2259): `host.systemContext` and
    * `host.jobContextFromSystem` set it, nothing in core does. It is the system
    * principal for lookups, but the page door lets it change only a page the
