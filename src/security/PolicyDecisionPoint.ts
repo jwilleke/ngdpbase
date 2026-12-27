@@ -56,6 +56,7 @@ import { aalFactsOf } from '../utils/policyAttributes.js';
 import micromatch from 'micromatch';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { recordAuditEvent } from '../utils/auditEvents.js';
+import { auditOwnerOf } from '../utils/auditOwner.js';
 
 export const POLICIES_KEY = 'ngdpbase.access.policies';
 export const POLICIES_ENABLED_KEY = 'ngdpbase.access.policies.enabled';
@@ -802,6 +803,8 @@ export class PolicyDecisionPoint extends BaseManager {
     if (encrypted) return false;
     if (record) {
       const who = actorOf(ctx);
+      // #1825: the vault's owner by identity @id, the username beside it, so the owner's access view lists who entered.
+      const vaultOwner = await auditOwnerOf(this.engine, owner);
       await recordAuditEvent(
         this.engine.getManager('AuditManager'),
         {
@@ -813,7 +816,7 @@ export class PolicyDecisionPoint extends BaseManager {
           result: 'allow',
           reason: `administrator inside ${owner}'s vault '${vault}' (ngdpbase.vaults.admin-access)`,
           severity: 'medium',
-          metadata: { ...who.metadata, owner, vault }
+          metadata: { ...who.metadata, owner, ...vaultOwner, vault }
         },
         (err) => logger.warn(`[PDP] audit of an administrator in ${owner}'s vault failed: ${err instanceof Error ? err.message : String(err)}`)
       );
