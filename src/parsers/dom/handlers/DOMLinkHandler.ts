@@ -28,6 +28,7 @@ import { interWikiCaseSensitive } from '../../interWikiLookup.js';
 import logger from '../../../utils/logger.js';
 import PageNameMatcher from '../../../utils/PageNameMatcher.js';
 import { headingSlug } from '../../../utils/SectionUtils.js';
+import { looksLikeFileName, resolvePublicFileNames } from '../../publicFileNames.js';
 import { formatPrivatePageName, parsePrivateLinkTarget, parsePrivatePageName } from '../../../utils/privateStorePath.js';
 import { pageUrl } from '../../../utils/pageUrl.js';
 import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../../../utils/username.js';
@@ -235,6 +236,12 @@ class DOMLinkHandler {
   private pageNameMatcher: PageNameMatcher | null;
 
   /**
+   * The public file names one render resolved (#3231), by render context: the
+   * render asks FileManager once, however many links name a file.
+   */
+  private fileNamesByRender: WeakMap<object, Promise<Map<string, string> | null>>;
+
+  /**
    * Creates a new DOMLinkHandler
    *
    * @param {WikiEngine} engine - WikiEngine instance
@@ -246,6 +253,7 @@ class DOMLinkHandler {
     this.pageNames = new Set<string>();
     this.formerTitles = new Set<string>();
     this.pageNameMatcher = null;
+    this.fileNamesByRender = new WeakMap();
   }
 
   /**
@@ -254,6 +262,37 @@ class DOMLinkHandler {
    */
   private isFormerTitle(pageName: string): boolean {
     return this.formerTitles.has(pageName.trim().toLowerCase());
+  }
+
+  /**
+   * The id of the public file a link to no page names (#3231), or undefined.
+   * Called only for a link no page or former title answers, and only for a
+   * name with an extension. The lookup is the one LinkParserHandler uses
+   * (`publicFileNames.ts`), made once per render and kept on the render's
+   * context, so both entry points and every link share it; the render's cache
+   * dependencies pick up the file and attachment topics when it runs.
+   */
+  private async fileIdFor(pageName: string, context: RenderContext): Promise<string | undefined> {
+    const name = pageName.trim();
+    if (!looksLikeFileName(name)) return undefined;
+    let files: Promise<Map<string, string> | null>;
+    if (context && typeof context === 'object') {
+      files = this.fileNamesByRender.get(context) ?? resolvePublicFileNames(this.engine, context);
+      this.fileNamesByRender.set(context, files);
+    } else {
+      files = resolvePublicFileNames(this.engine, context);
+    }
+    return (await files)?.get(name.normalize('NFC'));
+  }
+
+  /** Draw `node` as a link to the public file `fileId`. */
+  private setFileLink(node: LinkedomElement, fileId: string, pageName: string): void {
+    node.setAttribute('href', `/attachments/${encodeURIComponent(fileId)}`);
+    node.setAttribute('class', 'wiki-link wikilink-file');
+    node.removeAttribute('style');
+    node.removeAttribute('title');
+    node.setAttribute('data-link-type', 'file');
+    node.setAttribute('data-target', pageName);
   }
 
   /**
@@ -493,6 +532,7 @@ class DOMLinkHandler {
     switch (linkType) {
     case 'internal':
       this.processInternalLink(linkElement, linkInfo, context);
+      await this.linkFileWhenNoPage(linkElement, linkInfo, context);
       break;
     case 'external':
       this.processExternalLink(linkElement, linkInfo, context);
@@ -508,7 +548,22 @@ class DOMLinkHandler {
       break;
     default:
       this.processInternalLink(linkElement, linkInfo, context);
+      await this.linkFileWhenNoPage(linkElement, linkInfo, context);
     }
+  }
+
+  /**
+   * A link `processInternalLink` drew red names no page and no former title;
+   * when it names a public file instead, draw it as a link to the file (#3231).
+   * A page of the same name has already won by the time the link is red.
+   */
+  private async linkFileWhenNoPage(linkElement: LinkedomElement, linkInfo: LinkInfo, context: RenderContext): Promise<void> {
+    if (!String(linkElement.className ?? '').split(/\s+/).includes('redlink')) return;
+    const rawTarget = linkInfo.target || linkInfo.text;
+    const hashIdx = rawTarget.indexOf('#');
+    const pageName = hashIdx === -1 ? rawTarget : rawTarget.slice(0, hashIdx);
+    const fileId = await this.fileIdFor(pageName, context);
+    if (fileId) this.setFileLink(linkElement, fileId, pageName);
   }
 
   /**
@@ -804,6 +859,13 @@ class DOMLinkHandler {
       // A live page is matched first; a former title counts only when none matched.
       const exists = matchedPage !== null || this.isFormerTitle(pageName);
       const targetPage = matchedPage || pageName;
+
+      // No page by this name: a public file by this name, when there is one (#3231).
+      const fileId = exists ? undefined : await this.fileIdFor(pageName, context);
+      if (fileId) {
+        this.setFileLink(node, fileId, pageName);
+        break;
+      }
 
       // Set href (append fragment if present)
       const base = exists
