@@ -748,6 +748,12 @@ class PageManager extends BaseManager implements CatalogSource {
   #provider: PageProvider | null = null;
 
   /**
+   * True once `initialize()` has settled the provider (#3196). From then on `__setProviderForTest` refuses, whatever
+   * `NODE_ENV` says: in-process code can set that variable itself, so the check alone is not a boundary.
+   */
+  #providerSealed = false;
+
+  /**
    * Lowercased former title → current title, or AMBIGUOUS (#1105).
    *
    * Null until first use. Built lazily rather than at boot: it is only ever
@@ -797,6 +803,7 @@ class PageManager extends BaseManager implements CatalogSource {
     const pageEnabled = configManager.getProperty('ngdpbase.page.enabled', true) as boolean;
     if (!pageEnabled) {
       logger.info('📄 PageManager: Page storage disabled by configuration');
+      this.#providerSealed = true;
       return;
     }
 
@@ -829,6 +836,9 @@ class PageManager extends BaseManager implements CatalogSource {
       logger.error(`📄 Failed to initialize page provider: ${this.providerClass}`, error);
       throw error;
     }
+
+    // #3196: the provider is booted; close the test seam so nothing in this process can swap it afterwards.
+    this.#providerSealed = true;
 
     // #3100: a seal that stopped part-way (a crash between its two renames) leaves a `.sealing-*` or `.pre-seal-*` folder beside the
     // vault. Put the original back or remove the stale copy before anything reads or reports on the vaults. Never throws.
@@ -1826,13 +1836,18 @@ class PageManager extends BaseManager implements CatalogSource {
   /**
    * Hand a test's provider to a real PageManager (#3126). The field is private, so
    * a test cannot assign it; this is the one seam. It throws outside
-   * `NODE_ENV=test`, so production code cannot swap a provider through it.
+   * `NODE_ENV=test`, so production code cannot swap a provider through it. It also throws once
+   * `initialize()` has booted the provider (#3196), because code in the same process can set `NODE_ENV`
+   * itself; a test swaps the provider before `initialize()`, or never calls it.
    *
    * @param provider - The provider the test wants this manager to use
    */
   __setProviderForTest(provider: PageProvider | null): void {
     if (process.env.NODE_ENV !== 'test') {
       throw new Error('PageManager.__setProviderForTest: allowed only in tests (NODE_ENV=test)');
+    }
+    if (this.#providerSealed) {
+      throw new Error('PageManager.__setProviderForTest: the provider is sealed after initialize(); swap it before initialize() or build the manager without it');
     }
     this.#provider = provider;
   }
