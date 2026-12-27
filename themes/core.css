@@ -1852,3 +1852,14 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
   max-width: 100%;
   height: auto;
 }
+
+/* #1925: the recovery words banner's buttons are touch targets on a phone: full width, at least 44px tall. */
+@media (max-width: 575.98px) {
+  [data-recovery-words-banner] .btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}

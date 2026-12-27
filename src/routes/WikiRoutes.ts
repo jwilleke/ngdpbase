@@ -12168,7 +12168,8 @@ ${panes}
       if (!limit.allowed) {
         const seconds = Math.ceil(limit.retryAfterMs / 1000);
         res.set('Retry-After', String(seconds));
-        return res.status(429).send(`Too many attempts to make new recovery words. Try again in ${seconds}s. Nothing was changed.`);
+        res.status(429);
+        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterSeconds: seconds, what: 'make new recovery words' });
       }
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       if (!(await this.verifyPasswordAgain(req, who.username, password))) {
@@ -12222,7 +12223,8 @@ ${panes}
       if (!limit.allowed) {
         const seconds = Math.ceil(limit.retryAfterMs / 1000);
         res.set('Retry-After', String(seconds));
-        return res.status(429).send(`Too many attempts to finish new recovery words. Try again in ${seconds}s. Nothing was changed.`);
+        res.status(429);
+        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterSeconds: seconds, what: 'finish new recovery words' });
       }
       if (!hasNewRecoveryWordsWaiting(who.handle, who.username)) return res.redirect('/my/vaults/recovery-words');
       const document = await this.recoveryWordsDocument();

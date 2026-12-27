@@ -1,7 +1,7 @@
 <%- include('header', { pageName: '' }) %>
 <%
   // #1925: make a new set of recovery words while signed in. One step at a time:
-  // no-keys | password | words | confirm | exhausted | changed | done
+  // no-keys | password | words | confirm | too-many | exhausted | changed | done
   const baseUrl = '/my/vaults/recovery-words';
 %>
 <div class="container">
@@ -43,12 +43,17 @@
 
           <% } else if (step === 'words') { %>
             <div class="alert alert-danger" role="alert">
-              <strong>Write these <%= wordCount %> words down now, in order.</strong>
-              They are shown only once. If you forget your password, these words are the only way back into your
-              vaults. Your old words keep working until you finish on the next page.
+              <strong>Write these <%= wordCount %> words down now, in order.</strong> They are shown only once.
             </div>
             <%- include('_recovery-words-show', { words: words, copyId: 'new-words', listId: '', downloadAction: baseUrl + '/download', printAction: baseUrl + '/print', exportFields: null }) %>
-            <p>On the next page you will type all <%= wordCount %> back. They will not be shown again, and cannot be downloaded or printed once you finish.</p>
+            <p>Next you will type all <%= wordCount %> back.</p>
+            <details class="mb-3">
+              <summary>Why these words matter</summary>
+              <p class="mt-2 mb-0">
+                If you forget your password, these words are the only way back into your vaults. Your old words keep
+                working until you finish on the next page.
+              </p>
+            </details>
             <div class="d-flex flex-wrap gap-2">
               <a class="btn btn-primary" href="<%= baseUrl %>/confirm">I have written them down</a>
               <form method="post" action="<%= baseUrl %>/cancel" class="d-inline">
@@ -71,6 +76,13 @@
                 <button type="submit" class="btn btn-outline-secondary">Cancel</button>
               </form>
             </div>
+
+          <% } else if (step === 'too-many') { %>
+            <p>
+              Too many tries to <%= what %>. Try again in <%= retryAfterSeconds %> second<%= retryAfterSeconds === 1 ? '' : 's' %>.
+              Nothing was changed.
+            </p>
+            <a class="btn btn-primary" href="/my/vaults">Back to your vaults</a>
 
           <% } else if (step === 'exhausted') { %>
             <p>The words did not match, so nothing was changed. Your old recovery words still work.</p>
