@@ -237,7 +237,9 @@ class DOMLinkHandler {
 
   /**
    * The public file names one render resolved (#3231), by render context: the
-   * render asks FileManager once, however many links name a file.
+   * render asks FileManager once, however many links name a file. Keyed on the
+   * context object, so each render must get a fresh one: a caller that reused
+   * one context across renders would be served a stale file list.
    */
   private fileNamesByRender: WeakMap<object, Promise<Map<string, string> | null>>;
 
