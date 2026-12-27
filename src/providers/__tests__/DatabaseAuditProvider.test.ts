@@ -553,3 +553,46 @@ describe('recordIsSelfAction (#1825)', () => {
     expect(recordIsSelfAction({ user: 'admin', metadata: { owner: 'jim' } }, 'jim')).toBe(false);
   });
 });
+
+describe('sign-in activity (#1766)', () => {
+  async function seededActivity(): Promise<DatabaseAuditProvider> {
+    const { provider } = makeProvider();
+    await provider.initialize();
+    await provider.logAuditEvent(event('authentication-success', { user: 'ann', ipAddress: '203.0.113.5' }));
+    await provider.logAuditEvent(event('authentication-failed', { user: 'ann', ipAddress: '203.0.113.9', result: 'failure' }));
+    await provider.logAuditEvent(event('user-edit', { user: 'admin', action: 'credential-add', resource: 'ann' }));
+    await provider.logAuditEvent(event('token-mint', { user: 'ann', metadata: { owner: 'urn:uuid:ann-1' } }));
+    await provider.logAuditEvent(event('token-revoke', { user: 'admin', metadata: { owner: 'ann' } }));
+    await provider.logAuditEvent(event('recovery-credential-remove', { user: 'admin', resource: 'ann' }));
+    await provider.logAuditEvent(event('proxy-switch', { user: 'ann', actor: 'jim', resource: 'grant-1' }));
+    await provider.logAuditEvent(event('page-edit', { user: 'ann', actor: 'jim', resource: 'Lab results' }));
+    // Not sign-in activity, or not ann's.
+    await provider.logAuditEvent(event('page-read', { user: 'ann', resource: 'Main' }));
+    await provider.logAuditEvent(event('authentication-logout', { user: 'ann' }));
+    await provider.logAuditEvent(event('user-edit', { user: 'admin', action: 'profile-edit', resource: 'ann' }));
+    await provider.logAuditEvent(event('page-edit', { user: 'jim', actor: 'ann', resource: 'Jims page' }));
+    await provider.logAuditEvent(event('authentication-success', { user: 'bob', ipAddress: '198.51.100.7' }));
+    await provider.logAuditEvent(event('user-edit', { user: 'bob', action: 'credential-add', resource: 'bob' }));
+    await provider.logAuditEvent(event('token-mint', { user: 'bob', metadata: { owner: 'bob', ownerUser: 'bob' } }));
+    return provider;
+  }
+
+  test('the person\'s own sign-ins, failures, credential and token changes, recovery and proxy rows, newest first, and nobody else\'s', async () => {
+    const provider = await seededActivity();
+    const ann = await provider.signInActivityRead('ann', { ownerId: 'urn:uuid:ann-1' });
+    expect(ann.truncated).toBe(false);
+    expect(ann.results.map((r) => r.eventType)).toEqual([
+      'page-edit', 'proxy-switch', 'recovery-credential-remove', 'token-revoke', 'token-mint', 'user-edit', 'authentication-failed', 'authentication-success'
+    ]);
+    const bob = await provider.signInActivityRead('bob');
+    expect(bob.results.map((r) => r.eventType)).toEqual(['token-mint', 'user-edit', 'authentication-success']);
+    expect((await provider.signInActivityRead('nobody')).results).toEqual([]);
+    await provider.close();
+  });
+
+  test('without the @id, a token row that names the owner by it is not listed', async () => {
+    const provider = await seededActivity();
+    expect((await provider.signInActivityRead('ann')).results.map((r) => r.eventType)).not.toContain('token-mint');
+    await provider.close();
+  });
+});
