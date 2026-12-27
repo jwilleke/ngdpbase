@@ -280,7 +280,7 @@ export class ApiContext extends BaseContext {
   }
 
   // #1198: `hasRole` / `requireRole` are gone. A role name is not authority
-  // (security-posture.md P2): it skips the policy evaluator, deny policies and
+  // (docs/guides/security-developer-guide.md P2): it skips the policy evaluator, deny policies and
   // the agent-token scope ceiling. Ask `hasPermission` / `requirePermission`.
 
   /**

@@ -125,7 +125,7 @@ describe('AuditManager', () => {
       await makeInitializedManager({ 'ngdpbase.audit.read-events': false });
       const said = vi.mocked(logger.warn).mock.calls.filter(([m]) => String(m).includes('read-events is retired'));
       expect(said).toHaveLength(1);
-      expect(String(said[0][0])).toContain('ngdpbase.audit.events["page-read"].enabled');
+      expect(String(said[0][0])).toContain('ngdpbase.permissions.definitions["page-read"].audit.enabled');
     });
 
     test('#1638: an event an enabled addon declares boots; one only the operator file names still blocks', async () => {
@@ -175,7 +175,7 @@ describe('AuditManager', () => {
       // continue.
       engine = makeEngine({ 'ngdpbase.audit.provider': 'nullauditprovider', 'ngdpbase.audit.events': { ...events, 'page-delete': { tier: 'critical', description: 'old field' } } });
       await new AuditManager(engine).initialize();
-      expect(engine.maintenance.reasons().join('\n')).toMatch(/'page-delete'\] must declare on-failure: refuse \| continue \(the field was called tier before #1218/);
+      expect(engine.maintenance.reasons().join('\n')).toMatch(/'page-delete' must declare on-failure: refuse \| continue \(the field was called tier before #1218/);
 
       // The shipped map: nothing blocked.
       engine = makeEngine({ 'ngdpbase.audit.provider': 'nullauditprovider' });
@@ -419,7 +419,7 @@ describe('AuditManager', () => {
  * Falling back to inert is right for mail, where somebody notices an unsent
  * message. It is wrong for audit, where the degradation is unobservable.
  *
- * The split (docs/security-posture.md): `ngdpbase.audit.on-failure` ships
+ * The split (docs/guides/security-developer-guide.md): `ngdpbase.audit.on-failure` ships
  * `continue` and an operator sets `refuse-boot` explicitly — nothing defaults it
  * from a posture label, since #1144 removed the preset. Whichever is set,
  * continue must mark the instance DEGRADED rather than carrying on quietly. It

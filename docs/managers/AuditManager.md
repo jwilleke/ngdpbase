@@ -12,7 +12,7 @@ code: src/managers/AuditManager.ts
 
 The `AuditManager` is responsible for audit trail logging and compliance monitoring in ngdpbase. It provides a centralized system for tracking security events, access decisions, policy evaluations, and user actions. The AuditManager uses a __provider pattern__ to support multiple audit storage backends, making it flexible for different deployment scenarios from single-instance development to enterprise cloud deployments.
 
-What auditing actually implements — the hash chain, the event registry, durability for `refuse` events, the off-box witness, and how to verify a log — is inventoried in [Audit posture](../audit-posture.md). This page is the manager API. How to declare and emit an event — and that every emitter goes through `recordAuditEvent`, never `logAuditEvent` directly — is the [audit developer guide](../guides/audit-developer-guide.md).
+What auditing actually implements — the hash chain, the event registry, durability for `refuse` events, the off-box witness, and how to verify a log — is inventoried in [Audit posture](../guides/audit-developer-guide.md). This page is the manager API. How to declare and emit an event — and that every emitter goes through `recordAuditEvent`, never `logAuditEvent` directly — is the [audit developer guide](../guides/audit-developer-guide.md).
 
 __Key Features:__
 
@@ -135,7 +135,7 @@ All configuration keys use __lowercase__ format per Issue #102 refactoring.
 }
 ```
 
-The audit log in the application database ([#1537](https://github.com/jwilleke/ngdpbase/issues/1537)), on `DatabaseManager`'s one connection, so it needs `ngdpbase.database.provider` `sqlite` and is encrypted when the database is (`NGDPBASE_DATABASE_KEY`). It shares `ngdpbase.audit.flushinterval`, `maxqueuesize` and `retentiondays` with the file provider. `max-results` is the largest page a search or the entries about one user returns, and the most rows an export holds. There is no connection string, table name or pool: the database is `DatabaseManager`'s. What it guarantees and how retention keeps the chain verifiable is in [audit-posture.md — The database provider](../audit-posture.md#the-database-provider).
+The audit log in the application database ([#1537](https://github.com/jwilleke/ngdpbase/issues/1537)), on `DatabaseManager`'s one connection, so it needs `ngdpbase.database.provider` `sqlite` and is encrypted when the database is (`NGDPBASE_DATABASE_KEY`). It shares `ngdpbase.audit.flushinterval`, `maxqueuesize` and `retentiondays` with the file provider. `max-results` is the largest page a search or the entries about one user returns, and the most rows an export holds. There is no connection string, table name or pool: the database is `DatabaseManager`'s. What it guarantees and how retention keeps the chain verifiable is in [audit developer guide — The database provider](../guides/audit-developer-guide.md#the-database-provider).
 
 #### CloudAuditProvider (Future)
 

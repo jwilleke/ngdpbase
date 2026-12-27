@@ -4,7 +4,7 @@ What an access policy is, how the code evaluates one today, and what is decided 
 
 __This page is the source of truth for access policies.__ It describes the policy configuration and its evaluation as the code does them, read from the code, not from older docs. Where another document disagrees, this page wins; the documents listed under [Consolidation](#consolidation) are to be folded into it.
 
-The standing law it serves is [security-posture.md](security-posture.md): every security-relevant call carries a context (P1), and allow and deny come only from `hasPermission` / `canAccess` (P2). How to call those from code is [architecture/Access-Control.md](architecture/Access-Control.md); how to apply the posture when writing a route, manager or add-on is [guides/security-developer-guide.md](guides/security-developer-guide.md).
+The standing law it serves is [security-developer-guide.md](guides/security-developer-guide.md): every security-relevant call carries a context (P1), and allow and deny come only from `hasPermission` / `canAccess` (P2). How to call those from code is [architecture/Access-Control.md](architecture/Access-Control.md); how to apply the posture when writing a route, manager or add-on is [guides/security-developer-guide.md](guides/security-developer-guide.md).
 
 ## The model
 

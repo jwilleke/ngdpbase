@@ -15,7 +15,7 @@ npm run lint:docs --silent
 npm run docs:index:check --silent
 
 # Audit docs drift (#1207) — the event table and the coverage results are
-# generated from ngdpbase.audit.events by `npm run docs:audit`. A tier or
+# generated from the audit declarations in ngdpbase.permissions.definitions (#1638) by `npm run docs:audit`. A tier or
 # description edited in configuration without regenerating fails here.
 npm run docs:audit:check --silent
 

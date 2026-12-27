@@ -16,7 +16,7 @@ End-user and in-app pages are not here. They live in `required-pages/` and addon
 | If you need | Open |
 | --- | --- |
 | How to change this codebase | [guides/](guides/README.md) |
-| Standing security and audit law | [security-posture.md](security-posture.md), [audit-posture.md](audit-posture.md) |
+| Standing security and audit law | [security-developer-guide.md](guides/security-developer-guide.md), [audit-developer-guide.md](guides/audit-developer-guide.md) |
 | Whether a module already exists | [Developer-Documentation.md](Developer-Documentation.md) |
 | How the core is put together | [guiding-framework.md](guiding-framework.md) |
 | Conventions for `docs/` itself | [DOCUMENTATION-STANDARDS.md](DOCUMENTATION-STANDARDS.md) |

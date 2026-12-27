@@ -5,7 +5,7 @@ import type { CalendarConfig } from './CalendarConfig.js';
  * marquee text, so they never disagree.
  *
  * The permission each non-public `visibility` asks, so policy decides and no role
- * name does (security-posture.md P2): `authenticated` asks `calendar-read`, which
+ * name does (docs/guides/security-developer-guide.md P2): `authenticated` asks `calendar-read`, which
  * the add-on grants to every signed-in account, and `private` asks
  * `calendar-manage`.
  */

@@ -13,7 +13,7 @@
  * the *process* helps, and it only helps when the process cannot offer a way
  * out.
  *
- * See D9 to D13 of docs/security-posture.md.
+ * See D9 to D13 of docs/guides/security-developer-guide.md.
  */
 
 /**
