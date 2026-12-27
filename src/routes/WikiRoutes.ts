@@ -18264,7 +18264,7 @@ ${panes}
           res,
           403,
           'Access Denied',
-          'You do not have permission to access the attachment browser'
+          'You do not have permission to access the file browser'
         );
       }
 
@@ -18276,7 +18276,7 @@ ${panes}
 
       return res.render('admin-attachments', {
         ...commonData,
-        title: 'Attachments',
+        title: 'Files',
         // #2097: the uploader as people see it, username and identity @id.
         attachments: await this.describeUsersIn(attachments, ['uploadedBy'])
       });
@@ -18394,7 +18394,7 @@ ${panes}
 
       return res.render('browse-attachments', {
         ...commonData,
-        title: 'Browse Assets',
+        title: 'Browse files',
         assetPickerUserKeywords:   pickerKw.userKeywords,
         assetPickerSystemKeywords: pickerKw.systemKeywords,
         assetPickerCategories:     pickerKw.categories,
@@ -21272,7 +21272,8 @@ ${panes}
     );
     app.get('/admin/diff', (req: Request, res: Response) => this.adminDiff(req, res));
     app.get('/api/admin/diff', (req: Request, res: Response) => this.adminDiffApi(req, res));
-    app.get('/admin/attachments', (req: Request, res: Response) => this.adminAttachments(req, res));
+    // #1858: /admin/files is the new path; /admin/attachments keeps working. Both reach one handler and its permission check.
+    app.get(['/admin/files', '/admin/attachments'], (req: Request, res: Response) => this.adminAttachments(req, res));
     app.get('/admin/attachments/api', (req: Request, res: Response) => this.adminAttachmentsApi(req, res));
     // #865 Slice 2: on-demand health report (registered before /:attachmentId routes)
     app.get('/admin/attachments/health', (req: Request, res: Response) => this.adminAttachmentsHealth(req, res));
