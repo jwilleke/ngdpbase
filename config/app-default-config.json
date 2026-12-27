@@ -2954,6 +2954,20 @@
         "on-failure": "continue"
       }
     },
+    "recovery-sessions-end": {
+      "description": "Sessions ended (#1698): an administrator ended every session of an account that could not sign in safely; user is who did it, resource the account, reason what they typed. Recorded before the sessions end",
+      "grantable": false,
+      "audit": {
+        "on-failure": "refuse"
+      }
+    },
+    "recovery-credential-remove": {
+      "description": "Credential removed for someone (#1698): an administrator removed a lost passkey or device from an account that could not sign in; user is who did it, resource the account, reason what they typed. Recorded before it is removed",
+      "grantable": false,
+      "audit": {
+        "on-failure": "refuse"
+      }
+    },
     "invitation-send": {
       "description": "Invitation sent (#2049): a one-time link emailed to a new user to set up their sign-in; user is who sent it, resource the account invited. A credential nobody knows exists is the worst case, so it is recorded before the link exists",
       "grantable": false,

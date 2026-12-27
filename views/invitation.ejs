@@ -15,6 +15,15 @@
                 </div>
                 <div class="card-body">
                     <% if (invitation) { %>
+                        <% if (invitation.purpose === 'recovery') { %>
+                        <p data-testid="invitation-recovery">
+                            An administrator sent this link so <strong><%= invitation.displayName %></strong>
+                            (username <strong><%= invitation.username %></strong>) can get back into the account.
+                        </p>
+                        <p>
+                            Continue to sign in once and choose a new password. Every other session of this account is signed out.
+                        </p>
+                        <% } else { %>
                         <p>
                             An account has been made for you, <strong><%= invitation.displayName %></strong>,
                             with the username <strong><%= invitation.username %></strong>.
@@ -22,6 +31,7 @@
                         <p>
                             Continue to sign in and choose how you will sign in from now on: a password or a passkey.
                         </p>
+                        <% } %>
                         <form action="/invitation" method="POST">
                             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                             <input type="hidden" name="t" value="<%= token %>">
