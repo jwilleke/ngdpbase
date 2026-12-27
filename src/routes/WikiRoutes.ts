@@ -214,6 +214,7 @@ import { renderFootnoteListHtml } from '../plugins/FootnotesPlugin.js';
 import { renderCommentListHtml } from '../plugins/CommentsPlugin.js';
 import WikiContext from '../context/WikiContext.js';
 import { grantablePermissions, permissionLabel } from '../utils/permissionCatalog.js';
+import { PERMISSION_DEFINITIONS_KEY, permissionRows, planPermissionChange, type PermissionConfigReader, type PermissionSettingsChange } from '../utils/permissionSettings.js';
 import type PageManagerClass from '../managers/PageManager.js';
 import { FINISH_LAST_UPDATE } from '../utils/addonInstaller.js';
 import { PageAudienceRefusedError, PageCopyRefusedError, PageContentValidationError, PageRuleRefusedError, PageWriteRefusedError, type PageConvertResult, type PageSaveOptions, type PageSaveResult, type ShippedPageSource, type ShippedPageSyncReport, type VaultRepairItem } from '../managers/PageManager.js';
@@ -15152,6 +15153,85 @@ ${panes}
   }
 
   /**
+   * GET /admin/permissions — every permission with its audit and step-up
+   * settings, where it comes from, and the roles and policies that grant it
+   * (#1639). Read-only for the same callers as /admin/roles; a change is
+   * POST /admin/permissions, which needs config-manage.
+   */
+  async adminPermissions(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+      if (
+        !currentUser ||
+        !(await this.hasAdminViewAccess(wikiContext) || await wikiContext.hasPermission('admin-roles'))
+      ) {
+        return await this.renderError(
+          req,
+          res,
+          403,
+          'Access Denied',
+          'You do not have permission to view permissions'
+        );
+      }
+      const commonData = await this.getCommonTemplateData(req);
+      const configManager = this.engine.getManager('ConfigurationManager') as unknown as PermissionConfigReader;
+      const pdp = this.engine.getManager('PolicyDecisionPoint') as { policies?: () => Policy[] } | null;
+      return res.render('admin-permissions', {
+        ...commonData,
+        title: 'Permissions',
+        permissions: permissionRows(configManager, pdp?.policies?.() ?? []),
+        canEdit: await wikiContext.holdsPermission('config-manage'),
+        successMessage: req.query.success || null,
+        errorMessage: req.query.error || null,
+        csrfToken: req.session.csrfToken
+      });
+    } catch (err: unknown) {
+      logger.error('Error loading admin permissions:', err);
+      return res.status(500).send('Error loading permissions');
+    }
+  }
+
+  /**
+   * POST /admin/permissions — change one permission's audit switch, on-failure
+   * rule or step-up flag (#1639). The same gate as POST /admin/configuration:
+   * config-manage, after the step-up prompt. The change is written to the
+   * custom layer through ConfigurationManager.setProperty, so it is a
+   * config-change record, and a change the boot check would refuse is refused
+   * here with the reason.
+   */
+  async adminUpdatePermission(req: Request, res: Response) {
+    const back = (params: string) => res.redirect(`/admin/permissions?${params}`);
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+      if (!(await this.freshEnough(wikiContext, 'config-manage', req, res, 'page'))) return;
+      if (!currentUser || !(await wikiContext.hasPermission('config-manage'))) {
+        return await this.renderError(req, res, 403, 'Access Denied', "This account cannot make that change: it requires the 'config-manage' permission");
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const name = typeof body.permission === 'string' ? body.permission : '';
+      const flag = (v: unknown): boolean | undefined => (v === 'true' || v === 'on' ? true : v === 'false' ? false : undefined);
+      const change: PermissionSettingsChange = {
+        auditEnabled: flag(body.auditEnabled),
+        onFailure: typeof body.onFailure === 'string' && body.onFailure !== '' ? body.onFailure : undefined,
+        stepUp: flag(body.stepUp)
+      };
+      const configManager = this.engine.getManager('ConfigurationManager') as unknown as PermissionConfigReader & {
+        setProperty(key: string, value: unknown, ctx: ActorContext): Promise<void>;
+      };
+      const plan = planPermissionChange(configManager, name, change);
+      if (!plan.ok) return back(`error=${encodeURIComponent(plan.reason)}#${encodeURIComponent(name)}`);
+      if (!plan.changed) return back(`success=${encodeURIComponent(`No change to '${name}'.`)}#${encodeURIComponent(name)}`);
+      await configManager.setProperty(PERMISSION_DEFINITIONS_KEY, plan.custom, currentUser);
+      return back(`success=${encodeURIComponent(`Saved '${name}'.`)}#${encodeURIComponent(name)}`);
+    } catch (err: unknown) {
+      logger.error('Error updating a permission setting:', err);
+      return back(`error=${encodeURIComponent('Failed to update the permission')}`);
+    }
+  }
+
+  /**
    * Admin roles management
    */
   async adminRoles(req: Request, res: Response) {
@@ -21138,6 +21218,9 @@ ${panes}
       this.adminDeleteUser(req, res)
     );
     app.get('/admin/roles', (req: Request, res: Response) => this.adminRoles(req, res));
+    // #1639: every permission with its audit and step-up settings.
+    app.get('/admin/permissions', (req: Request, res: Response) => void this.adminPermissions(req, res));
+    app.post('/admin/permissions', (req: Request, res: Response) => void this.adminUpdatePermission(req, res));
     app.get('/admin/settings', (req: Request, res: Response) => this.adminSettings(req, res));
     app.post('/admin/settings/theme', (req: Request, res: Response) => this.adminUpdateTheme(req, res));
     app.post('/admin/settings/general', (req: Request, res: Response) => this.adminUpdateGeneralSettings(req, res));
