@@ -1,7 +1,7 @@
 /**
  * Every audit event name, in code (#1201, #1638, epic #1208).
  *
- * Configuration declares the names (`ngdpbase.audit.events`). Core's names are
+ * Configuration declares the names (the `audit` field of `ngdpbase.permissions.definitions`, #1638). Core's names are
  * generated from `config/app-default-config.json` into
  * `auditEventNames.generated.ts` by `npm run generate:permissions`, and
  * `npm run lint:permissions` fails when that file is stale, so there is one

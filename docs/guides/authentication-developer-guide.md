@@ -137,7 +137,7 @@ __The banners and the confirm page offer only what this account can add or use__
 - [Provider docs](#provider-docs) — one page per sign-in method and outside provider
 - [planning/authentication.md](../planning/authentication.md) — decisions, plans, prior art, YourPHR
 - [security-developer-guide.md](security-developer-guide.md) — permissions once signed in
-- [security-posture.md](../security-posture.md)
+- [security-developer-guide.md](security-developer-guide.md)
 
 ## Known gaps
 

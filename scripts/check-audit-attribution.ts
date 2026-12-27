@@ -197,7 +197,7 @@ function run(): void {
   for (const v of violations) {
     console.error(`  ${v.file}${v.line ? `:${v.line}` : ''}  [${v.rule}] ${v.detail}`);
   }
-  console.error(`\n${violations.length} violation(s). See docs/audit-posture.md (who a row names).`);
+  console.error(`\n${violations.length} violation(s). See docs/guides/audit-developer-guide.md (who a row names).`);
   process.exit(1);
 }
 

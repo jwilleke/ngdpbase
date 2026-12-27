@@ -5808,7 +5808,7 @@ ${panes}
   /**
    * Record a page view — when the deployment asks for it (#1129).
    *
-   * `page-read` ships `enabled: false` in `ngdpbase.audit.events` (#1203) and
+   * `page-read` ships `enabled: false` on its permission entry's `audit` field (#1203, #1638) and
    * `recordAuditEvent` honours the switch, so this emits unconditionally. Off,
    * a general-purpose deployment does not drown its audit log in reads; on, a
    * records-style deployment gets access accounting — who looked at what —
@@ -5844,7 +5844,7 @@ ${panes}
    * the thumbnail upload and the media-browser delete were all silent, the
    * last of those an on-failure: refuse destruction.
    *
-   * `docs/audit-posture.md` already states the rule — an action is emitted
+   * `docs/guides/audit-developer-guide.md` already states the rule — an action is emitted
    * "through `recordAuditEvent` (or the manager door that calls it)". Every
    * caller passes through the manager; not all of them pass through here.
    */

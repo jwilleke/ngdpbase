@@ -48,7 +48,7 @@ const LIVE_DOCS = [
 ];
 
 // The security posture lists what an instance guarantees. Two of the keys sat in it,
-// and docs/security-posture.md named them without the `ngdpbase.` prefix.
+// and docs/guides/security-developer-guide.md named them without the `ngdpbase.` prefix.
 const posture = shipped['ngdpbase.security.posture'] as Record<string, unknown>;
 
 describe('#1190 step 4: the sign-in and permission keys nothing reads are gone', () => {
@@ -64,7 +64,7 @@ describe('#1190 step 4: the sign-in and permission keys nothing reads are gone',
 
   test.each(REMOVED)('%s is not in the security posture view or its guide', (key) => {
     expect(posture).not.toHaveProperty(key);
-    expect(read('docs/security-posture.md')).not.toContain(`\`${key.replace(/^ngdpbase\./, '')}\``);
+    expect(read('docs/guides/security-developer-guide.md')).not.toContain(`\`${key.replace(/^ngdpbase\./, '')}\``);
   });
 
   test('the posture still lists the sign-in settings that act', () => {

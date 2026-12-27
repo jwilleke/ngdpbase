@@ -509,7 +509,7 @@ export class Sist2AssetProvider implements AssetProvider {
         healthy: false,
         message: `sist2-url ${this.sist2Url} is refused by the egress policy (${verdict.reason}). `
           + 'Loopback, link-local and .local/.internal names can never be opened; a LAN address needs its '
-          + 'prefix in ngdpbase.security.egress.allowed-ranges (docs/security-posture.md, "Allowed ranges"). '
+          + 'prefix in ngdpbase.security.egress.allowed-ranges (docs/guides/security-developer-guide.md, "Allowed ranges"). '
           + 'Search works; thumbnails and file serving will not.'
       };
     }

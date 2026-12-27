@@ -44,5 +44,5 @@ A missing store is `503` on the routes and `0` in the plugin. A store error is `
 ## Related
 
 - [SessionsPlugin](../plugins/SessionsPlugin.md)
-- [security-posture.md](../security-posture.md), the outbound boundary
+- [security-developer-guide.md](../guides/security-developer-guide.md), the outbound boundary
 - #1246, #1133, #1186, #1239 (the eslint rule that found the alias)
