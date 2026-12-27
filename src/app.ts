@@ -799,9 +799,15 @@ void (async (): Promise<void> => {
   // once per process. Registered only when the cookie is secure, so other
   // sites pay nothing; on a secure one it is a boolean check per request.
   if (sessionSecure) {
-    const sessionsOwner = engine.getManager('UserManager') as { reportSessionCookieWithheld(): void } | null;
+    const sessionsOwner = engine.getManager('UserManager') as {
+      reportSessionCookieWithheld(request?: string): void;
+      reportSessionCookieServed(): void;
+    } | null;
     app.use((req, _res, next) => {
-      if (sessionCookieWithheld(req)) sessionsOwner?.reportSessionCookieWithheld();
+      // #3151: the report clears itself when https traffic returns. The path
+      // is logged without its query string, which can hold tokens.
+      if (sessionCookieWithheld(req)) sessionsOwner?.reportSessionCookieWithheld(`${req.method} ${req.path}`);
+      else if (req.secure === true) sessionsOwner?.reportSessionCookieServed();
       next();
     });
   }
