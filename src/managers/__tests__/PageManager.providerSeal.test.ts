@@ -35,13 +35,13 @@ describe('PageManager provider seal (#3196)', () => {
   });
 
   test('after initialize(), __setProviderForTest throws even with NODE_ENV=test', async () => {
-    const manager = new PageManager(mockEngine as never);
+    const manager = new PageManager(mockEngine);
     await manager.initialize();
     const booted = manager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY);
     expect(booted).toBeTruthy();
 
     process.env.NODE_ENV = 'test';
-    expect(() => manager.__setProviderForTest({ getAllPageInfo: async () => [] } as never)).toThrow(/sealed after initialize\(\)/);
+    expect(() => manager.__setProviderForTest({ getAllPageInfo: async () => [] })).toThrow(/sealed after initialize\(\)/);
     expect(() => manager.__setProviderForTest(null)).toThrow(/sealed after initialize\(\)/);
 
     // the booted provider is still the one in place
@@ -50,17 +50,17 @@ describe('PageManager provider seal (#3196)', () => {
   });
 
   test('on a manager that was never initialized, __setProviderForTest works under NODE_ENV=test', () => {
-    const manager = new PageManager(mockEngine as never);
+    const manager = new PageManager(mockEngine);
     process.env.NODE_ENV = 'test';
     const fake = { getAllPageInfo: async () => [] };
 
-    expect(() => manager.__setProviderForTest(fake as never)).not.toThrow();
+    expect(() => manager.__setProviderForTest(fake)).not.toThrow();
     // a second swap before initialize() is still allowed
     expect(() => manager.__setProviderForTest(null)).not.toThrow();
   });
 
   test('outside NODE_ENV=test, a never-initialized manager still refuses the swap', () => {
-    const manager = new PageManager(mockEngine as never);
+    const manager = new PageManager(mockEngine);
     process.env.NODE_ENV = 'production';
 
     expect(() => manager.__setProviderForTest(null)).toThrow(/allowed only in tests/);
