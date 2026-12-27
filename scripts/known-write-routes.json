@@ -44,6 +44,7 @@
   "POST /admin/backup/shared-folders/words/print",
   "POST /admin/backup/shared-folders/words/save",
   "POST /admin/configuration",
+  "POST /admin/configuration/decisions",
   "POST /admin/configuration/posture",
   "POST /admin/configuration/reset",
   "POST /admin/contacts",
