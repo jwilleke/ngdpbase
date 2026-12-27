@@ -168,6 +168,42 @@ describe('sealed store files (#1415)', () => {
       expect(readStoreTextSync(MOLLY, { ...args(), file, layout: resolvePrivateStoreLayout() })).not.toBeNull();
     });
 
+    describe('a store.json that cannot be read, in a kind that is not sealed (#3118)', () => {
+      const PLAIN_KIND = resolvePrivateStoreLayout();
+      const plainArgs = (file: string) => ({ pagesDirectory: pagesDir, owner: 'molly', store: 'notes', file, layout: PLAIN_KIND });
+      const sealedIndex = async (): Promise<string> => {
+        const file = storePageIndexPath(pagesDir, 'molly', 'notes');
+        await fs.ensureDir(path.dirname(file));
+        await fs.writeFile(file, sealBytes(randomBytes(32), Buffer.from('{"version":1,"pages":{}}')));
+        return file;
+      };
+
+      test.each([
+        ['text that is not JSON', '{ not json'],
+        ['a JSON array', '[]'],
+        ['JSON null', 'null']
+      ])('%s reads as nothing, never the page index as plain', async (_label, body) => {
+        const file = await sealedIndex();
+        await fs.writeFile(storeMetaPath(pagesDir, 'molly', 'notes'), body);
+        expect(readStoreTextSync(MOLLY, plainArgs(file))).toBeNull();
+      });
+
+      test('a readable store.json that is not encrypted still reads the index as plain', async () => {
+        const file = storePageIndexPath(pagesDir, 'molly', 'notes');
+        await fs.ensureDir(path.dirname(file));
+        await fs.writeJson(file, { version: 1, pages: {} });
+        await fs.writeJson(storeMetaPath(pagesDir, 'molly', 'notes'), { encrypt: false });
+        expect(readStoreTextSync(MOLLY, plainArgs(file))).toBe(await fs.readFile(file, 'utf8'));
+      });
+
+      test('no store.json at all still reads the index as plain', async () => {
+        const file = storePageIndexPath(pagesDir, 'molly', 'notes');
+        await fs.ensureDir(path.dirname(file));
+        await fs.writeJson(file, { version: 1, pages: {} });
+        expect(readStoreTextSync(MOLLY, plainArgs(file))).toBe(await fs.readFile(file, 'utf8'));
+      });
+    });
+
     test('a sealed store of a sealed kind opens with the DEK, as before', async () => {
       const { kek } = await createUserKeys('pw', { kdf: TEST_PRIVATE_STORE_KDF });
       const record = createEncryptedStore(kek);
