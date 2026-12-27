@@ -13,6 +13,7 @@ import PageManager from '../PageManager';
 import { formatPrivatePageName } from '../../utils/privateStorePath';
 import { SeededShippedPages } from '../../utils/seededShippedPages';
 import { withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 type Meta = Record<string, unknown>;
 interface Info { title: string; uuid: string; filePath: string; metadata: Meta }
@@ -60,7 +61,7 @@ describe('PageManager lists pages whose access: limit no longer applies (#2269)'
     const manager = new PageManager({
       getManager: vi.fn(withWriteDoorAllowing((name: string) => (name === 'ConfigurationManager' ? config : name === 'ValidationManager' && defaultCategory ? { getDefaultSystemCategory: () => defaultCategory } : null)))
     }) as unknown as TestManager;
-    manager.provider = provider;
+    manager.__setProviderForTest(provider);
     return { manager, pages, status: () => manager.getAttentionItems()[0] ?? { state: 'ready' } };
   }
 
@@ -201,7 +202,7 @@ describe('PageManager lists pages whose access: limit no longer applies (#2269)'
 
   test('deleting a listed page takes it off the list', async () => {
     const h = await harness([page('Board Notes', 'u1', { 'system-category': 'general', access: { view: ['editor'] } })]);
-    const provider = h.manager.provider as { getPage: ReturnType<typeof vi.fn>; deletePage?: ReturnType<typeof vi.fn> };
+    const provider = h.manager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getPage: ReturnType<typeof vi.fn>; deletePage?: ReturnType<typeof vi.fn> };
     provider.getPage.mockResolvedValue({ name: 'Board Notes', uuid: 'u1', metadata: h.pages[0].metadata, content: '' });
     provider.deletePage = vi.fn(async () => true);
     await h.manager.reportLegacyAccessLimits();

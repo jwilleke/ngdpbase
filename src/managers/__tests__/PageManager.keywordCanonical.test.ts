@@ -50,7 +50,7 @@ function makeManager(options: { catalog?: unknown } = {}) {
         : n === 'CatalogManager' ? catalogManager
           : null)
   });
-  (manager as unknown as { provider: unknown }).provider = provider;
+  manager.__setProviderForTest(provider);
   return { manager, provider };
 }
 

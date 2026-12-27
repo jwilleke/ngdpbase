@@ -123,7 +123,7 @@ describe('a page\'s files go where the page goes (#1842)', () => {
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     pages = new PageManager(engine);
-    (pages as unknown as { provider: unknown }).provider = provider;
+    pages.__setProviderForTest(provider as never);
     attachments = withFilesDoor(new AttachmentManager(engine));
     pool = new BasicAttachmentProvider(engine);
     await pool.initialize();

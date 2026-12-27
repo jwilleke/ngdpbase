@@ -61,7 +61,7 @@ describe('PageManager.copyPage() on the real provider (#2822)', () => {
     provider = new VersioningFileProvider(engine);
     await provider.initialize();
     pm = new PageManager(engine);
-    (pm as unknown as { provider: unknown }).provider = provider;
+    pm.__setProviderForTest(provider as never);
   });
 
   afterEach(async () => {

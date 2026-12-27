@@ -71,7 +71,7 @@ describe('an unreadable store.json reads as closed, not as a 500 (#3118)', () =>
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     manager = new PageManager(engine);
-    (manager as unknown as { provider: unknown }).provider = provider;
+    manager.__setProviderForTest(provider as never);
   };
 
   beforeEach(async () => {

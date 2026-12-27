@@ -60,13 +60,13 @@ beforeEach(async () => {
     ['capture', [{ owner: 'molly', store: 'capture', title: 'Captures — molly — 2026-09-22', uuid: 'u3' }]]
     // journal: sealed and locked in this session, so not readable.
   ]);
-  (pages as unknown as { provider: unknown }).provider = {
+  pages.__setProviderForTest({
     readablePrivateStores: vi.fn(async (owner: string, ctx: ActorContext) => {
       expect(owner).toBe('molly');
       expect(ctx).toBe(MOLLY);
       return readable;
     })
-  };
+  });
 });
 
 afterEach(async () => {

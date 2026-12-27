@@ -21,7 +21,7 @@ function makeManager(pages: Page[]) {
     getAllPages: () => Promise<string[]>;
     resolveFormerTitle: (t: string) => Promise<string | null>;
   };
-  manager.provider = provider;
+  manager.__setProviderForTest(provider);
   manager.getAllPages = vi.fn(async () => pages.map((p) => p.title));
   return { manager, provider };
 }
@@ -97,7 +97,7 @@ describe('PageManager.getFormerTitleLinkNames()', () => {
       getAllPages: () => Promise<string[]>;
       getFormerTitleLinkNames: () => Promise<string[]>;
     };
-    manager.provider = provider;
+    manager.__setProviderForTest(provider);
     manager.getAllPages = vi.fn(async () => pages.map((p) => p.title));
     return manager;
   }

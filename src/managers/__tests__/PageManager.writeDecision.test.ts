@@ -101,7 +101,7 @@ function makeSite({ systemRoles = ['admin'] }: { systemRoles?: string[] } = {}) 
     const page = pages.get(name);
     return page ? { ...page, title: page.metadata.title, uuid: page.metadata.uuid } : null;
   };
-  (pageManager as unknown as { provider: unknown }).provider = {
+  pageManager.__setProviderForTest({
     getPage: async (name: string) => asPage(name),
     getPageMetadata: async (name: string) => pages.get(name)?.metadata ?? null,
     pageExists: (name: string) => pages.has(name),
@@ -118,7 +118,7 @@ function makeSite({ systemRoles = ['admin'] }: { systemRoles?: string[] } = {}) 
       restored.push(uuid);
       return { ok: true, title: String(t.metadata.title) };
     }
-  };
+  });
 
   const put = (name: string, metadata: Record<string, unknown> = {}) =>
     pages.set(name, { content: 'body', metadata: { title: name.split('/').pop(), uuid: `u-${name}`, 'system-category': 'general', ...metadata } });

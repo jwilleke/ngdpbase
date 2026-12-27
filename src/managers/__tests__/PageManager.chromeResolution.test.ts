@@ -26,11 +26,10 @@ function makeManager(pages: Record<string, PageRec>, config: Record<string, unkn
       return null;
     }
   };
-  const pm = Object.create(PageManager.prototype) as PageManager;
-  (pm as unknown as { engine: unknown }).engine = engine;
-  (pm as unknown as { provider: unknown }).provider = {
+  const pm = new PageManager(engine);
+  pm.__setProviderForTest({
     getPage: async (slug: string, ctx: unknown) => { reads.push({ slug, ctx }); return pages[slug] ?? null; }
-  };
+  });
   return Object.assign(pm, { reads });
 }
 

@@ -45,7 +45,7 @@ describe('PageManager.savePage writes the text as typed (#1332)', () => {
       savePage: vi.fn(async (name: string) => ({ name, uuid: 'uuid-1' }))
     };
     const pm = new PageManager(makeEngine());
-    (pm as unknown as { provider: unknown }).provider = provider;
+    pm.__setProviderForTest(provider);
     const jim = { username: 'jim' } as never;
     return { pm, provider, jim };
   }
