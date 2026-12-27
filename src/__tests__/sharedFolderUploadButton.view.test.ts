@@ -26,7 +26,7 @@ const folderPage = async (data: Record<string, unknown>): Promise<Document> => {
   return new JSDOM(html).window.document;
 };
 
-const button = (doc: Document): Element | null => doc.querySelector('[data-testid="shared-folder-upload"]');
+const button = (doc: Document) => doc.querySelector('[data-testid="shared-folder-upload"]');
 
 describe('the Upload file button on a shared folder page (#2164)', () => {
   test('is there, and opens the Upload file dialog, when the viewer may upload to the folder', async () => {
