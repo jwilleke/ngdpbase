@@ -159,6 +159,9 @@ export interface PageMutationInput extends CommonInput {
   importedFrom?: string | null;
   /** A page copied in (#2822): the slug and the author and editor its file names, none of them the acting admin's choice of words. */
   copied?: { slug: string; author?: string | null; editor?: string | null } | null;
+  /** Whose vault the page is in (#1825): their identity @id and username, so their access view lists the row whoever acted. Absent for a page that is nobody's. */
+  owner?: string;
+  ownerUser?: string;
 }
 
 export interface TokenInput extends CommonInput {
@@ -203,6 +206,8 @@ export type AttachmentDetail =
     offeredAs?: string;
     /** What vetting removed before the file was kept (#2149): one note per kind, counts only, never content. */
     cleaned?: string[];
+    /** The vault the file is in, when it is not encrypted (#1825): its owner's identity @id and username, and the store. Absent for the shared pool. */
+    inStore?: { owner: string; store: string; ownerUser?: string };
   }
   /** A sealed store's file: `owner` is the store owner's identity @id in the record, `ownerUser` their username beside it (#2041). */
   | { attachmentId: string; sealedStore: { owner: string; store: string; ownerUser?: string }; cleaned?: string[] };
@@ -237,6 +242,7 @@ export function buildPageMutationAuditEvent(input: PageMutationInput): AuditEven
   const metadata: Record<string, unknown> = {
     pageName,
     uuid: uuid ?? null,
+    ...ownerMetadata(input),
     ...tokenMetadata(viaToken),
     ...who.metadata
   };
@@ -281,6 +287,17 @@ export function buildPageMutationAuditEvent(input: PageMutationInput): AuditEven
 export interface PageViewInput extends CommonInput {
   pageName: string;
   uuid: string | null | undefined;
+  /** Whose vault the page is in (#1825), as on {@link PageMutationInput}. */
+  owner?: string;
+  ownerUser?: string;
+}
+
+/** The owner fields a row carries, only when an owner is named (#1825): a page that is nobody's records none. */
+function ownerMetadata(input: { owner?: string; ownerUser?: string }): Record<string, unknown> {
+  return {
+    ...(input.owner ? { owner: input.owner } : {}),
+    ...(input.ownerUser ? { ownerUser: input.ownerUser } : {})
+  };
 }
 
 /**
@@ -306,6 +323,7 @@ export function buildPageViewAuditEvent(input: PageViewInput): AuditEvent {
     metadata: {
       pageName,
       uuid: uuid ?? null,
+      ...ownerMetadata(input),
       ...tokenMetadata(viaToken),
       ...who.metadata
     }
@@ -328,6 +346,7 @@ export function buildAttachmentAuditEvent(input: AttachmentInput): AuditEvent {
     : { attachmentId, filename: input.filename, ...tokenMetadata(viaToken), ...who.metadata };
   if (!('sealedStore' in input)) {
     if (input.pageName) metadata.pageName = input.pageName;
+    if (input.inStore) Object.assign(metadata, { owner: input.inStore.owner, ...(input.inStore.ownerUser ? { ownerUser: input.inStore.ownerUser } : {}), store: input.inStore.store });
     if (typeof input.sizeBytes === 'number') metadata.sizeBytes = input.sizeBytes;
     if (input.importedFrom) metadata.importedFrom = input.importedFrom;
     if (input.stored === false) {

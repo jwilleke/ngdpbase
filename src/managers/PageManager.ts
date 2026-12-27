@@ -35,6 +35,7 @@ import { pageToArticle } from '../utils/pageToArticle.js';
 import { dedupeKeywords } from '../utils/keywordNormalizer.js';
 import { computeFormerTitles, buildFormerTitleIndex, AMBIGUOUS } from '../utils/formerTitles.js';
 import { buildPageMutationAuditEvent, recordAuditEvent, type PageMutationOp } from '../utils/auditEvents.js';
+import { auditOwnerOfPage } from '../utils/auditOwner.js';
 import { runFixes, type FixChange, type FixResult, type RunFixesOptions } from '../converters/ncm/fix/index.js';
 import { normalizeExistingPageToNcm, type NcmResult } from '../converters/ncm/index.js';
 import type ConfigurationManager from './ConfigurationManager.js';
@@ -2488,6 +2489,8 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   private async recordCreateRefusal(ctx: ActorContext, pageName: string, reason: string, policyIds: string[] = [], conditionNotMet: string[] = []): Promise<void> {
     const who = actorOf(ctx);
+    // #1825: a refused create in someone's vault is about that person: their access view lists it.
+    const pageOwner = await auditOwnerOfPage(this.engine, pageName);
     await recordAuditEvent(
       this.engine.getManager('AuditManager'),
       {
@@ -2499,7 +2502,7 @@ class PageManager extends BaseManager implements CatalogSource {
         result: 'deny',
         reason,
         severity: 'medium',
-        metadata: { ...who.metadata, ...(policyIds.length > 0 ? { policyIds } : {}), ...(conditionNotMet.length > 0 ? { conditionNotMet } : {}) }
+        metadata: { ...who.metadata, ...pageOwner, ...(policyIds.length > 0 ? { policyIds } : {}), ...(conditionNotMet.length > 0 ? { conditionNotMet } : {}) }
       },
       (err) => logger.warn(`[PageManager] audit of a refused create failed: ${err instanceof Error ? err.message : String(err)}`)
     );
@@ -3323,6 +3326,10 @@ class PageManager extends BaseManager implements CatalogSource {
         ? 'create'
         : options.moveFrom || finalTitle !== currentTitle ? 'rename' : 'edit';
       const op = options.audit?.op ?? derivedOp;
+      // #1825: the row is about the vault's owner whoever acted, so their access view lists it.
+      // A rename names the page where it landed, as the row does.
+      const auditedName = op === 'rename' ? renamedTo : (parsePrivatePageName(saved.name) ? saved.name : pageName);
+      const pageOwner = await auditOwnerOfPage(this.engine, auditedName);
 
       void recordAuditEvent(
         this.engine.getManager('AuditManager'),
@@ -3332,8 +3339,9 @@ class PageManager extends BaseManager implements CatalogSource {
           ipAddress: options.audit?.ipAddress,
           // #1520: a private page is named by its vault name, which the audit
           // redacts; a bare title it was saved under would go in as it is.
-          pageName: op === 'rename' ? renamedTo : (parsePrivatePageName(saved.name) ? saved.name : pageName),
+          pageName: auditedName,
           uuid: (enrichedMetadata as Record<string, unknown>).uuid as string | undefined,
+          ...pageOwner,
           fromPageName: op === 'rename' ? options.moveFrom ?? pageName : null,
           rewriteOf: options.audit?.rewriteOf ?? null,
           importedFrom: op === 'create' && !parsePrivatePageName(saved.name) ? options.audit?.importedFrom ?? null : null,
@@ -3947,6 +3955,8 @@ class PageManager extends BaseManager implements CatalogSource {
     // caller that already recorded this delete says so (`audit.skip`).
     if (!options.audit?.skip) {
       const who = actorOf(ctx);
+      // #1825: a vault page's delete is about its owner, whoever deleted it.
+      const pageOwner = await auditOwnerOfPage(this.engine, previousName);
       await recordAuditEvent(this.engine.getManager('AuditManager'), {
         eventType: AUDIT_EVENT.PAGE_DELETE,
         ...who,
@@ -3960,6 +3970,7 @@ class PageManager extends BaseManager implements CatalogSource {
           ...who.metadata,
           pageName: previousName,
           uuid: before.uuid ?? null,
+          ...pageOwner,
           outcome: 'attempted',
           viaTokenId: ctx.viaToken?.id ?? null,
           viaTokenName: ctx.viaToken?.name ?? null

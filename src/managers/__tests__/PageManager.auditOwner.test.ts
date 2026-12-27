@@ -30,7 +30,7 @@ function makeManager(existing: StoredPage[] = []) {
   const identities = { identityIdOf: vi.fn(async (_ctx: unknown, username: string) => `urn:uuid:${username}`) };
   const manager = new PageManager({
     getManager: vi.fn(withWriteDoorAllowing((name: string) => (name === 'AuditManager' ? auditManager : name === 'IdentityManager' ? identities : null)))
-  }) as unknown as PageManager & Record<string, (...args: unknown[]) => Promise<unknown>>;
+  }) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   (manager as unknown as { __setProviderForTest: (p: unknown) => void }).__setProviderForTest(provider);
   return { manager, provider, events };
 }
@@ -79,8 +79,8 @@ describe('page events name the vault owner (#1825)', () => {
     await settle();
     const deleted = events.find(e => e.eventType === 'page-delete');
     expect(deleted).toMatchObject({ user: 'admin', metadata: { owner: ANN_ID, ownerUser: 'ann' } });
-    expect(about(deleted as Record<string, unknown>, 'ann')).toBe(true);
-    expect(about(deleted as Record<string, unknown>, 'bob')).toBe(false);
+    expect(about(deleted, 'ann')).toBe(true);
+    expect(about(deleted, 'bob')).toBe(false);
   });
 
   test('a refused create in a vault is about the vault owner', async () => {

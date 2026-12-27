@@ -30,8 +30,8 @@ function makeRoutes() {
     },
     ConfigurationManager: { getProperty: (_k: string, d: unknown) => d }
   };
-  const routes = new WikiRoutes({ getManager: (n: string) => managers[n] ?? null } as never);
-  vi.spyOn(routes, 'renderError').mockResolvedValue(undefined as never);
+  const routes = new WikiRoutes({ getManager: (n: string) => managers[n] ?? null });
+  vi.spyOn(routes, 'renderError').mockResolvedValue(undefined);
   return { routes, events };
 }
 
@@ -78,7 +78,7 @@ describe('route page events name the vault owner (#1825)', () => {
     const { routes, events } = makeRoutes();
     vi.spyOn(routes, 'createWikiContext').mockImplementation(((r: Request) => ({ userContext: r.userContext, hasPermission: async () => true })) as never);
     const res = { redirect: vi.fn(), status: vi.fn().mockReturnThis(), send: vi.fn() } as unknown as Response;
-    await routes.adminSaveRaw({ ip: '1.2.3.4', params: { page: encodeURIComponent(VAULT_PAGE) }, body: { rawContent: 'x' }, userContext: ADMIN } as unknown as Request, res);
+    await routes.adminSaveRaw({ ip: '1.2.3.4', params: { page: encodeURIComponent(VAULT_PAGE) }, body: { rawContent: 'x' }, userContext: ADMIN }, res);
     const row = events.find(e => e.eventType === 'page-raw-edit');
     expect(row).toMatchObject({ user: 'ada' });
     aboutAnn(row);

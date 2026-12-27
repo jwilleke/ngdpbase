@@ -15,7 +15,7 @@ function build() {
     AuditManager: { logAuditEvent: vi.fn(async (e: never) => { events.push(e); return 'id'; }), flushAuditQueue: vi.fn(async () => undefined) },
     IdentityManager: { identityIdOf: async (_c: unknown, name: string) => `urn:uuid:${name}` }
   };
-  const im = new ImportManager({ getManager: (n: string) => managers[n] ?? null } as never);
+  const im = new ImportManager({ getManager: (n: string) => managers[n] ?? null });
   const source = (im as unknown as { pagesExportSource: () => { recordExport: (ref: string, ctx: ActorContext, o: unknown) => Promise<void> } }).pagesExportSource();
   return { source, events };
 }
