@@ -30,6 +30,7 @@ import { assertHeadlessBootstrapPassword } from '../utils/headlessAdminPassword.
 import { UserCreateError } from '../utils/userCreateError.js';
 import { ACCOUNT_DELETE_PERMISSION } from '../utils/delegation.js';
 import { setPassword } from '../utils/passwordChange.js';
+import { bumpSessionGeneration } from '../utils/sessionGeneration.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { requireLookupPermission } from '../utils/contactAccess.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
@@ -916,6 +917,30 @@ class UserManager extends BaseManager {
     });
   }
 
+  /**
+   * Whether `username` holds the site administrator role and `ctx` does not:
+   * a recovery action on that account is not the actor's to take (#1698). A
+   * lookup about a named account, not a gate on the request: permission to act
+   * is still asked of policy.
+   */
+  async isAboveActor(ctx: ActorContext, username: string): Promise<boolean> {
+    const read = this.lifecycleContext(`compare the roles of ${username} and the person recovering it`, ctx);
+    const rm = this.roleManager();
+    return (await rm.hasRole(read, username, ADMIN_ROLE)) && !(await rm.hasRole(read, actorOf(ctx).user, ADMIN_ROLE));
+  }
+
+  /**
+   * End every session of an account (#1698) without touching its password:
+   * raises the session generation, so a session stamped with an older one is
+   * signed out on its next request (#1482). The caller has already checked who
+   * may do this and recorded it; this is only the write. `false` when there is
+   * no such account.
+   */
+  async endSessions(username: string): Promise<boolean> {
+    if (!this.provider) throw new Error('Provider not initialized');
+    return this.patchAccount(username, (user) => { bumpSessionGeneration(user); });
+  }
+
   /** Run `task` inside the account's key: one read-merge-write at a time per account (#2025). Not re-entrant. */
   private inAccountKey<T>(username: string, task: () => Promise<T>): Promise<T> {
     return this.accountWrites.run(normalizeUsername(username), task);
@@ -1347,11 +1372,14 @@ class UserManager extends BaseManager {
    * invitation signed them in). Only for their own account, signed in as
    * themselves (no token, share link or proxy), under `account-security`,
    * and only while the account has no password: a password already set is
-   * changed on the profile, which asks for the current one. `false`,
-   * changing nothing, otherwise. The length rule is the route's, as for
+   * changed on the profile, which asks for the current one. `replace` is for
+   * the one case where the person was signed in by an administrator-sent
+   * recovery link (#1698) and has lost the old password: the route passes it
+   * only for a session that came in through that link. `false`, changing
+   * nothing, otherwise. The length rule is the route's, as for
    * every password form. Recorded like any password change (`user-edit`).
    */
-  async setFirstPassword(username: string, newPassword: string, ctx: PermissionSubject): Promise<boolean> {
+  async setFirstPassword(username: string, newPassword: string, ctx: PermissionSubject, options: { replace?: boolean } = {}): Promise<boolean> {
     if (!this.provider || !username || !newPassword || ctx?.username !== username) return false;
     if (ctx.viaToken || ctx.viaShare || ctx.viaProxy) return false;
     const pdp = this.engine.getManager<{ permits(subject: ActorContext, action: string): Promise<boolean> }>('PolicyDecisionPoint');
@@ -1359,7 +1387,7 @@ class UserManager extends BaseManager {
     const provider = this.provider;
     const edit = await this.inAccountKey(username, async () => {
       const user = await provider.getUser(username);
-      if (!user || user.isExternal || user.isActive === false || user.password) return null;
+      if (!user || user.isExternal || user.isActive === false || (user.password && options.replace !== true)) return null;
       return this.editAccount(username, { password: newPassword }, ctx);
     });
     if (!edit) return false;
@@ -1427,6 +1455,8 @@ class UserManager extends BaseManager {
     const currentPasswordPlain =
       typeof updates.currentPassword === 'string' ? updates.currentPassword : undefined;
     delete updates.currentPassword;
+    // #1698: this field is written below, by this method only; a request cannot set or clear it.
+    delete (updates as { emailChangedByAdminAt?: unknown }).emailChangedByAdminAt;
 
     // Everything that can refuse the edit is checked before anything is written.
     if (updates.password) {
@@ -1516,6 +1546,12 @@ class UserManager extends BaseManager {
         }
       }
       Object.assign(user, userFieldUpdates);
+      // #1698: an email changed by someone else starts the cooling-off for recovery links.
+      // Not a person's own change, and not the system saving one the owner confirmed
+      // by the emailed link (#2073): a job context (boot, schedule, operator) is the server acting.
+      const byOtherPerson = !sameUsername(ctx.username, username)
+        && ((ctx as { origin?: string }).origin ?? 'request') === 'request';
+      if (emailChanges && byOtherPerson) user.emailChangedByAdminAt = new Date().toISOString();
       if (updates.password) await setPassword(user, updates.password);
       await this.writeAccounts(this.provider.updateUser(username, user));
     } catch (error) {

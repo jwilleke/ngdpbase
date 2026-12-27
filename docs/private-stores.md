@@ -311,6 +311,25 @@ An administrator has no list, search or upload access to another user's containe
 
 Private page titles are kept out of logs and audit records by `src/utils/redactPrivateNames.ts`: a name in any of its three forms (plain, URL path, URL-encoded) keeps its owner and store and loses its title, so a line stays diagnosable without saying which page. Code that knows a page is private logs its uuid instead.
 
+### Account recovery by an administrator ([#1698](https://github.com/jwilleke/ngdpbase/issues/1698))
+
+An administrator may help a person who cannot sign in, and none of it reaches a private store: no action here reads, writes or re-wraps `user-keys.json` or any vault file, and none gives an administrator a key. Admin → Users → Edit shows an "Account recovery" panel with three actions, each with a typed reason that is recorded:
+
+- __Send a recovery link__ (`AuthManager.sendRecoveryLink`): a one-time email link to the address on file, never shown to the administrator. It signs the person in once, ends their other sessions and sends them to choose a new password on the setup page. Refused for the administrator's own account, for an administrator's account unless the actor is one, within 72 hours after an administrator changed the account's email, and past 3 sends an hour for the account.
+- __End all sessions__ (`endSessionsFor`): raises the account's session generation; the password and credentials stay.
+- __Remove a lost passkey or device__ (`removeCredentialFor`): the person's own `removeCredential`, so a passkey's copy of the vault key goes with it and the last way in is kept.
+
+__The limits are in memory.__ The 3 sends an hour per account and the 20 actions in 15 minutes per administrator are counted in the running server, so a restart resets both. The audit record of each action is not affected: it is written first, and an action whose record cannot be written does not happen.
+
+The administrator's "New Password" field is gone for other people's accounts, and `PUT /admin/users/:username` refuses a password for anyone but the signed-in administrator.
+
+__The vault after a recovery link.__ The person's password wrap of the vault key was made with the old password, which nobody has, so choosing a new password on the setup page cannot re-wrap it (a re-wrap needs the old password, or the key from an unlocked session). The page says so: the private stores then open only with the 12 recovery words or a passkey copy the person added before. A person who has neither loses access to their encrypted stores; that is the cost of encryption nobody else can open.
+
+__With no working email path__ (no address on file, email not set up, or delivery failing) the panel offers only "End all sessions" and "Remove a lost passkey or device", states why no link can be sent, and never makes a link. The ways back in then are:
+
+- the person's 12 recovery words, on the sign-in page ("forgot password", [#1452](https://github.com/jwilleke/ngdpbase/issues/1452)); or
+- for a lone administrator, the site operator runs `reset-admin-password` from the server with the server stopped (`node dist/scripts/reset-admin-password.js <username> <new-password>`; `--list` shows the accounts).
+
 ### Why a refusal is 404, not 403
 
 `privatePageRoute()` renders the same 404 — "The page does not exist." — for a name that does not parse and for a name this reader may not open, with no echo of the path asked for. A 403 would confirm that the page exists, which is exactly the fact the container is protecting. `publicPageRoute()` funnels a private page name handed to a public route through the same gate, so an old link gets the same answer.

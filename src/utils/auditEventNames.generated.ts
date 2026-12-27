@@ -175,6 +175,10 @@ export const AUDIT_EVENT = {
   REAUTH_PROMPT: 'reauth-prompt',
   /** Step-up: the user re-authenticated, with the factor used */
   REAUTH_SUCCESS: 'reauth-success',
+  /** Credential removed for someone (#1698): an administrator removed a lost passkey or device from an account that could not sign in; user is who did it, resource the account, reason what they typed. Recorded before it is removed */
+  RECOVERY_CREDENTIAL_REMOVE: 'recovery-credential-remove',
+  /** Sessions ended (#1698): an administrator ended every session of an account that could not sign in safely; user is who did it, resource the account, reason what they typed. Recorded before the sessions end */
+  RECOVERY_SESSIONS_END: 'recovery-sessions-end',
   /** Recovery words still waiting to be confirmed were downloaded as a file or opened to print (#2144): who, which words (the shared folders' or a user's vault key), the set's id and how, never the words. Recorded before the words are sent, which cannot proceed without it */
   RECOVERY_WORDS_EXPORT: 'recovery-words-export',
   /** A request was approved and the add-on's handler carried it out (#2072): who decided, its id, kind and handler; never the note, summary or details */

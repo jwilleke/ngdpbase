@@ -101,7 +101,7 @@ import type { FolderEncryption } from '../managers/SharedFolderManager.js';
 import { recordRecoveryWordsExport, recoveryWordsFilename, recoveryWordsSheet, recoveryWordsText, type RecoveryWordsExport, type RecoveryWordsSet } from '../utils/recoveryWordsFile.js';
 import type { ApprovedApp, OidcManager } from '../managers/OidcManager.js';
 import { effectiveAal } from '../utils/policyAttributes.js';
-import { ACCOUNT_SETUP_PATH, ACTING_FOR_PATH, answeredWithPage, PasskeyRefused, ProxyGrantRefused, INVITATION_PATH, STEP_UP_CONTINUE_PATH, stepUpModeFor, stepUpPromptId, type InvitationView, type OutsideProvider, type PendingSignIn, type ProxyGrantInput, type ProxyGrantView } from '../managers/AuthManager.js';
+import { ACCOUNT_SETUP_PATH, ACTING_FOR_PATH, answeredWithPage, PasskeyRefused, ProxyGrantRefused, INVITATION_PATH, RecoveryRefused, STEP_UP_CONTINUE_PATH, stepUpModeFor, stepUpPromptId, type InvitationView, type OutsideProvider, type PendingSignIn, type ProxyGrantInput, type ProxyGrantView } from '../managers/AuthManager.js';
 import type { ScopeDescription } from '../utils/permissionCatalog.js';
 import { VAULT_PROXY_PERMISSION } from '../utils/delegation.js';
 import type { ShareScope, SharePageEntry } from '../types/Share.js';
@@ -433,7 +433,7 @@ interface IUserManager {
   /** #1452: a forgotten password, reset with the recovery words. */
   resetPasswordWithRecoveryWords(username: string, words: string, newPassword: string, ctx: ActorContext): Promise<boolean>;
   /** #2049: a user's first password, chosen by themselves; false when the account already has one. */
-  setFirstPassword(username: string, newPassword: string, ctx: UserContext): Promise<boolean>;
+  setFirstPassword(username: string, newPassword: string, ctx: UserContext, options?: { replace?: boolean }): Promise<boolean>;
   getSession(req: Request): Promise<unknown>;
   searchUsers(query: string, options: { role?: string; limit?: number; activeOnly?: boolean }, ctx: ActorContext): Promise<{ username: string; displayName?: string; email?: string; roles?: string[]; [key: string]: unknown }[]>;
   getContactRecipient(recipientOverride: string): Promise<string | null>;
@@ -860,6 +860,14 @@ export const newWordsStartRateLimiter = new SimpleRateLimiter({ max: 5, windowMs
  * Exported so tests can call `.reset()`.
  */
 export const newWordsFinishRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
+/**
+ * Per-administrator limiter for the three recovery actions (#1698): end
+ * sessions, remove a credential, send a recovery link. 20 in 15 minutes is
+ * far past anyone helping a few people; a link is also limited per account in
+ * AuthManager. Exported so tests can call `.reset()`.
+ */
+export const recoveryRateLimiter = new SimpleRateLimiter({ max: 20, windowMs: 15 * 60 * 1000 });
 
 /** A value from a request, made one short line for a log or an audit record (#2779). */
 function oneLine(value: unknown, max: number): string {
@@ -9300,6 +9308,8 @@ ${panes}
       res.render('account-setup', {
         ...commonData,
         title: 'Set up your sign-in',
+        // #1698: signed in by a recovery link, the person chooses a new password here; the page says what happens to the vault.
+        recovery: req.session?.recoverySetup === true,
         username,
         displayName: String(account?.displayName || username),
         isExternal: account?.isExternal === true,
@@ -9339,12 +9349,15 @@ ${panes}
       if (password.length < minLength) return back('error=' + encodeURIComponent(`Your password must be at least ${minLength} characters.`));
       if (password !== confirm) return back('error=' + encodeURIComponent('The two passwords are not the same.'));
       const userManager = this.engine.getManager('UserManager');
-      if (!(await userManager.setFirstPassword(username, password, wikiContext.userContext))) {
+      // #1698: only the session a recovery link signed in may replace a password that is already there.
+      const recovery = req.session?.recoverySetup === true;
+      if (!(await userManager.setFirstPassword(username, password, wikiContext.userContext, { replace: recovery }))) {
         return back('error=' + encodeURIComponent('Your password could not be set here. If you already have one, change it on your profile.'));
       }
       const authManager = this.authManagerFor2Step();
       // #1482: the new password ends the account's other sessions, not this one.
       await authManager.stampSessionGeneration(req, username);
+      delete req.session.recoverySetup;
       const handle = await authManager.unlockVaults(username, password);
       if (handle) req.session.privateStoreHandle = handle;
       req.session.save(() => back('success=' + encodeURIComponent('Your password is set.')));
@@ -9384,6 +9397,62 @@ ${panes}
       logger.error(`[admin/users] could not cancel the invitation to ${username}:`, err);
       res.redirect('/admin/users?error=' + encodeURIComponent(`The invitation to ${username} could not be cancelled.`));
     }
+  }
+
+  /**
+   * The three recovery actions (#1698), one door: `user-edit` with a fresh
+   * sign-in, a per-administrator rate limit (429 with Retry-After, nothing
+   * done), then the manager, which holds the scope rules (not your own account,
+   * not above your role), the typed reason and the record. The answer is plain
+   * words on the account's edit page; a link is never in it.
+   */
+  private async recoveryAction(req: Request, res: Response, run: (ctx: PermissionSubject, username: string, reason: string) => Promise<string>): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'user-edit', req, res, 'page'))) return;
+    const username = String(req.params.username ?? '');
+    const back = (kind: 'success' | 'error', message: string): void =>
+      res.redirect(`/admin/users/${encodeURIComponent(username)}/edit?${kind}=${encodeURIComponent(message)}#recovery`);
+    const limit = recoveryRateLimiter.consume(String(wikiContext.userContext.username));
+    if (!limit.allowed) {
+      const seconds = Math.ceil(limit.retryAfterMs / 1000);
+      res.set('Retry-After', String(seconds));
+      res.status(429).send(`Too many recovery actions. Try again in ${seconds}s. Nothing was changed.`);
+      return;
+    }
+    try {
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
+      back('success', await run(wikiContext.userContext, username, reason));
+    } catch (err) {
+      if (err instanceof RecoveryRefused) return back('error', err.message);
+      logger.error(`[admin/users] a recovery action for ${username} failed:`, err);
+      back('error', 'That could not be done. Nothing was changed, or the record of it could not be written. Try again.');
+    }
+  }
+
+  /** POST /admin/users/:username/recovery/end-sessions — sign the account out everywhere; the password stays (#1698). */
+  async adminEndSessions(req: Request, res: Response): Promise<void> {
+    await this.recoveryAction(req, res, async (ctx, username, reason) => {
+      await this.authManagerFor2Step().endSessionsFor(ctx, username, reason);
+      return `Every session of ${username} is ended. Their password and passkeys are unchanged.`;
+    });
+  }
+
+  /** POST /admin/users/:username/recovery/credentials/:id/remove — remove a lost passkey or device (#1698). */
+  async adminRemoveCredential(req: Request, res: Response): Promise<void> {
+    await this.recoveryAction(req, res, async (ctx, username, reason) => {
+      const removed = await this.authManagerFor2Step().removeCredentialFor(ctx, username, String(req.params.id ?? ''), reason);
+      if (!removed) throw new RecoveryRefused(`${username} has no such way in to remove.`);
+      return `Removed from ${username}: the passkey or device is gone.`;
+    });
+  }
+
+  /** POST /admin/users/:username/recovery/send-link — email the person a recovery link; the administrator never sees it (#1698). */
+  async adminSendRecoveryLink(req: Request, res: Response): Promise<void> {
+    await this.recoveryAction(req, res, async (ctx, username, reason) => {
+      const sent = await this.authManagerFor2Step().sendRecoveryLink(ctx, username, reason);
+      if (sent.outcome !== 'sent') throw new RecoveryRefused(sent.reason);
+      return `A recovery link was emailed to the address on file for ${username}. It works once; they choose their own new password.`;
+    });
   }
 
   /**
@@ -15112,6 +15181,8 @@ ${panes}
         // #1521: what each role is granted, from the merged policies.
         roleGrants: this.currentRoleGrants(),
         extendedFields,
+        // #1698: what an administrator may do for a locked-out person; null hides the panel (read-only viewers).
+        recovery: await this.engine.getManager<AuthManager>('AuthManager')?.recoveryPanel(currentUser, username).catch(() => null) ?? null,
         // #1601: what this person approved through /oidc; null when the provider is off.
         approvedApps: await this.approvedAppsFor(username),
         // #1762 slice 7: give or stop access for this person; undefined hides it.
@@ -15218,6 +15289,16 @@ ${panes}
 
       const username = req.params.username;
       const updates = req.body;
+
+      // #1698: an administrator never types a password for another person. A person who cannot sign in
+      // is sent a recovery link and chooses their own; the field is gone from the form, and a request
+      // that sends one anyway is refused rather than quietly ignored.
+      if (updates && typeof updates === 'object' && 'password' in updates && String(username).toLowerCase() !== String(currentUser.username).toLowerCase()) {
+        return res.status(400).json({
+          success: false,
+          message: 'An administrator cannot set another person\'s password. Send them a recovery link from the Account recovery panel; they choose their own.'
+        });
+      }
 
       // Normalise the account flags from the JSON body (may arrive as string or boolean).
       for (const flag of ['isExternal', 'isTest'] as const) {
@@ -21094,6 +21175,10 @@ ${panes}
     // #2049: an invitation link, and the setup page it leads to.
     app.get(INVITATION_PATH, (req: Request, res: Response) => void this.invitationPage(req, res));
     app.post(INVITATION_PATH, (req: Request, res: Response) => void this.useInvitation(req, res));
+    // #1698: what an administrator may do for a person locked out; each action is rate-limited in its handler.
+    app.post('/admin/users/:username/recovery/end-sessions', (req: Request, res: Response) => void this.adminEndSessions(req, res));
+    app.post('/admin/users/:username/recovery/credentials/:id/remove', (req: Request, res: Response) => void this.adminRemoveCredential(req, res));
+    app.post('/admin/users/:username/recovery/send-link', (req: Request, res: Response) => void this.adminSendRecoveryLink(req, res));
     app.get(ACCOUNT_SETUP_PATH, (req: Request, res: Response) => void this.accountSetupPage(req, res));
     app.post(`${ACCOUNT_SETUP_PATH}/password`, (req: Request, res: Response) => void this.accountSetupPassword(req, res));
     app.post('/admin/users/:username/invitation', (req: Request, res: Response) => void this.adminSendInvitation(req, res));

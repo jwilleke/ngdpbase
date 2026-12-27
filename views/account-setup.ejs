@@ -19,6 +19,25 @@
         <div class="card-body">
           <% if (isExternal) { %>
             <p class="mb-0">You sign in through another service, so there is nothing to set up here.</p>
+          <% } else if (typeof recovery !== 'undefined' && recovery) { %>
+            <%# #1698: signed in by a recovery link an administrator sent; the old password is replaced, not kept. %>
+            <p>An administrator sent the link that signed you in. Choose a new password now; the old one stops working, and every other session of your account is signed out.</p>
+            <div class="alert alert-warning" role="note" data-testid="setup-vault-note">
+              Your encrypted private stores were locked with your old password, which this page cannot change. After you choose a new password they open only with your 12 recovery words or a passkey you already added there. Keep those words safe.
+            </div>
+            <form action="/account/setup/password" method="POST">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="mb-3">
+                <label for="newPassword" class="form-label">Choose a new password</label>
+                <input type="password" class="form-control" id="newPassword" name="newPassword" minlength="<%= minPasswordLength %>" autocomplete="new-password" required>
+                <div class="form-text">At least <%= minPasswordLength %> characters.</div>
+              </div>
+              <div class="mb-3">
+                <label for="confirmPassword" class="form-label">Type it again</label>
+                <input type="password" class="form-control" id="confirmPassword" name="confirmPassword" minlength="<%= minPasswordLength %>" autocomplete="new-password" required>
+              </div>
+              <button type="submit" class="btn btn-primary" data-testid="setup-password-submit">Set my new password</button>
+            </form>
           <% } else if (hasPassword) { %>
             <p class="mb-0"><i class="fas fa-check text-success"></i> Your password is set. You can change it on your <a href="/profile">profile</a>.</p>
           <% } else { %>

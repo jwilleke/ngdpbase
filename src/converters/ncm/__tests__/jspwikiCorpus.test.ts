@@ -26,17 +26,15 @@ import { CORPUS, ENTRY_POINTS, leaksIn, type CorpusEntry, type EntryPoint } from
 const KNOWN_GAPS: Readonly<Record<string, { issue: string; leak: string }>> = {
   // JSPWiki import converts [{SET}]; the funnel does not yet (honouring the [[ escape).
   'plugin/set:convert': { issue: '#2865', leak: '[{SET}]' },
-  // `[1]` is a Markdown shortcut reference, so only a known-JSPWiki source converts it.
+  // `[1]` and `~` mean something else in Markdown, so only a known-JSPWiki source converts them. The
+  // JSPWiki import does since #1343; the `convert` door waits for the detection step (explicit
+  // `format: 'jspwiki'` or `importedFrom: jspwiki`, never a guess from the content).
   'footnote/number:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
   'footnote/escape:convert': { issue: '#1343', leak: '~ escape' },
-  'footnote/escape:jspwiki-import': { issue: '#1343', leak: '~ escape' },
-  // [1] footnotes and ~ escapes need a known-JSPWiki source.
   'core/link-dispatch:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
-  'core/link-dispatch:jspwiki-import': { issue: '#1343', leak: '[1] / [#1] footnote' },
   'core/footnote-ref:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
   'core/footnote-anchor:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
   'core/double-bracket-escape--tilde:convert': { issue: '#1343', leak: '~ escape' },
-  'core/double-bracket-escape--tilde:jspwiki-import': { issue: '#1343', leak: '~ escape' },
   // [{SET}] the funnel does not convert yet.
   'core/plugin-body--nested-variable:convert': { issue: '#2865', leak: '[{SET}]' },
   'core/variable--escaped-value:convert': { issue: '#2865', leak: '[{SET}]' },

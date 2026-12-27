@@ -112,6 +112,7 @@ The `ngdpbase` block in the addon's `package.json` is its manifest, read without
 | `shims` | The names of the import shims it registers | [Import shims and receivers](#import-shims-and-receivers-ice-1979). The host refuses any other |
 | `receivers` | The names of the import receivers it registers | [Import shims and receivers](#import-shims-and-receivers-ice-1979). The host refuses any other |
 | `exportSources` | The names of the export sources it registers | [Export sources](#export-sources-your-lists-export-action-2174). The host refuses any other |
+| `dataSources` | The names of the data sources it registers | [DataPlugin](../plugins/DataPlugin.md). The host refuses any other |
 
 The listings are `[{ConfigAccessor type='addons'}]` (the site's enabled add-ons, with version and status shown only to viewers who hold `admin-read`) and `[{ConfigAccessor type='my-addons'}]` (the viewer's per-user add-ons). Both read `AddonsManager.listedAddons()`; the description shown is the module's `description`.
 
@@ -610,6 +611,7 @@ async register(engine, config) {
 | `setEnabledForPerson` | Turn this add-on on or off for a user, when it is [per-user](#per-user-add-ons-and-their-switch) |
 | `registerShim`, `registerReceiver` | Register an import shim or receiver under this addon's slug, only the names its manifest declares ([Import shims and receivers](#import-shims-and-receivers-ice-1979)) |
 | `registerExportSource` | Register an export source (your list's door for the Export action) under this addon's slug, only the names its manifest's `exportSources` declares ([Export sources](#export-sources-your-lists-export-action-2174)) |
+| `registerDataSource` | Register a data source (rows and columns, never HTML) under this addon's slug, only the names its manifest's `dataSources` declares. Pages show it with `[{Data source='<slug>.<name>'}]`; the columns, the `money` minor units and currency, caching and failure rules are in [DataPlugin](../plugins/DataPlugin.md) ([#2074](https://github.com/jwilleke/ngdpbase/issues/2074)) |
 | `registerJob`, `registerMaintenance` | Register a [background job](#8-background-jobs) on `BackgroundJobManager`. A run the server starts gets a context stamped as your add-on's; a run a person starts keeps theirs. `lint:addons` refuses a registration on the manager itself ([#2737](https://github.com/jwilleke/ngdpbase/issues/2737)) |
 | `resolveEgressPolicy`, `validateUrl` | The site's egress policy, read through a `getProperty` reader at each call, and whether a URL may be fetched under it (before any socket) |
 | `createGuardedElasticsearchClient`, `refusedNodeMessage` | An Elasticsearch client whose every connection the egress policy judges (the only way to build one), and the one boot line for a refused node |
