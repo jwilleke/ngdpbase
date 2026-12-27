@@ -231,7 +231,7 @@ class Engine {
    * rather than thrown, so `initialize()` finishes and the instance serves
    * `/admin`, `/login` and `/logout` with a route to the fix. A failure of the
    * machinery needed to SERVE that UI is fatal and still throws — see D10 of
-   * docs/security-posture.md.
+   * docs/guides/security-developer-guide.md.
    */
   readonly maintenance = new MaintenanceState();
 

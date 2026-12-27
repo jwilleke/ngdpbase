@@ -276,7 +276,7 @@ class AuditManager extends BaseManager {
       throw new Error('AuditManager requires ConfigurationManager');
     }
 
-    // #1200: the event registry is `ngdpbase.audit.events`. Bound here, before
+    // #1200/#1638: the event registry is the `audit` field of `ngdpbase.permissions.definitions`. Bound here, before
     // any provider loads, so every on-failure rule consulted from now on — by
     // recordAuditEvent and by the provider's fsync decision — is the
     // operator's configuration rather than the shipped defaults.
@@ -291,7 +291,7 @@ class AuditManager extends BaseManager {
     // addons, an external addon's CI must. The operator's file may tune any
     // declared entry, but a name only it declares would claim a record
     // nothing can write. Never silent, and not survivable: the instance boots
-    // into maintenance mode (security-posture.md D9, D10) with the name in the
+    // into maintenance mode (docs/guides/security-developer-guide.md D9, D10) with the name in the
     // reason.
     const declared = auditDeclarationsFrom((key, fallback) => configManager.getDeclaredProperty(key, fallback));
     const known = new Set<string>([...auditEventNames(), ...Object.keys(declared)]);
@@ -302,7 +302,7 @@ class AuditManager extends BaseManager {
       const rule = (d as unknown as Record<string, unknown>)['on-failure'];
       if ('tier' in (d as unknown as Record<string, unknown>) || (rule !== 'refuse' && rule !== 'continue')) {
         this.engine.maintenance.enter(
-          `ngdpbase.audit.events['${name}'] must declare on-failure: refuse | continue` +
+          `the audit declaration for '${name}' must declare on-failure: refuse | continue` +
           ('tier' in (d as unknown as Record<string, unknown>) ? ' (the field was called tier before #1218; critical is refuse, standard and volume are continue)' : '') +
           '. Fix it in app-custom-config.json.'
         );
@@ -310,12 +310,12 @@ class AuditManager extends BaseManager {
       if (d.enabled === false) continue;
       if (!AUDIT_EVENT_NAME_PATTERN.test(name)) {
         this.engine.maintenance.enter(
-          `ngdpbase.audit.events declares '${name}', which is not a {target}-{action} name. ` +
+          `the audit declarations include '${name}', which is not a {target}-{action} name. ` +
           'Rename it or remove it from app-custom-config.json.'
         );
       } else if (!known.has(name)) {
         this.engine.maintenance.enter(
-          `ngdpbase.audit.events enables '${name}', which nothing in this build emits: neither the shipped defaults nor an enabled addon declare it. ` +
+          `the audit declaration enables '${name}', which nothing in this build emits: neither the shipped defaults nor an enabled addon declare it. ` +
           'Set enabled: false on it, or remove it from app-custom-config.json, until an emitter exists.'
         );
       }
@@ -331,7 +331,7 @@ class AuditManager extends BaseManager {
     if (configManager.getProperty('ngdpbase.audit.read-events', unset) !== unset) {
       logger.warn(
         '[audit] ngdpbase.audit.read-events is retired and ignored (#1203). ' +
-        'Set ngdpbase.audit.events["page-read"].enabled in app-custom-config.json instead.'
+        'Set ngdpbase.permissions.definitions["page-read"].audit.enabled in app-custom-config.json instead.'
       );
     }
 

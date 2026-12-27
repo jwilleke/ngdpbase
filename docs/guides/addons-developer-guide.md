@@ -28,7 +28,7 @@ The rules that have to be right before that restart: [identity](#identity), [whe
 
 ## Standing rules
 
-- Addon code is subject to the same invariants as `src/`: context forwarded, allow/deny from `hasPermission` / `canAccess`, outbound HTTP through `src/http/`. Read [security-developer-guide.md](security-developer-guide.md) and [audit-developer-guide.md](audit-developer-guide.md) before writing a route, manager method or job; they apply [security-posture.md](../security-posture.md) and [audit-posture.md](../audit-posture.md).
+- Addon code is subject to the same invariants as `src/`: context forwarded, allow/deny from `hasPermission` / `canAccess`, outbound HTTP through `src/http/`. Read [security-developer-guide.md](security-developer-guide.md) and [audit-developer-guide.md](audit-developer-guide.md) before writing a route, manager method or job; they are the single source of truth for the security and audit rules (#1850).
 - An addon never names a role in code. It declares its own permission, and a policy granting it, in its `config/default-config.json`, and its routes ask for the permission. A policy may name the roles it grants to on day one (an operator narrows them in `app-custom-config.json`).
 - There is no "signed in" gate. A route asks `requirePermission`; a feature that belongs to a user then asks `ctx.actingUsername()` for who it acts as ([#1430](https://github.com/jwilleke/ngdpbase/issues/1430)).
 - Where an addon's content goes ([system-category.md](../system-category.md); the practice, with a declared system-category and vault example, is [storage-developer-guide.md](storage-developer-guide.md)):
@@ -2185,7 +2185,7 @@ A site that bakes an add-on into its own image (a `FROM ghcr.io/jwilleke/ngdpbas
 | [AddonsManager source](../../src/managers/AddonsManager.ts) | Discovery, loading, lifecycle implementation |
 | [security-developer-guide.md](security-developer-guide.md) | Authorization and context — mandatory; its [Addons](security-developer-guide.md#addons) section covers the config merge |
 | [audit-developer-guide.md](audit-developer-guide.md) | Audit events — mandatory |
-| [security-posture.md](../security-posture.md), [audit-posture.md](../audit-posture.md) | The standing law those guides apply |
+| [security-developer-guide.md](security-developer-guide.md), [audit-developer-guide.md](audit-developer-guide.md) | The standing law those guides apply |
 | [configuration-developer-guide.md](configuration-developer-guide.md) | Merge layers |
 | [`addons/README.md`](../../addons/README.md) | The addons that ship in this repository |
 | [`docs/managers/AddonsManager.md`](../managers/AddonsManager.md) | AddonsManager: discovery, registration, lifecycle, dependencies |

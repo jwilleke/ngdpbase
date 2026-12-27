@@ -71,7 +71,7 @@ export interface QueryOptions {
 /**
  * Who is looking, as this manager needs to know it (#1198/#1220). `canManage`
  * is policy's answer to `calendar-manage`, asked at the route. The manager
- * never reads a role name: a role is not authority (security-posture.md P2).
+ * never reads a role name: a role is not authority (docs/guides/security-developer-guide.md P2).
  */
 export interface CalendarViewer {
   username?: string;

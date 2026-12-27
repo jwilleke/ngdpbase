@@ -1,6 +1,6 @@
 /**
  * Record the security posture at boot and compare it against the previous boot
- * (#1156, D19 of docs/security-posture.md).
+ * (#1156, D19 of docs/guides/security-developer-guide.md).
  *
  * `config-change` (#1150) audits every change made through `setProperty()`,
  * which leaves two holes:

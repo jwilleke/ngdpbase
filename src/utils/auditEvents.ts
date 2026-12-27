@@ -286,8 +286,8 @@ export interface PageViewInput extends CommonInput {
 /**
  * Build the audit event for a page view (#1129).
  *
- * Emission is a deployment posture: `page-read` ships `enabled: false` in
- * `ngdpbase.audit.events` (#1203), and `recordAuditEvent` honours the switch.
+ * Emission is a deployment posture: `page-read` ships `enabled: false` on its permission entry's
+ * `audit` field (#1203, #1638), and `recordAuditEvent` honours the switch.
  * Off, a general-purpose deployment does not drown its log in reads; on, a
  * records-style deployment gets the access accounting — who looked at what —
  * that read auditing exists for.
@@ -436,7 +436,7 @@ function shouldShout(count: number): boolean {
  * from "switched off in configuration" from "no sink on this instance".
  *
  * - `recorded`    — the sink accepted it (and, for a refuse-on-failure event, flushed it)
- * - `not-enabled` — `enabled: false` in `ngdpbase.audit.events`; a decision on the record
+ * - `not-enabled` — `enabled: false` in the event's declaration; a decision on the record
  * - `no-sink`     — auditing is off or not yet initialised; visible through #1118's posture
  * - `dropped`     — the sink failed on a continue-on-failure event; counted in the drop statistics
  *
@@ -463,7 +463,7 @@ export async function recordAuditEvent(
     throw new Error(message);
   }
 
-  // #1203: `enabled: false` on the event in `ngdpbase.audit.events` is a
+  // #1203: `enabled: false` on the event's declaration is a
   // decision on the record. The emitter still exists and still calls this;
   // the switch is honoured here, once, rather than at every call site.
   if (!isAuditEventEnabled(event.eventType)) return 'not-enabled';

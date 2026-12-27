@@ -8,7 +8,7 @@
  * auditing runs at all — and the log held no record, while faithfully
  * recording that somebody viewed a page.
  *
- * See D19 of docs/security-posture.md, which needs this: the security posture
+ * See D19 of docs/guides/security-developer-guide.md, which needs this: the security posture
  * is edited from a web form, so a change to it must leave a trace.
  */
 
