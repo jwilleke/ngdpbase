@@ -3,7 +3,9 @@
 <%# #2125 — shared folders. Two views in one template. With `folder` null: GET /shared, the folders
     the viewer may open (`folders`, names; SharedFolderManager.foldersReadableBy, asked of the PDP).
     With `folder` set: GET /shared/<folder>, that folder's pages (`pages`: { title, url }, through the
-    page door) and, when `mayFile` (shared-folder-file on it), a form for a new page. Nothing is shown
+    page door) and, when `mayFile` (shared-folder-file on it), a form for a new page. When `mayUpload` (the route read FileManager.placesWritableBy: this folder is a
+    place the viewer may upload to, #2164), an Upload file button: the header's dialog, with this folder
+    selected by GET /files/places. The button only shows; POST /files/upload decides. Nothing is shown
     about a folder the viewer may not open. No script of its own. %>
 
 <div class="container py-4" data-testid="shared-folder-page">
@@ -24,8 +26,15 @@
     <% } else { %>
     <nav aria-label="breadcrumb"><ol class="breadcrumb"><li class="breadcrumb-item"><a href="/shared">Shared folders</a></li><li class="breadcrumb-item active" aria-current="page"><%= folder %></li></ol></nav>
     <h1 class="h3 mb-3"><i class="fas fa-folder-open"></i> <%= folder %> <%- include('_shared-folder-badge', { encrypted: locals.encrypted === true }) %> <%- include('_help-icon', { slug: 'shared-folders', label: 'Shared folders' }) %></h1>
-    <% if (mayFile) { %>
-    <p class="mb-3" data-testid="shared-folder-new"><a class="btn btn-primary btn-sm" href="/create?folder=<%= encodeURIComponent(folder) %>"><i class="fas fa-plus"></i> New page</a></p>
+    <% if (mayFile || locals.mayUpload) { %>
+    <p class="mb-3 d-flex gap-2">
+        <% if (mayFile) { %>
+        <span data-testid="shared-folder-new"><a class="btn btn-primary btn-sm" href="/create?folder=<%= encodeURIComponent(folder) %>"><i class="fas fa-plus"></i> New page</a></span>
+        <% } %>
+        <% if (locals.mayUpload) { %>
+        <button type="button" class="btn btn-primary btn-sm" onclick="showUploadFile(); return false;" data-testid="shared-folder-upload"><i class="fas fa-upload"></i> Upload file</button>
+        <% } %>
+    </p>
     <% } %>
     <% if (pages.length === 0) { %>
         <p data-testid="shared-folder-empty">This folder has no pages yet.</p>
