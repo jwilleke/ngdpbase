@@ -17,6 +17,7 @@ import { mayEnterVaultAtDoor, permitsInVault } from '../../utils/privateStoreAcc
 import type { ActorContext } from '../../context/ActorContext';
 import type { Policy } from '../../types/Policy';
 import { pageWritePoliciesToReview } from '../../utils/pageWritePolicies';
+import { recordIsAbout } from '../../providers/BaseAuditProvider';
 
 const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../', rel), 'utf8')) as Record<string, unknown>;
 const core = read('config/app-default-config.json');
@@ -234,6 +235,15 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
       const entries = audit.filter((e) => e.eventType === 'vault-admin-access');
       expect(entries).toHaveLength(2);
       expect(entries[0]).toMatchObject({ user: 'ada', resource: DIARY, metadata: { owner: 'alice', vault: 'default' } });
+    });
+
+    test('#1825 slice 2: the access row names the vault owner by @id with the username, so the owner\'s access view lists it', async () => {
+      managers.IdentityManager = { identityIdOf: (_ctx: unknown, u: string) => Promise.resolve(`urn:uuid:${u}`) };
+      await may(admin, 'view', meta('general', 'alice'), DIARY);
+      const [entry] = audit.filter((e) => e.eventType === 'vault-admin-access');
+      expect(entry).toMatchObject({ user: 'ada', metadata: { owner: 'urn:uuid:alice', ownerUser: 'alice', vault: 'default' } });
+      expect(recordIsAbout(entry as never, 'alice', 'urn:uuid:alice')).toBe(true);
+      expect(recordIsAbout(entry as never, 'bob', 'urn:uuid:bob')).toBe(false);
     });
 
     test('an encrypted vault is not entered, whatever the key says', async () => {
