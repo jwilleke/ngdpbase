@@ -843,7 +843,7 @@ test('custom syntax extraction', () => {
 
 ### Security Guidelines
 
-Every route, manager method and addon authorizes and audits as [docs/guides/security-developer-guide.md](docs/guides/security-developer-guide.md) and [docs/guides/audit-developer-guide.md](docs/guides/audit-developer-guide.md) describe. Read them before writing one. The standing rules they apply are in [docs/security-posture.md](docs/security-posture.md) and [docs/audit-posture.md](docs/audit-posture.md).
+Every route, manager method and addon authorizes and audits as [docs/guides/security-developer-guide.md](docs/guides/security-developer-guide.md) and [docs/guides/audit-developer-guide.md](docs/guides/audit-developer-guide.md) describe. Read them before writing one. They are the single source of truth for the standing security and audit rules (#1850).
 
 ### UI/UX Standards
 

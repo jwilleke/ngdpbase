@@ -7,7 +7,7 @@ category: guides
 
 # Developer guides
 
-Each file is the door for one area: standing rules, a checklist, pointers, and open issues. Law that is not area-practice lives in the two posture files; do not copy it here.
+Each file is the door for one area: standing rules, a checklist, pointers, and open issues. The guides are the single source of truth (#1850): the security rules (P1, P2, decisions D1–D25) are in the [security developer guide](security-developer-guide.md#security-posture-principles-and-decisions), and the audit rules are in the [audit developer guide](audit-developer-guide.md#audit-posture).
 
 | Area | Guide |
 | --- | --- |
@@ -29,8 +29,8 @@ Each file is the door for one area: standing rules, a checklist, pointers, and o
 
 Standing law:
 
-- [security-posture.md](../security-posture.md)
-- [audit-posture.md](../audit-posture.md)
+- [security-developer-guide.md](security-developer-guide.md#security-posture-principles-and-decisions) — principles P1 and P2, decisions D1–D25
+- [audit-developer-guide.md](audit-developer-guide.md#audit-posture) — the audit posture
 - [guiding-framework.md](../guiding-framework.md)
 
 Module index: [Developer-Documentation.md](../Developer-Documentation.md).

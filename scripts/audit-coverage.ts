@@ -4,7 +4,7 @@
  *
  * Three lists exist and none of them was comparable to the others by hand:
  *
- * - __vocabulary__ — the names configuration declares (`ngdpbase.audit.events`, #1200)
+ * - __vocabulary__ — the names configuration declares (the `audit` field of `ngdpbase.permissions.definitions`, #1638; `ngdpbase.audit.events` before it)
  * - __registry__ — the subset configuration requires: declared and not switched off, with an on-failure rule
  * - __emitters__ — what the source actually builds and sends
  *
@@ -267,7 +267,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   console.log(`  source emits        : ${c.emitted.length}`);
   console.log('');
 
-  console.log(`EMITTED, NO DECLARATION IN ngdpbase.audit.events (${c.undeclared.length})`);
+  console.log(`EMITTED, NO DECLARATION IN ngdpbase.permissions.definitions (${c.undeclared.length})`);
   console.log('  These have no on-failure rule, so refusesOnFailure() answers false by absence.');
   for (const t of c.undeclared) console.log(`   ${t}`);
 

@@ -50,7 +50,7 @@ describe('#1157 — nothing describes the removed model or a fatal refuse-boot',
     // "the audit-specific keys it defaults" — a preset defaulting keys, in the
     // present tense, two documents away from the one that reversed it.
     const doc = read('docs', 'planning', 'Security-auditing.md');
-    expect(doc).toMatch(/security-posture\.md/);
+    expect(doc).toMatch(/security-developer-guide\.md/);
     expect(doc).toMatch(/documented recommendations/i);
     expect(doc).not.toMatch(/keys it defaults/i);
   });
@@ -61,6 +61,6 @@ describe('#1157 — nothing describes the removed model or a fatal refuse-boot',
     // looks first, and it must not read as current.
     const planning = read('docs', 'planning', 'security-profile.md');
     expect(planning.slice(0, 400)).toMatch(/SUPERSEDED/);
-    expect(planning).toMatch(/security-posture\.md/);
+    expect(planning).toMatch(/security-developer-guide\.md/);
   });
 });

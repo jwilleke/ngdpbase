@@ -385,7 +385,7 @@ function run(): void {
   for (const v of violations) {
     console.error(`  ${v.file}${v.line ? `:${v.line}` : ''}  [${v.rule}] ${v.detail}`);
   }
-  console.error(`\n${violations.length} violation(s). See docs/security-posture.md P1.`);
+  console.error(`\n${violations.length} violation(s). See docs/guides/security-developer-guide.md P1.`);
   process.exit(1);
 }
 

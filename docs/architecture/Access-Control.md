@@ -4,7 +4,7 @@ __Status__: Production (as of 2026-05-03, post-v3.6.0)
 __Source__: `src/context/WikiContext.ts`, `src/parsers/context/ParseContext.ts`, `src/context/ApiContext.ts`, `src/managers/UserManager.ts`, `src/managers/PolicyInformationPoint.ts`, `src/managers/PolicyEvaluator.ts`
 __Related__: [policy-based-access-control-design.md](../design/policy-based-access-control-design.md) | [WikiContext-Complete-Guide.md](../WikiContext-Complete-Guide.md) | [MANAGERS-OVERVIEW.md](./MANAGERS-OVERVIEW.md)
 
-> __Superseded for allow and deny.__ Parts of this page predate [#1198](https://github.com/jwilleke/ngdpbase/issues/1198) and still show role-name gates. A role name is never an allow or a deny: follow [security-developer-guide.md](../guides/security-developer-guide.md) and [security-posture.md](../security-posture.md) P2 where this page disagrees.
+> __Superseded for allow and deny.__ Parts of this page predate [#1198](https://github.com/jwilleke/ngdpbase/issues/1198) and still show role-name gates. A role name is never an allow or a deny: follow [security-developer-guide.md](../guides/security-developer-guide.md) (P2) where this page disagrees.
 
 How to do permission and role checks in ngdpbase code. One canonical method per question; no inline `userContext.roles.includes('admin')` or `userContext.isAdmin` reads.
 

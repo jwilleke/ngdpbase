@@ -4,7 +4,7 @@ The standing rules — how sign-in works today and how to change it — are in [
 
 Where authentication in ngdpbase stands, what is planned, in what order, and which questions are still open. Gathered from the GitHub issues on 2026-10-01.
 
-Mostly an index: where an issue holds a design, this page points at it and says how the pieces fit. Two things are recorded here because no issue holds them yet — what YourPHR needs from this work, and the delivery-channel research (2026-10-01). What `AuthManager` does today is [AuthManager.md](../managers/AuthManager.md) and the provider docs it links. How a request is authorised once someone is signed in is [security-posture.md](../security-posture.md) and [access-policies.md](../access-policies.md).
+Mostly an index: where an issue holds a design, this page points at it and says how the pieces fit. Two things are recorded here because no issue holds them yet — what YourPHR needs from this work, and the delivery-channel research (2026-10-01). What `AuthManager` does today is [AuthManager.md](../managers/AuthManager.md) and the provider docs it links. How a request is authorised once someone is signed in is [security-developer-guide.md](../guides/security-developer-guide.md) and [access-policies.md](../access-policies.md).
 
 ---
 
@@ -427,7 +427,7 @@ __Ideas to take__, each on the issue it belongs to:
 
 ## Regulated deployments — a guideline
 
-> __Guidance, not legal advice.__ This section describes what a regulated deployment typically configures. It is not legal advice and does not make any deployment compliant: the operator alone is accountable for their configuration and for meeting the rules that apply to them, and should take advice from someone qualified in those rules. When authentication ships, this moves into the Security Posture Recommendations page ([#1146](https://github.com/jwilleke/ngdpbase/issues/1146), [security-posture.md](../security-posture.md) D17), which carries the same disclaimer; until then it lives here.
+> __Guidance, not legal advice.__ This section describes what a regulated deployment typically configures. It is not legal advice and does not make any deployment compliant: the operator alone is accountable for their configuration and for meeting the rules that apply to them, and should take advice from someone qualified in those rules. When authentication ships, this moves into the Security Posture Recommendations page ([#1146](https://github.com/jwilleke/ngdpbase/issues/1146), [security-developer-guide.md](../guides/security-developer-guide.md) D17), which carries the same disclaimer; until then it lives here.
 
 | Setting | Regulated guideline | Why |
 | --- | --- | --- |
@@ -548,7 +548,7 @@ Pages on jimstest that define the terms and standards this plan relies on.
 ## Related
 
 - [AuthManager.md](../managers/AuthManager.md) — the manager and its providers today
-- [security-posture.md](../security-posture.md) — P1 (every call carries a context) and P2 (allow and deny are permissions)
+- [security-developer-guide.md](../guides/security-developer-guide.md) — P1 (every call carries a context) and P2 (allow and deny are permissions)
 - [security-developer-guide.md](../guides/security-developer-guide.md) — how a route or manager authorises
 - [private-stores.md](../private-stores.md) — keys that follow sign-in, and the recovery words
 - [sharing.md](../sharing.md) — share links, the other delegated credential

@@ -2,7 +2,7 @@
 
 > __This design was reversed on 2026-09-01 and is kept as a record, not as guidance.__
 >
-> The design in force is [security-posture.md](../security-posture.md). Where the two disagree, that
+> The design in force is [security-developer-guide.md](../guides/security-developer-guide.md). Where the two disagree, that
 > document wins. `ngdpbase.security.profile` __no longer exists__ — it was removed by
 > [#1144](https://github.com/jwilleke/ngdpbase/issues/1144) — so nothing below describes how this software behaves.
 >

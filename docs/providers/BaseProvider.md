@@ -30,7 +30,7 @@ __`null` means the provider has not stated its durability.__ Silence, not a defa
 
 ## Facts, not a claim
 
-There is deliberately no `durable: boolean`. Durability on a single node means write, `fsync`, then acknowledge — and even that trusts a disk controller's cache, while a failed disk takes the data with it. No provider can honestly return `true`, so none is asked to. It reports the window and the reader draws the conclusion. See [security-posture.md](../security-posture.md) D21.
+There is deliberately no `durable: boolean`. Durability on a single node means write, `fsync`, then acknowledge — and even that trusts a disk controller's cache, while a failed disk takes the data with it. No provider can honestly return `true`, so none is asked to. It reports the window and the reader draws the conclusion. See [security-developer-guide.md](../guides/security-developer-guide.md) D21.
 
 ## Who inherits it
 

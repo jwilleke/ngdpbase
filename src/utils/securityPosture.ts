@@ -16,7 +16,7 @@
  * also why removing an ingredient is safe: the key keeps whatever it is set
  * to and the code keeps reading it, it simply stops being displayed (D4).
  *
- * See docs/security-posture.md.
+ * See docs/guides/security-developer-guide.md.
  */
 
 import { hideDeclaredPaths, NO_SECRETS, secretKeys, valueLevels } from './sensitiveValues.js';
