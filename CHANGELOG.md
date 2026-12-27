@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#3225__: an add-on job's schedule and enabled setting are read under `ngdpbase.addons`.
 - __#1854 (#3216)__: a bracket link can link a file by name.
 - __#3227__: a recent sign-in activity page on the profile.
+- __#3169 (#3233)__: the install form shows the setup decisions.
 
 ### Fixed
 
