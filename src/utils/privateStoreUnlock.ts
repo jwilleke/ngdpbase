@@ -47,7 +47,7 @@ import {
   type PrivateStoreLayout
 } from './privateStorePath.js';
 import { emptyUserCatalog, readUserCatalog, type UserCatalog } from './privateStoreCatalogs.js';
-import { hasJobShape, type ActorContext } from '../context/ActorContext.js';
+import { hasJobShape, isJobContext, type ActorContext } from '../context/ActorContext.js';
 import type { PermissionSubject } from '../managers/UserManager.js';
 import { writeFileAtomic } from './atomicWrite.js';
 import { secretFileMode } from './secretFileMode.js';
@@ -144,6 +144,166 @@ export function lockPrivateStores(sessionId: string): void {
     bag.deks.clear();
     bags.delete(sessionId);
   }
+  // #1920: a pass points at this bag and never outlives it.
+  endPassesOf(sessionId, 'session-ended');
+}
+
+/**
+ * A pass a person's session gave one background run to read their own sealed
+ * vaults (#1920). A record in memory that points at the granting session's bag
+ * by its handle: it holds no key, no copy of one and nothing that is written
+ * to disk or a log. {@link dekFor} reads the key from the bag on each call, so
+ * zeroing the bag ({@link lockPrivateStores}) is what ends the pass. Keyed by
+ * run id; one pass per run.
+ */
+interface JobVaultPass {
+  runId: string;
+  owner: string;
+  /** The private-store handle of the session that granted it: the bag it points at. Never recorded or listed. */
+  handle: string;
+  vaults: ReadonlySet<string>;
+  grantedAt: string;
+  ipAddress?: string;
+  /** Vaults the audit log has already seen this run read: one row per run per vault, not per read. */
+  used: Set<string>;
+}
+
+const passes = new Map<string, JobVaultPass>();
+
+/** Most passes one person holds at once: a bound on how many runs may hold their vault open. */
+export const MAX_JOB_VAULT_PASSES_PER_OWNER = 5;
+
+export type JobVaultPassEndReason = 'session-ended' | 'run-finished';
+
+/** What the audit log is told about a pass: ids and names only, never a key, a handle or a checkpoint. */
+export interface JobVaultPassEvent {
+  kind: 'granted' | 'used' | 'ended';
+  runId: string;
+  owner: string;
+  /** `granted`: every vault the pass names. */
+  vaults?: string[];
+  /** `used`: the vault read for the first time by this run. */
+  vault?: string;
+  /** `ended`: why. */
+  reason?: JobVaultPassEndReason;
+  ipAddress?: string;
+}
+
+const passListeners = new Set<(event: JobVaultPassEvent) => void>();
+
+/** Hear every pass event; returns the way to stop. A listener that throws is logged and skipped. */
+export function onJobVaultPassEvent(listener: (event: JobVaultPassEvent) => void): () => void {
+  passListeners.add(listener);
+  return () => { passListeners.delete(listener); };
+}
+
+function emitPassEvent(event: JobVaultPassEvent): void {
+  for (const listener of passListeners) {
+    try {
+      listener(event);
+    } catch (err) {
+      logger.warn('[private-store] a job vault pass listener failed; the pass itself is unaffected:', err instanceof Error ? err.message : String(err));
+    }
+  }
+}
+
+function endPass(pass: JobVaultPass, reason: JobVaultPassEndReason): void {
+  passes.delete(pass.runId);
+  emitPassEvent({ kind: 'ended', runId: pass.runId, owner: pass.owner, reason, ...(pass.ipAddress ? { ipAddress: pass.ipAddress } : {}) });
+}
+
+function endPassesOf(handle: string, reason: JobVaultPassEndReason): void {
+  for (const pass of [...passes.values()]) {
+    if (pass.handle === handle) endPass(pass, reason);
+  }
+}
+
+export type JobVaultPassGrant =
+  | { ok: true }
+  | { ok: false; reason: 'not-owner-session' | 'no-vaults' | 'vault-locked' | 'run-has-other-owner' | 'too-many'; message: string };
+
+/**
+ * The owner's own request gives run `runId` a pass to the vaults it names
+ * (#1920). Only a password or passkey session holding its own person's unlocked
+ * key can grant ({@link holdsOwnUnlockedKey}); a job, a token, a share, a proxy
+ * and anyone without that bag are refused, so there is no way for an admin, a
+ * scheduled run or the server itself to hold one. Each vault named must be
+ * unlocked in that session's bag now. Granting a run's pass again, as its
+ * owner, from another session moves it there. The pass is memory only and ends
+ * with the granting session or {@link revokeJobVaultPass}.
+ */
+export function grantJobVaultPass(ctx: ActorContext | undefined, args: { runId: string; vaults: readonly string[] }): JobVaultPassGrant {
+  const subject = ctx as Partial<PermissionSubject> | undefined;
+  const handle = handleOf(ctx);
+  const bag = handle ? bags.get(handle) : undefined;
+  if (!ctx || !handle || !bag || hasJobShape(ctx) || subject?.viaToken || subject?.viaShare || subject?.viaProxy || bag.username !== ctx.username) {
+    return { ok: false, reason: 'not-owner-session', message: 'Only the vault owner, signed in with their password or a passkey that unlocked it, can give a job a pass. No pass was made. Sign in again and start the job from that session.' };
+  }
+  if (!args.runId || args.vaults.length === 0) {
+    return { ok: false, reason: 'no-vaults', message: 'A pass names one run and at least one vault. No pass was made. Name the vault the job reads.' };
+  }
+  const vaults = new Set(args.vaults);
+  for (const vault of vaults) {
+    if (!bag.deks.has(vault)) {
+      return { ok: false, reason: 'vault-locked', message: `The vault '${vault}' is not unlocked in this session. No pass was made. Sign in with the password or passkey that unlocks it, then start the job.` };
+    }
+  }
+  const held = passes.get(args.runId);
+  if (held && held.owner !== bag.username) {
+    return { ok: false, reason: 'run-has-other-owner', message: 'That run already holds a pass for another person. No pass was made.' };
+  }
+  if (!held && [...passes.values()].filter(p => p.owner === bag.username).length >= MAX_JOB_VAULT_PASSES_PER_OWNER) {
+    return { ok: false, reason: 'too-many', message: `${bag.username} already has ${MAX_JOB_VAULT_PASSES_PER_OWNER} jobs holding a pass. No pass was made. Wait for one to finish, then start this job.` };
+  }
+  const pass: JobVaultPass = {
+    runId: args.runId,
+    owner: bag.username,
+    handle,
+    vaults,
+    grantedAt: new Date().toISOString(),
+    ...(subject?.ipAddress ? { ipAddress: subject.ipAddress } : {}),
+    used: new Set()
+  };
+  passes.set(args.runId, pass);
+  emitPassEvent({ kind: 'granted', runId: pass.runId, owner: pass.owner, vaults: [...vaults], ...(pass.ipAddress ? { ipAddress: pass.ipAddress } : {}) });
+  return { ok: true };
+}
+
+/** End run `runId`'s pass, e.g. when the run finishes. False when it held none. */
+export function revokeJobVaultPass(runId: string, reason: JobVaultPassEndReason = 'run-finished'): boolean {
+  const pass = passes.get(runId);
+  if (!pass) return false;
+  endPass(pass, reason);
+  return true;
+}
+
+/** Who holds run `runId`'s pass and for which vaults, if any. Ids only: no key and no handle. */
+export function jobVaultPassOf(runId: string): { runId: string; owner: string; vaults: string[]; grantedAt: string } | undefined {
+  const pass = passes.get(runId);
+  return pass ? { runId: pass.runId, owner: pass.owner, vaults: [...pass.vaults], grantedAt: pass.grantedAt } : undefined;
+}
+
+/**
+ * The DEK a job reads through its pass (#1920), or none. Every part must
+ * hold: a context core minted for a run a person's own request started (not a
+ * schedule, boot or token, share or proxy origin); a pass for that run id; the
+ * owner of the pass, the context and the vault all the same person; the vault
+ * in the pass; and the granting session's bag still there with the vault in
+ * it. The key is read from that bag on this call, never kept in the pass.
+ */
+function jobDek(ctx: ActorContext, owner: string, store: string): Buffer | undefined {
+  if (!isJobContext(ctx) || ctx.origin !== 'request' || ctx.viaToken || ctx.viaShare || ctx.viaProxy || !ctx.runId) return undefined;
+  const pass = passes.get(ctx.runId);
+  if (!pass || pass.owner !== owner || pass.owner !== ctx.username || !pass.vaults.has(store)) return undefined;
+  const bag = bags.get(pass.handle);
+  if (!bag || bag.username !== pass.owner) return undefined;
+  const dek = bag.deks.get(store);
+  if (!dek) return undefined;
+  if (!pass.used.has(store)) {
+    pass.used.add(store);
+    emitPassEvent({ kind: 'used', runId: pass.runId, owner: pass.owner, vault: store, ...(pass.ipAddress ? { ipAddress: pass.ipAddress } : {}) });
+  }
+  return Buffer.from(dek);
 }
 
 export function getUnlockedKek(sessionId: string): Buffer | undefined {
@@ -655,6 +815,8 @@ function copyFor(ctx: ActorContext | undefined): KeyCopy | undefined {
  */
 export function dekFor(ctx: ActorContext | undefined, owner: string, store: string): Buffer | undefined {
   if (isSharedFolderOwner(owner)) return sharedFolderKeyFor(ctx, store);
+  // #1920: a job carries no key (#2047); it reads one vault through a pass its owner's session gave its run, and only from that session's bag.
+  if (ctx && hasJobShape(ctx)) return jobDek(ctx, owner, store);
   const copy = copyFor(ctx);
   if (copy) {
     const dek = copy.owner === owner ? copy.deks.get(store) : undefined;
@@ -771,4 +933,5 @@ export function sweepOrphanedKeys(liveHandles: ReadonlySet<string>): number {
 /** Test teardown only. */
 export function clearUnlockedPrivateStores(): void {
   for (const id of [...bags.keys()]) lockPrivateStores(id);
+  passes.clear();
 }

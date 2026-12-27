@@ -131,6 +131,14 @@ export interface PersonEntriesOptions {
    * name the owner's username. A row is about the user under either.
    */
   ownerId?: string;
+  /**
+   * Which of the person's entries (#1825). `all` (the default) is every row
+   * about them; `normal` leaves out their own actions and their own refusals
+   * ({@link recordIsSelfAction}), so what is left is what other people, shares
+   * and system jobs did to their data. Applied before `limit` and `offset`, so
+   * `total` and `hasMore` count what the view shows.
+   */
+  view?: 'normal' | 'all';
 }
 
 /** Where the chain head is published (#1138), shared by every storing provider. */
@@ -233,18 +241,34 @@ export function recordOwnerUser(record: Record<string, unknown>): string | null 
 }
 
 /**
- * Whether a record is about the user `person` (#1537): the user is its `user`
- * (the account acted on, or the user represented under a proxy grant), its
- * `actor` (who actually did it, under a proxy grant), or the owner of the
- * resource it names ({@link recordOwner}). The owner is the user's identity
- * `@id` (`ownerId`) on rows written from #2041 on, with their username
- * beside it ({@link recordOwnerUser}), and their username on rows written
- * before, which are never rewritten; any of them matches. The username
+ * Whether a record is about the user `person` (#1537, #1825): the user is its
+ * `user` (the account acted on, or the user represented under a proxy grant)
+ * or the owner of the resource it names ({@link recordOwner}). The owner is the
+ * user's identity `@id` (`ownerId`) on rows written from #2041 on, with their
+ * username beside it ({@link recordOwnerUser}), and their username on rows
+ * written before, which are never rewritten; any of them matches. The username
  * beside the `@id` is what lists the rows of an account deleted since.
+ *
+ * Being only the `actor` is not enough (#1825): under a proxy grant the actor
+ * is the person who acted for someone else, and the row is about the person
+ * represented, whose data it is. Listing it for the actor would show them
+ * another person's records.
  */
 export function recordIsAbout(record: Record<string, unknown>, person: string, ownerId?: string): boolean {
   const owner = recordOwner(record);
-  return record.user === person || record.actor === person || owner === person || recordOwnerUser(record) === person || (Boolean(ownerId) && owner === ownerId);
+  return record.user === person || owner === person || recordOwnerUser(record) === person || (Boolean(ownerId) && owner === ownerId);
+}
+
+/**
+ * Whether a record is `person`'s own action (#1825): they are its `user` and
+ * nobody else is its `actor`. `actor` is set only under a proxy grant
+ * ({@link ActorAttribution}), so a direct action has none, and a person acting
+ * as themselves may carry their own name. A share link runs as the anonymous
+ * account, and a proxy as the person represented with another `actor`: neither
+ * is a self-action.
+ */
+export function recordIsSelfAction(record: Record<string, unknown>, person: string): boolean {
+  return record.user === person && (!record.actor || record.actor === person);
 }
 
 /**
@@ -681,8 +705,9 @@ abstract class BaseAuditProvider extends BaseProvider {
 
   /**
    * The entries about one person, newest first, a page at a time (#1537):
-   * those where the person is the `user`, the `actor`, or the resource's
-   * owner ({@link recordIsAbout}). A provider that cannot answer says so,
+   * those where the person is the `user` or the resource's owner
+   * ({@link recordIsAbout}), all of them or, for `view: 'normal'`, without
+   * their own actions (#1825). A provider that cannot answer says so,
    * rather than returning an empty page that reads as "nothing happened".
    */
   searchEntriesAbout(_person: string, _options: PersonEntriesOptions = {}): Promise<AuditSearchResults> {

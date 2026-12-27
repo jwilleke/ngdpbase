@@ -2540,6 +2540,27 @@
         "on-failure": "continue"
       }
     },
+    "job-vault-pass-granted": {
+      "description": "A person's own request gave one background job a pass to read their sealed vault while they stay signed in: who, the run and the vaults, never a key (#1920)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "job-vault-pass-used": {
+      "description": "A background job read a person's sealed vault through its pass for the first time: who, the run and the vault, recorded once per run per vault (#1920)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "job-vault-pass-ended": {
+      "description": "A background job's pass to a person's sealed vault ended, because their session ended or the run finished: who, the run and why (#1920)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
     "job-retry": {
       "description": "An administrator retried a scheduled run now instead of at its retry time",
       "grantable": false,
