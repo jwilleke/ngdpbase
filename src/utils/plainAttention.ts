@@ -21,3 +21,7 @@ export const IN_SERVER_SETTINGS = "This is set in the server's settings, outside
 /** A configured folder on a drive that is not connected (`preflightConfiguredPath`). */
 export const UNUSABLE_FOLDER_REASON =
   'The drive or folder this feature keeps its files on is not connected, so it is switched off. Connect the drive again, or choose another folder, then restart the site.';
+
+/** A new database key was staged, but the server still holds the old one (#2078). */
+export const KEY_CHANGE_WAITING_FOR_KEY =
+  "A new database key was staged for the databases, but the server still has the old key, so the databases were not changed and the site is running as before. Set the new key in the server's settings (outside this page) and restart the site.";

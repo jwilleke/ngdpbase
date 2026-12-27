@@ -37,7 +37,7 @@ import type {
 import type BasicAttachmentProvider from '../providers/BasicAttachmentProvider.js';
 // #1926: the provider's uploader shape, not a copy of it — a copy keyed `name` is how uploads lost their username.
 import type { User } from '../providers/BaseAttachmentProvider.js';
-import { formatPrivatePageName, isRestorableFileId, isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStoreAttachmentsDir, privateStoreLayoutFromConfig, privateStoreRoot, SHARED_FOLDER_OWNER, type PrivateStoreLayout } from '../utils/privateStorePath.js';
+import { formatPrivatePageName, isRestorableFileId, isSharedFolderOwner, isValidStoreId, LEGACY_PRIVATE_ROOT, parsePrivatePageName, privateStoreAttachmentsDir, privateStoreLayoutFromConfig, privateStoreRoot, SHARED_FOLDER_OWNER, type PrivateStoreLayout } from '../utils/privateStorePath.js';
 import { readVaultSealState, SealedVaultRefusedError } from '../utils/privateStoreMeta.js';
 import { parsePageFrontmatter } from '../utils/pageFrontmatter.js';
 import { listPrivateOwners } from '../utils/privateStoreTakeout.js';
@@ -1553,7 +1553,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    *
    * Only the requester's own vaults, through the container rule. "Used" is a
    * current page of that vault in the file's mentions, which every save keeps
-   * in step. An encrypted vault this session cannot open is reported as
+   * in step. A file an older version recorded keeps the page it named then: by
+   * its uuid, its bare title or a `private/…` name (#2244), and each counts
+   * as that page (no page content is read for this). An encrypted vault this session cannot open is reported as
    * locked rather than as empty.
    *
    * @returns One entry per vault with unused files, or locked; `canDelete` is
@@ -1572,7 +1574,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const pagesDirectory = configManager?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
     if (!configManager || !pagesDirectory) return [];
     const layout = privateStoreLayoutFromConfig((key, fallback) => configManager.getProperty(key, fallback));
-    const pageManager = this.engine.getManager<{ listVaultPages(c: ActorContext, o: string, v: string): Promise<Array<{ name: string }>> }>('PageManager');
+    const pageManager = this.engine.getManager<{ listVaultPages(c: ActorContext, o: string, v: string): Promise<Array<{ name: string; title?: string; uuid?: string }>> }>('PageManager');
 
     const out: Array<{ vault: string; locked: boolean; canDelete: boolean; files: Array<{ id: string; name: string; contentSize: number; dateCreated: string }> }> = [];
     for (const vault of await privateStoreIdsOf(pagesDirectory, owner, layout)) {
@@ -1583,9 +1585,13 @@ class AttachmentManager extends BaseManager implements CatalogSource {
         out.push({ vault, locked: true, canDelete: false, files: [] });
         continue;
       }
-      const pages = new Set((pageManager ? await pageManager.listVaultPages(ctx, owner, vault) : []).map((p) => p.name));
+      const pages = new Set<string>();
+      for (const p of pageManager ? await pageManager.listVaultPages(ctx, owner, vault) : []) {
+        // #2244: a file written by an older version names its page by uuid or title, not by this name.
+        for (const key of [p.name, p.uuid, p.title]) if (key) pages.add(key);
+      }
       const noPage = (await this.attachmentProvider.listFilesInStore({ owner, store: vault, io }))
-        .filter((f) => !f.mentions.some((m) => pages.has(m)));
+        .filter((f) => !f.mentions.some((m) => pages.has(AttachmentManager.currentMentionName(m, owner, vault))));
       // #2838: a file the add-on that owns the vault still holds is in use, though no page says so.
       const held = await this.heldByAddon(ctx, owner, vault, noPage.map((f) => f.id));
       const unused = noPage
@@ -1597,6 +1603,23 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       }
     }
     return out;
+  }
+
+  /**
+   * A mention as the vault's pages are named today (#2244). A file kept by an
+   * older version names its page `private/{owner}/{vault}/{title}` (before
+   * #1506) or `private/{owner}/{title}` (before #1456, the default vault only);
+   * both read as the page's current `vaults/…` name. A uuid, a bare title or a
+   * current name comes back as it is. A legacy name of another owner or another
+   * vault is returned unchanged, so it matches none of this vault's pages.
+   */
+  private static currentMentionName(mention: string, owner: string, vault: string): string {
+    const legacy = `${LEGACY_PRIVATE_ROOT}/`;
+    if (!mention.startsWith(legacy)) return mention;
+    const parts = mention.slice(legacy.length).split('/');
+    if (parts.length === 3 && parts[0] === owner && parts[1] === vault) return formatPrivatePageName(owner, vault, parts[2]);
+    if (parts.length === 2 && parts[0] === owner && vault === 'default') return formatPrivatePageName(owner, vault, parts[1]);
+    return mention;
   }
 
   /** The files of `ids` the add-on that owns vault `store` still holds (#2838), none when no add-on owns it. */

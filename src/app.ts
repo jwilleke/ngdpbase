@@ -56,6 +56,7 @@ import { countsAsActivity, effectiveIdleTimeoutMs } from './utils/sessionIdle.js
 import { anonymousSessionMs, checkSessionLimits, DEFAULT_ANONYMOUS_SESSION_MS, DEFAULT_SESSION_MAX_AGE_MS, sessionCapMs } from './utils/sessionLimits.js';
 import { throttlePerCopyWarning } from './utils/LoginThrottle.js';
 import { sweepOrphanedKeys } from './utils/privateStoreUnlock.js';
+import { bindJobVaultPassAudit } from './utils/jobVaultPassAudit.js';
 import { endSession, type SessionEndReason } from './utils/sessionEnd.js';
 import type PageManager from './managers/PageManager.js';
 import type BackgroundJobManager from './managers/BackgroundJobManager.js';
@@ -740,6 +741,9 @@ void (async (): Promise<void> => {
   void (engine.getManager('UserManager') as { endStaleSessions(): Promise<number> } | null)?.endStaleSessions()
     .then((ended) => { if (ended > 0) logger.info(`[SESSION] Ended ${ended} session(s) that no longer belong to their account (#1937)`); })
     .catch((err: unknown) => logger.error('[SESSION] Could not sweep sessions of closed accounts at startup (#1937):', err));
+
+  // #1920: a job's pass to its owner's sealed vault is audited as granted, used and ended.
+  bindJobVaultPassAudit(engine);
 
   // #1626: a session that expires in the store, or is destroyed by a path that
   // could not reach endSessionKeys, leaves its unlocked keys with no owner.

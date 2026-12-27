@@ -537,6 +537,9 @@ audited.
 | `job-failed` | A background job failed | continue | yes |
 | `job-skipped` | Scheduled slots a job passed over, by its catch-up or overlap rule | continue | yes |
 | `job-interrupted` | A scheduled run stopped by shutdown and handed to the next start, which resumes it | continue | yes |
+| `job-vault-pass-granted` | A person's own request gave one background job a pass to read their sealed vault while they stay signed in: who, the run and the vaults, never a key (#1920) | continue | yes |
+| `job-vault-pass-used` | A background job read a person's sealed vault through its pass for the first time: who, the run and the vault, recorded once per run per vault (#1920) | continue | yes |
+| `job-vault-pass-ended` | A background job's pass to a person's sealed vault ended, because their session ended or the run finished: who, the run and why (#1920) | continue | yes |
 | `job-retry` | An administrator retried a scheduled run now instead of at its retry time | continue | yes |
 | `job-schedule-change` | A scheduled job's rule changed; its slots are counted again from then | continue | yes |
 | `page-raw-edit` | Page edited through the admin raw editor | continue | yes |

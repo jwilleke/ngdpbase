@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import AuthManager from '../AuthManager';
-import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
+import { TEST_FORMATTERS, TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
 import { CREDENTIALS_KEY_ENV } from '../../providers/BaseCredentialsProvider';
 
 const subject = (username: string) => ({ username, roles: ['reader'], isAuthenticated: true }) as never;
@@ -27,6 +27,9 @@ describe('two-step sign-in (#1523)', () => {
   let audit: Array<Record<string, unknown>>;
   let config: Record<string, unknown>;
   let consent: { pendingFor: ReturnType<typeof vi.fn> } | null;
+  let notices: Array<Record<string, unknown>>;
+  let adminNotices: Array<Record<string, unknown>>;
+  let noticeFails: boolean;
   const savedKey = process.env[CREDENTIALS_KEY_ENV];
 
   const started = async () => {
@@ -47,7 +50,11 @@ describe('two-step sign-in (#1523)', () => {
       EmailManager: mailOn ? { send: (m: { to: string; subject: string; text: string }) => { if (mailFails) return Promise.reject(new Error('smtp down')); sent.push(m); return Promise.resolve(); }, getProviderName: () => 'test' } : null,
       PluginManager: TEST_PLUGIN_MANAGER,
       AuditManager: { logAuditEvent: (e: Record<string, unknown>) => { audit.push(e); return Promise.resolve('evt'); } },
-      ConsentManager: consent
+      ConsentManager: consent,
+      NotificationManager: {
+        createNotification: (n: Record<string, unknown>) => { if (noticeFails) return Promise.reject(new Error('notification store down')); notices.push(n); return Promise.resolve('notification_1'); },
+        notifyAdmins: (n: Record<string, unknown>) => { adminNotices.push(n); return Promise.resolve('notification_2'); }
+      }
     };
     const manager = new AuthManager({ getManager: (n: string) => managers[n] ?? null });
     await manager.initialize();
@@ -76,6 +83,9 @@ describe('two-step sign-in (#1523)', () => {
     // The site offers the email link (its entry is magic-link's, #1523 Q3), as the shipped config does.
     config = { 'ngdpbase.auth.factors': [{ authproviderid: 'password' }, { authproviderid: 'magic-link' }] };
     consent = null;
+    notices = [];
+    adminNotices = [];
+    noticeFails = false;
   });
 
   afterEach(() => {
@@ -352,5 +362,95 @@ describe('two-step sign-in (#1523)', () => {
     expect(consent.pendingFor).toHaveBeenCalledWith('molly');
     expect(completed.next).toBe(`/consent?returnTo=${encodeURIComponent('/view/Main')}`);
     expect(session).toMatchObject({ username: 'molly', isAuthenticated: true, consentPending: true });
+  });
+  describe('#2238: an approval from a browser that did not prove itself is flagged', () => {
+    const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36';
+    const PHONE = { ip: '198.51.100.7', userAgent: 'Mozilla/5.0 (iPhone) Safari/605.1' };
+    const approves = () => audit.filter((e) => e.eventType === 'signinapproval-approve');
+    /** A pending sign-in from Chrome on Windows, its approval link sent. */
+    const waiting = async (userAgent = CHROME_WINDOWS) => {
+      const am = await enrolled();
+      const handle = await am.beginTwoStep(FIRST, { binding: 'b', ip: '203.0.113.9', userAgent });
+      expect(await am.sendEmailApproval(handle, 'b')).toBe('sent');
+      return { am, handle, token: linkToken() };
+    };
+
+    test('1. the email-link approval record carries unknownDevice', async () => {
+      const { am, token } = await waiting();
+      expect(await am.approveByToken(token, PHONE)).toBe('molly');
+      expect(approves()).toHaveLength(1);
+      expect(approves()[0]).toMatchObject({ result: 'success', metadata: expect.objectContaining({ channel: 'email', unknownDevice: true }) });
+    });
+
+    test('2. the sign-in record of that sign-in carries unknownDevice, and the level is not lowered', async () => {
+      const { am, handle, token } = await waiting();
+      await am.approveByToken(token, PHONE);
+      const done = am.completeTwoStep(handle, 'b');
+      expect(done?.result.unknownDevice).toBe(true);
+      const record = am.signInRecord(done!.result);
+      expect(record).toMatchObject({ unknownDevice: true, amr: ['pwd', 'email'], aal: 1, acr: 'aal1' });
+    });
+
+    test('3 and 7. a notice goes to the account, never to the administrators', async () => {
+      const { am, token } = await waiting();
+      await am.approveByToken(token, PHONE);
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      expect(notices[0]).toMatchObject({ type: 'system', level: 'warning', targetUsers: ['molly'] });
+      expect(String(notices[0].message)).toMatch(/email link/);
+      expect(String(notices[0].message)).toMatch(/Chrome on Windows/);
+      expect(String(notices[0].message)).toMatch(/203\.0\.113\.9/);
+      expect(adminNotices).toEqual([]);
+    });
+
+    test('4. a remembered browser proven by its signature in this sign-in: no flag, no notice', async () => {
+      const { am, handle, token } = await waiting();
+      (am.pendingSignIn(handle, 'b') as { knownDevice?: string }).knownDevice = 'device-1'; // what proveKnownDevice sets
+      expect(await am.approveByToken(token, PHONE)).toBe('molly');
+      expect(approves()).toHaveLength(1);
+      expect(approves()[0].metadata).not.toHaveProperty('unknownDevice');
+      const done = am.completeTwoStep(handle, 'b');
+      expect(done?.result.unknownDevice).toBeUndefined();
+      expect(am.signInRecord(done!.result)).not.toHaveProperty('unknownDevice');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(notices).toEqual([]);
+    });
+
+    test('a replayed link, a denied or a finished sign-in sends no notice and sets no flag', async () => {
+      const { am, handle, token } = await waiting();
+      expect(await am.approveByToken(token, PHONE)).toBe('molly');
+      expect(await am.approveByToken(token, PHONE)).toBeNull();
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+
+      const second = await am.beginTwoStep(FIRST, { binding: 'b2', ip: '203.0.113.9', userAgent: CHROME_WINDOWS });
+      expect(await am.sendEmailApproval(second, 'b2')).toBe('sent');
+      const deniedToken = linkToken();
+      expect(await am.denyByToken(deniedToken)).toBe('molly');
+      expect(await am.approveByToken(deniedToken, PHONE)).toBeNull();
+      expect(am.pendingSignIn(second, 'b2')?.unknownDevice).toBeUndefined();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(notices).toHaveLength(1);
+      expect(approves()).toHaveLength(1);
+      expect(am.completeTwoStep(handle, 'b')?.result.unknownDevice).toBe(true);
+    });
+
+    test('8. a notice that cannot be stored does not stop the sign-in; the flag and the record stand', async () => {
+      noticeFails = true;
+      const { am, handle, token } = await waiting();
+      expect(await am.approveByToken(token, PHONE)).toBe('molly');
+      expect(approves()[0].metadata).toMatchObject({ unknownDevice: true });
+      expect(am.completeTwoStep(handle, 'b')?.result.unknownDevice).toBe(true);
+    });
+
+    test('9. a user agent carrying markup reaches the notice as plain text: safe once escaped by the page, never double-encoded', async () => {
+      const { am, token } = await waiting('<script>alert(1)</script> Chrome/129.0 (Windows NT 10.0) <b>&amp;</b>');
+      await am.approveByToken(token, PHONE);
+      await vi.waitFor(() => expect(notices).toHaveLength(1));
+      const message = String(notices[0].message);
+      expect(message).not.toMatch(/[<>]/);
+      expect(message).not.toMatch(/&(lt|gt|amp|quot|#\d+);/);
+      // Every place a notice is shown escapes it once (NotificationsPlugin, the admin dashboard, the escalation email).
+      expect(TEST_FORMATTERS.escapeHtml(message)).toBe(message);
+      expect(message).toMatch(/Chrome on Windows/);
+    });
   });
 });
