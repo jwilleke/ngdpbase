@@ -1,7 +1,7 @@
 ---
 name: AttachPlugin
 description: Renders wiki attachments inline — images as clickable thumbnails, other files as download links
-dateModified: '2026-03-25'
+dateModified: '2026-12-27'
 category: plugins
 code: src/plugins/AttachPlugin.ts
 relatedModules:
@@ -16,6 +16,8 @@ version: 1.0.0
 Displays page attachments inline in wiki content. Image attachments render as clickable thumbnails linking to the full file; all other attachments render as styled download links with a file-type icon.
 
 __Source:__ `plugins/AttachPlugin.ts`
+
+__Files wording:__ the UI now says __files__ (Files, Upload file, Manage files, Browse files, "Files on this page"). `[{ATTACH}]` stays for pages written earlier, and how it renders has not changed. The Files wording is preferred for new pages; `/admin/attachments` still works beside `/admin/files`.
 
 ## Plugin Metadata
 
