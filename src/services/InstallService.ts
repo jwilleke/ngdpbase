@@ -110,8 +110,26 @@ export interface InstallDecision {
   title: string;
   /** The trade-off in one or two sentences, in the words the form shows. */
   summary: string;
+  /** The kind of input the form draws; `perCategory` is one on/off choice per private-store category. */
+  control: 'number' | 'choice' | 'perCategory';
+  /** The shipped default, in the words the form shows beside the skip. */
+  defaultLabel: string;
+  /** The answers the form offers besides the skip, as `[value, label]`; unused by `number`. */
+  choices?: ReadonlyArray<readonly [string, string]>;
+  /** What the form pre-selects when the admin names a kind of site. Only a starting point: the server resolves what is posted. */
+  suggested: Partial<Record<SiteKindId, string>>;
   resolve(answer: unknown, context: DecisionContext): DecisionOutcome | null;
 }
+
+/** The kinds of site the setup form asks about to pre-select its other steps (#3169). Never sent to the server. */
+export const SITE_KINDS = [
+  { id: 'notes', label: 'Notes only' },
+  { id: 'personal', label: 'Personal data' },
+  { id: 'shared', label: 'Shared with other people' }
+] as const;
+export type SiteKindId = (typeof SITE_KINDS)[number]['id'];
+
+const ON_OFF_CHOICES = [['on', 'On'], ['off', 'Off']] as const;
 
 /** The shortest password any form accepts when the setting is missing (#1632); a decision cannot go below it. */
 const PASSWORD_MIN_LENGTH_FLOOR = 6;
@@ -146,6 +164,9 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     id: 'passwordMinLength',
     title: 'Password minimum length',
     summary: 'The shortest password anyone may choose. The default is 6; NIST suggests 8 or more. The first admin password must meet it too.',
+    control: 'number',
+    defaultLabel: '6 characters',
+    suggested: { notes: '8', personal: '12', shared: '10' },
     resolve(answer) {
       if (isSkipped(answer)) return null;
       const text = String(answer).trim();
@@ -160,6 +181,10 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     id: 'selfRegistration',
     title: 'Self-registration',
     summary: 'On lets visitors ask for an account. Off means only an admin adds people.',
+    control: 'choice',
+    defaultLabel: 'On',
+    choices: ON_OFF_CHOICES,
+    suggested: { notes: 'off', personal: 'off' },
     resolve(answer) {
       const on = onOff(answer, 'Self-registration');
       return on === null ? null : { config: { 'ngdpbase.application.registration': on } };
@@ -169,6 +194,10 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     id: 'encrypt',
     title: 'Private store encryption',
     summary: 'Encrypts the private pages of a category on disk. If the password and the recovery words are both lost, the data is lost.',
+    control: 'perCategory',
+    defaultLabel: 'Each category as shipped',
+    choices: ON_OFF_CHOICES,
+    suggested: { personal: 'on' },
     resolve(answer, context) {
       if (isSkipped(answer)) return null;
       if (typeof answer !== 'object' || Array.isArray(answer)) {
@@ -191,6 +220,10 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     id: 'adminSecondFactor',
     title: 'Second factor for the admin',
     summary: 'Passkey enrolment needs a signed-in admin, so "now" sends the admin to enrol after the first sign-in. "Later" leaves it to the profile page.',
+    control: 'choice',
+    defaultLabel: 'Later',
+    choices: [['now', 'Now, after the first sign-in'], ['later', 'Later, from the profile page']],
+    suggested: { personal: 'now', shared: 'now' },
     resolve(answer) {
       if (isSkipped(answer)) return null;
       const value = String(answer).trim().toLowerCase();
@@ -199,6 +232,40 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     }
   }
 ];
+
+/** One decision as the setup form draws it (#3169): the table's words plus what the form needs to build the input. */
+export interface InstallDecisionStep {
+  id: string;
+  title: string;
+  summary: string;
+  control: InstallDecision['control'];
+  defaultLabel: string;
+  choices: ReadonlyArray<readonly [string, string]>;
+  /** For `perCategory`: the categories of this site that have a private store. Empty otherwise. */
+  categories: string[];
+  suggested: Partial<Record<SiteKindId, string>>;
+}
+
+/**
+ * The setup form's view of {@link INSTALL_DECISIONS}, so the form shows what
+ * the server resolves and a decision added to the table shows up in both.
+ * `categories` is the site's `ngdpbase.system-category` config.
+ */
+export function describeDecisions(categories: DecisionContext['categories'] | undefined): InstallDecisionStep[] {
+  const privateStore = Object.entries(categories ?? {})
+    .filter(([, category]) => category?.storageLocation?.privatestore)
+    .map(([name]) => name);
+  return INSTALL_DECISIONS.map((d) => ({
+    id: d.id,
+    title: d.title,
+    summary: d.summary,
+    control: d.control,
+    defaultLabel: d.defaultLabel,
+    choices: d.choices ?? [],
+    categories: d.control === 'perCategory' ? privateStore : [],
+    suggested: d.suggested
+  }));
+}
 
 /** Everything the answered decisions amount to. */
 interface ResolvedDecisions {
