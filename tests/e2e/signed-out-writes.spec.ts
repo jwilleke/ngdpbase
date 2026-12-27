@@ -27,8 +27,7 @@ import { CORE_SIGNED_OUT_WRITES } from '../../src/security/signedOutWrites';
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const RUN = randomUUID().slice(0, 8);
-const ADMIN = process.env.E2E_ADMIN_USER ?? 'admin';
-const ADMIN_PASS = process.env.E2E_ADMIN_PASS ?? process.env.NGDPBASE_ADMIN_PASSWORD ?? 'admin123';
+const ADMIN_STORAGE_STATE = './tests/e2e/.auth/user.json';
 const MAIL_LOG = process.env.E2E_MAIL_LOG;
 const PROBE = '/gate-probe';
 
@@ -71,15 +70,22 @@ async function signedIn(ctx: APIRequestContext): Promise<boolean> {
   return (await ctx.get('/profile', { maxRedirects: 0, headers: { Accept: 'text/html' } })).status() === 200;
 }
 
+/**
+ * The run's admin, from the session `auth.setup.ts` saved. The setup keeps its
+ * `e2e-virtual` passkey enrolled for the whole run (#3204), and an admin who
+ * holds a passkey is asked for it by every step-up gate, so a password sign-in
+ * of the admin here would be refused when it makes an account. The saved
+ * session signed in with the passkey.
+ */
 async function adminContext(): Promise<{ ctx: APIRequestContext; csrf: string }> {
-  const ctx = await fresh();
-  const csrf = await csrfOf(ctx);
-  const res = await postForm(ctx, '/login', { username: ADMIN, password: ADMIN_PASS }, csrf);
-  if (res.status() !== 302) throw new Error(`admin sign-in answered ${res.status()}`);
-  // A site with an authenticator app on the admin would ask for a code; this run does not enrol one for the admin.
-  await acceptIfAsked(ctx, await csrfOf(ctx));
-  if (!(await signedIn(ctx))) throw new Error('admin is not signed in after the password step');
-  return { ctx, csrf: await csrfOf(ctx) };
+  const ctx = await playwrightRequest.newContext({ baseURL, storageState: ADMIN_STORAGE_STATE });
+  const html = await (await ctx.get('/profile', { headers: { Accept: 'text/html' } })).text();
+  const csrf = /<meta name="csrf-token" content="([^"]+)"/.exec(html)?.[1];
+  if (!csrf || !(await signedIn(ctx))) {
+    await ctx.dispose();
+    throw new Error(`the saved admin session (${ADMIN_STORAGE_STATE}) is not signed in: did the setup project run?`);
+  }
+  return { ctx, csrf };
 }
 
 async function deleteAccount(admin: { ctx: APIRequestContext; csrf: string }, username: string): Promise<void> {
