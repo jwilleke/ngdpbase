@@ -2,14 +2,7 @@ import BaseSyntaxHandler, { InitializationContext, ParseContext } from './BaseSy
 import { LinkParser, type InterWikiSiteConfig, type ParserStats } from '../LinkParser.js';
 import logger from '../../utils/logger.js';
 import { interWikiCaseSensitive } from '../interWikiLookup.js';
-import { ATTACHMENT_DATA_TOPIC, FILE_DATA_TOPIC } from '../../cache/CacheDependencies.js';
-import type CacheDependencies from '../../cache/CacheDependencies.js';
-import type { ActorContext } from '../../context/ActorContext.js';
-
-/** The part of FileManager a link by file name needs (#1854). */
-interface FileLookup {
-  list(ctx: ActorContext, filter?: { place?: { kind: 'public' } }): Promise<Array<{ id: string; filename: string }>>;
-}
+import { looksLikeFileName, resolvePublicFileNames } from '../publicFileNames.js';
 
 /** A bracket link's target: `[name]`, `[text|name]`. */
 const BRACKET_TARGET = /\[(?:[^[\]|]*\|)?([^[\]|]+)\]/g;
@@ -297,39 +290,17 @@ class LinkParserHandler extends BaseSyntaxHandler {
 
   /**
    * The files the bracket links in `content` name (#1854), as NFC name to id,
-   * for the reader in `context`. One FileManager read for every name on the
-   * page, never one per name. Only the public place is searched: a page never
-   * resolves a name to a vault file, so a public page reads the same for a
-   * vault member as for anyone, and leaks no vault file's name. A file in a
-   * vault is linked by its id. Names compare after NFC normalisation, case
-   * kept, so a macOS NFD file name matches the name typed.
-   *
-   * The render depends on the file and attachment topics whenever a name is
-   * looked up, so a cached page picks up an upload, a delete or a move.
+   * for the reader in `context`: one read through the lookup the page render
+   * shares (`publicFileNames.ts`), and none when no link can name a file.
    */
   private async resolveFileNames(content: string, context: ParseContext): Promise<Map<string, string> | null> {
-    const fileManager = this.engine?.getManager?.('FileManager') as FileLookup | null | undefined;
-    if (!fileManager || !content.includes('[')) return null;
-    const wanted = new Set<string>();
+    if (!content.includes('[')) return null;
+    let wanted = false;
     for (const m of content.matchAll(BRACKET_TARGET)) {
       const name = (m[1] ?? '').trim();
-      if (name.includes('.') && !this.linkParser.pageNames.has(name)) wanted.add(name.normalize('NFC'));
+      if (looksLikeFileName(name) && !this.linkParser.pageNames.has(name)) { wanted = true; break; }
     }
-    if (wanted.size === 0) return null;
-    const deps = (context as { cacheDependencies?: CacheDependencies | null }).cacheDependencies;
-    deps?.dependsOn(FILE_DATA_TOPIC);
-    deps?.dependsOn(ATTACHMENT_DATA_TOPIC);
-    const reader = (context.wikiContext?.userContext ?? (context as { pageContext?: { userContext?: unknown } }).pageContext?.userContext ?? null) as ActorContext;
-    const found = new Map<string, string>();
-    try {
-      for (const f of await fileManager.list(reader, { place: { kind: 'public' } })) {
-        const name = f.filename.normalize('NFC');
-        if (wanted.has(name) && !found.has(name)) found.set(name, f.id);
-      }
-    } catch (error) {
-      logger.warn(`LinkParserHandler: file names not resolved: ${(error as Error).message}`);
-    }
-    return found;
+    return wanted ? resolvePublicFileNames(this.engine, context) : null;
   }
 
   /**
