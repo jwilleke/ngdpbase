@@ -27,12 +27,7 @@ export function withRealShippedPageSeeder<E extends EngineLike>(engine: E, insta
     const found = engine.getManager(name);
     if (name !== 'PageManager' || !found || wrapped.has(found as object)) return found;
     const mock = found as MockPageManager;
-    const seeder = Object.create(PageManager.prototype) as Record<string, unknown>;
-    seeder.provider = {
-      getPageByUUID: (uuid: string, ctx: unknown) => mock.getPageByUUID(uuid, ctx),
-      isPageDeleted: (uuid: string) => mock.isPageDeleted?.(uuid) ?? false
-    };
-    seeder.engine = {
+    const seeder = new PageManager({
       getManager: (n: string) => {
         if (n === 'ConfigurationManager') {
           const cm = engine.getManager(n) as Record<string, unknown> | null;
@@ -40,10 +35,16 @@ export function withRealShippedPageSeeder<E extends EngineLike>(engine: E, insta
         }
         return engine.getManager(n);
       }
-    };
-    seeder.savePage = (...args: unknown[]) => mock.savePage(...args);
+    });
+    // The provider is a private field (#3126): a real PageManager takes it through the test seam.
+    seeder.__setProviderForTest({
+      getPageByUUID: (uuid: string, ctx: unknown) => mock.getPageByUUID(uuid, ctx),
+      isPageDeleted: (uuid: string) => mock.isPageDeleted?.(uuid) ?? false
+    });
+    // Seeding saves through the mock, as before; savePage is the one method the real one does not run here.
+    (seeder as unknown as Record<string, unknown>).savePage = (...args: unknown[]) => mock.savePage(...args);
     mock.seedShippedPages = (source: unknown, ctx: unknown) =>
-      (PageManager.prototype.seedShippedPages as (...a: unknown[]) => unknown).call(seeder, source, ctx);
+      (seeder.seedShippedPages as (...a: unknown[]) => unknown).call(seeder, source, ctx);
     wrapped.add(mock);
     return mock;
   };

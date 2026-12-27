@@ -99,7 +99,7 @@ describe('the owner\'s search merges their own private stores (#1458)', () => {
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     pageManager = new PageManager(engine);
-    (pageManager as unknown as { provider: unknown }).provider = provider;
+    pageManager.__setProviderForTest(provider as never);
     pages = pageManager;
     await pageManager.savePage('Welcome', 'apricot orchard tour', { uuid: WELCOME_UUID }, actor('admin'));
 

@@ -18,6 +18,7 @@ import IdentityManager from '../IdentityManager';
 import logger from '../../utils/logger';
 import { ALLOWING_PDP, ALLOWING_PIP, withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
 import { markJobContext } from '../../context/coreMint';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 type Meta = Record<string, unknown>;
 interface Info { title: string; uuid: string; filePath: string; metadata: Meta }
@@ -102,12 +103,12 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
       ...over
     };
     const m = new PageManager({ getManager: vi.fn(withWriteDoorAllowing((name: string) => (stand[name] ?? null))) }) as unknown as TestManager;
-    m.provider = provider;
+    m.__setProviderForTest(provider);
     return m;
   }
 
   const metaOf = (title: string): Meta => pages.filter((p) => p.title === title)[0].metadata;
-  const scans = (m: TestManager): number => (m.provider as { getAllPageInfo: { mock: { calls: unknown[] } } }).getAllPageInfo.mock.calls.length;
+  const scans = (m: TestManager): number => (m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getAllPageInfo: { mock: { calls: unknown[] } } }).getAllPageInfo.mock.calls.length;
   const bannerText = (m: TestManager): string => m.getAttentionItems().flatMap((i) => [i.reason, ...(i.details ?? [])]).join('\n');
 
   test('the owner\'s private page with an exact match becomes an Author Lock, saved as the owner with a copy first', async () => {
@@ -206,7 +207,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
   test('a failure is not recorded as done: the next sign-in tries again, and nothing throws', async () => {
     await add('Secret Plans', { access: { edit: ['admin'] }, author: ROOT_ID, private: true });
     const m = manager();
-    const provider = m.provider as { savePage: ReturnType<typeof vi.fn> };
+    const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> };
     const real = provider.savePage.getMockImplementation() as (...a: unknown[]) => Promise<unknown>;
     provider.savePage.mockRejectedValueOnce(new Error('disk full'));
     await expect(m.convertLegacyAccessOnSignIn(ROOT)).resolves.toEqual({ converted: 0, left: 1 });
@@ -382,7 +383,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
       await add('Secret Plans', { access: { edit: ['admin'] }, author: ROOT_ID, private: true });
       const m = manager();
       const log = captureLog();
-      (m.provider as { savePage: ReturnType<typeof vi.fn> }).savePage.mockRejectedValueOnce(new PageAudienceRefusedError('Secret Plans'));
+      (m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> }).savePage.mockRejectedValueOnce(new PageAudienceRefusedError('Secret Plans'));
       expect(await m.convertLegacyAccessOnSignIn(ROOT)).toEqual({ converted: 0, left: 1 });
       expect(log()).toMatch(/PageAudienceRefusedError/);
       expect(log()).not.toContain('Secret Plans');
@@ -392,7 +393,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
       const info = await add('Secret Plans', { access: { edit: ['admin'] }, author: ROOT_ID, private: true });
       const m = manager();
       const log = captureLog();
-      (m.provider as { savePage: ReturnType<typeof vi.fn> }).savePage.mockImplementationOnce(async () => {
+      (m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> }).savePage.mockImplementationOnce(async () => {
         await fs.writeFile(info.filePath, '---\ntitle: Secret Plans\nauthor-lock: true\n---\nbody\n');
         throw new PageAudienceRefusedError('Secret Plans');
       });
@@ -417,7 +418,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
         await add('Secret Plans', asText);
         const m = manager();
         const log = captureLog();
-        (m.provider as { savePage: ReturnType<typeof vi.fn> }).savePage.mockRejectedValueOnce(new PageAudienceRefusedError('Secret Plans'));
+        (m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> }).savePage.mockRejectedValueOnce(new PageAudienceRefusedError('Secret Plans'));
         expect(await m.convertLegacyAccessOnSignIn(ROOT)).toEqual({ converted: 0, left: 1 });
         expect(log()).toMatch(/PageAudienceRefusedError/);
         expect(log()).not.toContain('Secret Plans');
@@ -427,7 +428,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
         const info = await add('Secret Plans', asText);
         const m = manager();
         const log = captureLog();
-        (m.provider as { savePage: ReturnType<typeof vi.fn> }).savePage.mockImplementationOnce(async () => {
+        (m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { savePage: ReturnType<typeof vi.fn> }).savePage.mockImplementationOnce(async () => {
           await fs.writeFile(info.filePath, '---\ntitle: Secret Plans\nauthor-lock: true\n---\nbody\n');
           throw new PageAudienceRefusedError('Secret Plans');
         });
@@ -441,7 +442,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
       await add('Secret Plans', { access: { edit: ['admin'] }, author: ROOT_ID, private: true });
       const m = manager();
       const log = captureLog();
-      (m.provider as { getAllPageInfo: ReturnType<typeof vi.fn> }).getAllPageInfo.mockRejectedValueOnce(new Error("cannot list 'Secret Plans'"));
+      (m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getAllPageInfo: ReturnType<typeof vi.fn> }).getAllPageInfo.mockRejectedValueOnce(new Error("cannot list 'Secret Plans'"));
       await m.convertLegacyAccessOnSignIn(ROOT);
       expect(log()).not.toContain('Secret Plans');
     });
@@ -481,7 +482,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
     test('its file changes after it was listed: nothing is written over it, no copy is kept, and the next sign-in converts it', async () => {
       const info = await add('Secret Plans', { access: { edit: ['admin'] }, author: ROOT_ID, private: true });
       const m = manager();
-      const provider = m.provider as { getPage: ReturnType<typeof vi.fn> };
+      const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getPage: ReturnType<typeof vi.fn> };
       const real = provider.getPage.getMockImplementation() as (...a: unknown[]) => Promise<unknown>;
       provider.getPage.mockImplementationOnce(async (...a: unknown[]) => {
         await fs.appendFile(info.filePath, 'a line written meanwhile\n');
@@ -497,7 +498,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
     test('its limit changes so it no longer matches: it is left, and tried again at the next sign-in', async () => {
       await add('Secret Plans', { access: { edit: ['admin'] }, author: ROOT_ID, private: true });
       const m = manager();
-      const provider = m.provider as { getPage: ReturnType<typeof vi.fn> };
+      const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getPage: ReturnType<typeof vi.fn> };
       const real = provider.getPage.getMockImplementation() as (...a: unknown[]) => Promise<{ metadata: Meta }>;
       provider.getPage.mockImplementationOnce(async (...a: unknown[]) => {
         const page = await real(...a);
@@ -511,7 +512,7 @@ describe('PageManager moves a private page\'s old access: limit when its owner s
     test('the page read is not the page listed: it is left alone', async () => {
       await add('Secret Plans', { access: { edit: ['admin'] }, author: ROOT_ID, private: true });
       const m = manager();
-      const provider = m.provider as { getPage: ReturnType<typeof vi.fn> };
+      const provider = m.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as { getPage: ReturnType<typeof vi.fn> };
       const real = provider.getPage.getMockImplementation() as (...a: unknown[]) => Promise<Record<string, unknown>>;
       provider.getPage.mockImplementationOnce(async (...a: unknown[]) => ({ ...(await real(...a)), uuid: 'someone-elses' }));
       expect(await m.convertLegacyAccessOnSignIn(ROOT)).toEqual({ converted: 0, left: 1 });

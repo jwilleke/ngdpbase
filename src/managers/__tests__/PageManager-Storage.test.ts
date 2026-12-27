@@ -23,6 +23,7 @@ import os from 'os';
 import fs from 'fs-extra';
 import PageManager from '../PageManager';
 import { withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 // Test directories - unique per test run
 let TEST_DIR;
@@ -86,7 +87,7 @@ describe('PageManager Storage Integration', () => {
   });
 
   afterEach(async () => {
-    if (pageManager && pageManager.provider) {
+    if (pageManager && pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)) {
       await pageManager.shutdown();
     }
     if (TEST_DIR) {

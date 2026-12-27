@@ -108,7 +108,7 @@ describe('PageManager.migratePrivateLinks (#1457)', () => {
         ? configManager
         : name === 'PolicyInformationPoint' ? PIP : name === 'PolicyDecisionPoint' ? ALLOWING_PDP : null))
     });
-    (manager as unknown as { provider: unknown }).provider = harness.provider;
+    manager.__setProviderForTest(harness.provider);
     // The store directory exists on disk, as it does in a live instance.
     await fs.ensureDir(path.join(pagesDir, 'vaults', 'molly', 'default'));
   };

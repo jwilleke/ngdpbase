@@ -20,6 +20,7 @@ import matter from 'gray-matter';
 import PageManager, { PageRuleRefusedError } from '../PageManager';
 import VersioningFileProvider from '../../providers/VersioningFileProvider';
 import { withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
+import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 
 /** The acting subject: the door takes one, positionally (#1179). */
 const JIM = { username: 'jim', isAuthenticated: true } as never;
@@ -91,7 +92,7 @@ function makeRawDoor(existing: Record<string, { content: string; metadata: Recor
   };
   // #1815: these tests are about the door's index and audit work, not who may write.
   const pm = new PageManager({ getManager: vi.fn(withWriteDoorAllowing((name: string) => managers[name] ?? null)) });
-  (pm as unknown as { provider: unknown }).provider = provider;
+  pm.__setProviderForTest(provider);
   return { pm, provider, validation, events, ...spies };
 }
 
@@ -235,7 +236,7 @@ describe('PageManager.restoreVersion() — a restore is a save (#1462 slice 3)',
     const provider = new VersioningFileProvider(live.engine);
     await provider.initialize();
     pm = new PageManager(live.engine);
-    (pm as unknown as { provider: unknown }).provider = provider;
+    pm.__setProviderForTest(provider as never);
   });
 
   afterEach(async () => {
@@ -254,7 +255,7 @@ describe('PageManager.restoreVersion() — a restore is a save (#1462 slice 3)',
     expect(restored.name).toBe('Restore Test');
     expect((await pm.getPage('Restore Test', JIM))!.content).toBe('v1 content');
 
-    const provider = (pm as unknown as { provider: VersioningFileProvider }).provider;
+    const provider = pm.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as VersioningFileProvider;
     const history = await provider.getVersionHistory('Restore Test', JIM);
     expect(history[0].version).toBe(4);
     expect(history[0].changeType).toBe('restored');
@@ -269,7 +270,7 @@ describe('PageManager.restoreVersion() — a restore is a save (#1462 slice 3)',
 
     await pm.restoreVersion('Test', 2, JIM);
 
-    const provider = (pm as unknown as { provider: VersioningFileProvider }).provider;
+    const provider = pm.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as unknown as VersioningFileProvider;
     expect((await provider.getVersionHistory('Test', JIM)).length).toBe(4);
     expect((await provider.getPageVersion('Test', 3, JIM)).content).toBe('v3');
   });

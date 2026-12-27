@@ -690,7 +690,7 @@ export interface ShippedPageSyncReport {
  * @class PageManager
  * @extends BaseManager
  *
- * @property {PageProvider|null} provider - The active page storage provider
+ * @property {PageProvider|null} #provider - The active page storage provider (an ES private field, #3126)
  * @property {string} providerClass - The class name of the loaded provider
  *
  * @see {@link BaseManager} for base functionality
@@ -723,7 +723,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * one; a provider without it gets this manager's.
    */
   private pageWrite<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const provider = this.provider as { withPageWrite?: <R>(key: string, task: () => Promise<R>) => Promise<R> } | null;
+    const provider = this.#provider as { withPageWrite?: <R>(key: string, task: () => Promise<R>) => Promise<R> } | null;
     return typeof provider?.withPageWrite === 'function' ? provider.withPageWrite(key, task) : this.pageWrites.run(key, task);
   }
 
@@ -736,7 +736,16 @@ class PageManager extends BaseManager implements CatalogSource {
   static readonly CURRENT_SCHEMA_VERSION = 1;
   readonly currentSchemaVersion = PageManager.CURRENT_SCHEMA_VERSION;
 
-  private provider: PageProvider | null = null;
+  /**
+   * The page provider, an ES private field (#3126). Its `savePage` and `deletePage`
+   * skip the page write door, and an add-on holds this same manager through
+   * `engine.getManager`. TypeScript's `private` is gone after compile, so
+   * `(pm as any).provider` read it; `#` is enforced by the runtime, which has no
+   * property of that name to read, however the name is spelled. Core gets it only
+   * through {@link getCurrentPageProvider}; a test sets it with
+   * {@link __setProviderForTest}.
+   */
+  #provider: PageProvider | null = null;
 
   /**
    * Lowercased former title → current title, or AMBIGUOUS (#1105).
@@ -805,9 +814,9 @@ class PageManager extends BaseManager implements CatalogSource {
       const mod = await import(/* @vite-ignore */ `../providers/${this.providerClass}.js`) as { default: ProviderConstructor };
       const ProviderClass = mod.default;
 
-      this.provider = new ProviderClass(this.engine);
-      if (this.provider) {
-        await this.provider.initialize();
+      this.#provider = new ProviderClass(this.engine);
+      if (this.#provider) {
+        await this.#provider.initialize();
       }
 
       const info = this.getProviderInfo();
@@ -932,7 +941,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async afterVaultSealed(ctx: ActorContext, owner: string, store: string): Promise<void> {
     forgetUnsealedReadReport(owner, store);
     try {
-      const pages = (await this.provider?.readablePrivateStores?.(owner, ctx))?.get(store) ?? [];
+      const pages = (await this.#provider?.readablePrivateStores?.(owner, ctx))?.get(store) ?? [];
       for (const ref of pages) this.invalidatePageCache(formatPrivatePageName(owner, store, ref.title));
       const documents = await this.rebuildStoreSearchIndex(ctx, owner, store);
       logger.info(`📄 Vault ${owner}/${store} was encrypted in place; its search index holds ${documents} page(s) (#3089)`);
@@ -973,9 +982,9 @@ class PageManager extends BaseManager implements CatalogSource {
    * (Same convention as `MediaManager.get` / `AttachmentManager.get`.)
    */
   async get(identifier: string): Promise<CreativeWork | null> {
-    if (!this.provider) return null;
+    if (!this.#provider) return null;
     // A catalog read has no caller behind it: public pages only, never a sealed one.
-    const page = await this.provider.getPageByUUID(identifier, ANONYMOUS_SUBJECT);
+    const page = await this.#provider.getPageByUUID(identifier, ANONYMOUS_SUBJECT);
     if (!page) return null;
     return pageToArticle(page.title, page.metadata);
   }
@@ -990,7 +999,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * this method exists so cross-source CatalogManager fan-out works.
    */
   async list(query: CatalogQuery): Promise<CatalogPage> {
-    if (!this.provider) return { items: [], total: 0 };
+    if (!this.#provider) return { items: [], total: 0 };
 
     // Type filter: PageManager only produces Article. If the caller asked
     // for a non-Article type, short-circuit.
@@ -998,7 +1007,7 @@ class PageManager extends BaseManager implements CatalogSource {
       return { items: [], total: 0 };
     }
 
-    const allInfo = await this.provider.getAllPageInfo();
+    const allInfo = await this.#provider.getAllPageInfo();
 
     // Convert to Articles upfront so filters can match against the
     // schema-shaped fields (keywords, dateCreated, etc.).
@@ -1042,8 +1051,8 @@ class PageManager extends BaseManager implements CatalogSource {
    * provider always does a full rescan.
    */
   async rebuild(_opts?: RebuildOpts): Promise<void> {
-    if (!this.provider) return;
-    await this.provider.refreshPageList();
+    if (!this.#provider) return;
+    await this.#provider.refreshPageList();
   }
 
   /**
@@ -1073,7 +1082,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns What happened to each source page
    */
   async seedShippedPages(source: ShippedPageSource, ctx: ActorContext): Promise<ShippedPageSeedReport> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     const report: ShippedPageSeedReport = { seeded: [], present: 0, removed: [], excluded: [], failed: [], recordStarted: false, stamped: [], unstamped: [], declined: [] };
@@ -1150,7 +1159,7 @@ class PageManager extends BaseManager implements CatalogSource {
           report.declined.push(title);
           continue;
         }
-        if (this.provider.isPageDeleted?.(uuid)) {
+        if (this.#provider.isPageDeleted?.(uuid)) {
           record.add(source.id, uuid);
           report.removed.push(title);
           continue;
@@ -1197,7 +1206,7 @@ class PageManager extends BaseManager implements CatalogSource {
     options: { force?: boolean },
     ctx: ActorContext
   ): Promise<ShippedPageSyncReport> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     const report: ShippedPageSyncReport = { synced: [], protected: [], missing: [], failed: [] };
@@ -1234,8 +1243,8 @@ class PageManager extends BaseManager implements CatalogSource {
         // A page in the trash comes back from the trash, keeping its history,
         // before the source is saved over it — never a second live copy beside
         // its own trash entry (#1406, #1403).
-        if (!(await this.storeCopyByUUID(uuid, source, ctx)) && this.provider.isPageDeleted?.(uuid)) {
-          const restored = await this.provider.restoreDeletedPage?.(uuid);
+        if (!(await this.storeCopyByUUID(uuid, source, ctx)) && this.#provider.isPageDeleted?.(uuid)) {
+          const restored = await this.#provider.restoreDeletedPage?.(uuid);
           if (!restored?.ok) {
             const why = restored ? `${restored.reason}${restored.detail ? ` (${restored.detail})` : ''}` : 'not supported by this provider';
             report.failed.push({ uuid, reason: `in the trash and could not be restored: ${why}` });
@@ -1303,7 +1312,7 @@ class PageManager extends BaseManager implements CatalogSource {
     keep: boolean,
     ctx: ActorContext
   ): Promise<{ ok: true; kept: boolean } | { ok: false; reason: 'not-shipped' | 'not-on-site' }> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     const shipped = await this.readShippedPage(source, uuid);
@@ -1635,8 +1644,8 @@ class PageManager extends BaseManager implements CatalogSource {
    * source folder is the source, not the site's page.
    */
   private async storeCopyByUUID(uuid: string, source: ShippedPageSource, ctx: ActorContext): Promise<WikiPage | null> {
-    if (!this.provider) return null;
-    const page = await this.provider.getPageByUUID(uuid, ctx);
+    if (!this.#provider) return null;
+    const page = await this.#provider.getPageByUUID(uuid, ctx);
     const filePath = (page as { filePath?: string } | null)?.filePath;
     if (page && filePath && path.resolve(filePath).startsWith(path.resolve(source.dir) + path.sep)) return null;
     return page;
@@ -1685,7 +1694,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async seedRequiredPages(): Promise<void> {
     const ctx = systemContext(this.engine, 'required-pages seed at boot — add shipped pages this site has never had');
     try {
-      if (!this.provider) return;
+      if (!this.#provider) return;
       const report = await this.seedShippedPages(this.requiredPagesSource(), ctx);
 
       logger.info(
@@ -1743,11 +1752,11 @@ class PageManager extends BaseManager implements CatalogSource {
    * @private
    */
   private getProviderInfo(): ProviderInfo {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('Provider not initialized');
     }
-    if (this.provider.getProviderInfo) {
-      return this.provider.getProviderInfo();
+    if (this.#provider.getProviderInfo) {
+      return this.#provider.getProviderInfo();
     }
     return {
       name: 'UnknownProvider',
@@ -1811,11 +1820,25 @@ class PageManager extends BaseManager implements CatalogSource {
       logger.warn('[PageManager] getCurrentPageProvider refused: caller has no core key (#2739)');
       return null;
     }
-    return this.provider;
+    return this.#provider;
+  }
+
+  /**
+   * Hand a test's provider to a real PageManager (#3126). The field is private, so
+   * a test cannot assign it; this is the one seam. It throws outside
+   * `NODE_ENV=test`, so production code cannot swap a provider through it.
+   *
+   * @param provider - The provider the test wants this manager to use
+   */
+  __setProviderForTest(provider: PageProvider | null): void {
+    if (process.env.NODE_ENV !== 'test') {
+      throw new Error('PageManager.__setProviderForTest: allowed only in tests (NODE_ENV=test)');
+    }
+    this.#provider = provider;
   }
 
   getPageUUID(identifier: string, ctx: ActorContext): string | null {
-    return this.provider?.getPageUUID?.(identifier, ctx) ?? null;
+    return this.#provider?.getPageUUID?.(identifier, ctx) ?? null;
   }
 
   /**
@@ -1823,7 +1846,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * cached render re-renders (#1751).
    */
   invalidatePageCache(identifier: string): string | null {
-    const resolvedTitle = this.provider?.invalidatePageCache?.(identifier) ?? null;
+    const resolvedTitle = this.#provider?.invalidatePageCache?.(identifier) ?? null;
     // #1751: a page written outside savePage still re-renders every page that read it.
     this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(PAGE_DATA_TOPIC).catch(() => {});
     return resolvedTitle;
@@ -1848,10 +1871,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * console.log(page.title, page.metadata.author);
    */
   async getPage(identifier: string, ctx: ActorContext): Promise<WikiPage | null> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getPage(identifier, ctx);
+    return this.#provider.getPage(identifier, ctx);
   }
 
   /**
@@ -1978,10 +2001,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * console.log(content);
    */
   async getPageContent(identifier: string, ctx: ActorContext): Promise<string> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getPageContent(identifier, ctx);
+    return this.#provider.getPageContent(identifier, ctx);
   }
 
   /**
@@ -2013,7 +2036,7 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   async resolveFormerTitle(formerTitle: string): Promise<string | null> {
     const key = (formerTitle ?? '').trim().toLowerCase();
-    if (!key || !this.provider) return null;
+    if (!key || !this.#provider) return null;
 
     if (!this.formerTitleIndex) {
       this.formerTitleIndex = await this.buildFormerTitleIndexFromPages();
@@ -2039,7 +2062,7 @@ class PageManager extends BaseManager implements CatalogSource {
       const titles = await this.getAllPages();
       for (const title of titles) {
         try {
-          const metadata = await this.provider?.getPageMetadata(title, ANONYMOUS_SUBJECT);
+          const metadata = await this.#provider?.getPageMetadata(title, ANONYMOUS_SUBJECT);
           // `sharedOnly`: a page a signed-out reader may not see, or a private
           // page, still counts as a live title but offers no former title.
           const offersFormerTitles = !sharedOnly || this.isSharedIndexable(title);
@@ -2082,16 +2105,16 @@ class PageManager extends BaseManager implements CatalogSource {
    * lists are refreshed, so a page that has become restricted drops out.
    */
   async getFormerTitleLinkNames(): Promise<string[]> {
-    if (!this.provider) return [];
+    if (!this.#provider) return [];
     const index = await this.buildFormerTitleIndexFromPages(true);
     return [...index].filter(([, current]) => current !== AMBIGUOUS).map(([former]) => former);
   }
 
   async getPageMetadata(identifier: string, ctx: ActorContext): Promise<PageFrontmatter | null> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getPageMetadata(identifier, ctx);
+    return this.#provider.getPageMetadata(identifier, ctx);
   }
 
   // ============================================================================
@@ -2124,15 +2147,15 @@ class PageManager extends BaseManager implements CatalogSource {
     ctx: ActorContext,
     record = true
   ): Promise<{ ok: true; name: string; key: string; metadata: PageFrontmatter } | { ok: false; refusal: PageReadRefusal }> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     if (!ctx) {
       throw new Error('PageManager: a page read requires an ActorContext');
     }
-    const found = await this.provider.getPageMetadata(identifier, ctx);
+    const found = await this.#provider.getPageMetadata(identifier, ctx);
     if (!found) {
-      return { ok: false, refusal: this.provider.pageExists(identifier, ctx) ? 'no-metadata' : 'not-found' };
+      return { ok: false, refusal: this.#provider.pageExists(identifier, ctx) ? 'no-metadata' : 'not-found' };
     }
     const metadata = metadataForDecision(found);
     // #1677: a page whose feature is off is not there — the ordinary not-found,
@@ -2164,7 +2187,7 @@ class PageManager extends BaseManager implements CatalogSource {
   /** The provider's version reads, or a throw when it keeps no history. */
   private versionReads(): VersionReads {
     // An optional capability the PageProvider interface does not declare.
-    const provider = this.provider as unknown as Partial<VersionReads> | null;
+    const provider = this.#provider as unknown as Partial<VersionReads> | null;
     if (!provider?.getVersionHistory || !provider.getPageVersion || !provider.compareVersions) {
       throw new Error('PageManager: this page provider keeps no version history');
     }
@@ -2196,7 +2219,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async readPage(identifier: string, ctx: ActorContext): Promise<PageRead<WikiPage>> {
     const decided = await this.decideRead(identifier, ctx);
     if (!decided.ok) return decided;
-    const page = await this.provider?.getPage(decided.key, ctx);
+    const page = await this.#provider?.getPage(decided.key, ctx);
     if (!page) return { ok: false, refusal: 'not-found' };
     return { ok: true, name: decided.name, metadata: decided.metadata, value: page };
   }
@@ -2247,7 +2270,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async getRawPageContent(identifier: string, ctx: ActorContext): Promise<{ filePath: string; content: string } | null> {
     // `getRawFile` is an optional capability declared on the PageProvider
     // interface — feature-detect, never assume.
-    const provider = this.provider;
+    const provider = this.#provider;
     if (!provider?.getRawFile) return null;
     // #1964: the raw file is the page's text — someone outside its audience
     // may not read it here either. A page whose frontmatter cannot be read
@@ -2504,8 +2527,8 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param ctx - Whose question this is — never defaulted
    */
   async mayEditPage(identifier: string, ctx: ActorContext): Promise<boolean> {
-    if (!this.provider || !ctx) return false;
-    const metadata = await this.provider.getPageMetadata(identifier, ctx).catch(() => null);
+    if (!this.#provider || !ctx) return false;
+    const metadata = await this.#provider.getPageMetadata(identifier, ctx).catch(() => null);
     return this.mayChangeExisting(ctx, identifier, metadata, 'edit', false);
   }
 
@@ -2562,7 +2585,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * `editor` that is not a `urn:uuid:` are refused as `invalid`.
    */
   async copyPage(rawFileContent: string, ctx: ActorContext): Promise<PageSaveResult> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     const parsed = parsePageFrontmatter(rawFileContent);
@@ -2585,7 +2608,7 @@ class PageManager extends BaseManager implements CatalogSource {
       throw new PageCopyRefusedError('invalid', `The author and editor must be urn:uuid: values; not accepted: ${notUrn.map(String).join(', ')}`);
     }
     for (const id of [uuid, slug, title]) {
-      if (await this.provider.getPage(id, ctx)) {
+      if (await this.#provider.getPage(id, ctx)) {
         throw new PageCopyRefusedError('exists', 'A page with the same title, uuid or slug is already here');
       }
     }
@@ -3051,7 +3074,7 @@ class PageManager extends BaseManager implements CatalogSource {
     ctx: ActorContext,
     options: PageSaveOptions = {}
   ): Promise<PageSaveResult> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     if (!ctx) {
@@ -3134,8 +3157,8 @@ class PageManager extends BaseManager implements CatalogSource {
 
     // #1505: a page moving vault is found where it is now, not where it is going.
     const existingPage = options.moveFrom
-      ? await this.provider.getPage(options.moveFrom, ctx)
-      : pageName ? await this.provider.getPage(pageName, ctx) : null;
+      ? await this.#provider.getPage(options.moveFrom, ctx)
+      : pageName ? await this.#provider.getPage(pageName, ctx) : null;
     if (options.moveFrom && !existingPage) {
       throw new Error('PageManager.savePage: the page to move was not found');
     }
@@ -3235,7 +3258,7 @@ class PageManager extends BaseManager implements CatalogSource {
     };
     // #2097: one write at a time per page, so the start-up authorship
     // conversion (which runs while the site serves) never writes over a save.
-    const provider = this.provider;
+    const provider = this.#provider;
     const writeKey = existingPage?.uuid ?? ((enrichedMetadata as Record<string, unknown>).uuid as string | undefined) ?? pageName;
     const writeProvider = (): Promise<{ name: string; uuid: string }> => (Object.keys(providerOptions).length > 0
       ? provider.savePage(pageName, content, enrichedMetadata, ctx, providerOptions)
@@ -3385,7 +3408,7 @@ class PageManager extends BaseManager implements CatalogSource {
     version: number,
     ctx: ActorContext
   ): Promise<PageSaveResult & { version: number | null }> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     if (!ctx) {
@@ -3393,7 +3416,7 @@ class PageManager extends BaseManager implements CatalogSource {
     }
     // Version history is an optional provider capability — feature-detect it,
     // as `getRawPageContent` does, never assume.
-    const provider = this.provider as PageProvider & {
+    const provider = this.#provider as PageProvider & {
       getPageVersion?(identifier: string, version: number, ctx: ActorContext): Promise<{ content: string }>;
       getVersionHistory?(identifier: string, ctx: ActorContext, limit?: number): Promise<Array<{ version: number }>>;
     };
@@ -3450,20 +3473,20 @@ class PageManager extends BaseManager implements CatalogSource {
     uuid: string,
     ctx: ActorContext
   ): Promise<{ ok: true; title: string } | { ok: false; reason: string; detail?: string }> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     if (!ctx) {
       throw new Error('PageManager.restoreDeletedPage requires an ActorContext');
     }
-    if (!this.provider.restoreDeletedPage) {
+    if (!this.#provider.restoreDeletedPage) {
       throw new Error('PageManager: this page provider has no trash');
     }
 
     // #1815 (security review L5): a page back from the trash is a page
     // created again where it was, so the write door decides `page-create`
     // there first, whoever called. A provider that cannot say where restores nothing.
-    const trashed = this.provider.deletedPageForRestore ? await this.provider.deletedPageForRestore(uuid) : undefined;
+    const trashed = this.#provider.deletedPageForRestore ? await this.#provider.deletedPageForRestore(uuid) : undefined;
     if (trashed === undefined) {
       throw new Error('PageManager: this page provider cannot say where a trashed page goes back, so it is not restored');
     }
@@ -3474,10 +3497,10 @@ class PageManager extends BaseManager implements CatalogSource {
       throw new PageWriteRefusedError(trashed.name, 'page-create');
     }
 
-    const result = await this.provider.restoreDeletedPage(uuid);
+    const result = await this.#provider.restoreDeletedPage(uuid);
     if (!result.ok) return result;
 
-    const restored = await this.provider.getPage(result.title, ctx).catch(() => null);
+    const restored = await this.#provider.getPage(result.title, ctx).catch(() => null);
     await this.reconcileSharedIndexes({
       ctx,
       name: result.title,
@@ -3568,11 +3591,11 @@ class PageManager extends BaseManager implements CatalogSource {
     vault: string
   ): Promise<Array<{ name: string; title: string; uuid: string }>> {
     if (!ctx) throw new Error('PageManager.listVaultPages requires an ActorContext');
-    if (!this.provider?.listPrivateStorePages || !isValidStoreId(vault)) return [];
+    if (!this.#provider?.listPrivateStorePages || !isValidStoreId(vault)) return [];
     if (isSharedFolderOwner(owner)) {
       if (!(await permitsInSharedFolder(this.engine.getManager<VaultDecider>('PolicyDecisionPoint'), ctx, 'page-read', vault))) return [];
     } else if (!mayActInPrivateContainer(ctx, owner, { vault })) return [];
-    return (await this.provider.listPrivateStorePages(ctx, owner))
+    return (await this.#provider.listPrivateStorePages(ctx, owner))
       .filter((p) => p.store === vault)
       .map((p) => ({ name: formatPrivatePageName(owner, vault, p.title), title: p.title, uuid: p.uuid }));
   }
@@ -3586,9 +3609,9 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param category - The category's key or label, any case
    */
   async listCategoryPages(category: string): Promise<string[]> {
-    if (!this.provider) return [];
+    if (!this.#provider) return [];
     const wanted = category.toLowerCase();
-    return (await this.provider.getAllPageInfo())
+    return (await this.#provider.getAllPageInfo())
       .filter((info) => String(info.metadata?.['system-category'] ?? '').toLowerCase() === wanted)
       .map((info) => info.title);
   }
@@ -3631,8 +3654,8 @@ class PageManager extends BaseManager implements CatalogSource {
     if (!owner) return [];
     const ids = await this.listOwnStoreIds(ctx);
     if (ids.length === 0) return [];
-    const readable = this.provider?.readablePrivateStores
-      ? await this.provider.readablePrivateStores(owner, ctx)
+    const readable = this.#provider?.readablePrivateStores
+      ? await this.#provider.readablePrivateStores(owner, ctx)
       : new Map<string, Array<{ title: string; uuid: string }>>();
     const { pagesDirectory, layout } = this.vaultPaths();
     return Promise.all([...ids].sort().map(async (id) => {
@@ -3654,9 +3677,9 @@ class PageManager extends BaseManager implements CatalogSource {
   async listOwnDeletedPrivatePages(ctx: ActorContext): Promise<StoreDeletedEntry[]> {
     if (!ctx) throw new Error('PageManager.listOwnDeletedPrivatePages requires an ActorContext');
     const owner = ctx.username;
-    if (!owner || !this.provider?.listStoreDeletedPages) return [];
+    if (!owner || !this.#provider?.listStoreDeletedPages) return [];
     if (!mayActInPrivateContainer(ctx, owner)) return [];
-    return this.provider.listStoreDeletedPages(ctx, owner);
+    return this.#provider.listStoreDeletedPages(ctx, owner);
   }
 
   /**
@@ -3675,13 +3698,13 @@ class PageManager extends BaseManager implements CatalogSource {
   async restoreOwnPrivatePage(ctx: ActorContext, store: string, uuid: string): Promise<StoreRestoreResult> {
     if (!ctx) throw new Error('PageManager.restoreOwnPrivatePage requires an ActorContext');
     const owner = ctx.username;
-    if (!owner || !this.provider?.restoreStorePage) return { ok: false, reason: 'not-found' };
+    if (!owner || !this.#provider?.restoreStorePage) return { ok: false, reason: 'not-found' };
     if (!mayActInPrivateContainer(ctx, owner) || !isValidStoreId(store)) return { ok: false, reason: 'not-found' };
 
-    const result = await this.provider.restoreStorePage(ctx, owner, store, uuid);
+    const result = await this.#provider.restoreStorePage(ctx, owner, store, uuid);
     if (!result.ok) return result;
 
-    const restored = await this.provider.getPage(result.name, ctx).catch(() => null);
+    const restored = await this.#provider.getPage(result.name, ctx).catch(() => null);
     await this.reconcileSharedIndexes({
       ctx,
       name: result.name,
@@ -3705,9 +3728,9 @@ class PageManager extends BaseManager implements CatalogSource {
   async purgeOwnPrivatePage(ctx: ActorContext, store: string, uuid: string): Promise<boolean> {
     if (!ctx) throw new Error('PageManager.purgeOwnPrivatePage requires an ActorContext');
     const owner = ctx.username;
-    if (!owner || !this.provider?.purgeStorePage) return false;
+    if (!owner || !this.#provider?.purgeStorePage) return false;
     if (!mayActInPrivateContainer(ctx, owner) || !isValidStoreId(store)) return false;
-    return this.provider.purgeStorePage(ctx, owner, store, uuid);
+    return this.#provider.purgeStorePage(ctx, owner, store, uuid);
   }
 
   /**
@@ -3728,10 +3751,10 @@ class PageManager extends BaseManager implements CatalogSource {
   async purgeExpiredOwnPrivateTrash(ctx: ActorContext): Promise<number> {
     if (!ctx) throw new Error('PageManager.purgeExpiredOwnPrivateTrash requires an ActorContext');
     const owner = ctx.username;
-    if (!owner || !this.provider?.purgeExpiredStoreTrash) return 0;
+    if (!owner || !this.#provider?.purgeExpiredStoreTrash) return 0;
     if (!mayActInPrivateContainer(ctx, owner)) return 0;
     try {
-      const purged = await this.provider.purgeExpiredStoreTrash(ctx, owner);
+      const purged = await this.#provider.purgeExpiredStoreTrash(ctx, owner);
       // #1461: the pages are counted, never named.
       if (purged.length > 0) {
         logger.info(`[PageManager] Expired ${purged.length} private tombstone(s) of ${owner} at unlock (#1459)`);
@@ -3880,7 +3903,7 @@ class PageManager extends BaseManager implements CatalogSource {
     ctx: ActorContext,
     options: { audit?: { skip?: boolean; ipAddress?: string } } = {}
   ): Promise<boolean> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     if (!ctx) {
@@ -3889,7 +3912,7 @@ class PageManager extends BaseManager implements CatalogSource {
     // #2125: only a filer of a shared folder deletes in it.
     await this.assertMayFileInSharedFolder(identifier, ctx);
 
-    const before = await this.provider.getPage(identifier, ctx).catch(() => null);
+    const before = await this.#provider.getPage(identifier, ctx).catch(() => null);
     // #2178: named once found, so a private page by its uuid.
     logger.info(`[PageManager] Deleting page: ${nameForLog(identifier, before ? { ...before.metadata, uuid: before.uuid } : null)} by user: ${actorOf(ctx).user}`);
     // #1815: a page that cannot be read here cannot be decided about, so it
@@ -3929,7 +3952,7 @@ class PageManager extends BaseManager implements CatalogSource {
       });
     }
     // #2097: one write at a time per page, with the authorship conversion.
-    const provider = this.provider;
+    const provider = this.#provider;
     const deleted = await this.pageWrite(before.uuid ?? identifier, () => provider.deletePage(identifier, ctx));
     if (deleted) {
       await this.reconcileSharedIndexes({
@@ -3970,12 +3993,12 @@ class PageManager extends BaseManager implements CatalogSource {
     if (!ctx) {
       throw new Error('PageManager.deleteTestArtifacts requires an ActorContext');
     }
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     // #2097: the author may be stored as the user's identity @id or, not yet converted, the username.
     const authorReferences = only.author !== undefined ? await this.referencesOf(only.author) : null;
-    const candidates = (await this.provider.getAllPageInfo()).filter((info) => {
+    const candidates = (await this.#provider.getAllPageInfo()).filter((info) => {
       const md = (info.metadata ?? {}) as Record<string, unknown>;
       const keywords = Array.isArray(md['system-keywords']) ? md['system-keywords'] as unknown[] : [];
       if (!keywords.some((k) => String(k).trim().toLowerCase() === 'test-artifact')) return false;
@@ -4009,11 +4032,11 @@ class PageManager extends BaseManager implements CatalogSource {
     if (typeof username !== 'string' || username.trim() === '') {
       throw new Error('PageManager.deleteUserProfilePages needs the username of the account whose profile page goes; none was given, so nothing was deleted');
     }
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     const authorReferences = await this.referencesOf(username);
-    const candidates = (await this.provider.getAllPageInfo()).filter((info) => {
+    const candidates = (await this.#provider.getAllPageInfo()).filter((info) => {
       const md = (info.metadata ?? {}) as Record<string, unknown>;
       return md['system-category'] === 'user-profile' && typeof md.author === 'string' && authorReferences.includes(md.author);
     });
@@ -4211,7 +4234,7 @@ class PageManager extends BaseManager implements CatalogSource {
     content?: string;
     metadata?: Record<string, unknown>;
   }): Promise<void> {
-    const provider = this.provider;
+    const provider = this.#provider;
     if (!provider) return;
     const was = parsePrivatePageName(change.previousName);
     const now = parsePrivatePageName(change.name);
@@ -4258,7 +4281,7 @@ class PageManager extends BaseManager implements CatalogSource {
   ): Promise<Array<StoreSearchMatch & { name: string; owner: string; store: string }>> {
     if (!ctx) throw new Error('PageManager.searchOwnPrivatePages requires an ActorContext');
     const owner = ctx.username;
-    const provider = this.provider;
+    const provider = this.#provider;
     if (!owner || !provider?.readStoreSearchDocuments || !provider.readablePrivateStores) return [];
     // A search is a read of the searcher's OWN container and nobody else's.
     if (!mayActInPrivateContainer(ctx, owner)) return [];
@@ -4298,7 +4321,7 @@ class PageManager extends BaseManager implements CatalogSource {
     stores: readonly string[],
     ask: StoreSearchQuery
   ): Promise<Array<StoreSearchMatch & { name: string; owner: string; store: string }>> {
-    const provider = this.provider;
+    const provider = this.#provider;
     if (!provider?.readStoreSearchDocuments) return [];
     const out: Array<StoreSearchMatch & { name: string; owner: string; store: string }> = [];
     for (const store of stores) {
@@ -4336,7 +4359,7 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   async rebuildStoreSearchIndex(ctx: ActorContext, owner: string, store: string): Promise<number> {
     if (!ctx) throw new Error('PageManager.rebuildStoreSearchIndex requires an ActorContext');
-    const provider = this.provider;
+    const provider = this.#provider;
     if (!provider?.writeStoreSearchDocuments || !provider.readablePrivateStores) return 0;
     const pages = (await provider.readablePrivateStores(owner, ctx)).get(store);
     // Absent means "cannot say" (#1457), not "empty": nothing is written for a
@@ -4379,7 +4402,7 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   async buildMissingStoreSearchIndexes(ctx: ActorContext, owner?: string): Promise<number> {
     if (!ctx) throw new Error('PageManager.buildMissingStoreSearchIndexes requires an ActorContext');
-    const provider = this.provider;
+    const provider = this.#provider;
     if (!provider?.hasStoreSearchIndex || !provider.listPrivateStorePages) return 0;
 
     // The stores this context can open, by owner — an empty store counts, so
@@ -4452,10 +4475,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * }
    */
   pageExists(identifier: string, ctx: ActorContext): boolean {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.pageExists(identifier, ctx);
+    return this.#provider.pageExists(identifier, ctx);
   }
 
   /**
@@ -4472,10 +4495,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns The holder's uuid, or null when no page holds it
    */
   uuidHoldingName(field: 'title' | 'slug', name: string, ctx: ActorContext): string | null {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.uuidHoldingName(field, name, ctx);
+    return this.#provider.uuidHoldingName(field, name, ctx);
   }
 
   /**
@@ -4497,8 +4520,8 @@ class PageManager extends BaseManager implements CatalogSource {
   async readablePrivateTitles(owner: string, ctx: ActorContext): Promise<Map<string, Set<string>>> {
     if (!ctx) throw new Error('PageManager.readablePrivateTitles requires an ActorContext');
     const titles = new Map<string, Set<string>>();
-    if (!owner || !this.provider?.readablePrivateStores) return titles;
-    for (const [store, pages] of await this.provider.readablePrivateStores(owner, ctx)) {
+    if (!owner || !this.#provider?.readablePrivateStores) return titles;
+    for (const [store, pages] of await this.#provider.readablePrivateStores(owner, ctx)) {
       titles.set(store, new Set(pages.map((page) => page.title.toLowerCase())));
     }
     return titles;
@@ -4516,10 +4539,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns True if the uuid has a trash entry
    */
   isPageDeleted(uuid: string, _ctx: ActorContext): boolean {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.isPageDeleted?.(uuid) ?? false;
+    return this.#provider.isPageDeleted?.(uuid) ?? false;
   }
 
   /**
@@ -4535,10 +4558,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * console.log('Total pages:', pages.length);
    */
   async getAllPages(): Promise<string[]> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getAllPages();
+    return this.#provider.getAllPages();
   }
 
   /**
@@ -4549,8 +4572,8 @@ class PageManager extends BaseManager implements CatalogSource {
    * `filterPagesFor` as the reader.
    */
   async listPageRefs(): Promise<Array<{ name: string; uuid: string }>> {
-    if (!this.provider) return [];
-    return (await this.provider.getAllPageInfo())
+    if (!this.#provider) return [];
+    return (await this.#provider.getAllPageInfo())
       .filter((info) => info.uuid && !parsePrivatePageName(info.title))
       .map((info) => ({ name: info.title, uuid: info.uuid }));
   }
@@ -4571,7 +4594,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param action  - Legacy verb (`view`, `edit`) or policy action; default `view`
    */
   async listPagesFor(subject: PermissionSubject | null | undefined, action: string = 'view'): Promise<string[]> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     const acl = this.engine.getManager<{
@@ -4581,7 +4604,7 @@ class PageManager extends BaseManager implements CatalogSource {
       logger.warn('[PageManager] listPagesFor: PolicyInformationPoint unavailable — listing nothing');
       return [];
     }
-    const infos = await this.provider.getAllPageInfo();
+    const infos = await this.#provider.getAllPageInfo();
     const titles = await acl.filterAccessiblePages(subject, action, infos.map((i) => ({ title: i.title, metadata: i.metadata ?? null })));
     return titles.sort((a, b) => a.localeCompare(b));
   }
@@ -4602,7 +4625,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param action  - Legacy verb (`view`, `edit`) or policy action; default `view`
    */
   async filterPagesFor(subject: ActorContext | PermissionSubject | null | undefined, names: readonly string[], action: string = 'view'): Promise<string[]> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     if (names.length === 0) return [];
@@ -4613,7 +4636,7 @@ class PageManager extends BaseManager implements CatalogSource {
       logger.warn('[PageManager] filterPagesFor: PolicyInformationPoint unavailable — keeping nothing');
       return [];
     }
-    const provider = this.provider;
+    const provider = this.#provider;
     const asReader = subject ?? ANONYMOUS_SUBJECT;
     // A few reads at a time: a long list of names must not open every page at once.
     const candidates: Array<{ title: string; metadata: PageFrontmatter | null }> = [];
@@ -4873,7 +4896,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * `unreadable`: a count only, never a page's name or path.
    */
   private async vaultPageInfos(ctx: ActorContext, owner?: string): Promise<{ pages: Array<{ title: string; uuid: string; filePath: string; metadata: Partial<PageFrontmatter> }>; unreadable: number }> {
-    return await this.provider?.listPrivateStorePageInfo?.(ctx, owner) ?? { pages: [], unreadable: 0 };
+    return await this.#provider?.listPrivateStorePageInfo?.(ctx, owner) ?? { pages: [], unreadable: 0 };
   }
 
   /** The site's facts the conversion judges a page by: who the administrators are, and whether a page's author is one. */
@@ -4922,7 +4945,7 @@ class PageManager extends BaseManager implements CatalogSource {
     if (this.signInRunning.has(username)) return { converted, left };
     this.signInRunning.add(username);
     try {
-      const provider = this.provider;
+      const provider = this.#provider;
       const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
       if (!provider || !configManager) return { converted, left };
       const dataFolder = configManager.getInstanceDataFolder();
@@ -5020,7 +5043,7 @@ class PageManager extends BaseManager implements CatalogSource {
     let converted = 0;
     let left = 0;
     try {
-      const provider = this.provider;
+      const provider = this.#provider;
       const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
       if (!provider || !configManager) return { converted, left };
       const site = this.legacyAccessSite();
@@ -5068,10 +5091,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns How many pages are listed
    */
   async reportLegacyAccessLimits(): Promise<number> {
-    if (!this.provider) return 0;
+    if (!this.#provider) return 0;
     const record = await this.loadSeededRecord();
     this.legacyAccessPages.clear();
-    for (const info of await this.provider.getAllPageInfo()) {
+    for (const info of await this.#provider.getAllPageInfo()) {
       await this.noteLegacyAccess(info.title, info.uuid, info.metadata, Boolean(info.uuid) && record.hasUuid(info.uuid));
     }
     // The page list leaves the vaults out (#2514): vault pages with an old limit are counted too, never named.
@@ -5099,9 +5122,9 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns Each page and slug warned about
    */
   async reportUnmatchableAddonAudiences(): Promise<Array<{ page: string; slug: string }>> {
-    if (!this.provider) return [];
+    if (!this.#provider) return [];
     const found: Array<{ page: string; slug: string }> = [];
-    for (const info of await this.provider.getAllPageInfo()) {
+    for (const info of await this.#provider.getAllPageInfo()) {
       for (const slug of this.warnUnmatchableAddonAudience(info.title, info.metadata)) found.push({ page: info.title, slug });
     }
     return found;
@@ -5133,10 +5156,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns {Promise<WikiPage | null>} Page or null if not found
    */
   async getPageByUUID(uuid: string, ctx: ActorContext): Promise<WikiPage | null> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getPageByUUID(uuid, ctx);
+    return this.#provider.getPageByUUID(uuid, ctx);
   }
 
   /**
@@ -5145,10 +5168,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns {Promise<WikiPage | null>} Page or null if not found
    */
   async getPageBySlug(slug: string, ctx: ActorContext): Promise<WikiPage | null> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getPageBySlug(slug, ctx);
+    return this.#provider.getPageBySlug(slug, ctx);
   }
 
   /**
@@ -5175,12 +5198,12 @@ class PageManager extends BaseManager implements CatalogSource {
    * feed. New code should prefer this over enumerating getAllPages().
    */
   async getRecentChanges(ctx: ActorContext, options: RecentChangesOptions = {}): Promise<RecentChangeEntry[]> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     // #2097: an access list names a user by @id; the requester's principals carry theirs.
     const principals = options.principals ? await this.principalsWithIdentityId(options.principals, ctx.username) : undefined;
-    return this.provider.getRecentChanges(ctx, principals ? { ...options, principals } : options);
+    return this.#provider.getRecentChanges(ctx, principals ? { ...options, principals } : options);
   }
 
   /**
@@ -5200,7 +5223,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * Returns [] on providers that do not maintain a page index.
    */
   getAddonSeededIndexEntries(): Array<{ uuid: string; addon: string; slug?: string; title: string }> {
-    const p = this.provider as unknown as {
+    const p = this.#provider as unknown as {
       getAddonSeededIndexEntries?: () => Array<{ uuid: string; addon: string; slug?: string; title: string }>;
     } | null;
     return p?.getAddonSeededIndexEntries?.() ?? [];
@@ -5211,7 +5234,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * Used by the boot-time back-fill. Returns false when unsupported or unchanged.
    */
   async setIndexAddon(uuid: string, addonName: string): Promise<boolean> {
-    const p = this.provider as unknown as {
+    const p = this.#provider as unknown as {
       setIndexAddon?: (uuid: string, addonName: string) => Promise<boolean>;
     } | null;
     return (await p?.setIndexAddon?.(uuid, addonName)) ?? false;
@@ -5226,10 +5249,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * `creator` only.
    */
   async getPagesByCreator(username: string, ctx: ActorContext, options: GetPagesByCreatorOptions = {}): Promise<RecentChangeEntry[]> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getPagesByCreator(username, ctx, { ...options, references: await this.referencesOf(username) });
+    return this.#provider.getPagesByCreator(username, ctx, { ...options, references: await this.referencesOf(username) });
   }
 
   /**
@@ -5248,10 +5271,10 @@ class PageManager extends BaseManager implements CatalogSource {
    * Pages most recently edited by a user (#640 Phase 2).
    */
   async getPagesByEditor(username: string, ctx: ActorContext, options: PagesScanOptions = {}): Promise<RecentChangeEntry[]> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.getPagesByEditor(username, ctx, { ...options, references: await this.referencesOf(username) });
+    return this.#provider.getPagesByEditor(username, ctx, { ...options, references: await this.referencesOf(username) });
   }
 
   /**
@@ -5261,12 +5284,12 @@ class PageManager extends BaseManager implements CatalogSource {
    * theirs (#2097).
    */
   async getPagesSharedWith(principals: string[], options: PagesScanOptions & { username?: string } = {}): Promise<RecentChangeEntry[]> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
     const { username, ...scan } = options;
-    if (!username) return this.provider.getPagesSharedWith(principals, scan);
-    return this.provider.getPagesSharedWith(await this.principalsWithIdentityId(principals, username), { ...scan, references: await this.referencesOf(username) });
+    if (!username) return this.#provider.getPagesSharedWith(principals, scan);
+    return this.#provider.getPagesSharedWith(await this.principalsWithIdentityId(principals, username), { ...scan, references: await this.referencesOf(username) });
   }
 
   /**
@@ -5323,10 +5346,10 @@ class PageManager extends BaseManager implements CatalogSource {
     pageNameOrUuid: string,
     ctx: ActorContext
   ): Promise<{ creator: string; store: string } | null> {
-    if (!this.provider) return null;
+    if (!this.#provider) return null;
     const name = parsePrivatePageName(pageNameOrUuid);
     if (!name) return null;
-    const pageMetadata = await this.provider.getPageMetadata(pageNameOrUuid, ctx);
+    const pageMetadata = await this.#provider.getPageMetadata(pageNameOrUuid, ctx);
     if (!pageMetadata?.uuid) return null;
     return { creator: name.owner, store: name.store };
   }
@@ -5357,10 +5380,10 @@ class PageManager extends BaseManager implements CatalogSource {
   }
 
   async refreshPageList(): Promise<void> {
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: Provider not initialized');
     }
-    return this.provider.refreshPageList();
+    return this.#provider.refreshPageList();
   }
 
   /**
@@ -5369,7 +5392,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * index.
    */
   async rebuildPageIndex(): Promise<{ pages: number; changed: number; removed: string[]; keptUnscanned: number; historyInRequiredPages: number } | null> {
-    const provider = this.provider as unknown as {
+    const provider = this.#provider as unknown as {
       rebuildPageIndexFromDisk?: () => Promise<{ pages: number; changed: number; removed: string[]; keptUnscanned: number; historyInRequiredPages: number }>;
     } | null;
     if (!provider || typeof provider.rebuildPageIndexFromDisk !== 'function') return null;
@@ -5383,8 +5406,8 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param ctx - The owner's context, holding the unlocked store keys
    */
   async adoptUserPageCatalog(ctx: ActorContext): Promise<number> {
-    if (!this.provider?.adoptUserPageCatalog) return 0;
-    return this.provider.adoptUserPageCatalog(ctx);
+    if (!this.#provider?.adoptUserPageCatalog) return 0;
+    return this.#provider.adoptUserPageCatalog(ctx);
   }
 
   // ── The private-link migration (#1457) ────────────────────────────────────
@@ -5463,7 +5486,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async migrateVaultUrlsInPublicPages(ctx: ActorContext): Promise<number> {
     if (!ctx) throw new Error('PageManager.migrateVaultUrlsInPublicPages requires an ActorContext');
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
-    if (!configManager || !this.provider) return 0;
+    if (!configManager || !this.#provider) return 0;
     const recordFile = path.join(configManager.getInstanceDataFolder(), SITE_MIGRATIONS_FILE);
     const record = (await fse.pathExists(recordFile) ? await fse.readJson(recordFile) : {}) as { migrations?: Record<string, string> };
     if (record.migrations?.[VAULT_URL_MIGRATION]) return 0;
@@ -5551,7 +5574,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async convertAuthorship(ctx: ActorContext): Promise<AuthorshipConversion | null> {
     if (!ctx) throw new Error('PageManager.convertAuthorship requires an ActorContext');
     const identities = this.engine.getManager<IdentityManager>('IdentityManager');
-    const provider: AuthorshipProvider | null = this.provider;
+    const provider: AuthorshipProvider | null = this.#provider;
     if (!identities || !provider?.convertPageReferences || !provider.listAuthorshipRefs) return null;
     const started = Date.now();
     const result = AuthorshipConversionResult.empty(false);
@@ -5665,7 +5688,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async convertVaultAuthorship(ctx: ActorContext, owner: string): Promise<AuthorshipConversion | null> {
     if (!ctx) throw new Error('PageManager.convertVaultAuthorship requires an ActorContext');
     const identities = this.engine.getManager<IdentityManager>('IdentityManager');
-    const provider: AuthorshipProvider | null = this.provider;
+    const provider: AuthorshipProvider | null = this.#provider;
     if (!identities || !provider?.convertPageReferences || !provider.listPrivateStorePages) return null;
     const started = Date.now();
     const result = AuthorshipConversionResult.empty(true);
@@ -5823,7 +5846,7 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   async migratePrivateLinks(ctx: ActorContext, owner?: string): Promise<number> {
     if (!ctx) throw new Error('PageManager.migratePrivateLinks requires an ActorContext');
-    if (!this.provider?.listPrivateStorePages) return 0;
+    if (!this.#provider?.listPrivateStorePages) return 0;
 
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     const pagesDirectory = configManager?.getResolvedDataPath?.(
@@ -5836,7 +5859,7 @@ class PageManager extends BaseManager implements CatalogSource {
     // Titles by store, so each page's links are matched against the pages of
     // the store it is in and no other.
     const byStore = new Map<string, { owner: string; store: string; titles: string[] }>();
-    for (const page of await this.provider.listPrivateStorePages(ctx, owner)) {
+    for (const page of await this.#provider.listPrivateStorePages(ctx, owner)) {
       const key = `${page.owner}/${page.store}`;
       const group = byStore.get(key) ?? { owner: page.owner, store: page.store, titles: [] };
       group.titles.push(page.title);
@@ -6082,14 +6105,14 @@ class PageManager extends BaseManager implements CatalogSource {
     visit: (pageName: string, page: WikiPage, store: string) => Promise<string | null>,
     onlyOwner?: string
   ): Promise<number> {
-    if (!this.provider?.listPrivateStorePages) return 0;
+    if (!this.#provider?.listPrivateStorePages) return 0;
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     const pagesDirectory = configManager?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
     if (!configManager || !pagesDirectory) return 0;
     const layout = privateStoreLayoutFromConfig((key, fallback) => configManager.getProperty(key, fallback));
 
     const byVault = new Map<string, { owner: string; store: string; titles: string[] }>();
-    for (const page of await this.provider.listPrivateStorePages(ctx, onlyOwner)) {
+    for (const page of await this.#provider.listPrivateStorePages(ctx, onlyOwner)) {
       const key = `${page.owner}/${page.store}`;
       const group = byVault.get(key) ?? { owner: page.owner, store: page.store, titles: [] };
       group.titles.push(page.title);
@@ -6182,8 +6205,8 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   private async vaultRepairPages(item: { owner: string; vault: string; page: string | null }, ctx: ActorContext): Promise<VaultRepairPage[]> {
     try {
-      if (!this.provider?.listPrivateStorePages) return [];
-      const listed = (await this.provider.listPrivateStorePages(ctx, item.owner)).filter((p) => p.store === item.vault);
+      if (!this.#provider?.listPrivateStorePages) return [];
+      const listed = (await this.#provider.listPrivateStorePages(ctx, item.owner)).filter((p) => p.store === item.vault);
       const names = item.page !== null
         ? listed.filter((p) => p.uuid === item.page).map((p) => formatPrivatePageName(item.owner, item.vault, p.title))
         : (await this.repairManagers().attachments?.poolMentionedVaultPages(item.owner, item.vault) ?? [])
@@ -6236,7 +6259,7 @@ class PageManager extends BaseManager implements CatalogSource {
   ): Promise<VaultRepairResult> {
     if (!ctx) throw new Error('PageManager.repairVaultPage requires an ActorContext');
     const { owner, vault, page } = target;
-    if (!this.provider?.listPrivateStorePages || !isSafePathSegment(owner) || !isValidStoreId(vault) || (page !== null && !isSafePathSegment(page))) {
+    if (!this.#provider?.listPrivateStorePages || !isSafePathSegment(owner) || !isValidStoreId(vault) || (page !== null && !isSafePathSegment(page))) {
       return { ok: false, refusal: 'not-found', message: 'There is no such vault page.' };
     }
     const decided = await this.repairAuthority(ctx, owner, vault, 'permits');
@@ -6245,8 +6268,8 @@ class PageManager extends BaseManager implements CatalogSource {
     const { attachments, footnotes, comments } = this.repairManagers();
     const { pagesDirectory, layout } = this.vaultPaths();
     const where = { owner, store: vault };
-    const listed = (await this.provider.listPrivateStorePages(ctx, owner)).filter((p) => p.store === vault);
-    const contentOf = async (name: string): Promise<string> => (await this.provider?.getPage(name, ctx))?.content ?? '';
+    const listed = (await this.#provider.listPrivateStorePages(ctx, owner)).filter((p) => p.store === vault);
+    const contentOf = async (name: string): Promise<string> => (await this.#provider?.getPage(name, ctx))?.content ?? '';
 
     // What to repair: the page asked for, or every page shared records name.
     const work: Array<{ name: string | null; content: string; notesOf: string | null }> = [];
@@ -6415,7 +6438,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * Call before process exit to prevent data loss on unclean shutdown.
    */
   async flushWriteQueue(): Promise<void> {
-    const provider = this.provider as { flushWriteQueue?: () => Promise<void> } | null;
+    const provider = this.#provider as { flushWriteQueue?: () => Promise<void> } | null;
     if (provider?.flushWriteQueue) {
       await provider.flushWriteQueue();
     }
@@ -6430,8 +6453,8 @@ class PageManager extends BaseManager implements CatalogSource {
    * @returns {Promise<void>}
    */
   async shutdown(): Promise<void> {
-    if (this.provider && this.provider.shutdown) {
-      await this.provider.shutdown();
+    if (this.#provider && this.#provider.shutdown) {
+      await this.#provider.shutdown();
     }
     logger.info('PageManager shut down');
   }
@@ -6447,7 +6470,7 @@ class PageManager extends BaseManager implements CatalogSource {
   async backup(): Promise<BackupData> {
     logger.info('[PageManager] Starting backup...');
 
-    if (!this.provider) {
+    if (!this.#provider) {
       logger.warn('[PageManager] No provider available for backup');
       return {
         managerName: 'PageManager',
@@ -6460,8 +6483,8 @@ class PageManager extends BaseManager implements CatalogSource {
 
     try {
       let providerBackup: Record<string, unknown> | null = null;
-      if (this.provider.backup) {
-        providerBackup = await this.provider.backup();
+      if (this.#provider.backup) {
+        providerBackup = await this.#provider.backup();
       }
 
       return {
@@ -6492,7 +6515,7 @@ class PageManager extends BaseManager implements CatalogSource {
       throw new Error('PageManager: No backup data provided for restore');
     }
 
-    if (!this.provider) {
+    if (!this.#provider) {
       throw new Error('PageManager: No provider available for restore');
     }
 
@@ -6502,8 +6525,8 @@ class PageManager extends BaseManager implements CatalogSource {
     }
 
     try {
-      if (backupData.providerBackup && this.provider.restore) {
-        await this.provider.restore(backupData.providerBackup as Record<string, unknown>);
+      if (backupData.providerBackup && this.#provider.restore) {
+        await this.#provider.restore(backupData.providerBackup as Record<string, unknown>);
         logger.info('[PageManager] Restore completed successfully');
       } else {
         logger.warn('[PageManager] No provider backup data found in backup or provider does not support restore');

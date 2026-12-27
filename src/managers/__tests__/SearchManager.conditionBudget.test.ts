@@ -75,7 +75,7 @@ describe(`search over ${CANDIDATES} candidates with conditions (#2261 slice 6)`,
     await pip.initialize();
     managers.PolicyInformationPoint = pip;
     const pageManager = new PageManager(engine);
-    (pageManager as unknown as { provider: unknown }).provider = { getPageMetadata: async (name: string) => corpus[name] ?? null };
+    pageManager.__setProviderForTest({ getPageMetadata: async (name: string) => corpus[name] ?? null });
     managers.PageManager = pageManager;
     const search = new SearchManager(engine);
     const hits = (max: number) => names.slice(0, max).map((name, i) => ({ name, title: name, score: CANDIDATES - i, snippet: name, metadata: {} }));

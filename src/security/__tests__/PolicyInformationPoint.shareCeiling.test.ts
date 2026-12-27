@@ -194,8 +194,8 @@ describe('PolicyInformationPoint share ceiling — vault links (#1388)', () => {
     const base = makeEngine() as unknown as { getManager: (name: string) => unknown };
     return {
       getManager: (name: string): unknown => (name === 'PageManager'
-        // The real rule, with no instance state: it reads only the name and the subject.
-        ? { checkPrivatePageAccess: (wc: never, pageName: string) => PageManager.prototype.checkPrivatePageAccess.call({}, wc, pageName) }
+        // The real rule on a real PageManager: it reads only the name and the subject, no provider.
+        ? { checkPrivatePageAccess: (wc: never, pageName: string) => new PageManager({ getManager: () => null }).checkPrivatePageAccess(wc, pageName) }
         : base.getManager(name))
     } as never;
   }

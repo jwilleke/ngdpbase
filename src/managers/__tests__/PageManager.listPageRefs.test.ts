@@ -13,16 +13,15 @@ import FootnoteManager from '../FootnoteManager';
 
 describe('PageManager.listPageRefs and the footnote index hook (#2454 S3)', () => {
   const make = (getManager: (n: string) => unknown = () => null) => {
-    const pm = Object.create(PageManager.prototype) as Record<string, unknown>;
-    pm.engine = { getManager };
-    pm.provider = {
+    const pm = new PageManager({ getManager });
+    pm.__setProviderForTest({
       getAllPageInfo: async () => [
         { title: 'Alpha', uuid: 'uuid-a', filePath: '/x', metadata: { secret: true } },
         { title: 'vaults/alice/personal/Secret', uuid: 'uuid-v', filePath: '/y', metadata: {} },
         { title: 'No uuid', uuid: '', filePath: '/z', metadata: {} }
       ]
-    };
-    return pm as unknown as PageManager;
+    });
+    return pm;
   };
 
   test('lists each public page with a uuid by name and uuid only', async () => {
@@ -31,7 +30,7 @@ describe('PageManager.listPageRefs and the footnote index hook (#2454 S3)', () =
 
   test('with no provider it lists nothing', async () => {
     const pm = make();
-    (pm as unknown as Record<string, unknown>).provider = null;
+    pm.__setProviderForTest(null);
     expect(await pm.listPageRefs()).toEqual([]);
   });
 
@@ -56,10 +55,9 @@ describe('PageManager.listPageRefs and the footnote index hook (#2454 S3)', () =
       };
       const fm = new FootnoteManager(engine);
       await fm.initialize();
-      const pm = Object.create(PageManager.prototype) as Record<string, unknown>;
-      pm.engine = engine;
-      pm.provider = { getAllPageInfo: async () => infos };
-      pm.reconcileStoreSearch = async () => undefined;
+      const pm = new PageManager(engine);
+      pm.__setProviderForTest({ getAllPageInfo: async () => infos });
+      (pm as unknown as Record<string, unknown>).reconcileStoreSearch = async () => undefined;
       const engineWithPages = engine;
       const original = engineWithPages.getManager;
       engineWithPages.getManager = (n: string) => (n === 'PageManager' ? pm : original(n));
@@ -86,13 +84,12 @@ describe('PageManager.listPageRefs and the footnote index hook (#2454 S3)', () =
       let running = 0;
       let peak = 0;
       const names = Array.from({ length: 500 }, (_, i) => `Page ${i}`);
-      const pm = Object.create(PageManager.prototype) as Record<string, unknown>;
-      pm.engine = {
+      const pm = new PageManager({
         getManager: (n: string) => n === 'PolicyInformationPoint'
           ? { filterAccessiblePages: async (_s: unknown, _a: string, c: Array<{ title: string }>) => c.map((x) => x.title) }
           : null
-      };
-      pm.provider = {
+      });
+      pm.__setProviderForTest({
         getPageMetadata: async () => {
           running++;
           peak = Math.max(peak, running);
@@ -100,8 +97,8 @@ describe('PageManager.listPageRefs and the footnote index hook (#2454 S3)', () =
           running--;
           return {};
         }
-      };
-      const kept = await (pm as unknown as PageManager).filterPagesFor({ username: 'rita', roles: [], isAuthenticated: true }, names);
+      });
+      const kept = await pm.filterPagesFor({ username: 'rita', roles: [], isAuthenticated: true }, names);
       expect(kept).toEqual(names);
       expect(peak).toBeLessThanOrEqual(50);
     });

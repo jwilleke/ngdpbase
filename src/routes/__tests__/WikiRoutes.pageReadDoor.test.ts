@@ -67,7 +67,7 @@ function makeApp(userContext: TestUserContext): Express {
     }
   };
   pm = new PageManager(engine);
-  (pm as { provider: unknown }).provider = provider;
+  pm.__setProviderForTest(provider);
   pip = new PolicyInformationPoint(engine);
   const app = buildTestApp({ userContext });
   new WikiRoutes(engine).registerRoutes(app);

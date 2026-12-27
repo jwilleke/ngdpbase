@@ -59,7 +59,7 @@ function makeMockProvider(overrides: Partial<PageProvider> = {}): PageProvider {
 }
 
 function installProvider(mgr: PageManager, provider: PageProvider): void {
-  (mgr as unknown as { provider: PageProvider }).provider = provider;
+  mgr.__setProviderForTest(provider as never);
 }
 
 describe('PageManager — CatalogSource interface (#772)', () => {

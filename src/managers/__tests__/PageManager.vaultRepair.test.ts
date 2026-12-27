@@ -157,7 +157,7 @@ describe('moving a vault page\'s leftovers into its vault (#1842)', () => {
     const provider = new FileSystemProvider(engine);
     await provider.initialize();
     pages = new PageManager(engine);
-    (pages as unknown as { provider: unknown }).provider = provider;
+    pages.__setProviderForTest(provider as never);
     attachments = new AttachmentManager(engine);
     pool = new BasicAttachmentProvider(engine);
     await pool.initialize();

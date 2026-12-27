@@ -77,7 +77,7 @@ describe('Insert show=\'signedout\' (#2574)', () => {
       }
     };
     const pm = new PageManager(engine);
-    (pm as unknown as { provider: unknown }).provider = provider;
+    pm.__setProviderForTest(provider);
     (pm as unknown as { isSharedIndexable: () => boolean }).isSharedIndexable = () => true;
     managers.PageManager = pm;
     managers.PolicyInformationPoint = new PolicyInformationPoint(engine);
