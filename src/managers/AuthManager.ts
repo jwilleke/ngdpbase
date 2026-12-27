@@ -354,6 +354,12 @@ export interface PendingSignIn {
   deviceChallenge?: string;
   /** #1523 slice 1c: the remembered device that proved itself, so the prompt is skipped. Not a factor. */
   knownDevice?: string;
+  /**
+   * #2238: the second factor was approved for a browser that did not prove
+   * itself as remembered in this sign-in (no `knownDevice`). Set only where
+   * an approval succeeds; the user agent never decides it.
+   */
+  unknownDevice?: true;
 }
 
 /** #1523 slice 1c: a remembered browser's `device` row secret: its public key and what it was issued to. */
@@ -928,6 +934,11 @@ export interface SignInRecord extends Assurance {
   factors: SatisfiedFactor[];
   /** #1523 slice 1c: the second-factor prompt was skipped on a remembered browser. It raises nothing. */
   knownDevice?: true;
+  /**
+   * #2238: the second factor was approved for a browser that had not proven
+   * itself as remembered. A flag only: it lowers no level (`assess` ignores it).
+   */
+  unknownDevice?: true;
   /** When the sign-in completed, RFC 3339. */
   at: string;
 }
@@ -1202,6 +1213,8 @@ export interface AuthenticateResult {
    * is remembered. Not a factor: `factors` holds only what was entered.
    */
   knownDevice?: boolean;
+  /** #2238: the second factor was approved for a browser that had not proven itself as remembered. */
+  unknownDevice?: true;
 }
 
 /**
@@ -3904,7 +3917,7 @@ class AuthManager extends BaseManager {
   signInRecord(result: AuthenticateResult): SignInRecord | null {
     if (!result.success || !result.provider || result.viaToken) return null;
     const factors = result.factors ?? [];
-    return { provider: result.provider, factors, ...this.assess(factors), ...(result.knownDevice ? { knownDevice: true as const } : {}), at: new Date().toISOString() };
+    return { provider: result.provider, factors, ...this.assess(factors), ...(result.knownDevice ? { knownDevice: true as const } : {}), ...(result.unknownDevice ? { unknownDevice: true as const } : {}), at: new Date().toISOString() };
   }
 
   /**
@@ -4787,7 +4800,9 @@ class AuthManager extends BaseManager {
     const p = this.pendingSignIns.get(entry.handle);
     if (!p || p.approved || p.denied || Date.now() > p.expiresAt) return null;
     p.approved = { provider: 'email-link', ...EMAIL_FACTOR, at: new Date().toISOString() };
-    await this.recordApproval(AUDIT_EVENT.SIGNINAPPROVAL_APPROVE, p, 'success', presser);
+    const unknown = this.flagUnknownDevice(p);
+    await this.recordApproval(AUDIT_EVENT.SIGNINAPPROVAL_APPROVE, p, 'success', presser, unknown ? { unknownDevice: true } : {});
+    if (unknown) this.noticeUnknownApproval(p, 'email');
     return p.username;
   }
 
@@ -4809,7 +4824,45 @@ class AuthManager extends BaseManager {
     // The code may have taken a moment; the sign-in may have been cancelled or expired meanwhile.
     if (!this.pendingSignIn(handle, binding) || p.approved || p.denied) return 'unavailable';
     p.approved = factor;
+    const unknown = this.flagUnknownDevice(p);
+    await this.recordApproval(AUDIT_EVENT.SIGNINAPPROVAL_APPROVE, p, 'success', from, { channel: 'totp', ...(unknown ? { unknownDevice: true } : {}) });
+    if (unknown) this.noticeUnknownApproval(p, 'totp');
     return 'approved';
+  }
+
+  /**
+   * #2238: flag a just-approved sign-in whose browser did not prove itself as
+   * remembered in this sign-in. `knownDevice` is set only after its signature
+   * verifies (`proveKnownDevice`); the user agent never decides. Called only
+   * where an approval has succeeded on a live pending sign-in.
+   */
+  private flagUnknownDevice(p: PendingSignIn): boolean {
+    if (p.knownDevice) return false;
+    p.unknownDevice = true;
+    return true;
+  }
+
+  /**
+   * #2238: tell the account (never the administrators) that a sign-in was
+   * approved for a browser it had not proven, so the person can tell whether
+   * it was them. Plain text: every place a notification is shown escapes it
+   * (NotificationsPlugin, the admin dashboard, the escalation email), so it is
+   * not escaped here, which would show `&lt;` (#2238 review). The browser is
+   * named by `describeBrowser`, never the raw user agent. Never blocks the
+   * sign-in: a failure is logged, and the flag and audit record stand.
+   */
+  private noticeUnknownApproval(p: PendingSignIn, channel: 'email' | 'totp'): void {
+    void (async () => {
+      const nm = this.engine.getManager<NotificationManager>('NotificationManager');
+      if (!nm) return;
+      const how = channel === 'totp' ? 'an authenticator app code' : 'an email link';
+      const browser = describeBrowser(p.requestUserAgent) ?? 'a browser that could not be named';
+      const when = await this.localTimeFor(p.username, new Date());
+      const message = `A sign-in to this account was approved with ${how} on ${when}, `
+        + `for ${browser}${p.requestIp ? ` at IP address ${p.requestIp}` : ''}, which had not proven itself as a remembered browser. `
+        + 'If this was not you, change your password and review your sign-in ways now.';
+      await nm.createNotification({ type: 'system', level: 'warning', title: 'Sign-in approved for a browser not remembered', message, targetUsers: [p.username] });
+    })().catch((err: unknown) => logger.warn(`[two-step] unknown-device notice for pending sign-in ${p.id} failed (#2238):`, err));
   }
 
   /**
@@ -4871,7 +4924,7 @@ class AuthManager extends BaseManager {
     for (const [token, entry] of this.approvalTokens) if (entry.handle === handle) this.approvalTokens.delete(token);
     if (known) return { result: { ...p.first, knownDevice: true }, privateStoreHandle: p.privateStoreHandle };
     return {
-      result: { ...p.first, factors: [...(p.first.factors ?? []), p.approved as SatisfiedFactor] },
+      result: { ...p.first, factors: [...(p.first.factors ?? []), p.approved as SatisfiedFactor], ...(p.unknownDevice ? { unknownDevice: true as const } : {}) },
       privateStoreHandle: p.privateStoreHandle,
       // Offered only where the skip could ever apply; see rememberOffered.
       ...(p.remember && this.rememberOffered(p) ? { remember: p.remember } : {})

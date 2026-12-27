@@ -321,6 +321,16 @@ export interface StagedRestoreManifest {
   stagedBy: string;
   /** The backup of the live data taken just before staging (D6): what to restore to undo this one. */
   safetyBackup?: string;
+  /**
+   * #2078: `databaseKeyFingerprint()` of the key the staged files are under.
+   * The start applies the restore only when `NGDPBASE_DATABASE_KEY` has this
+   * fingerprint, so staged files are never swapped in under a key that cannot
+   * open them. A fingerprint only, never the key. Absent in a manifest staged
+   * before the field existed: such a restore is applied as it always was.
+   */
+  targetKeyFingerprint?: string;
+  /** #2078: the fingerprint of the key the live databases were under when this was staged. */
+  sourceKeyFingerprint?: string;
   databases: Array<{ name: string; live: string; staged: string }>;
 }
 

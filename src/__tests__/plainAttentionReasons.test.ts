@@ -23,7 +23,7 @@ import { BACKUP_KEY_MISSING_PLAIN, backupKeyNotSaved, envKeysChanged, sharedFold
 import { SEND_FAILING_REASON } from '../managers/EmailManager';
 import { PDF_UNAVAILABLE_REASON } from '../managers/ExportManager';
 import { legacyStoreKeysReason } from '../utils/legacyStoreKeys';
-import { STAGED_RESTORE_FIX, stagedRestoreNotApplied, UNUSABLE_FOLDER_REASON } from '../utils/plainAttention';
+import { KEY_CHANGE_WAITING_FOR_KEY, STAGED_RESTORE_FIX, stagedRestoreNotApplied, UNUSABLE_FOLDER_REASON } from '../utils/plainAttention';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -267,6 +267,7 @@ describe('#2354 every dashboard reason is in plain words', () => {
         { key: 'ngdpbase.stores.b.owner', kind: 'b', setting: 'owner', message: 'x' }
       ]),
       stagedRestoreNotApplied('the attached files'),
+      KEY_CHANGE_WAITING_FOR_KEY,
       UNUSABLE_FOLDER_REASON
     ];
     for (const text of shown) expect({ text, found: violations(text) }).toEqual({ text, found: [] });
