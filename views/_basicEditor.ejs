@@ -298,15 +298,15 @@ const jsValue = (v) => JSON.stringify(String(v ?? '')).replace(/</g, '\\u003C');
                 <div class="form-group mb-3">
                     <div class="d-flex justify-content-between align-items-center mb-2">
                         <label style="font-weight:bold;" class="mb-0">
-                            <i class="fas fa-paperclip"></i> Page Attachments <%- include('_help-icon', { slug: 'page-attachments', label: 'Page Attachments' }) %>
+                            <i class="fas fa-paperclip"></i> Files on this page <%- include('_help-icon', { slug: 'page-attachments', label: 'Files on this page' }) %>
                             <span class="badge bg-secondary"><%= typeof pageAttachments !== 'undefined' ? pageAttachments.length : 0 %></span>
                         </label>
                         <div class="btn-group btn-group-sm">
                             <button type="button" class="btn btn-outline-primary" onclick="showUploadFile()">
                                 <i class="fas fa-upload"></i> Upload
                             </button>
-                            <button type="button" class="btn btn-outline-secondary" onclick="openBrowseAttachments(); return false;">
-                                <i class="fas fa-photo-video"></i> Browse Assets
+                            <button type="button" class="btn btn-outline-secondary" onclick="openBrowseFiles(); return false;">
+                                <i class="fas fa-photo-video"></i> Browse files
                             </button>
                         </div>
                     </div>
@@ -346,7 +346,7 @@ const jsValue = (v) => JSON.stringify(String(v ?? '')).replace(/</g, '\\u003C');
                                 </table>
                             </div>
                         <% } else { %>
-                            <p class="text-muted"><small>No attachments yet. Click "Upload" to add files or "Browse Assets" to insert from attachments or the media library.</small></p>
+                            <p class="text-muted"><small>No files yet. Click "Upload" to add files or "Browse files" to insert one from the file library or the media library.</small></p>
                         <% } %>
                     </div>
                 </div>
@@ -926,7 +926,7 @@ if (document.readyState === 'loading') {
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title" id="assetPickerModalLabel">
-                    <i class="fas fa-photo-video"></i> Browse Assets
+                    <i class="fas fa-photo-video"></i> Browse files
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>

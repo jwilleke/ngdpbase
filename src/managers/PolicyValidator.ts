@@ -258,6 +258,8 @@ class PolicyValidator extends BaseManager {
             type: 'string',
             maxLength: 1000
           },
+          // #1640: only the boolean false switches a policy off, so a string "false" must not pass for it.
+          enabled: { type: 'boolean' },
           effect: {
             type: 'string',
             enum: ['allow', 'deny']

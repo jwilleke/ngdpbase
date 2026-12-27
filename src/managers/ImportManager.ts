@@ -69,6 +69,7 @@ import { TAKEOUT_KIND, freeImportTitle, linksToAttachment, rewriteAttachmentLink
 import type { FilePlace } from '../types/File.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
+import { auditOwnerOfPage } from '../utils/auditOwner.js';
 import { boundScope, convertChain, isConfidentialReceiver, keepOriginalsAtUpload, receiverLink, runImport, type IceEngineSettings, type IceRunDeps } from '../ice/runImport.js';
 import { fingerprint, mediaTypeByExtension } from '../ice/fileHandling.js';
 import { givenNameProblem, relativePathOf, type IceNameForm } from '../ice/givenName.js';
@@ -1604,6 +1605,8 @@ class ImportManager extends BaseManager {
       },
       recordExport: async (ref: string, ctx: ActorContext, outcome): Promise<void> => {
         const who = actorOf(ctx);
+        // #1825: an export of a vault page is about its owner, whoever exported it.
+        const pageOwner = await auditOwnerOfPage(this.engine, outcome.items[0] ?? ref);
         await recordAuditEvent(this.engine.getManager<AuditEventSink>('AuditManager'), {
           eventType: AUDIT_EVENT.PAGE_EXPORT,
           ...who,
@@ -1613,7 +1616,7 @@ class ImportManager extends BaseManager {
           resource: outcome.items[0] ?? ref,
           resourceType: 'page',
           ...(outcome.reason ? { reason: outcome.reason } : {}),
-          metadata: { ...who.metadata, pageName: outcome.items[0] ?? ref, format: outcome.format, runId: outcome.runId }
+          metadata: { ...who.metadata, pageName: outcome.items[0] ?? ref, ...pageOwner, format: outcome.format, runId: outcome.runId }
         }, (err) => logger.warn('[ImportManager] the page-export audit record failed:', err));
       }
     };
