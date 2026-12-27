@@ -57,6 +57,8 @@ const ALLOWED: Record<string, string> = {
     'toStoredAuditRecord normalises an incoming row into the stored shape every storing provider writes — not an emitter. It keeps `actor` beside `user` (#1762, #1537)',
   'src/providers/DatabaseAuditProvider.ts::text(r.user)':
     'flush copies a stored, already-stamped record\'s `user` into its indexed column — not an emitter; `actor` is copied beside it (#1537)',
+  'src/utils/jobVaultPassAudit.ts::event.owner':
+    'job-vault-pass-granted / -used / -ended (#1920): `user` is the vault owner whose own session granted the pass. A proxy, token or share context cannot grant one (`grantJobVaultPass` refuses them), so there is no actor to name beside the owner',
   'src/managers/AuthManager.ts::grant.owner':
     'proxy-grant / proxy-revoke (slice 1): `user` is the account the grant is ON, and `actor` is set explicitly from actorOf (the proxy, when a proxy re-delegates)',
   'src/managers/AuthManager.ts::typeof req.session?.username === \'string\' ? req.session.username : \'anonymous\'':
