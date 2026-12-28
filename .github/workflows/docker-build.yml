@@ -60,6 +60,17 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # #3117: the image build has no git, so the commit and date go in as build
+      # args. The short SHA is the pull request head, not the merge commit.
+      - name: Build info
+        id: buildinfo
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          sha="${PR_HEAD_SHA:-$GITHUB_SHA}"
+          echo "commit=${sha::7}" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -106,6 +117,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             NODE_VERSION=${{ env.DOCKER_NODE_VERSION }}
+            GIT_COMMIT=${{ steps.buildinfo.outputs.commit }}
+            BUILD_DATE=${{ steps.buildinfo.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -606,6 +619,8 @@ jobs:
           labels: ${{ steps.meta-devtools.outputs.labels }}
           build-args: |
             NODE_VERSION=${{ env.DOCKER_NODE_VERSION }}
+            GIT_COMMIT=${{ steps.buildinfo.outputs.commit }}
+            BUILD_DATE=${{ steps.buildinfo.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
