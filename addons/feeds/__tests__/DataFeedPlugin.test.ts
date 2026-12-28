@@ -3,11 +3,18 @@
  *
  * @jest-environment node
  */
-import { describe, expect, it } from 'vitest';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { JSDOM } from 'jsdom';
+import { describe, expect, it, vi } from 'vitest';
 import { createDataFeedPlugin } from '../src/DataFeedPlugin';
 import logger from '../../../dist/src/utils/logger.js';
 import { asExecuted } from '../../../dist/src/test-support/plugins.js';
 import type { NormalizedRecord } from '../src/types';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const mapScript = (): string => fs.readFileSync(path.join(__dirname, '../public/js/datafeed-map.js'), 'utf8');
 
 // #1813: the plugin reports through the logger register() hands it.
 const DataFeedPlugin = asExecuted(createDataFeedPlugin(logger));
@@ -342,5 +349,145 @@ describe('[DataFeed] plugin (#685)', () => {
       expect(out).not.toContain('All clear.');
       expect(out).toContain('feeds addon is not enabled');
     });
+  });
+});
+
+describe('[DataFeed] format=map writes no inline script (#3266, step 6 of #1733)', () => {
+  const pts: NormalizedRecord[] = [
+    { sourceRecordId: 'p1', fetchedAt: 'x', properties: { latitude: 44.789, longitude: -1.225, title: 'One' } },
+    { sourceRecordId: 'p2', fetchedAt: 'x', properties: { latitude: 68.615, longitude: 156.989, title: 'Two' } }
+  ];
+  const hostile: NormalizedRecord[] = [
+    {
+      sourceRecordId: 'x', fetchedAt: 'x',
+      properties: {
+        latitude: 1, longitude: 2,
+        title: '<img src=x onerror=alert(1)>',
+        description: '</script><img src=x onerror=alert(2)>'
+      }
+    }
+  ];
+  const renderMap = (params: Record<string, unknown> = {}, records = pts) =>
+    exec({ source: 'q', format: 'map', ...params }, records);
+  const doc = (html: string) => new JSDOM(`<!doctype html><body>${html}</body>`).window.document;
+
+  interface Call { fn: string; args: unknown[] }
+  /** A page holding `html` with a Leaflet stub recording its calls; `lReady=false` leaves `L` undefined. */
+  function openPage(html: string, { runs = 1, lReady = true } = {}) {
+    const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { runScripts: 'outside-only', url: 'http://localhost/' });
+    const w = dom.window as unknown as Record<string, unknown>;
+    const calls: Call[] = [];
+    const timers: Array<() => void> = [];
+    w.setTimeout = (fn: () => void) => { timers.push(fn); return timers.length; };
+    const stub = {
+      map: (id: string) => {
+        calls.push({ fn: 'map', args: [id] });
+        const m = { setView: (...a: unknown[]) => { calls.push({ fn: 'setView', args: a }); return m; } };
+        return m;
+      },
+      tileLayer: (...a: unknown[]) => { calls.push({ fn: 'tileLayer', args: a }); return { addTo: () => undefined }; },
+      circleMarker: (...a: unknown[]) => {
+        calls.push({ fn: 'circleMarker', args: a });
+        const mk = {
+          bindPopup: (...b: unknown[]) => { calls.push({ fn: 'bindPopup', args: b }); return mk; },
+          addTo: () => mk
+        };
+        return mk;
+      }
+    };
+    if (lReady) w.L = stub;
+    for (let i = 0; i < runs; i++) dom.window.eval(mapScript());
+    return { dom, calls, timers, give: () => { w.L = stub; } };
+  }
+  const of = (calls: Call[], fn: string) => calls.filter(c => c.fn === fn);
+
+  it('(a) has no inline script body, one data block and one datafeed-map.js tag', async () => {
+    const scripts = [...doc(await renderMap()).querySelectorAll('script')];
+    const inline = scripts.filter(t => !t.hasAttribute('src') && t.getAttribute('type') !== 'application/json');
+    expect(inline).toEqual([]);
+    expect(scripts.filter(t => t.getAttribute('type') === 'application/json' && t.classList.contains('datafeed-map-data'))).toHaveLength(1);
+    expect(scripts.filter(t => /datafeed-map\.js$/i.test(t.getAttribute('src') ?? ''))).toHaveLength(1);
+    expect(scripts[0].getAttribute('src')).toMatch(/leaflet\.js$/);
+  });
+
+  it('(b) the data block parses as the points, and record text cannot close it early', async () => {
+    const d = doc(await renderMap({ columns: 'title,description' }, hostile));
+    const blocks = d.querySelectorAll('script.datafeed-map-data');
+    expect(blocks).toHaveLength(1);
+    const data = JSON.parse(blocks[0].textContent ?? '') as Array<{ lat: number; lon: number; radius: number; popup: string }>;
+    expect(data).toHaveLength(1);
+    expect(data[0].lat).toBe(1);
+    expect(data[0].lon).toBe(2);
+    expect(data[0].popup).toContain('&lt;/script&gt;');
+    expect(d.querySelectorAll('img')).toHaveLength(0);
+    const plain = JSON.parse(doc(await renderMap()).querySelector('script.datafeed-map-data')!.textContent ?? '') as unknown[];
+    expect(plain).toHaveLength(2);
+  });
+
+  it('(c) writes centre and zoom as numbers in the attributes', async () => {
+    const el = doc(await renderMap({ lat0: '12.5', lon0: '-45', zoom: '6' })).querySelector('[data-datafeed-map]')!;
+    expect(el.getAttribute('data-center-lat')).toBe('12.5');
+    expect(el.getAttribute('data-center-lon')).toBe('-45');
+    expect(el.getAttribute('data-zoom')).toBe('6');
+    const dflt = doc(await renderMap()).querySelector('[data-datafeed-map]')!;
+    expect(dflt.getAttribute('data-center-lat')).toBe('20');
+    expect(dflt.getAttribute('data-center-lon')).toBe('0');
+    expect(dflt.getAttribute('data-zoom')).toBe('2');
+    const bad = doc(await renderMap({ lat0: '"><b>' })).querySelector('[data-datafeed-map]')!;
+    expect(bad.getAttribute('data-center-lat')).toBe('20');
+  });
+
+  it('(d) draws the map: setView gets centre and zoom, one marker per point with radius and popup', async () => {
+    const { calls, dom } = openPage(await renderMap({ lat0: '12.5', lon0: '-45', zoom: '6', sizeBy: 'none' }));
+    const id = dom.window.document.querySelector('[data-datafeed-map]')!.id;
+    expect(of(calls, 'map')[0].args).toEqual([id]);
+    expect(of(calls, 'setView')[0].args).toEqual([[12.5, -45], 6]);
+    expect(of(calls, 'tileLayer')).toHaveLength(1);
+    const markers = of(calls, 'circleMarker');
+    expect(markers).toHaveLength(2);
+    expect(markers[0].args[0]).toEqual([44.789, -1.225]);
+    expect((markers[0].args[1] as { radius: number }).radius).toBe(6);
+    const popups = of(calls, 'bindPopup');
+    expect(popups).toHaveLength(2);
+    expect(popups[0].args[0]).toContain('One');
+  });
+
+  it('(d) waits for L when it is not there yet, then draws', async () => {
+    const { calls, timers, give } = openPage(await renderMap(), { lReady: false });
+    expect(calls).toEqual([]);
+    expect(timers.length).toBeGreaterThan(0);
+    timers.shift()!();
+    expect(calls).toEqual([]);
+    expect(timers.length).toBeGreaterThan(0);
+    give();
+    timers.shift()!();
+    expect(of(calls, 'circleMarker')).toHaveLength(2);
+  });
+
+  it('popups stay safe: an <img onerror> in a title or description does not become an element', async () => {
+    const html = await renderMap({ columns: 'title,description' }, hostile);
+    expect(html).not.toContain('<img');
+    const { calls, dom } = openPage(html);
+    const popup = String(of(calls, 'bindPopup')[0].args[0]);
+    const host = dom.window.document.createElement('div');
+    host.innerHTML = popup;
+    expect(host.querySelectorAll('img')).toHaveLength(0);
+    expect(host.textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(dom.window.document.querySelectorAll('img')).toHaveLength(0);
+  });
+
+  it('(e) running the file twice binds once', async () => {
+    const { calls } = openPage(await renderMap(), { runs: 2 });
+    expect(of(calls, 'map')).toHaveLength(1);
+    expect(of(calls, 'circleMarker')).toHaveLength(2);
+  });
+
+  it('(e) two maps on one page each get their own points', async () => {
+    const a = await renderMap({}, pts);
+    const b = await renderMap({}, [pts[0]]);
+    const { calls } = openPage(a + b);
+    expect(of(calls, 'map')).toHaveLength(2);
+    expect(of(calls, 'map')[0].args[0]).not.toEqual(of(calls, 'map')[1].args[0]);
+    expect(of(calls, 'circleMarker')).toHaveLength(3);
   });
 });
