@@ -23,6 +23,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.66.0] - 2026-12-27
+
+### Added
+
+- __#1853 (#3193)__: a version list for each file (first step).
+- __#2164 (#3202)__: an Upload file button on shared folder pages.
+- __#1639 (#3207)__: a permissions screen for the audit and step-up settings.
+- __#1825 (#3218)__: audit rows name the vault owner (slice 2).
+- __#3222__: an access policy can be disabled with `"enabled": false`.
+- __#3225__: an add-on job's schedule and enabled setting are read under `ngdpbase.addons`.
+- __#1854 (#3216, #3234)__: a bracket link can link a file by name, in the page render too.
+- __#3227__: a recent sign-in activity page on the profile.
+- __#3169 (#3233)__: the install form shows the setup decisions.
+- __#3117 (#3235)__: the system info page shows the release, commit and build date.
+
+### Fixed
+
+- __#3126 (#3192)__: the page provider is an ES private field.
+- __#3198__: the page provider is sealed after `initialize()`.
+- __#3213__: a version is recorded for vault file description and filename edits.
+- __#3204 (#3209)__: the e2e setup's passkey is kept for the whole run.
+
+### Changed
+
+- __#3220__: the menus, admin page and editor say Files.
+- __#1744 (#3221)__: `LunrSearchProvider` is renamed `MiniSearchProvider`; the old name and `ngdpbase.search.provider.lunr.*` keys are still accepted.
+- __#1850 (#3226)__: the guides are the single source of truth; the posture docs are retired.
+- __#3208, #3195, #3201__: e2e host setup docs and two tests.
+
 ## [5.65.0] - 2026-12-27
 
 ### Added
