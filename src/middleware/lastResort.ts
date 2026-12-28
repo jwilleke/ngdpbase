@@ -67,18 +67,60 @@ function wantsJson(req: Request): boolean {
   return req.path.startsWith('/api/') || Boolean(req.xhr) || req.accepts(['html', 'json']) === 'json';
 }
 
+type RenderCallback = (err: Error | null, html: string) => void;
+
+/**
+ * Run `render`, rejecting when the page fails to render. Express 5 reports a failed `res.render`
+ * through `req.next(err)`, not a throw, so for this call `res.render` always gets a callback: the
+ * caller's own if it passed one, else one that sends the page or rejects.
+ */
+async function renderPage(req: Request, res: Response, status: number, wording: Wording, render: RenderErrorPage): Promise<void> {
+  const original: Response['render'] = res.render.bind(res);
+  const renderWith = original as (view: string, options: object | undefined, callback: RenderCallback) => void;
+  let rendering: Promise<void> | undefined;
+  res.render = ((view: string, options?: object | RenderCallback, callback?: RenderCallback) => {
+    const own = (typeof options === 'function' ? options : callback) as RenderCallback | undefined;
+    rendering = new Promise<void>((resolve, reject) => {
+      renderWith(view, typeof options === 'function' ? {} : options, (err: Error | null, html: string) => {
+        if (own) {
+          try {
+            own(err, html);
+            resolve();
+          } catch (ownErr) {
+            reject(ownErr instanceof Error ? ownErr : new Error(String(ownErr)));
+          }
+        } else if (err) {
+          reject(err);
+        } else {
+          res.send(html);
+          resolve();
+        }
+      });
+    });
+    // Awaited below; this keeps a rejection after a throw from `render` from going unhandled.
+    rendering.catch(() => undefined);
+  }) as Response['render'];
+  try {
+    await Promise.resolve(render(req, res, status, wording.title, wording.message));
+  } finally {
+    res.render = original;
+  }
+  await rendering;
+}
+
 /**
  * Answer with `wording`: the site's page, JSON for a caller that wants it, and a fixed plain-text
  * line when the page cannot be rendered (a missing view, a failing template-data read).
  * Never throws.
  */
-async function answer(req: Request, res: Response, status: number, wording: Wording, render: RenderErrorPage): Promise<void> {
+async function answer(req: Request, res: Response, status: number, wording: Wording, render: RenderErrorPage, log: () => void): Promise<void> {
   try {
+    log();
     if (wantsJson(req)) {
       res.status(status).json({ error: wording.message });
       return;
     }
-    await Promise.resolve(render(req, res, status, wording.title, wording.message));
+    await renderPage(req, res, status, wording, render);
   } catch (renderErr) {
     logger.error(`[route] ${req.method} ${(req.originalUrl ?? '').split('?')[0]}: the error page could not be rendered, sending plain text.`, {
       error: renderErr instanceof Error ? renderErr.message : String(renderErr),
@@ -99,8 +141,9 @@ async function answer(req: Request, res: Response, status: number, wording: Word
  */
 export function lastResortHandlers(renderError: RenderErrorPage): { notFound: RequestHandler; errorHandler: ErrorRequestHandler } {
   const notFound: RequestHandler = async (req, res) => {
-    logger.debug(`[route] ${req.method} ${(req.originalUrl ?? '').split('?')[0]}: no route matches`);
-    await answer(req, res, 404, NOT_FOUND, renderError);
+    await answer(req, res, 404, NOT_FOUND, renderError, () => {
+      logger.debug(`[route] ${req.method} ${(req.originalUrl ?? '').split('?')[0]}: no route matches`);
+    });
   };
 
   const errorHandler: ErrorRequestHandler = async (err, req, res, next) => {
@@ -111,12 +154,13 @@ export function lastResortHandlers(renderError: RenderErrorPage): { notFound: Re
     }
     const status = statusOf(err);
     const wording = status === 500 ? SERVER_FAILED : clientErrorWording(status);
-    if (status === 500) {
-      plainRouteError(req, err, wording.message);
-    } else {
-      refusedOnPurpose(req, `status ${status}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    await answer(req, res, status, wording, renderError);
+    await answer(req, res, status, wording, renderError, () => {
+      if (status === 500) {
+        plainRouteError(req, err, wording.message);
+      } else {
+        refusedOnPurpose(req, `status ${status}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
   };
 
   return { notFound, errorHandler };
