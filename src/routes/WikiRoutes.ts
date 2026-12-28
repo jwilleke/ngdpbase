@@ -6924,10 +6924,8 @@ ${panes}
         : rawMime;
       res.setHeader('Content-Type', contentType);
       for (const [name, value] of Object.entries(untrustedFileHeaders(contentType))) res.setHeader(name, value);
-      res.setHeader(
-        'Content-Disposition',
-        `inline; filename="${fileName}"`
-      );
+      // A vault file's name cleaning, so a quote in a name cannot end the header's filename.
+      for (const [name, value] of Object.entries(vaultFileDisposition(fileName, false))) res.setHeader(name, value);
       res.setHeader('Content-Length', typeof metadata.contentSize === 'number' ? String(metadata.contentSize) : '');
 
       // Send buffer
