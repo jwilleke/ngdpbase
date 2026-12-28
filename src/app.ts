@@ -63,6 +63,7 @@ import type BackgroundJobManager from './managers/BackgroundJobManager.js';
 import type { StrongerSignInWays } from './managers/AuthManager.js';
 import { OIDC_INTERACTION_PREFIX, OIDC_MOUNT, type OidcManager } from './managers/OidcManager.js';
 import { registerOidcRoutes } from './routes/OidcRoutes.js';
+import { lastResortHandlers } from './middleware/lastResort.js';
 import { pidLockPath } from './utils/pidLock.js';
 import { markRequestSubject } from './context/coreMint.js';
 
@@ -1264,6 +1265,13 @@ void (async (): Promise<void> => {
     });
   }
   wikiRoutes.registerRoutes(app);
+
+  // #2494: the last-resort 404 and error handlers, after every route so none is hidden by them.
+  // Nothing registers a route after this line: add-ons mount in engine.initializeAddons() above
+  // and take effect at the next start, and /install is mounted at step 7.
+  const lastResort = lastResortHandlers((req, res, status, title, message) => wikiRoutes.renderError(req, res, status, title, message));
+  app.use(lastResort.notFound);
+  app.use(lastResort.errorHandler);
 
   // 8. Mark engine as ready
   // #1906: ready means booted. A site held in maintenance mode by a failure
