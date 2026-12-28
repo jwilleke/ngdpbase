@@ -40,15 +40,61 @@ async function definition(page: Page): Promise<Record<string, unknown>> {
   return res.json();
 }
 
-/** Open the builder for the form and press Save Changes, watching for CSP refusals. */
+/** What the browser says about one Content Security Policy violation. */
+interface CspViolation {
+  disposition: string;
+  effectiveDirective: string;
+  blockedURI: string;
+  documentURI: string;
+}
+
+const describeViolation = (v: CspViolation): string => `${v.effectiveDirective} refused ${v.blockedURI || '(inline)'} on ${v.documentURI}`;
+
+/**
+ * Collect every `securitypolicyviolation` the page raises, across navigations.
+ *
+ * A listener added with `page.evaluate` goes away on the next load, and the
+ * builder loads twice (the page, then the page again after Save). The init
+ * script runs in every document before its own scripts, and the exposed
+ * function reaches the test from each one. Only `disposition: 'enforce'`
+ * counts as a refusal: the `script-src` policy is report-only (#1705, #3170),
+ * and its reports are not refusals. They stay visible as test annotations.
+ */
+const watchers = new WeakMap<Page, { enforced: string[] }>();
+
+async function watchCsp(page: Page): Promise<{ enforced: string[] }> {
+  // A page can be watched once (the binding and init script persist); a second call starts a fresh count.
+  const watching = watchers.get(page);
+  if (watching) {
+    watching.enforced.length = 0;
+    return watching;
+  }
+  const enforced: string[] = [];
+  watchers.set(page, { enforced });
+  await page.exposeFunction('__e2eCspViolation', (v: CspViolation) => {
+    if (v.disposition === 'enforce') enforced.push(describeViolation(v));
+    else test.info().annotations.push({ type: 'csp-report-only', description: describeViolation(v) });
+  });
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', e => {
+      const report = (window as unknown as { __e2eCspViolation?: (v: CspViolation) => void }).__e2eCspViolation;
+      report?.({ disposition: e.disposition, effectiveDirective: e.effectiveDirective, blockedURI: e.blockedURI, documentURI: e.documentURI });
+    }, true);
+  });
+  page.on('console', m => {
+    if (/Content Security Policy/i.test(m.text())) test.info().annotations.push({ type: 'csp-console', description: m.text() });
+  });
+  return { enforced };
+}
+
+/** Open the builder for the form and press Save Changes, watching for enforced CSP refusals. */
 async function saveInBuilder(page: Page, before?: (p: Page) => Promise<void>): Promise<string[]> {
-  const csp: string[] = [];
-  page.on('console', m => { if (/Content Security Policy/i.test(m.text())) csp.push(m.text()); });
+  const { enforced } = await watchCsp(page);
   await page.goto(`/addons/forms/builder/${FORM_ID}`);
   if (before) await before(page);
   await page.getByRole('button', { name: 'Save Changes' }).click();
   await expect(page.locator('.alert-success')).toContainText('Form definition saved');
-  return csp;
+  return enforced;
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -110,7 +156,7 @@ test.describe('forms: the builder keeps store and what it has no input for (#192
     expect(before['store']).toBe(false);
 
     const csp = await saveInBuilder(page, async p => { await expect(p.locator('#store')).not.toBeChecked(); });
-    expect(csp, 'CSP refusals on the builder').toEqual([]);
+    expect(csp, 'enforced CSP refusals on the builder').toEqual([]);
     expect(await definition(page)).toEqual(before);
   });
 
@@ -131,5 +177,21 @@ test.describe('forms: the builder keeps store and what it has no input for (#192
 
     await saveInBuilder(page, async p => { await expect(p.locator('#notify')).not.toBeChecked(); });
     expect(await definition(page)).toEqual(quiet);
+  });
+});
+
+test.describe('the CSP check sees an enforced refusal (#3190)', () => {
+  test('an <object> is refused by the enforced object-src and counted', async ({ page }) => {
+    const { enforced } = await watchCsp(page);
+    const res = await page.goto('/login');
+    // The base policy is Report-Only unless csp-mode is enforce; then nothing is refused, so there is nothing to see.
+    test.skip(!res?.headers()['content-security-policy'], 'base CSP is not enforced (csp-mode is not enforce): the watcher has no enforced refusal to catch');
+    await page.evaluate(() => {
+      const o = document.createElement('object');
+      o.setAttribute('data', 'https://example.invalid/e2e-3190.swf');
+      document.body.append(o);
+    });
+    await expect.poll(() => enforced.length, 'enforced violations seen').toBeGreaterThan(0);
+    expect(enforced.join('\n')).toContain('object-src');
   });
 });

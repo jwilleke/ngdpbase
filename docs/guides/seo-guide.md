@@ -26,7 +26,8 @@ Set `ngdpbase.application.base-url` to the real public address, with `https://`.
 | OpenGraph and Twitter tags | `<meta>` tags in every public page view | `ngdpbase.seo.enabled` | On master |
 | RSS feed | `/rss.xml`, or `/<ngdpbase.rss.file-name>` | `ngdpbase.seo.enabled` and `ngdpbase.rss.generate` | On master |
 | `robots.txt` | `/robots.txt` | always answers; the content follows `ngdpbase.seo.enabled` | On master ([#2991](https://github.com/jwilleke/ngdpbase/issues/2991)) |
-| `llms.txt` and bare Markdown for pages | `/llms.txt` | `ngdpbase.seo.enabled` | Planned ([#2992](https://github.com/jwilleke/ngdpbase/issues/2992)) |
+| `llms.txt` | `/llms.txt` | `ngdpbase.seo.enabled` | On master ([#2992](https://github.com/jwilleke/ngdpbase/issues/2992)) |
+| Bare Markdown for pages | n/a | n/a | Planned (deferred from [#2992](https://github.com/jwilleke/ngdpbase/issues/2992)) |
 | Per-site excluded categories | a configured list of `system-category` values | n/a | Planned ([#2260](https://github.com/jwilleke/ngdpbase/issues/2260)) |
 
 JSON-LD structured data is not part of this switch: it ships on every page view.
@@ -76,7 +77,7 @@ Leaving a page out of the sitemap does not stop anyone reading it. Visibility is
 - __One page.__ `private: true` or a non-empty `audience` in the page's frontmatter. The sitemap, feed and link-preview tags all skip it.
 - __A whole category.__ Add a deny of `page-read` and `asset-read` for the `anonymous` role on that `system-category` to `ngdpbase.access.policies`, as the example in [access-policies.md](../access-policies.md#profile-pages-ngdpbaseuser-profile) shows. Do not use a page-scoped resource for this: it trips Guard 1 and empties the sitemap.
 
-Planned, not available: a user making their own profile page private ([#2996](https://github.com/jwilleke/ngdpbase/issues/2996)), and a per-site list of excluded categories read by every discovery feature ([#2260](https://github.com/jwilleke/ngdpbase/issues/2260)).
+Planned, not available: a user making their own profile page private ([#3004](https://github.com/jwilleke/ngdpbase/issues/3004)), and a per-site list of excluded categories read by every discovery feature ([#2260](https://github.com/jwilleke/ngdpbase/issues/2260)).
 
 ## robots.txt
 
@@ -86,9 +87,9 @@ It lists no `Disallow:` line for hidden page categories or profiles: that would 
 
 `ngdpbase.seo.robots.content-signal` (empty by default) adds one `Content-Signal:` line when set to comma-separated `name=yes|no` pairs, for example `search=yes,ai-train=no`. A value in any other shape is ignored.
 
-## Planned: llms.txt
+## llms.txt
 
-`/llms.txt`, and whether pages are offered as bare Markdown ([#2992](https://github.com/jwilleke/ngdpbase/issues/2992)), are not on master; the pull request is open. They are planned to use the same switch and the same page selection as the sitemap. This guide is updated when it merges.
+`GET /llms.txt` (`WikiRoutes.llmsTxt`, `src/routes/WikiRoutes.ts`; [#2992](https://github.com/jwilleke/ngdpbase/issues/2992)) answers `200` with `text/markdown; charset=utf-8`: a Markdown index with the site name, a one-line description and one link per public page, built by `src/utils/buildLlmsTxt.ts`. It uses the same switch and the same page selection as the sitemap (`selectVerifiedPublicEntries`), so private, restricted and audience pages never appear, and it sets no cookie. When `ngdpbase.application.base-url` is a public address it adds an Indexes section linking the sitemap and, when the feed is served, the RSS feed. It answers 404 when `ngdpbase.seo.enabled` is false. Bare Markdown for pages was deferred from #2992 and is still planned; `/llms.txt` does not serve a page's own Markdown.
 
 ## Sessions on discovery requests
 
@@ -117,6 +118,6 @@ With SEO on and the base URL set, from any machine:
 
 ## Known gaps
 
-- No `llms.txt` yet (see above).
+- Bare Markdown for pages is not served (see [llms.txt](#llmstxt)).
 - The excluded-category list is fixed by policy until [#2260](https://github.com/jwilleke/ngdpbase/issues/2260) lands.
 - The feed lists the 20 newest pages only and carries no page text.

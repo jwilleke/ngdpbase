@@ -27,7 +27,7 @@ import type JournalDataManager from '../managers/JournalDataManager.js';
 import { findJournalEntryName, createJournalEntry, entryUrl, journalPrivacy, mayOnEntry } from './helpers.js';
 
 export default function editorRoutes(engine: WikiEngine, config: Record<string, unknown>, host: AddonHost): Router {
-  const { ApiContext, ApiError, sendApiError, jobContextFromRequest } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError, jobContextFromRequest } = host;
   const router = engine.createRouter();
 
   function jdm(): JournalDataManager | undefined {
@@ -50,12 +50,13 @@ export default function editorRoutes(engine: WikiEngine, config: Record<string, 
     return Array.isArray(v) ? (v[0] ?? '') : (v ?? '');
   }
 
-  function handleError(err: unknown, res: Response): void {
+  function handleError(err: unknown, req: Request, res: Response): void {
     if (err instanceof ApiError) {
       sendApiError(res, err, 'text');
       return;
     }
-    res.status(500).send(err instanceof Error ? err.message : String(err));
+    // #2494: the full error goes to the server log; the person reads one plain sentence.
+    res.status(500).send(plainRouteError(req, err, 'The journal could not do that. Try again in a moment.'));
   }
 
   // ── GET /journal/settings ────────────────────────────────────────────────────
@@ -87,7 +88,7 @@ export default function editorRoutes(engine: WikiEngine, config: Record<string, 
           errorMessage:      req.query['error']   ?? null
         });
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -125,7 +126,7 @@ export default function editorRoutes(engine: WikiEngine, config: Record<string, 
         }, jobContextFromRequest(ctx));
         res.redirect('/journal/settings?success=Settings+saved');
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -150,7 +151,7 @@ export default function editorRoutes(engine: WikiEngine, config: Record<string, 
           ?? await createJournalEntry(engine, config, req.userContext, date, ctx, host);
         res.redirect(entryUrl(engine, name, 'edit'));
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -179,7 +180,7 @@ export default function editorRoutes(engine: WikiEngine, config: Record<string, 
 
         res.redirect(entryUrl(engine, entry.name, 'edit'));
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -211,7 +212,7 @@ export default function editorRoutes(engine: WikiEngine, config: Record<string, 
 
         res.redirect('/journal');
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });

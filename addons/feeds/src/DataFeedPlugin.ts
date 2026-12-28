@@ -314,34 +314,12 @@ export function createDataFeedPlugin(logger: FeedLog): SimplePlugin {
 
         return `
 <div class="datafeed-map">
-  <div id="${mapId}" style="height:${height}px;width:100%;"></div>
+  <div id="${mapId}" data-datafeed-map data-center-lat="${centerLat}" data-center-lon="${centerLon}" data-zoom="${zoom}" style="height:${height}px;width:100%;"></div>
+  <script type="application/json" class="datafeed-map-data">${jsonScriptSafe(points)}</script>
 </div>
 <link rel="stylesheet" href="/addons/feeds/vendor/leaflet/leaflet.css">
 <script src="/addons/feeds/vendor/leaflet/leaflet.js"></script>
-<script>
-(function () {
-  var POINTS = ${jsonScriptSafe(points)};
-  function initMap() {
-    if (typeof L === 'undefined') { setTimeout(initMap, 100); return; }
-    var map = L.map('${mapId}').setView([${centerLat}, ${centerLon}], ${zoom});
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      maxZoom: 18
-    }).addTo(map);
-    POINTS.forEach(function (p) {
-      L.circleMarker([p.lat, p.lon], {
-        radius: p.radius, color: '#e63946', fillColor: '#e63946',
-        fillOpacity: 0.6, weight: 1
-      }).bindPopup(p.popup).addTo(map);
-    });
-  }
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initMap);
-  } else {
-    initMap();
-  }
-})();
-</script>`.trim();
+<script src="/addons/feeds/js/datafeed-map.js"></script>`.trim();
       }
 
       const badgeCols = typeof params.badge === 'string'
