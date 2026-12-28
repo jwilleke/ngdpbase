@@ -21,6 +21,7 @@ import { PageProvider, ProviderInfo, RecentChangesOptions, RecentChangeEntry, Ge
 import { WikiPage, PageFrontmatter } from '../types/Page.js';
 import type { VersionContent, VersionDiff, VersionHistoryEntry } from '../types/Version.js';
 import type BasePageProvider from '../providers/BasePageProvider.js';
+import type { FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
 import type { PermissionSubject } from './UserManager.js';
 import type {
@@ -1851,6 +1852,28 @@ class PageManager extends BaseManager implements CatalogSource {
       throw new Error('PageManager.__setProviderForTest: the provider is sealed after initialize(); swap it before initialize() or build the manager without it');
     }
     this.#provider = provider;
+  }
+
+  // ── Files as records on the page path (#3273) ─────────────────────────────
+  //
+  // Step 1 only hands the call to the page provider, behind
+  // `ngdpbase.files.storage`. Who may save, read or list a file, and the audit
+  // record, come with #3274; nothing calls these yet.
+
+  /** Store a file as a record plus bytes. Throws unless `ngdpbase.files.storage` is `records`. */
+  async saveFileRecord(input: FileRecordInput, ctx: ActorContext): Promise<{ uuid: string; name: string }> {
+    if (!this.#provider?.saveFileRecord) throw new Error('The page provider cannot store file records');
+    return this.#provider.saveFileRecord(input, ctx);
+  }
+
+  /** A file's front matter and bytes, or null when the place has no such record. */
+  async getFileRecord(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null> {
+    return this.#provider?.getFileRecord?.(uuid, ctx, place) ?? null;
+  }
+
+  /** Every page and file in a place; `getAllPages` and the other page lists stay pages only. */
+  async getAllRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<RecordListEntry[]> {
+    return this.#provider?.getAllRecords?.(ctx, place) ?? [];
   }
 
   getPageUUID(identifier: string, ctx: ActorContext): string | null {
