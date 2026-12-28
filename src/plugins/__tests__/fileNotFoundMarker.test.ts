@@ -29,13 +29,13 @@ const context = { pageName: 'Home', linkGraph: {}, userContext: { username: 'mol
 async function linkMarker(name: string): Promise<string> {
   const handler = new LinkParserHandler();
   await (handler as unknown as { onInitialize: (c: unknown) => Promise<void> }).onInitialize({ engine });
-  return handler.process(`[${name}]`, { wikiContext: { pageName: 'Home', userContext: null } } as never);
+  return handler.process(`[${name}]`, { wikiContext: { pageName: 'Home', userContext: null } });
 }
 
 describe('one not-found marker for links, images and embeds (#1854)', () => {
   test.each(['Scan.jpg', 'R&D <draft>.png'])('%s reads the same from all three', async (name) => {
-    const image = await ImagePlugin.execute(context as never, { src: name });
-    const attach = await AttachPlugin.execute(context as never, { src: name });
+    const image = await ImagePlugin.execute(context, { src: name });
+    const attach = await AttachPlugin.execute(context, { src: name });
     const link = await linkMarker(name);
     expect(image).toContain('class="error file-not-found"');
     expect(attach).toBe(image);
