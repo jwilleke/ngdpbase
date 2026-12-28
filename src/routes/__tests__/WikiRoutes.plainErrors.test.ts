@@ -176,7 +176,13 @@ const CASES: Array<[string, Record<string, unknown>, string, number, string]> = 
   ['adminImportExecuteStream', { body: { sourceDir: '/imports/a' } }, 'admin: streaming import', 200, 'The import could not be completed. Check the folder and format, then try again.'],
   ['adminAddonUpdate', { params: { name: 'forms' } }, 'admin: add-on update', 200, `The add-on was not updated. ${TRY_AGAIN}`],
   ['adminLinkContact', { body: { personId: 'p1', username: 'bob' } }, 'admin: link contact', 200, `The person could not be linked to that account. ${TRY_AGAIN}`],
-  ['apiJobEnqueue', { params: { jobId: 'pages.reindex' } }, 'admin: start a job', 500, `The job could not be started. ${TRY_AGAIN}`]
+  ['apiJobEnqueue', { params: { jobId: 'pages.reindex' } }, 'admin: start a job', 500, `The job could not be started. ${TRY_AGAIN}`],
+
+  // Slice 3: the profile choices and the attachment an add-on holds.
+  ['channelSetPreferred', { body: { which: 'a1' } }, 'profile: sign-in address', 200, `Your sign-in address could not be saved. ${TRY_AGAIN}`],
+  ['channelSetDelivery', { body: { method: 'email' } }, 'profile: delivery', 200, `How documents are delivered to you could not be saved. ${TRY_AGAIN}`],
+  ['adminSetDelivery', { params: { username: 'bob' }, body: { method: 'email' } }, 'admin: delivery', 200, `How documents are delivered to bob could not be saved. ${TRY_AGAIN}`],
+  ['deleteAttachment', { method: 'DELETE', params: { attachmentId: 'a1' }, code: 'VAULT_FILE_IN_USE' }, 'delete attachment, failure with the in-use code', 500, `The attachment could not be deleted. ${TRY_AGAIN}`]
 ];
 
 /** The first JSON body a handler sent, or what it redirected to. */
@@ -208,8 +214,8 @@ describe('a failing route shows a plain message (#2494)', () => {
   });
 
   test.each(CASES)('%s (%s): that status, that one sentence, one log line with the full error', async (handler, extra, _label, status, message) => {
-    const { configFails, overrides, args, ...reqExtra } = extra as { configFails?: boolean; overrides?: Record<string, object>; args?: unknown[] };
-    const routes = makeRoutes(failure, configFails === true, overrides ?? {});
+    const { configFails, overrides, args, code, ...reqExtra } = extra as { configFails?: boolean; overrides?: Record<string, object>; args?: unknown[]; code?: string };
+    const routes = makeRoutes(code ? () => Object.assign(failure(), { code }) : failure, configFails === true, overrides ?? {});
     const res = makeRes();
 
     await routes[handler](makeReq(reqExtra), res, ...(args ?? []));
@@ -502,7 +508,8 @@ describe('a web address that can not be imported says why (#2494)', () => {
     ['not-web-address', 400, 'Only web addresses that start with http:// or https:// can be imported.'],
     ['not-found', 422, 'That page was not found, or the site does not let us read it. Check the address and try again.'],
     ['not-a-page', 422, 'That address is not a web page (it may be an image or a file). Use the address of a page.'],
-    ['site-unavailable', 502, "That site isn't answering right now; try again later."]
+    ['site-unavailable', 502, "That site isn't answering right now; try again later."],
+    ['site-unreachable', 502, 'That site could not be reached. Check the address, or try again later.']
   ];
 
   test.each(REASONS.flatMap(([reason, status, message]) => [
@@ -519,8 +526,8 @@ describe('a web address that can not be imported says why (#2494)', () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
-  test('the five sentences differ', () => {
-    expect(new Set(REASONS.map(([, , message]) => message)).size).toBe(5);
+  test('the six sentences differ', () => {
+    expect(new Set(REASONS.map(([, , message]) => message)).size).toBe(6);
   });
 });
 
