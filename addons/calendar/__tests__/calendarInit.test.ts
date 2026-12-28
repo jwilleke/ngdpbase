@@ -51,10 +51,9 @@ const clickEvent = () => ({ jsEvent: { preventDefault: vi.fn() } });
 
 describe('[{Calendar}] output (#1733)', () => {
   test('has no inline script body and exactly one calendar-init.js tag', () => {
-    const html = render();
-    const tags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-    expect(tags.filter(t => !/\bsrc=/.test(t[1]))).toEqual([]);
-    expect(tags.filter(t => /calendar-init\.js/.test(t[1]))).toHaveLength(1);
+    const scripts = [...new JSDOM(`<body>${render()}</body>`).window.document.querySelectorAll('script')];
+    expect(scripts.filter(t => !t.hasAttribute('src'))).toEqual([]);
+    expect(scripts.filter(t => /calendar-init\.js$/.test(t.getAttribute('src') ?? ''))).toHaveLength(1);
   });
 
   test('puts each parameter in its data attribute', () => {
