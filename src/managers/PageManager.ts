@@ -17,7 +17,7 @@ import BaseManager, { BackupData, type ManagerStats, type ManagerStatus } from '
 import logger from '../utils/logger.js';
 import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
 import { WikiEngine } from '../types/WikiEngine.js';
-import { PageProvider, ProviderInfo, RecentChangesOptions, RecentChangeEntry, GetPagesByCreatorOptions, PagesScanOptions, StoreDeletedEntry, StoreRestoreResult } from '../types/Provider.js';
+import { PageProvider, ReidentifyPageResult, ProviderInfo, RecentChangesOptions, RecentChangeEntry, GetPagesByCreatorOptions, PagesScanOptions, StoreDeletedEntry, StoreRestoreResult } from '../types/Provider.js';
 import { WikiPage, PageFrontmatter } from '../types/Page.js';
 import type { VersionContent, VersionDiff, VersionHistoryEntry } from '../types/Version.js';
 import type BasePageProvider from '../providers/BasePageProvider.js';
@@ -3916,6 +3916,93 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   normalizePageContent(content: string, options: RunFixesOptions = {}): FixResult {
     return runFixes(content, options);
+  }
+
+  /**
+   * Re-identify a page (#1464): give the page stored under `fromUuid` the uuid
+   * `toUuid`, keeping its title, slug, content and version history.
+   *
+   * The door for the required-pages sync's "adopt UUID" step, which used to
+   * write, move and remove page files itself. The uuid is taken as given
+   * rather than derived, which `savePage` cannot do. The provider re-identifies
+   * the page file and its history and re-points the page index; the door then
+   * brings the shared indexes into step and records who adopted it.
+   *
+   * The batch tail of the sync (refresh, cache eviction, search rebuild) stays
+   * with the caller, as before.
+   *
+   * @param fromUuid - The uuid the page has now (a live page, or a stale required-pages copy)
+   * @param toUuid - The uuid it adopts
+   * @param ctx - Who is acting
+   * @returns `adopted`, `missing` (no file under `fromUuid`), or `refused` (a page file already exists at `toUuid`, or the provider cannot re-identify)
+   */
+  async adoptUuid(
+    fromUuid: string,
+    toUuid: string,
+    ctx: ActorContext
+  ): Promise<{ status: 'adopted' | 'missing' | 'refused'; reason?: string }> {
+    const provider = this.#provider;
+    if (!provider) {
+      throw new Error('PageManager: Provider not initialized');
+    }
+    if (!ctx) {
+      throw new Error('PageManager.adoptUuid requires an ActorContext');
+    }
+    if (typeof provider.reidentifyPage !== 'function') {
+      return { status: 'refused', reason: 'this page provider cannot re-identify a page' };
+    }
+    const reidentify = provider.reidentifyPage.bind(provider);
+    const keys = [...new Set([fromUuid, toUuid])].sort();
+    const locked = (i: number): Promise<ReidentifyPageResult> =>
+      i === keys.length ? reidentify(fromUuid, toUuid) : this.pageWrite(keys[i], () => locked(i + 1));
+    const result = await locked(0);
+    if (result.status !== 'adopted') {
+      return { status: result.status, reason: result.reason };
+    }
+
+    // The provider's own list still names the old file until it is rebuilt.
+    await provider.refreshPageList();
+
+    const title = result.title ?? null;
+    if (title) {
+      await this.reconcileSharedIndexes({
+        ctx,
+        name: title,
+        uuid: toUuid,
+        previousName: result.fromLivePage ? title : null,
+        content: result.content ?? '',
+        metadata: { ...(result.metadata ?? {}), uuid: toUuid }
+      });
+    }
+    this.invalidatePageCache(fromUuid);
+    this.invalidatePageCache(toUuid);
+
+    const who = actorOf(ctx);
+    try {
+      const event = buildPageMutationAuditEvent({
+        op: 'edit',
+        pageName: title ?? toUuid,
+        uuid: toUuid,
+        username: who.user,
+        ipAddress: undefined,
+        viaToken: ctx.viaToken ?? null,
+        viaProxy: ctx.viaProxy
+      });
+      await recordAuditEvent(this.engine.getManager('AuditManager'), {
+        ...event,
+        metadata: {
+          ...(event.metadata ?? {}),
+          ...who.metadata,
+          adoptedFrom: fromUuid,
+          adoptedTo: toUuid
+        }
+      });
+    } catch (err) {
+      // The page is already re-identified; a missing record is reported, not undone.
+      logger.warn('[PageManager] adopted ' + fromUuid + ' as ' + toUuid + ' but could not write the audit record:', err);
+    }
+    logger.info('[PageManager] Adopted page ' + fromUuid + ' as ' + toUuid + ' by ' + who.user);
+    return { status: 'adopted' };
   }
 
   /**
