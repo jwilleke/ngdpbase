@@ -1420,6 +1420,45 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       return (res.json.mock.calls[0][0] as { success: boolean; results: Row[] });
     };
 
+    it('#2558: marks each local row canEdit from the manager\'s own answer, asked with the request\'s context, beside canDelete', async () => {
+      const mayEdit = vi.fn((_c: unknown, id: string) => Promise.resolve(id === 'att-1'));
+      const rows = [local('att-1'), local('att-2')];
+      const service = makeAssetService(makeAssetPage(rows as never));
+      const engine = {
+        getManager: vi.fn((name: string) => {
+          if (name === 'AssetService') return service;
+          if (name === 'AttachmentManager') return { mayDeleteAttachment: () => Promise.resolve(true), mayEditAttachment: mayEdit };
+          if (name === 'PageManager') return { filterPagesFor: (_c: unknown, names: readonly string[]) => Promise.resolve([...names]) };
+          return null;
+        })
+      };
+      const routes = new WikiRoutes(engine);
+      const userContext = { roles: ['editor'], username: 'jim', authenticated: true };
+      routes.createWikiContext = vi.fn((req: Request) => createMockWikiContext({ userContext: (req as { userContext?: never }).userContext }, { engine: engine as never, mockPolicyDecisionPoint: policyFor(userContext) }));
+      const body = await run(routes, { types: 'attachment' }, userContext);
+      expect(body.results.map((r) => [r.id, r.canEdit, r.canDelete])).toEqual([['att-1', true, true], ['att-2', false, true]]);
+      expect(mayEdit.mock.calls.map((c) => [c[0], c[1]])).toEqual([[userContext, 'att-1'], [userContext, 'att-2']]);
+    });
+
+    it('#2558: a canEdit check that fails marks the row not editable and the search still succeeds; another source gets no mark', async () => {
+      const rows = [local('att-1'), { id: 'm-1', providerId: 'media-library', filename: 'a.jpg', mentions: [] }];
+      const service = makeAssetService(makeAssetPage(rows as never));
+      const engine = {
+        getManager: vi.fn((name: string) => {
+          if (name === 'AssetService') return service;
+          if (name === 'AttachmentManager') return { mayDeleteAttachment: () => Promise.resolve(false), mayEditAttachment: () => Promise.reject(new Error('boom')) };
+          return null;
+        })
+      };
+      const routes = new WikiRoutes(engine);
+      const userContext = { roles: ['editor'], username: 'jim', authenticated: true };
+      routes.createWikiContext = vi.fn((req: Request) => createMockWikiContext({ userContext: (req as { userContext?: never }).userContext }, { engine: engine as never, mockPolicyDecisionPoint: policyFor(userContext) }));
+      const body = await run(routes, { types: 'attachment' }, userContext);
+      expect(body.success).toBe(true);
+      expect(body.results[0].canEdit).toBe(false);
+      expect(body.results[1].canEdit).toBeUndefined();
+    });
+
     it('marks a local row deletable when the door says the viewer may delete it', async () => {
       const { routes } = makeDeleteRoutes([local('att-1')]);
       const body = await run(routes, { types: 'attachment' });
