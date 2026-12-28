@@ -60,8 +60,9 @@ export function allowedUploadTypes(engine: { getManager?: (name: string) => unkn
 
 /**
  * Public file names to ids for the reader in `context`, or null when the
- * engine has no FileManager. A failed read is logged and gives an empty map,
- * so the links stay red as before.
+ * engine has no FileManager or the read fails. A failed read is logged; null
+ * leaves each link as the page parser drew it, never the not-found marker
+ * for a file that may exist.
  */
 export async function resolvePublicFileNames(
   engine: { getManager?: (name: string) => unknown } | null | undefined,
@@ -81,6 +82,7 @@ export async function resolvePublicFileNames(
     }
   } catch (error) {
     logger.warn(`File names not resolved: ${(error as Error).message}`);
+    return null;
   }
   return found;
 }
