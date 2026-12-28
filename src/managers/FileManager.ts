@@ -164,9 +164,12 @@ class FileManager extends BaseManager {
    * The files named `filename` that `ctx` may read: one per place at most,
    * since a name is unique within a place (today's pool can hold more than
    * one, which is what the migration's suffixes are for). `place` narrows it.
+   * Names compare in Unicode NFC, case kept (#1854), so a macOS NFD file name
+   * and the name typed find the same file.
    */
   async findByName(filename: string, ctx: ActorContext, place?: FilePlace): Promise<FileRecord[]> {
-    return (await this.list(ctx, place ? { place } : {})).filter((f) => f.filename === filename);
+    const name = filename.normalize('NFC');
+    return (await this.list(ctx, place ? { place } : {})).filter((f) => f.filename.normalize('NFC') === name);
   }
 
   /**

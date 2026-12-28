@@ -37,6 +37,7 @@
 import type { ActorContext } from '../context/ActorContext.js';
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
 import { renderImageHtml } from './renderImage.js';
+import { fileNotFoundHtml } from '../utils/fileNotFound.js';
 
 interface ConfigManager {
   getProperty(key: string, defaultValue: string): string;
@@ -95,7 +96,7 @@ const ImagePlugin: SimplePlugin = {
       // is not an attachment name, so it passes through unchanged (#2920).
       const isUrlOrPath = /^https?:\/\//i.test(rawSrc) || rawSrc.startsWith('/');
       if (!resolved && !isUrlOrPath) {
-        return `<span class="error">Image not found: ${context.formatters.escapeHtml(rawSrc)}. Use the name of an uploaded file.</span>`;
+        return fileNotFoundHtml(rawSrc, context.formatters.escapeHtml);
       }
       const src = resolved?.url ?? rawSrc;
 

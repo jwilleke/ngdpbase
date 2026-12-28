@@ -13,6 +13,7 @@
  * runs, so a cached page picks up an upload, a delete or a move.
  */
 import logger from '../utils/logger.js';
+import { mediaTypeByExtension } from '../ice/fileHandling.js';
 import { ATTACHMENT_DATA_TOPIC, FILE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type CacheDependencies from '../cache/CacheDependencies.js';
 import type { ActorContext } from '../context/ActorContext.js';
@@ -36,9 +37,32 @@ export function looksLikeFileName(name: string): boolean {
 }
 
 /**
+ * Whether a link target is a file reference (#1854): its ending is a type the
+ * site accepts as an upload, any case (`[Scan.PDF]`), matched against
+ * `ngdpbase.attachment.allowedtypes` the way the upload check matches it (an
+ * empty list takes every type). A name with no known type (`[v1.2]`) is a
+ * page name.
+ */
+export function namesUploadType(name: string, allowedTypes: string): boolean {
+  const type = mediaTypeByExtension(name.trim());
+  if (type === 'application/octet-stream') return false;
+  const patterns = allowedTypes.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+  return patterns.length === 0
+    || patterns.some((p) => (p.endsWith('/*') ? type.startsWith(p.slice(0, -1)) : type === p));
+}
+
+/** The upload types the site accepts, as `namesUploadType` reads them. */
+export function allowedUploadTypes(engine: { getManager?: (name: string) => unknown } | null | undefined): string {
+  const config = engine?.getManager?.('ConfigurationManager') as { getProperty(key: string, fallback: unknown): unknown } | null | undefined;
+  const value = config?.getProperty('ngdpbase.attachment.allowedtypes', '');
+  return typeof value === 'string' ? value : '';
+}
+
+/**
  * Public file names to ids for the reader in `context`, or null when the
- * engine has no FileManager. A failed read is logged and gives an empty map,
- * so the links stay red as before.
+ * engine has no FileManager or the read fails. A failed read is logged; null
+ * leaves each link as the page parser drew it, never the not-found marker
+ * for a file that may exist.
  */
 export async function resolvePublicFileNames(
   engine: { getManager?: (name: string) => unknown } | null | undefined,
@@ -58,6 +82,7 @@ export async function resolvePublicFileNames(
     }
   } catch (error) {
     logger.warn(`File names not resolved: ${(error as Error).message}`);
+    return null;
   }
   return found;
 }

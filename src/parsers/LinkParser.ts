@@ -41,6 +41,7 @@
 import PageNameMatcher from '../utils/PageNameMatcher.js';
 import logger from '../utils/logger.js';
 import { headingSlug } from '../utils/SectionUtils.js';
+import { fileNotFoundHtml } from '../utils/fileNotFound.js';
 import { findInterWikiSite } from './interWikiLookup.js';
 
 /**
@@ -293,6 +294,12 @@ export interface ParserContext {
    * of the same name wins.
    */
   files?: ReadonlyMap<string, string>;
+  /**
+   * Whether a link target names a file (#1854): set with `files`. A name it
+   * accepts that neither a page nor `files` answers shows the not-found
+   * marker instead of a red link.
+   */
+  namesFile?: (name: string) => boolean;
   /** Additional context data */
   [key: string]: unknown;
 }
@@ -721,12 +728,16 @@ export class LinkParser {
     const exists = matchedPage !== null || this.formerTitles.has(pageName.trim().toLowerCase());
     const targetPage = matchedPage || pageName;
 
-    // #1854: no page by this name, so a file by this name, when the reader may read one.
-    const fileId = exists ? undefined : context?.files?.get(pageName.trim().normalize('NFC'));
+    // #1854: no page or former title of exactly this name, so a file by this
+    // name, when the reader may read one. A page found only by the looser
+    // match loses to a file of the exact name (Jim, 2026-10-29).
+    const exactPage = this.pageNames.has(pageName) || this.formerTitles.has(pageName.trim().toLowerCase());
+    const fileId = exactPage ? undefined : context?.files?.get(pageName.trim().normalize('NFC'));
     if (fileId) {
       const fileAttributes = this.buildAttributeString(link.attributes, { class: 'wikilink-file' });
       return `<a href="/attachments/${encodeURIComponent(fileId)}"${fileAttributes}>${this.escapeHtml(displayText)}</a>`;
     }
+    if (!exists && context?.files && context.namesFile?.(pageName)) return fileNotFoundHtml(pageName.trim(), (text) => this.escapeHtml(text));
 
     const base = exists
       ? `/view/${encodeURIComponent(targetPage)}`
