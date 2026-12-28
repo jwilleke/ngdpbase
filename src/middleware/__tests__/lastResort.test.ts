@@ -7,6 +7,9 @@
  * ways a request reaches them and checks the response and the server log.
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
 import { lastResortHandlers } from '../lastResort';
@@ -235,6 +238,87 @@ describe('lastResortHandlers', () => {
 
       expect(response.status).toBe(403);
       expect(response.type).toBe('text/plain');
+    });
+  });
+
+  // Express 5 reports a failed render through `req.next(err)`, not a throw, so these use the real
+  // `res.render` with an EJS template that throws and with no `error` view at all.
+  describe('the real res.render failing', () => {
+    let viewsDir: string;
+
+    beforeAll(() => {
+      viewsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lastResort-views-'));
+      fs.writeFileSync(path.join(viewsDir, 'broken.ejs'), '<% throw new Error("ENOENT: template failed"); %>');
+    });
+    afterAll(() => { fs.rmSync(viewsDir, { recursive: true, force: true }); });
+
+    const realApp = (view: string, routes: (app: Express) => void = () => undefined): Express => {
+      const render: Render = (_req, res, status, title, message) => res.status(status).render(view, { title, message });
+      const app = appWith(render, routes);
+      app.set('views', viewsDir);
+      app.set('view engine', 'ejs');
+      return app;
+    };
+
+    const NOT_FOUND_TEXT = 'That page was not found. Check the address, or go to the home page.';
+
+    test.each([
+      ['throws', 'broken'],
+      ['is missing', 'error']
+    ])('a 404 whose template %s answers the plain-text 404', async (_name, view) => {
+      const response = await request(realApp(view)).get('/nothing');
+
+      expect(response.status).toBe(404);
+      expect(response.type).toBe('text/plain');
+      expect(response.text).toBe(NOT_FOUND_TEXT);
+    });
+
+    test.each([
+      ['throws', 'broken'],
+      ['is missing', 'error']
+    ])('a 500 whose template %s answers plain text with no Node text', async (_name, view) => {
+      const response = await request(realApp(view, throwing(failure()))).get('/boom');
+
+      expect(response.status).toBe(500);
+      expect(response.type).toBe('text/plain');
+      expect(response.text).toMatch(/^Something went wrong/);
+      expect(response.text).not.toMatch(NODE_TEXT);
+      expect(response.text).not.toMatch(/Failed to lookup view|template failed/);
+    });
+
+    test('a 403 whose template is missing keeps its 403', async () => {
+      const response = await request(realApp('error', throwing(Object.assign(new Error('x'), { status: 403 })))).get('/boom');
+
+      expect(response.status).toBe(403);
+      expect(response.type).toBe('text/plain');
+    });
+
+    test.each([
+      ['throws', 'broken.ejs'],
+      ['is missing', null]
+    ])('WikiRoutes.renderError, when error.ejs %s, answers its plain sentence with the 404', async (_name, source) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lastResort-wiki-views-'));
+      try {
+        if (source) fs.copyFileSync(path.join(viewsDir, source), path.join(dir, 'error.ejs'));
+        const routes = new WikiRoutes({ getManager: vi.fn(() => null), logger });
+        // The template data succeeds, so the failure is the render's own.
+        vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({});
+        const app = express();
+        app.set('views', dir);
+        app.set('view engine', 'ejs');
+        const last = lastResortHandlers((req, res, status, title, message) => routes.renderError(req, res, status, title, message));
+        app.use(last.notFound);
+        app.use(last.errorHandler);
+
+        const response = await request(app).get('/nothing');
+
+        expect(response.status).toBe(404);
+        expect(response.text).toContain(NOT_FOUND_TEXT);
+        expect(response.text).not.toMatch(NODE_TEXT);
+        expect(response.text).not.toMatch(/Failed to lookup view|template failed/);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     });
   });
 
