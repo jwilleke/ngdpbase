@@ -2526,12 +2526,18 @@ class FileSystemProvider extends BasePageProvider {
    * itself before #1464:
    * 1. read `pages/{fromUuid}.md`, or else a stale `required-pages/{fromUuid}.md` copy
    * 2. write `pages/{toUuid}.md` with `uuid` rewritten to `toUuid`
-   * 3. move `versions/{fromUuid}` to `versions/{toUuid}` and rewrite `manifest.json.pageId`,
-   *    leaving both trees alone when the destination already has one
+   * 3. move `versions/{fromUuid}` to `versions/{toUuid}` and rewrite `manifest.json.pageId`
    * 4. remove the old page file and any stale required-pages copy
    *
-   * Refused, with nothing written, when a different live page file already
-   * exists at `{toUuid}.md`.
+   * Refused, with nothing written, when a different live page file or a
+   * history tree already exists at the target uuid.
+   *
+   * A retry after a partial failure is resumed: if `{toUuid}.md` already
+   * exists and its title and slug match the source, the earlier run wrote the
+   * target and stopped before removing the old file. The remaining steps run.
+   * If that target history is already in place and the source history is gone,
+   * only the old file is removed. If both history trees are still present, the
+   * retry is refused so neither tree is overwritten.
    */
   async reidentifyPage(fromUuid: string, toUuid: string): Promise<ReidentifyPageResult> {
     if (!this.pagesDirectory || !this.requiredPagesDirectory) {
@@ -2556,23 +2562,43 @@ class FileSystemProvider extends BasePageProvider {
     if (!oldPath) {
       return { status: 'missing', reason: `no page file for ${fromUuid}` };
     }
-    if (fromUuid !== toUuid && await fs.pathExists(canonicalPath)) {
-      return { status: 'refused', reason: `a page file already exists at ${toUuid}` };
-    }
-
     const liveContent: string = await fs.readFile(oldPath, 'utf8');
     const parsed = matter(liveContent, {}) as { data: Record<string, unknown>; content: string };
-    parsed.data.uuid = toUuid;
-    const updatedContent: string = matter.stringify(parsed.content, parsed.data);
-    await fs.ensureDir(pagesDir);
-    await writeFileAtomic(canonicalPath, updatedContent, 'utf8');
+
+    const oldVersionsDir = path.join(pagesDir, 'versions', fromUuid);
+    const newVersionsDir = path.join(pagesDir, 'versions', toUuid);
+    let resume = false;
+    if (fromUuid !== toUuid && await fs.pathExists(canonicalPath)) {
+      const targetContent: string = await fs.readFile(canonicalPath, 'utf8');
+      const targetParsed = matter(targetContent, {}) as { data: Record<string, unknown>; content: string };
+      const samePage =
+        targetParsed.data.title === parsed.data.title &&
+        targetParsed.data.slug === parsed.data.slug;
+      if (!samePage) {
+        return { status: 'refused', reason: `a page file already exists at ${toUuid}` };
+      }
+      resume = true;
+    }
+    if (fromUuid !== toUuid && await fs.pathExists(newVersionsDir)) {
+      const sourceHistoryStillThere = await fs.pathExists(oldVersionsDir);
+      if (!resume || sourceHistoryStillThere) {
+        return { status: 'refused', reason: `a history tree already exists at ${toUuid}` };
+      }
+    }
+
+    if (!resume) {
+      parsed.data.uuid = toUuid;
+      const updatedContent: string = matter.stringify(parsed.content, parsed.data);
+      await fs.ensureDir(pagesDir);
+      await writeFileAtomic(canonicalPath, updatedContent, 'utf8');
+    } else {
+      parsed.data.uuid = toUuid;
+    }
 
     let historyMoved = false;
     if (fromUuid !== toUuid) {
       // #1107: version history is stored per uuid, so it travels with the page.
       // Moved before the old file is removed, so a failure leaves the page recoverable.
-      const oldVersionsDir = path.join(pagesDir, 'versions', fromUuid);
-      const newVersionsDir = path.join(pagesDir, 'versions', toUuid);
       if (await fs.pathExists(oldVersionsDir)) {
         if (await fs.pathExists(newVersionsDir)) {
           logger.warn(

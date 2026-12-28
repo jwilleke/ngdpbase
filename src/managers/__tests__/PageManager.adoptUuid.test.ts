@@ -140,15 +140,46 @@ describe('PageManager.adoptUuid (#1464)', () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  test('a history tree already at the target is never overwritten', async () => {
+  test('refused, with nothing changed, when a history tree already exists at the target uuid', async () => {
     await fs.writeFile(path.join(pagesDir, LIVE + '.md'), page(LIVE));
     await writeTree(LIVE, 'Live Page');
     await writeTree(SOURCE, 'Source Page');
 
-    await pm.adoptUuid(LIVE, SOURCE, ADMIN);
+    const outcome = await pm.adoptUuid(LIVE, SOURCE, ADMIN);
 
+    expect(outcome.status).toBe('refused');
+    expect(await fs.pathExists(path.join(pagesDir, LIVE + '.md'))).toBe(true);
+    expect(await fs.pathExists(path.join(pagesDir, SOURCE + '.md'))).toBe(false);
     expect((await fs.readJson(path.join(pagesDir, 'versions', SOURCE, 'manifest.json'))).pageName).toBe('Source Page');
-    expect(await fs.pathExists(path.join(pagesDir, 'versions', LIVE, 'manifest.json'))).toBe(true);
+    expect((await fs.readJson(path.join(pagesDir, 'versions', LIVE, 'manifest.json'))).pageName).toBe('Live Page');
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  test('a retry after the target file was written finishes the adoption', async () => {
+    await fs.writeFile(path.join(pagesDir, LIVE + '.md'), page(LIVE));
+    await fs.writeFile(path.join(pagesDir, SOURCE + '.md'), page(SOURCE));
+    await writeTree(LIVE, 'Live Page');
+
+    const outcome = await pm.adoptUuid(LIVE, SOURCE, ADMIN);
+
+    expect(outcome.status).toBe('adopted');
+    expect(await fs.pathExists(path.join(pagesDir, LIVE + '.md'))).toBe(false);
+    expect(await fs.readFile(path.join(pagesDir, SOURCE + '.md'), 'utf8')).toContain('uuid: ' + SOURCE);
+    expect(await fs.pathExists(path.join(pagesDir, 'versions', LIVE))).toBe(false);
+    expect((await fs.readJson(path.join(pagesDir, 'versions', SOURCE, 'manifest.json'))).pageId).toBe(SOURCE);
+  });
+
+  test('a retry after the history was already moved removes the old page file', async () => {
+    await fs.writeFile(path.join(pagesDir, LIVE + '.md'), page(LIVE));
+    await fs.writeFile(path.join(pagesDir, SOURCE + '.md'), page(SOURCE));
+    await writeTree(SOURCE, 'Live Page');
+
+    const outcome = await pm.adoptUuid(LIVE, SOURCE, ADMIN);
+
+    expect(outcome.status).toBe('adopted');
+    expect(await fs.pathExists(path.join(pagesDir, LIVE + '.md'))).toBe(false);
+    expect((await fs.readJson(path.join(pagesDir, 'versions', SOURCE, 'manifest.json'))).pageName).toBe('Live Page');
+    expect(await fs.pathExists(path.join(pagesDir, 'versions', LIVE))).toBe(false);
   });
 
   test('the shared search index names the page under its new uuid, and the audit record says who adopted it', async () => {
