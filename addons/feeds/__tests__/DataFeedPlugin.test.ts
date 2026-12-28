@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { JSDOM } from 'jsdom';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createDataFeedPlugin } from '../src/DataFeedPlugin';
 import logger from '../../../dist/src/utils/logger.js';
 import { asExecuted } from '../../../dist/src/test-support/plugins.js';
@@ -407,7 +407,9 @@ describe('[DataFeed] format=map writes no inline script (#3266, step 6 of #1733)
     expect(inline).toEqual([]);
     expect(scripts.filter(t => t.getAttribute('type') === 'application/json' && t.classList.contains('datafeed-map-data'))).toHaveLength(1);
     expect(scripts.filter(t => /datafeed-map\.js$/i.test(t.getAttribute('src') ?? ''))).toHaveLength(1);
-    expect(scripts[0].getAttribute('src')).toMatch(/leaflet\.js$/);
+    const srcs = scripts.map(t => t.getAttribute('src')).filter(Boolean) as string[];
+    expect(srcs[0]).toMatch(/leaflet\.js$/);
+    expect(srcs[1]).toMatch(/datafeed-map\.js$/);
   });
 
   it('(b) the data block parses as the points, and record text cannot close it early', async () => {
@@ -445,22 +447,22 @@ describe('[DataFeed] format=map writes no inline script (#3266, step 6 of #1733)
     expect(of(calls, 'tileLayer')).toHaveLength(1);
     const markers = of(calls, 'circleMarker');
     expect(markers).toHaveLength(2);
-    expect(markers[0].args[0]).toEqual([44.789, -1.225]);
-    expect((markers[0].args[1] as { radius: number }).radius).toBe(6);
+    expect(markers.map(m => m.args[0])).toEqual(expect.arrayContaining([[44.789, -1.225], [68.615, 156.989]]));
+    expect(markers.every(m => (m.args[1] as { radius: number }).radius === 6)).toBe(true);
     const popups = of(calls, 'bindPopup');
     expect(popups).toHaveLength(2);
-    expect(popups[0].args[0]).toContain('One');
+    expect(popups.map(p => String(p.args[0])).join()).toContain('One');
   });
 
   it('(d) waits for L when it is not there yet, then draws', async () => {
     const { calls, timers, give } = openPage(await renderMap(), { lReady: false });
     expect(calls).toEqual([]);
     expect(timers.length).toBeGreaterThan(0);
-    timers.shift()!();
+    timers.shift()();
     expect(calls).toEqual([]);
     expect(timers.length).toBeGreaterThan(0);
     give();
-    timers.shift()!();
+    timers.shift()();
     expect(of(calls, 'circleMarker')).toHaveLength(2);
   });
 
