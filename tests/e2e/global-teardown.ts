@@ -1,6 +1,6 @@
 import { request, type APIRequestContext, type FullConfig } from '@playwright/test';
 import fs from 'fs';
-import { E2E_PASSKEY_LABEL, removeE2EPasskeys } from './fixtures/helpers';
+import { E2E_PASSKEY_LABEL, removeE2EPasskeys, dropCarriedPasskeys } from './fixtures/helpers';
 
 /**
  * #2008 — the end-of-run sweep: delete every page carrying the `test-artifact`
@@ -66,6 +66,7 @@ export default async function globalTeardown(config: FullConfig): Promise<void> 
     }
   } finally {
     await api.dispose();
+    dropCarriedPasskeys(); // #3268: the saved key of the passkey removed above
   }
   if (passkeyError) throw passkeyError;
 }

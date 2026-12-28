@@ -1,5 +1,5 @@
 import { test as setup, type Page } from '@playwright/test';
-import { waitForServerReady, TEST_PAGE_PREFIX, acceptTermsIfAsked, openProfileCards, instanceOrigin, E2E_PASSKEY_LABEL, removeE2EPasskeys } from './fixtures/helpers';
+import { waitForServerReady, TEST_PAGE_PREFIX, acceptTermsIfAsked, openProfileCards, instanceOrigin, E2E_PASSKEY_LABEL, removeE2EPasskeys, saveCarriedPasskeys, loadCarriedPasskeys } from './fixtures/helpers';
 
 const STORAGE_STATE = './tests/e2e/.auth/user.json';
 
@@ -141,6 +141,16 @@ async function removeLeftoverE2EPasskeys(page: Page, opts: { tolerateStepUp?: bo
   if (refused.length > 0) throw new Error(`[auth.setup] could not remove a leftover '${E2E_PASSKEY_LABEL}' passkey: ${refused.join('; ')}`);
 }
 
+/** Sign in on /login with the passkey the virtual authenticator holds, and fail unless it took (#1895). */
+async function signInWithRunPasskey(page: Page, adminUser: string): Promise<void> {
+  await page.goto('/login');
+  await page.locator('[data-passkey-signin]').click();
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15000 }).catch(() => undefined);
+  await page.waitForLoadState('domcontentloaded');
+  await acceptTermsIfAsked(page); // #1603
+  await assertSignedIn(page, adminUser, 'passkey sign-in');
+}
+
 /**
  * #448: admin and user-admin require AAL2, and a password sign-in is AAL1, so
  * the admin acts without those roles until they sign in with a passkey. Where
@@ -169,14 +179,24 @@ async function upgradeToPasskeySession(page: Page, adminUser: string, opts: { to
     return;
   }
 
-  await removeLeftoverE2EPasskeys(page, opts);
-
+  // #3268: a later sign-in cannot enrol or remove a passkey (both step-up gated),
+  // but the first setup saved the run's passkey: sign in with it.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
     options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true }
   });
   try {
+    if (opts.tolerateStepUp && (await loadCarriedPasskeys(cdp, authenticatorId)) > 0) {
+      await page.goto('/logout');
+      await page.getByRole('button', { name: 'Sign out' }).click();
+      await signInWithRunPasskey(page, adminUser);
+      await saveCarriedPasskeys(cdp, authenticatorId);
+      console.log(`[auth.setup] Signed in again with the run's '${E2E_PASSKEY_LABEL}' passkey, carried over from the first setup (#3268).`);
+      return;
+    }
+
+    await removeLeftoverE2EPasskeys(page, opts);
     await page.goto('/profile');
     await openProfileCards(page); // #2248
     await page.fill('#passkey-label', E2E_PASSKEY_LABEL);
@@ -185,12 +205,9 @@ async function upgradeToPasskeySession(page: Page, adminUser: string, opts: { to
 
     await page.goto('/logout');
     await page.getByRole('button', { name: 'Sign out' }).click(); // #1631: GET asks, POST signs out
-    await page.goto('/login');
-    await page.locator('[data-passkey-signin]').click();
-    await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 15000 }).catch(() => undefined);
-    await page.waitForLoadState('domcontentloaded');
-    await acceptTermsIfAsked(page); // #1603
-    await assertSignedIn(page, adminUser, 'passkey sign-in');
+    await signInWithRunPasskey(page, adminUser);
+    // #3268: the later setups sign in with this credential; the counter has moved, so save it now.
+    await saveCarriedPasskeys(cdp, authenticatorId);
     console.log(`[auth.setup] Signed in with the '${E2E_PASSKEY_LABEL}' passkey; it stays enrolled until global-teardown.ts removes it (#3204).`);
   } finally {
     await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId }).catch(() => undefined);
