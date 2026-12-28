@@ -20,7 +20,7 @@ vi.mock('fs-extra', () => ({
 
 interface Rec { id: string; filename: string; place: { kind: string; owner?: string; vault?: string } }
 
-function makeEngine(pages: string[], files: () => Rec[]) {
+function makeEngine(pages: string[], files: () => Rec[], config: Record<string, unknown> = {}) {
   const fileManager = {
     list: vi.fn(async (_ctx: unknown, filter: { place?: { kind: string } } = {}) =>
       files().filter((f) => !filter.place || f.place.kind === filter.place.kind)),
@@ -28,15 +28,15 @@ function makeEngine(pages: string[], files: () => Rec[]) {
   };
   const managers: Record<string, unknown> = {
     PageManager: { getAllPages: vi.fn().mockResolvedValue(pages) },
-    ConfigurationManager: { getProperty: vi.fn((_k: string, dv: unknown) => dv) },
+    ConfigurationManager: { getProperty: vi.fn((k: string, dv: unknown) => (k in config ? config[k] : dv)) },
     FileManager: fileManager
   };
   return { engine: { getManager: vi.fn((n: string) => managers[n] ?? null) }, fileManager };
 }
 
-async function setup(pages: string[], files: () => Rec[]) {
+async function setup(pages: string[], files: () => Rec[], config: Record<string, unknown> = {}) {
   const handler = new LinkParserHandler();
-  const { engine, fileManager } = makeEngine(pages, files);
+  const { engine, fileManager } = makeEngine(pages, files, config);
   await (handler as unknown as { onInitialize: (c: unknown) => Promise<void> }).onInitialize({ engine });
   return { handler, fileManager };
 }
@@ -112,6 +112,34 @@ describe('LinkParserHandler: a link names a file (#1854)', () => {
       const { handler } = await setup(['annual report.pdf'], () => [report]);
       const html = await handler.process('[Annual Report.pdf]', ctxFor(null));
       expect(html).toContain('href="/attachments/abc123"');
+    });
+  });
+  describe('a file that is not found (#1854, third step)', () => {
+    const ACCEPTS = { 'ngdpbase.attachment.allowedtypes': 'image/*,text/*,application/pdf' };
+
+    test('[Missing.pdf] shows the not-found marker, never a Create page link', async () => {
+      const { handler } = await setup(['Home'], () => [report], ACCEPTS);
+      const html = await handler.process('[Missing.pdf]', ctxFor(null));
+      expect(html).toBe('<span class="error file-not-found">File not found: Missing.pdf. Use the name of an uploaded file.</span>');
+    });
+
+    test('the extension matches in any case: [Scan.PDF]', async () => {
+      const { handler } = await setup([], () => [], ACCEPTS);
+      expect(await handler.process('[Scan.PDF]', ctxFor(null))).toContain('File not found: Scan.PDF.');
+    });
+
+    test('a name whose ending is no type the site accepts stays a red page link', async () => {
+      const { handler } = await setup([], () => [], ACCEPTS);
+      const html = await handler.process('[v1.2] [Setup.zip]', ctxFor(null));
+      expect(html).toContain('href="/edit/v1.2"');
+      expect(html).toContain('href="/edit/Setup.zip"');
+      expect(html).not.toContain('file-not-found');
+    });
+
+    test('a vault file reads as not found for its owner', async () => {
+      const secret: Rec = { id: 'v1', filename: 'Tax.pdf', place: { kind: 'vault', owner: 'alice', vault: 'alice' } };
+      const { handler } = await setup([], () => [secret], ACCEPTS);
+      expect(await handler.process('[Tax.pdf]', ctxFor('alice'))).toContain('File not found: Tax.pdf.');
     });
   });
 });
