@@ -31,7 +31,7 @@ export async function renderCommentListHtml(
   /** Whether the viewer wrote a comment: `CommentManager.isAuthor` with their context (#2041). */
   isOwn: (comment: PageComment) => Promise<boolean>,
   isAdmin: boolean,
-  pageUuid: string,
+  _pageUuid: string,
   engine?: WikiEngineLike
 ): Promise<string> {
   const { escapeHtml } = f;
@@ -53,7 +53,7 @@ export async function renderCommentListHtml(
     parts.push(`    <span class="comment-author">${escapeHtml(c.authorDisplayName)}</span>`);
     parts.push(`    <span class="comment-date">${formatDate(c.createdAt)}</span>`);
     if (canDelete) {
-      parts.push(`    <button class="comment-delete-btn btn btn-sm btn-outline-danger ms-2" onclick="ngdpDeleteComment('${escapeHtml(pageUuid)}','${escapeHtml(c.id)}')">Delete</button>`);
+      parts.push(`    <button class="comment-delete-btn btn btn-sm btn-outline-danger ms-2" data-comment-id="${escapeHtml(c.id)}">Delete</button>`);
     }
     parts.push('  </div>');
     parts.push(`  <div class="comment-body">${body}</div>`);
@@ -115,68 +115,30 @@ const CommentsPlugin: SimplePlugin = {
     // Wrap the list in a stable container so #590 can swap its innerHTML
     // after add/delete instead of doing a full page reload.
     parts.push(`<div id="comment-list-host" data-page-uuid="${escapeHtml(pageUuid)}" data-page-name="${escapeHtml(pageName)}">`);
-    parts.push(await renderCommentListHtml(context.formatters, comments, isAuthenticated, (c) => commentManager.isAuthor(c, (userContext ?? ANONYMOUS_SUBJECT) as ActorContext), isAdmin, pageUuid, engine));
+    const listHtml = await renderCommentListHtml(context.formatters, comments, isAuthenticated, (c) => commentManager.isAuthor(c, (userContext ?? ANONYMOUS_SUBJECT) as ActorContext), isAdmin, pageUuid, engine);
+    parts.push(listHtml);
     parts.push('</div>');
 
     // #1198: the add-comment form is offered to whoever policy lets comment.
     const canComment = await subjectMayDo(engine, userContext as never, 'comment-create');
     if (canComment) {
-      parts.push(`<form class="comment-form mt-3" onsubmit="ngdpSubmitComment(event,'${escapeHtml(pageUuid)}')">`);
+      parts.push('<form class="comment-form mt-3">');
       parts.push('  <div class="mb-2">');
       parts.push(`    <label class="form-label">Add a comment (as <strong>${escapeHtml(displayName)}</strong>)</label>`);
       parts.push('    <textarea class="form-control comment-input" name="content" rows="3" maxlength="2000" required placeholder="Write your comment…"></textarea>');
       parts.push('  </div>');
       parts.push('  <button type="submit" class="btn btn-sm btn-primary">Post Comment</button>');
       parts.push('</form>');
-      // #590: replace location.reload() with a fetch-and-swap of the
-      // #comment-list-host container. Inline onclick/onsubmit handlers in the
-      // rendered HTML continue to work after replacement because they call
-      // global functions defined here.
-      // #1839: every call names the page (the host's data-page-name), so a
-      // vault page's comments are found in its vault.
-      parts.push(`<script>
-function ngdpCommentQuery() {
-  const host = document.getElementById('comment-list-host');
-  return host && host.dataset.pageName ? '?page=' + encodeURIComponent(host.dataset.pageName) : '';
-}
-function ngdpRefreshCommentList(pageUuid) {
-  const host = document.getElementById('comment-list-host');
-  if (!host) return Promise.resolve();
-  return fetch('/api/comments/' + pageUuid + '/html' + ngdpCommentQuery())
-    .then(r => r.text())
-    .then(html => { host.innerHTML = html; })
-    .catch(() => { /* leave stale until next view */ });
-}
-function ngdpSubmitComment(e, pageUuid) {
-  e.preventDefault();
-  const input = e.target.querySelector('.comment-input');
-  const content = input.value.trim();
-  if (!content) return;
-  // #727: comment add is state-changing — needs the CSRF token (#663
-  // app-wide middleware). csrfFetch injects X-CSRF-Token; without it
-  // the POST gets a text/plain 403 that r.json() then chokes on.
-  (window.csrfFetch || fetch)('/api/comments/' + pageUuid + ngdpCommentQuery(), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content })
-  }).then(r => r.json()).then(data => {
-    if (data.success) { input.value = ''; return ngdpRefreshCommentList(pageUuid); }
-    alert(data.error || 'Failed to post comment.');
-  }).catch(() => alert('Failed to post comment.'));
-}
-function ngdpDeleteComment(pageUuid, commentId) {
-  if (!confirm('Delete this comment?')) return;
-  // #727: comment delete is state-changing — needs the CSRF token.
-  (window.csrfFetch || fetch)('/api/comments/' + pageUuid + '/' + commentId + ngdpCommentQuery(), {
-    method: 'DELETE'
-  }).then(r => r.json()).then(data => {
-    if (data.success) return ngdpRefreshCommentList(pageUuid);
-    alert(data.error || 'Failed to delete comment.');
-  }).catch(() => alert('Failed to delete comment.'));
-}
-</script>`);
     } else {
       parts.push('<p class="comment-login-prompt mt-2"><em>You must be logged in to post a comment.</em></p>');
+    }
+    // #1733: the add and delete code is a static file, so the cached HTML holds
+    // no script body for a strict script-src (#1705) to block. It is loaded for
+    // a reader who may comment or who has a delete button to work (#1198: the
+    // two are decided apart); the file does nothing without the host's data.
+    // #1839: every request it makes names the page (the host's data-page-name).
+    if (canComment || listHtml.includes('<button class="comment-delete-btn')) {
+      parts.push('<script src="/js/comments-crud.js"></script>');
     }
 
     parts.push('</section>');
