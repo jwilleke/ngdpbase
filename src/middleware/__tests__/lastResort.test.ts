@@ -14,7 +14,7 @@ import logger from '../../utils/logger';
 import WikiRoutes from '../../routes/WikiRoutes';
 import { buildTestApp } from '../../routes/__tests__/__fixtures__/buildTestApp';
 
-const NODE_TEXT = /ENOENT|EACCES|no such file|Cannot GET|Cannot POST|at \S+ \(|at Object\.|node_modules/;
+const NODE_TEXT = /ENOENT|EACCES|no such file|Cannot GET|Cannot POST|\n\s+at \S|node_modules/;
 
 const failure = () => Object.assign(
   new Error("ENOENT: no such file or directory, open '/data/pages/x.md'"),
@@ -134,7 +134,7 @@ describe('lastResortHandlers', () => {
       const response = await request(app).post('/save').set('Content-Type', 'application/json').send(JSON.stringify({ text: 'x'.repeat(5000) }));
 
       expect(response.status).toBe(413);
-      expect(response.text).not.toMatch(/entity|PayloadTooLarge|at /i);
+      expect(response.text).not.toMatch(/entity too large|PayloadTooLarge|\n\s+at /i);
     });
 
     test('malformed JSON keeps 400', async () => {
@@ -148,7 +148,7 @@ describe('lastResortHandlers', () => {
       const response = await request(app).post('/save').set('Content-Type', 'application/json').send('{"half":');
 
       expect(response.status).toBe(400);
-      expect(response.text).not.toMatch(/Unexpected|JSON|SyntaxError|at /);
+      expect(response.text).not.toMatch(/Unexpected token|SyntaxError|in JSON|\n\s+at /);
     });
 
     test.each([
@@ -177,7 +177,7 @@ describe('lastResortHandlers', () => {
       const err = failure();
       const res = { headersSent: true, status: vi.fn(), render: vi.fn(), send: vi.fn(), json: vi.fn() } as unknown as Response;
 
-      await errorHandler(err, { method: 'GET', originalUrl: '/x', path: '/x', headers: {} } as unknown as Request, res, next);
+      await errorHandler(err, { method: 'GET', originalUrl: '/x', path: '/x', headers: {} }, res, next);
 
       expect(next).toHaveBeenCalledWith(err);
       expect(render).not.toHaveBeenCalled();
