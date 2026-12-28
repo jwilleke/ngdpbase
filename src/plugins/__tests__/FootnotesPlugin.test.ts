@@ -111,12 +111,11 @@ describe('FootnotesPlugin', () => {
       expect(result).toContain('footnote-add-form');
     });
 
-    // #709: the CRUD script's state-changing requests MUST go through
-    // csrfFetch — the app-wide CSRF middleware (#663) rejects tokenless
-    // POST/PUT/DELETE with a text/plain 403 that the client's r.json()
-    // then chokes on, surfacing only the opaque "Failed to add footnote."
-    // Guards against a regression back to raw fetch() for mutations.
-    test('CRUD script uses csrfFetch for state-changing requests (#709)', async () => {
+    // #1733: the CRUD script is a static file, public/js/footnotes-crud.js. Its
+    // #709 (csrfFetch for state-changing requests) and #1839 (every request
+    // names the page) behaviour is pinned against that file in
+    // src/__tests__/footnotesCrud.test.ts. The plugin writes the tag and the data.
+    test('writes one script tag for the static file and no inline script body (#1733)', async () => {
       const fm = makeFootnoteManager([]);
       const context = {
         engine: makeEngine({ FootnoteManager: fm }),
@@ -125,19 +124,28 @@ describe('FootnotesPlugin', () => {
         userContext: { isAuthenticated: true, username: 'alice', roles: ['editor'] }
       };
       const result = await FootnotesPlugin.execute(context, {});
-      // The add/edit (POST/PUT) and delete (DELETE) calls must use the
-      // csrfFetch wrapper.
-      expect(result).toContain('(window.csrfFetch || fetch)(target,');
-      expect(result).toContain("(window.csrfFetch || fetch)('/api/footnotes/' + _uuid + '/' + id + _q, { method: 'DELETE' })");
-      // The only bare fetch( permitted in the CRUD script is the GET
-      // refreshList call (safe method, no token needed).
-      const bareFetchCount = (result.match(/[^.|]fetch\('\/api\/footnotes/g) || []).length;
-      expect(bareFetchCount).toBe(1); // exactly the refreshList GET
+      expect(result.match(/<script/gi)).toHaveLength(1);
+      expect(result).toMatch(/<script src="\/js\/footnotes-crud\.js"><\/script>/);
+      expect(result).not.toContain('csrfFetch');
+      expect(result).not.toContain('refreshList');
     });
 
-    // #1839: a vault page's footnotes are in its vault, found by its name —
-    // the render reads them by name and every request the script makes names it.
-    test('a vault page: footnotes are read by its name, and every request names it', async () => {
+    test('no editor, no script tag (#1733)', async () => {
+      const fm = makeFootnoteManager([]);
+      const context = {
+        engine: makeEngine({ FootnoteManager: fm }),
+        pageName: 'TestPage',
+        pageMetadata: { uuid: 'abc-123' },
+        userContext: { isAuthenticated: false, username: 'anon', roles: [] }
+      };
+      const result = await FootnotesPlugin.execute(context, {});
+      expect(result).not.toContain('<script');
+    });
+
+    // #1839: a vault page's footnotes are in its vault, found by its name:
+    // the render reads them by name and the host carries the name for every
+    // request the static script makes (#1733).
+    test('a vault page: footnotes are read by its name, and the host carries the name escaped', async () => {
       const fm = makeFootnoteManager([]);
       const reader = { isAuthenticated: true, username: 'molly', roles: ['editor'] };
       const context = {
@@ -148,9 +156,24 @@ describe('FootnotesPlugin', () => {
       };
       const result = await FootnotesPlugin.execute(context, {});
       expect(fm.getFootnotes).toHaveBeenCalledWith({ name: 'vaults/molly/phr/Lab </script> Results', uuid: 'abc-123' }, reader);
-      expect(result).toContain("const _q = '?page=' + encodeURIComponent(\"vaults/molly/phr/Lab \\u003c/script> Results\");");
-      expect(result).toContain("fetch('/api/footnotes/' + _uuid + '/html' + _q)");
-      expect(result).toContain("'/api/footnotes/' + _uuid) + _q;");
+      expect(result).toContain('data-page-uuid="abc-123"');
+      expect(result).toContain('data-footnote-page="vaults/molly/phr/Lab &lt;/script&gt; Results"');
+      // The name is data on the host, never script text: one tag, and no closing tag inside it.
+      expect(result.match(/<\/script>/g)).toHaveLength(1);
+    });
+
+    test('a page name with quotes cannot break out of the attribute (#1733)', async () => {
+      const fm = makeFootnoteManager([]);
+      const context = {
+        engine: makeEngine({ FootnoteManager: fm }),
+        pageName: 'A" onmouseover="x()" b=\'c\'',
+        pageMetadata: { uuid: 'abc-123' },
+        userContext: { isAuthenticated: true, username: 'alice', roles: ['editor'] }
+      };
+      const result = await FootnotesPlugin.execute(context, {});
+      const host = /<div id="footnote-list-host"[^>]*>/.exec(result)?.[0] ?? '';
+      expect(host).toContain('data-footnote-page="A&quot; onmouseover=&quot;x()&quot; b=&#039;c&#039;"');
+      expect(host.match(/"/g)).toHaveLength(6); // id, uuid, page: three pairs, no stray quote
     });
 
     test('a vault that cannot be opened renders nothing rather than failing the page', async () => {
@@ -236,8 +259,8 @@ describe('FootnotesPlugin', () => {
         userContext: { isAuthenticated: true, username: 'alice', roles: ['editor'] }
       };
       const result = await FootnotesPlugin.execute(context, {});
-      expect(result).toContain('<script>');
-      expect(result).toContain('uuid-999');
+      expect(result).toContain('<script src="/js/footnotes-crud.js"></script>');
+      expect(result).toContain('data-page-uuid="uuid-999"');
     });
   });
 

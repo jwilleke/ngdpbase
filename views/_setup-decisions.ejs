@@ -1,0 +1,36 @@
+<%
+  /* The setup decisions again (#3169), for Admin > Configuration. Posts to /admin/configuration/decisions, which
+     writes through ConfigurationManager so each change is audited. Blank means leave as it is. */
+%>
+<details class="card mb-4" id="setup-decisions"<%- Object.keys(answers).length > 0 ? ' open' : '' %>>
+    <summary class="card-header">
+        <i class="fas fa-sliders me-2" aria-hidden="true"></i>
+        <strong>Setup decisions</strong>
+        <span class="text-muted small ms-2">the security choices from setup, with what is set now</span>
+    </summary>
+    <div class="card-body">
+        <p class="small text-muted">
+            Each step leaves its setting as it is unless you pick or type an answer. A change is written like any other
+            setting and recorded in the audit log.
+        </p>
+        <form method="POST" action="/admin/configuration/decisions">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <% steps.forEach(function (step) { %>
+            <div class="mb-3">
+                <label class="form-label" for="decision-<%= step.id %>"><%= step.title %></label>
+                <%- include('_decision-input', { step: step, mode: 'rerun', answers: answers, siteKinds: [] }) %>
+                <div class="form-text"><%= step.summary %> Default: <%= step.defaultLabel %>.</div>
+            </div>
+            <% }); %>
+            <div class="mb-3">
+                <div class="form-label">Backup encryption</div>
+                <% if (backupKeySet) { %>
+                    <div class="form-text">NGDPBASE_BACKUP_KEY is set, so backups are encrypted. Keep a copy of it somewhere safe: without it a backup cannot be restored.</div>
+                <% } else { %>
+                    <div class="form-text">NGDPBASE_BACKUP_KEY is not set, so encrypted parts of a backup are left out. Set it in the server's environment (the <code>.env</code> file) and keep a copy of the file. This screen does not write it.</div>
+                <% } %>
+            </div>
+            <button type="submit" class="btn btn-sm btn-primary"<%- lockedUnless('config-manage') %>>Save the changed answers</button>
+        </form>
+    </div>
+</details>

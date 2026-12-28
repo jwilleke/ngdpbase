@@ -38,6 +38,10 @@ A footnote's link becomes a link (`href`, opening in a new tab) only when it is 
 
 The render declares `FOOTNOTE_DATA_TOPIC` (`context.dependsOn`) before it reads, so a cached page shows an edited footnote on its next view with no restart.
 
+## Add, edit and delete
+
+For a reader who may add footnotes, the plugin writes the page's uuid and name as `data-page-uuid` and `data-footnote-page` on `#footnote-list-host`, then the add form, then loads the static `/js/footnotes-crud.js`. No inline script is written ([#1733](https://github.com/jwilleke/ngdpbase/issues/1733)). The file sends every request through `csrfFetch` and names the page in each, and does nothing if the host or either attribute is missing.
+
 ## Legacy Body Parsing
 
 For pages not yet migrated to sidecar storage, the plugin recognises three legacy syntaxes from page body:

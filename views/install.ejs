@@ -222,31 +222,7 @@
         <% decisions.forEach(function (step) { %>
         <div class="mb-3">
           <label class="form-label" for="decision-<%= step.id %>"><%= step.title %></label>
-          <% if (step.control === 'number') { %>
-            <input type="number" class="form-control" id="decision-<%= step.id %>" name="decision[<%= step.id %>]"
-                   min="6" max="128" placeholder="Skip"
-                   data-decision-input <% ['notes', 'personal', 'shared'].forEach(function (kind) { if (step.suggested[kind] !== undefined) { %>data-suggest-<%= kind %>="<%= step.suggested[kind] %>" <% } }); %>>
-          <% } else if (step.control === 'choice') { %>
-            <select class="form-select" id="decision-<%= step.id %>" name="decision[<%= step.id %>]"
-                    data-decision-input <% ['notes', 'personal', 'shared'].forEach(function (kind) { if (step.suggested[kind] !== undefined) { %>data-suggest-<%= kind %>="<%= step.suggested[kind] %>" <% } }); %>>
-              <option value="" selected>Skip (keep the default: <%= step.defaultLabel %>)</option>
-              <% step.choices.forEach(function (choice) { %><option value="<%= choice[0] %>"><%= choice[1] %></option><% }); %>
-            </select>
-          <% } else if (step.control === 'perCategory') { %>
-            <% if (step.categories.length === 0) { %>
-              <div class="help-text">This site has no category with a private store.</div>
-            <% } %>
-            <% step.categories.forEach(function (category) { %>
-            <div class="input-group mb-1">
-              <span class="input-group-text"><%= category %></span>
-              <select class="form-select" name="decision[<%= step.id %>][<%= category %>]" aria-label="<%= step.title %>: <%= category %>"
-                      data-decision-input <% ['notes', 'personal', 'shared'].forEach(function (kind) { if (step.suggested[kind] !== undefined) { %>data-suggest-<%= kind %>="<%= step.suggested[kind] %>" <% } }); %>>
-                <option value="" selected>Skip (keep the default: <%= step.defaultLabel %>)</option>
-                <% step.choices.forEach(function (choice) { %><option value="<%= choice[0] %>"><%= choice[1] %></option><% }); %>
-              </select>
-            </div>
-            <% }); %>
-          <% } %>
+          <%- include('_decision-input', { step: step, mode: 'install', answers: (formData && formData.decisions) || {}, siteKinds: locals.siteKinds || [] }) %>
           <div class="help-text"><%= step.summary %> Default: <%= step.defaultLabel %>. Leave on skip to keep it.</div>
         </div>
         <% }); %>
@@ -338,6 +314,17 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script nonce="<%= locals.cspNonce %>">
     // The kind of site only pre-selects the steps; the server resolves what is posted.
+    // The first admin password must meet the chosen minimum, and never be shorter than 8; the server checks it again.
+    var minimumLength = document.querySelector('[name="decision[passwordMinLength]"]');
+    function followMinimumLength() {
+      var chosen = minimumLength ? parseInt(minimumLength.value, 10) : NaN;
+      document.getElementById('adminPassword').minLength = Math.max(8, isNaN(chosen) ? 8 : chosen);
+    }
+    if (minimumLength) {
+      minimumLength.addEventListener('input', followMinimumLength);
+      followMinimumLength();
+    }
+
     var siteKind = document.getElementById('siteKind');
     if (siteKind) {
       siteKind.addEventListener('change', function () {
@@ -345,6 +332,7 @@
         document.querySelectorAll('[data-decision-input]').forEach(function (el) {
           el.value = (kind && el.getAttribute('data-suggest-' + kind)) || '';
         });
+        followMinimumLength();
       });
     }
 
