@@ -59,14 +59,14 @@ const SURFACES: Surface[] = [
     mustNotContain: ['fetch(`/admin/users/${username}`']
   },
   {
-    file: 'src/plugins/CommentsPlugin.ts',
-    mustContain: "(window.csrfFetch || fetch)('/api/comments/' + pageUuid + ngdpCommentQuery(),",
-    mustNotContain: ["fetch('/api/comments/' + pageUuid + ngdpCommentQuery(),"]
+    file: 'public/js/comments-crud.js',
+    mustContain: '(window.csrfFetch || fetch)(url, init)',
+    mustNotContain: ['fetch(base + query,']
   },
   {
-    file: 'src/plugins/CommentsPlugin.ts',
-    mustContain: "(window.csrfFetch || fetch)('/api/comments/' + pageUuid + '/' + commentId + ngdpCommentQuery(),",
-    mustNotContain: ["fetch('/api/comments/' + pageUuid + '/' + commentId + ngdpCommentQuery(),"]
+    file: 'public/js/comments-crud.js',
+    mustContain: "send(base + '/' + encodeURIComponent(id) + query, { method: 'DELETE' })",
+    mustNotContain: ["fetch(base + '/' + encodeURIComponent(id) + query,"]
   }
 ];
 
