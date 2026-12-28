@@ -93,4 +93,25 @@ describe('LinkParserHandler: a link names a file (#1854)', () => {
     const second = await handler.process('[Annual Report.pdf]', ctxFor(null, deps()));
     expect(second).toContain('href="/attachments/abc123"');
   });
+  describe('a page wins only on an exact tie (#1854, second step)', () => {
+    test('[Annual Report] stays the page when Annual Report.pdf is a file', async () => {
+      const { handler } = await setup(['Annual Report'], () => [report]);
+      const html = await handler.process('[Annual Report]', ctxFor(null));
+      expect(html).toContain('href="/view/Annual%20Report"');
+      expect(html).not.toContain('/attachments/abc123');
+    });
+
+    test('a page and a file of the identical name give the page', async () => {
+      const { handler } = await setup(['Annual Report.pdf'], () => [report]);
+      const html = await handler.process('[Annual Report.pdf]', ctxFor(null));
+      expect(html).toContain('href="/view/Annual%20Report.pdf"');
+      expect(html).not.toContain('/attachments/abc123');
+    });
+
+    test('a page that matches only loosely (another case) loses to the file of the exact name', async () => {
+      const { handler } = await setup(['annual report.pdf'], () => [report]);
+      const html = await handler.process('[Annual Report.pdf]', ctxFor(null));
+      expect(html).toContain('href="/attachments/abc123"');
+    });
+  });
 });

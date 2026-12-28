@@ -138,4 +138,37 @@ describe('DOMLinkHandler links a file by name (#3231)', () => {
       expect(Object.keys(await deps.resolved())).not.toContain(FILE_DATA_TOPIC);
     });
   });
+  describe('a page wins only on an exact tie (#1854, second step)', () => {
+    const PAGE_TOO: Rec = { id: 'p1', filename: 'Annual Report', place: { kind: 'public' } };
+
+    test('[Annual Report] stays the page when Annual Report.pdf is a file', async () => {
+      const { handler } = await init(['Annual Report'], [], [REPORT]);
+      const doc = new DOMParser().parse('[Annual Report]', {});
+      await handler.processLinks(doc, { pageName: 'Home' });
+      const node = await handler.createNodeFromExtract({ type: 'link', target: 'Annual Report', id: 0 }, { pageName: 'Home' }, new WikiDocument(''));
+      expect(doc.toHTML()).toContain('href="/view/Annual%20Report"');
+      expect(node.getAttribute('href')).toBe('/view/Annual%20Report');
+    });
+
+    test('a page and a file of the identical name give the page', async () => {
+      const { handler } = await init(['Annual Report.pdf'], [], [REPORT, PAGE_TOO]);
+      const node = await handler.createNodeFromExtract({ type: 'link', target: 'Annual Report.pdf', id: 0 }, { pageName: 'Home' }, new WikiDocument(''));
+      expect(node.getAttribute('href')).toBe('/view/Annual%20Report.pdf');
+    });
+
+    test('a page that matches only loosely (another case) loses to the file of the exact name', async () => {
+      const { handler } = await init(['annual report.pdf'], [], [REPORT]);
+      const doc = new DOMParser().parse('[Annual Report.pdf]', {});
+      await handler.processLinks(doc, { pageName: 'Home' });
+      const node = await handler.createNodeFromExtract({ type: 'link', target: 'Annual Report.pdf', id: 0 }, { pageName: 'Home' }, new WikiDocument(''));
+      expect(doc.toHTML()).toContain('href="/attachments/abc123"');
+      expect(node.getAttribute('href')).toBe('/attachments/abc123');
+    });
+
+    test('a loosely matching page still wins when no file has the exact name', async () => {
+      const { handler } = await init(['annual report.pdf'], [], []);
+      const node = await handler.createNodeFromExtract({ type: 'link', target: 'Annual Report.pdf', id: 0 }, { pageName: 'Home' }, new WikiDocument(''));
+      expect(node.getAttribute('href')).toBe('/view/annual%20report.pdf');
+    });
+  });
 });
