@@ -57,7 +57,7 @@ describe('a file served by place and name (#1854)', () => {
     };
     const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
     const app = buildTestApp({ userContext: () => user });
-    new WikiRoutes(engine as never).registerRoutes(app);
+    new WikiRoutes(engine).registerRoutes(app);
     return app;
   };
 
