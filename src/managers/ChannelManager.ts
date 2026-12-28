@@ -63,6 +63,17 @@ export const ADDRESS_REFUSED = 'This address cannot be used. Use another.';
 /** Withdrawing sign-in links from the account's last way in (R14). */
 export const LAST_WAY_IN = 'This is the last way into the account; add another before turning it off.';
 
+/**
+ * A sign-in or delivery choice that was refused, for a reason the person can act on (#2494).
+ * `message` is written for the person, so a route may show it as it is.
+ */
+export class ChannelRefused extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ChannelRefused';
+  }
+}
+
 export type VerificationOutcome = 'sent' | 'invalid' | 'unavailable' | 'throttled' | 'failed' | 'refused';
 /** `on-carried-over`: a sign-in address from before the cutover, on until the person confirms or withdraws it (R20, D4). */
 export type AddressState = 'off' | 'waiting' | 'on' | 'on-carried-over';
@@ -943,21 +954,21 @@ class ChannelManager extends BaseManager {
     if (ctx.username !== username || delegated(ctx) || (ctx as { isAuthenticated?: boolean }).isAuthenticated === false) {
       logger.warn(`[ChannelManager] ${ctx.username} was refused setting the sign-in channel of ${username}`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-preference' });
-      throw new Error('Only the person chooses their own sign-in channel');
+      throw new ChannelRefused('Only the person chooses their own sign-in channel');
     }
     const own = addressId === null ? null : this.addressStore()?.channelAddress(addressId) ?? null;
     if (addressId !== null && own?.username !== username) {
       logger.warn(`[ChannelManager] ${username} was refused a sign-in channel that is not one of their addresses`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-own-address' });
-      throw new Error('That is not one of your addresses');
+      throw new ChannelRefused('That is not one of your addresses');
     }
     if (addressId !== null && !(await this.signInUsable(username, addressId))) {
       logger.warn(`[ChannelManager] ${username} was refused a sign-in channel that is not on for sign-in links`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why: 'not-on-for-signin' });
-      throw new Error('Turn sign-in links on for that address first');
+      throw new ChannelRefused('Turn sign-in links on for that address first');
     }
     const file = this.preferencePath(username);
-    if (!file) throw new Error('This preference cannot be saved on this site.');
+    if (!file) throw new ChannelRefused('This preference cannot be saved on this site.');
     const account = await this.accountCreated(username);
     // Keep the file's other fields (#1969): a save of one preference never wipes another.
     const body: PreferenceFile = { ...(await this.readPreferenceFile(file, account)), account, signInChannel: addressId, updatedAt: new Date().toISOString() };
@@ -990,7 +1001,7 @@ class ChannelManager extends BaseManager {
     const refuse = async (why: string, message: string): Promise<never> => {
       logger.warn(`[ChannelManager] ${ctx.username} was refused a delivery choice for ${identifier}: ${why}`);
       await this.audit(ctx, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { why, purpose: 'delivery' });
-      throw new Error(message);
+      throw new ChannelRefused(message);
     };
     if (delegated(ctx) || (ctx as { isAuthenticated?: boolean }).isAuthenticated === false) {
       return refuse('delegated', 'Only the person, or an administrator, chooses how a document is delivered');

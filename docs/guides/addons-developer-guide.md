@@ -602,6 +602,7 @@ async register(engine, config) {
 | Name | What it is |
 |---|---|
 | `ApiContext`, `ApiError`, `sendApiError` | Requests and refusals ([ApiContext](#apicontext--authentication-and-authorisation)) |
+| `plainRouteError(req, err, message)` | For a route that failed: logs the full error and returns `message`, one plain sentence to send instead of the error's own text ([#2494](https://github.com/jwilleke/ngdpbase/issues/2494)) |
 | `recordAuditEvent`, `addonAuditEventName` | Audit, limited to this addon's own events (below) |
 | `actorOf` | The "who" of an audit record, from a context |
 | `jobContextFromRequest(ctx)` | A context for [Background Jobs](#8-background-jobs), for the person whose request `ctx` is. Takes only the `ApiContext` your route built with `ApiContext.from(req, engine)`; anything else throws ([#2259](https://github.com/jwilleke/ngdpbase/issues/2259)) |
