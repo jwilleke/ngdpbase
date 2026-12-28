@@ -71,8 +71,6 @@ The earlier text is overtaken in these places.
 
 The design, in short: a file is a front-matter record with a uuid, written by the page provider in the place's folder, with its bytes next to it as `{uuid}.bin`. It is never deduplicated. The same index, search and permission walk run on it; the action name is `asset-*` for a non-markdown record and `page-*` for markdown. Page lists return markdown only by default. `/attachments/{hash}` keeps working through a `legacyId` on each record. A switch, `ngdpbase.files.storage` (`legacy` default, `records`), makes the change reversible. Each slice is its own pull request, with its tests written first and seen failing.
 
-Steps 1 to 4 ([#3273](https://github.com/jwilleke/ngdpbase/issues/3273) to [#3276](https://github.com/jwilleke/ngdpbase/issues/3276)) are approved to start.
-
 Slices 1 to 4 are sub-issues of [#1851](https://github.com/jwilleke/ngdpbase/issues/1851), each blocked by the one before. [#1859](https://github.com/jwilleke/ngdpbase/issues/1859) keeps slices 5 to 7 and is blocked by slice 4.
 
 1. [#3273](https://github.com/jwilleke/ngdpbase/issues/3273): a file is a record plus bytes on the page path. Page lists do not list it. Two saves of the same bytes make two records. Spell out and test `{uuid}.bin` on the database, Docker and K8s providers, and that sealed vaults and backup and restore carry the `.bin` files. List the operator scripts that walk `pages/` recursively and check each skips non-markdown.
