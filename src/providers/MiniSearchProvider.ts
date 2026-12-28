@@ -205,6 +205,8 @@ interface PageManager {
   // index must not contain a sealed page, which resolves only through its
   // owner's session.
   getPage(pageName: string, ctx: unknown): Promise<WikiPage | null>;
+  /** #3275: the public file records, as `files/{uuid}` and page data, that share this index. */
+  listSharedFileSearchData?(): Promise<Array<{ name: string; content: string; metadata: Record<string, unknown> }>>;
 }
 
 /**
@@ -609,6 +611,10 @@ class MiniSearchProvider extends BaseSearchProvider {
         // store's search index and nowhere else.
         if (MiniSearchProvider.isPrivateDocument(pageName, document)) continue;
         documents[pageName] = document;
+      }
+      // #3275: the public file records share the index with the pages.
+      for (const file of (await pageManager.listSharedFileSearchData?.()) ?? []) {
+        documents[file.name] = this.buildDocumentFromPageData(file.name, { content: file.content, metadata: file.metadata });
       }
 
       this.documents = documents;

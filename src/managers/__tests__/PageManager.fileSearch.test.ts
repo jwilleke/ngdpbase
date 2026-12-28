@@ -23,7 +23,7 @@ import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/record
 import SearchManager from '../SearchManager';
 import MiniSearchProvider from '../../providers/MiniSearchProvider';
 import logger from '../../utils/logger';
-import { privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
+import { formatPrivatePageName, privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
 import { TEST_PRIVATE_STORE_KDF, createEncryptedStore, createUserKeys, unwrapDek } from '../../utils/privateStoreCrypto';
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import type PageManager from '../PageManager';
@@ -130,6 +130,14 @@ describe('file records share the search index with pages (#3275)', () => {
       expect(await find(user('pia', ['page-only']), inText)).toEqual([]);
     });
 
+    test('its text and key are not offered as suggestions, which no reader check stands in front of', async () => {
+      const inText = word();
+      const saved = await savePdf(`Lease ${word()}.pdf`, `The ${inText} clause.`, { audience: ['molly'] });
+      expect((await find(MOLLY, inText)).length).toBe(1);
+      expect(await sm.getSuggestions(inText.slice(0, 6))).not.toContain(inText);
+      expect(await sm.getSuggestions(saved.uuid.slice(0, 8))).not.toContain(key(saved.uuid));
+    });
+
     test('a name shaped like a file key with no record behind it is dropped, never decided as a page', async () => {
       expect(await pm.filterPagesFor(EVE, [key(randomUUID())])).toEqual([]);
     });
@@ -186,6 +194,9 @@ describe('file records share the search index with pages (#3275)', () => {
     test("its file is not in the shared index, goes to the store's own index, and is found by its owner only", async () => {
       const inText = word();
       const place = { owner: 'molly', store: STORE };
+      // A store is searched once its page index exists: it holds a page.
+      site.managers.ValidationManager = { ...(site.managers.ValidationManager as object), generatePrivateSlug: () => 'vaults--molly-papers-contents' };
+      await site.provider.savePage(formatPrivatePageName('molly', STORE, 'Contents'), 'what is in here', {}, MOLLY);
       const saved = await pm.saveFileRecord({ name: 'Diary Scan.pdf', bytes: BYTES, encodingFormat: 'application/pdf', metadata: { bodyText: `Entry ${inText}.` }, place }, MOLLY);
 
       const shared = await mini.getAllDocuments();
@@ -302,9 +313,10 @@ describe('index size before and after file records, on generated files (#3275)',
 
     const perPdf = (afterPdfs - before) / PDFS;
     const perPhoto = (after - afterPdfs) / PHOTOS;
-    console.info(`[#3275 index size] ${PAGES} pages of ${PAGE_CHARS} chars: ${before} bytes; ` +
+    // The console is silenced in tests; the report goes to the run's own output.
+    process.stdout.write(`[#3275 index size] ${PAGES} pages of ${PAGE_CHARS} chars: ${before} bytes; ` +
       `+${PDFS} PDFs of ${PDF_CHARS} chars: ${afterPdfs} bytes (${Math.round(perPdf)} per PDF); ` +
-      `+${PHOTOS} photos: ${after} bytes (${Math.round(perPhoto)} per photo)`);
+      `+${PHOTOS} photos: ${after} bytes (${Math.round(perPhoto)} per photo)\n`);
 
     // The text is held about twice (content and body) as a page's is; past that a record costs well under 1 KB.
     expect(perPdf).toBeGreaterThan(PDF_CHARS);

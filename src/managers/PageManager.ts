@@ -21,9 +21,8 @@ import { PageProvider, ReidentifyPageResult, ProviderInfo, RecentChangesOptions,
 import { WikiPage, PageFrontmatter } from '../types/Page.js';
 import type { VersionContent, VersionDiff, VersionHistoryEntry } from '../types/Version.js';
 import type BasePageProvider from '../providers/BasePageProvider.js';
-import type { FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
+import { fileSearchData, fileSearchKey, fileUuidOfSearchKey, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
-import { recordKindOf } from '../security/pageActions.js';
 import type { PermissionSubject } from './UserManager.js';
 import type {
   CatalogSource,
@@ -1865,10 +1864,27 @@ class PageManager extends BaseManager implements CatalogSource {
   // read from a vault: anyone else's, and a shared folder, are not stored
   // (`FileSystemProvider.fileRecordTarget`), so they answer as an absent file.
 
-  /** Store a file as a record plus bytes. Throws unless `ngdpbase.files.storage` is `records`. Who may save one comes with slice 3 (#3275). */
+  /**
+   * Store a file as a record plus bytes, and put it in search as a page is (#3275): a public
+   * file in the shared index as `files/{uuid}`, a vault's in its store's own index. Throws unless
+   * `ngdpbase.files.storage` is `records`. Who may save one is not decided here yet.
+   */
   async saveFileRecord(input: FileRecordInput, ctx: ActorContext): Promise<{ uuid: string; name: string }> {
     if (!this.#provider?.saveFileRecord) throw new Error('The page provider cannot store file records');
-    return this.#provider.saveFileRecord(input, ctx);
+    const saved = await this.#provider.saveFileRecord(input, ctx);
+    const stored = await this.#provider.getFileRecordMetadata?.(saved.uuid, ctx, input.place).catch(() => null);
+    const data = fileSearchData(stored ?? { ...input.metadata, title: input.name, uuid: saved.uuid, encodingFormat: input.encodingFormat });
+    const place = input.place;
+    await this.reconcileSharedIndexes({
+      ctx,
+      name: place ? formatPrivatePageName(place.owner, place.store, input.name) : fileSearchKey(saved.uuid),
+      uuid: saved.uuid,
+      previousName: null,
+      content: data.content,
+      metadata: data.metadata,
+      file: true
+    });
+    return saved;
   }
 
   /**
@@ -1893,15 +1909,17 @@ class PageManager extends BaseManager implements CatalogSource {
 
   /**
    * The page walk for one record: `canUserAccessPage` (or the quiet affordance when `record` is
-   * false), as a file unless the record is markdown. No PolicyInformationPoint, or a record with no
-   * title, is a refusal.
+   * false). A `.file` record is walked as a file whatever type it claims (#3274 review): a record
+   * stored as `text/markdown` would otherwise be asked `page-edit`. No PolicyInformationPoint, or a
+   * record with no title, is a refusal.
    */
   private async decideFileRecord(
     metadata: Record<string, unknown>,
     place: FileRecordInput['place'],
     verb: 'view' | 'edit' | 'delete',
     ctx: ActorContext,
-    record: boolean
+    record: boolean,
+    kind: RecordListEntry['kind'] = 'file'
   ): Promise<boolean> {
     const title = typeof metadata.title === 'string' ? metadata.title : '';
     if (!title) return false;
@@ -1913,7 +1931,6 @@ class PageManager extends BaseManager implements CatalogSource {
     const name = place ? formatPrivatePageName(place.owner, place.store, title) : title;
     const decided = metadataForDecision(metadata as unknown as PageFrontmatter);
     const subject = ctx as unknown as Parameters<PolicyInformationPoint['canUserAccessPage']>[0];
-    const kind = recordKindOf(metadata.encodingFormat);
     return record
       ? pip.canUserAccessPage(subject, name, verb, decided, kind)
       : pip.pageAffordanceFor(subject, name, verb, decided, kind);
@@ -1965,7 +1982,8 @@ class PageManager extends BaseManager implements CatalogSource {
     const all = (await this.#provider?.getAllRecords?.(ctx, place)) ?? [];
     const readable: RecordListEntry[] = [];
     for (const entry of all) {
-      if (entry.metadata && await this.decideFileRecord({ title: entry.title, ...entry.metadata, encodingFormat: entry.encodingFormat }, place, 'view', ctx, false)) {
+      if (!entry.metadata) logger.debug('[PageManager] getAllRecords: an entry with no metadata is left out', { uuid: entry.uuid, kind: entry.kind });
+      else if (await this.decideFileRecord({ title: entry.title, ...entry.metadata, encodingFormat: entry.encodingFormat }, place, 'view', ctx, false, entry.kind)) {
         readable.push(entry);
       }
     }
@@ -4363,6 +4381,8 @@ class PageManager extends BaseManager implements CatalogSource {
     metadata?: Record<string, unknown>;
     /** Called with each step's name and how long it took in ms, failed or not (#1333). */
     onStep?: (what: string, ms: number) => void;
+    /** A file record (#3275): `name` is its `files/{uuid}` key or its vault name, and only search is kept in step. */
+    file?: boolean;
   }): Promise<string[]> {
     const rendering = this.engine.getManager<RenderingManager>('RenderingManager');
     const search = this.engine.getManager<SearchManager>('SearchManager');
@@ -4371,12 +4391,14 @@ class PageManager extends BaseManager implements CatalogSource {
     const cache = this.engine.getManager<CacheManager>('CacheManager');
     const { name, previousName } = change;
     const isPublic = (n: string | null): n is string => n !== null && parsePrivatePageName(n) === null;
-    const step = async (what: string, run: () => unknown): Promise<void> => {
+    const step = async (what: string, run: () => unknown): Promise<boolean> => {
       const began = performance.now();
       try {
         await run();
+        return true;
       } catch (err) {
         logger.error(`[PageManager] Shared index step '${what}' failed after a page change: ${String(err)}`);
+        return false;
       } finally {
         change.onStep?.(what, performance.now() - began);
       }
@@ -4385,7 +4407,20 @@ class PageManager extends BaseManager implements CatalogSource {
     // #1458: a private page is in no shared index, and its own store's search
     // index is kept in step here — the one place a page write reconciles its
     // indexes, so a new save path cannot forget one and not the other.
-    await step('store search', () => this.reconcileStoreSearch(change));
+    const storeIndexed = await step('store search', () => this.reconcileStoreSearch(change));
+
+    // #3275: a file is in search and in no page index: no link graph, mentions,
+    // assets or page render depends on it.
+    if (change.file) {
+      const shared = isPublic(name) ? name : null;
+      const index = shared === null ? 'store' : 'shared';
+      const indexed = shared === null
+        ? storeIndexed
+        : Boolean(search) && await step('search', () => search?.updatePageInIndex(shared, { name: shared, content: change.content ?? '', metadata: change.metadata ?? {} }));
+      if (indexed) logger.info('[PageManager] File record indexed', { uuid: change.uuid, index });
+      else logger.warn('[PageManager] File record not indexed', { uuid: change.uuid, index });
+      return [];
+    }
 
     // #1388: a link to an encrypted vault holds a locked copy of each page it
     // covers, prepared while the vault is open. This save is such a moment.
@@ -4689,8 +4724,22 @@ class PageManager extends BaseManager implements CatalogSource {
    * is listed only in its own store's indexes, encrypted or not.
    */
   isSharedIndexable(identifier: string): boolean {
+    // #3275: a public file's `files/{uuid}` key; a page holding that name never takes its place.
+    if (fileUuidOfSearchKey(identifier)) return !this.pageExists(identifier, ANONYMOUS_SUBJECT);
     // #1456: a private page is in no shared index, whether or not its store is sealed.
     return parsePrivatePageName(identifier) === null && this.pageExists(identifier, ANONYMOUS_SUBJECT);
+  }
+
+  /**
+   * Every public file record as the shared search index holds it (#3275): its `files/{uuid}` key
+   * and its page data. Like `getAllPages`, for building the index, with no reader: a search hit
+   * is cut by `filterPagesFor`. A vault's files are in its own store's index, never here.
+   */
+  async listSharedFileSearchData(): Promise<Array<{ name: string; content: string; metadata: Record<string, unknown> }>> {
+    const all = (await this.#provider?.getAllRecords?.(ANONYMOUS_SUBJECT)) ?? [];
+    return all
+      .filter((entry) => entry.kind === 'file' && entry.metadata)
+      .map((entry) => ({ name: fileSearchKey(entry.uuid), ...fileSearchData({ ...entry.metadata, uuid: entry.uuid }) }));
   }
 
   /**
@@ -4870,15 +4919,36 @@ class PageManager extends BaseManager implements CatalogSource {
     }
     const provider = this.#provider;
     const asReader = subject ?? ANONYMOUS_SUBJECT;
+    // #3275: a `files/{uuid}` name is a public file record, walked as one (#3274), never as a page.
+    const fileNames = names.filter((name) => fileUuidOfSearchKey(name) !== null);
+    const pageNames = fileNames.length === 0 ? names : names.filter((name) => fileUuidOfSearchKey(name) === null);
     // A few reads at a time: a long list of names must not open every page at once.
     const candidates: Array<{ title: string; metadata: PageFrontmatter | null }> = [];
-    for (let i = 0; i < names.length; i += FILTER_PAGES_BATCH) {
-      candidates.push(...await Promise.all(names.slice(i, i + FILTER_PAGES_BATCH).map(async (title) => ({
+    for (let i = 0; i < pageNames.length; i += FILTER_PAGES_BATCH) {
+      candidates.push(...await Promise.all(pageNames.slice(i, i + FILTER_PAGES_BATCH).map(async (title) => ({
         title,
         metadata: await provider.getPageMetadata(title, asReader).catch(() => null)
       }))));
     }
-    return acl.filterAccessiblePages(subject as PermissionSubject | null | undefined, action, candidates);
+    const pages = candidates.length === 0 ? [] : await acl.filterAccessiblePages(subject as PermissionSubject | null | undefined, action, candidates);
+    if (fileNames.length === 0) return pages;
+    const verb = action === 'view' || action === 'edit' || action === 'delete' ? action : null;
+    const files = new Set<string>();
+    for (let i = 0; i < fileNames.length; i += FILTER_PAGES_BATCH) {
+      const batch = fileNames.slice(i, i + FILTER_PAGES_BATCH);
+      const allowed = await Promise.all(batch.map(async (name) => {
+        if (verb === null) return false;
+        try {
+          const found = await this.locateFileRecord(fileUuidOfSearchKey(name) as string, asReader, undefined, false);
+          return found !== null && await this.decideFileRecord(found.metadata, undefined, verb, asReader, false);
+        } catch {
+          return false;
+        }
+      }));
+      batch.forEach((name, j) => { if (allowed[j]) files.add(name); });
+    }
+    const kept = new Set(pages);
+    return names.filter((name) => kept.has(name) || files.has(name));
   }
 
   /**
