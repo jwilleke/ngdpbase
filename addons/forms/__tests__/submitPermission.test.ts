@@ -181,7 +181,7 @@ describe('POST /api/forms/submit/:formId — a form with submitPermission', () =
     });
     a.use(express.json());
     a.use((_req, _res, next) => { bodyReads = 0; next(); });
-    a.use('/api/forms', apiRoutes(engine as never, addon as never, host()));
+    a.use('/api/forms', apiRoutes(engine, addon, host()));
     return a;
   }
 
@@ -287,7 +287,7 @@ describe('GET /api/forms/schema/:formId — a form with submitPermission', () =>
     const engine = { getManager: (name: string) => managers[name], createRouter: () => express.Router() };
     const a = express();
     a.use(sessionStub());
-    a.use('/api/forms', apiRoutes(engine as never, { callHandler: async () => ({ ok: true }) }, host()));
+    a.use('/api/forms', apiRoutes(engine, { callHandler: async () => ({ ok: true }) }, host()));
     return a;
   }
 

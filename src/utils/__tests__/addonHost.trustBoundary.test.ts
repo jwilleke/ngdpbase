@@ -100,7 +100,7 @@ describe('#2738 an add-on cannot forge a request context', () => {
     h.registerJob({ id: 'ledger.tick', displayName: 'tick', run: (_p, ctx) => { seen.push(ctx); return Promise.resolve({ success: true }); } });
     await Promise.resolve();
     expect(seen).toHaveLength(1);
-    expect(isJobContext(seen[0] as never)).toBe(true);
+    expect(isJobContext(seen[0])).toBe(true);
     expect(Object.isFrozen(seen[0])).toBe(true);
   });
 });

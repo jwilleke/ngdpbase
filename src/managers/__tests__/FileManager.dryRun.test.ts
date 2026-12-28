@@ -177,6 +177,6 @@ describe('files migration dry run (#1859)', () => {
   test('the inventory refuses a context that is not the operator\'s', async () => {
     const files = await FileManager.openForOperator();
     const request = { username: 'jim', isAuthenticated: true, roles: ['admin'] };
-    await expect(files.migrationDryRun(request as never)).rejects.toThrow(/operator command only/);
+    await expect(files.migrationDryRun(request)).rejects.toThrow(/operator command only/);
   });
 });

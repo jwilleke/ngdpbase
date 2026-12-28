@@ -153,7 +153,7 @@ describe('GET /api/page-metadata/:page timestamps (#2290)', () => {
     const current = versionTokenOf((await provider.getPage('Skill'))!.metadata);
 
     expect(versionTokenOf({ lastModified: meta.lastModified })).toBe(current);
-    expect(isStaleSave(meta.lastModified as string, current)).toBe(false);
+    expect(isStaleSave(meta.lastModified, current)).toBe(false);
   });
 
   test('a real intervening edit makes the earlier metadata lastModified stale', async () => {
@@ -163,7 +163,7 @@ describe('GET /api/page-metadata/:page timestamps (#2290)', () => {
     await provider.savePage('Skill', 'someone else edited', CUSTOM, TEST_ACTOR);
     const current = versionTokenOf((await provider.getPage('Skill'))!.metadata);
 
-    expect(isStaleSave(read.lastModified as string, current)).toBe(true);
+    expect(isStaleSave(read.lastModified, current)).toBe(true);
   });
 
   test('an update leaves uuid, slug, author, taxonomy and custom metadata alone', async () => {

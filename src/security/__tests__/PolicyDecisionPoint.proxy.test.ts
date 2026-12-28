@@ -215,13 +215,13 @@ describe('page door and list filter apply the proxy ceiling (#1762 slice 2)', ()
   test('a grant without page-read: refused at the door and not listed, though frontmatter names mom', async () => {
     const acl = await pip();
     const noRead = actingForMom({ scopes: ['page-edit'] });
-    expect(await acl.canUserAccessPage(noRead, 'MomsList', 'view', PAGE as never)).toBe(false);
+    expect(await acl.canUserAccessPage(noRead, 'MomsList', 'view', PAGE)).toBe(false);
     expect(await acl.filterAccessiblePages(noRead, 'view', [{ title: 'MomsList', metadata: PAGE as never }])).toEqual([]);
   });
 
   test('with page-read in the grant and held by the actor: allowed and listed alike', async () => {
     const acl = await pip();
-    expect(await acl.canUserAccessPage(actingForMom(), 'MomsList', 'view', PAGE as never)).toBe(true);
+    expect(await acl.canUserAccessPage(actingForMom(), 'MomsList', 'view', PAGE)).toBe(true);
     expect(await acl.filterAccessiblePages(actingForMom(), 'view', [{ title: 'MomsList', metadata: PAGE as never }])).toEqual(['MomsList']);
   });
 });

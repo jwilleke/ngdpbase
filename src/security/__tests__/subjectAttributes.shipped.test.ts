@@ -131,11 +131,11 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
     test('reading is unaffected, and the page list agrees with the door in both directions', async () => {
       const candidates = [{ title: 'P', metadata: meta }];
       expect((await decide(signedIn(1), 'page-read')).permit).toBe(true);
-      expect(await pip.filterAccessiblePages(signedIn(1) as never, 'view', candidates)).toEqual(['P']);
-      expect(await pip.filterAccessiblePages(signedIn(1) as never, 'edit', candidates)).toEqual([]);
-      expect(await pip.filterAccessiblePages(signedIn(2) as never, 'edit', candidates)).toEqual(['P']);
-      expect(await pip.filterAccessiblePages(token(2) as never, 'edit', candidates)).toEqual(['P']);
-      expect(await pip.filterAccessiblePages(token(undefined) as never, 'edit', candidates)).toEqual([]);
+      expect(await pip.filterAccessiblePages(signedIn(1), 'view', candidates)).toEqual(['P']);
+      expect(await pip.filterAccessiblePages(signedIn(1), 'edit', candidates)).toEqual([]);
+      expect(await pip.filterAccessiblePages(signedIn(2), 'edit', candidates)).toEqual(['P']);
+      expect(await pip.filterAccessiblePages(token(2), 'edit', candidates)).toEqual(['P']);
+      expect(await pip.filterAccessiblePages(token(undefined), 'edit', candidates)).toEqual([]);
     });
   });
 

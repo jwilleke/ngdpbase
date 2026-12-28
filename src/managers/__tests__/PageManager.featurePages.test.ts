@@ -62,7 +62,7 @@ describe('#1677 hiddenByFeature', () => {
 describe('#1677 PageManager: a feature-off page reads as not found', () => {
   test('feature off: readPage answers not-found and reads no content', async () => {
     const { pm, provider } = makeManager(false);
-    expect(await pm.readPage('Using Captures', reader as never)).toEqual({ ok: false, refusal: 'not-found' });
+    expect(await pm.readPage('Using Captures', reader)).toEqual({ ok: false, refusal: 'not-found' });
     expect(provider.getPage).not.toHaveBeenCalled();
   });
 
@@ -73,8 +73,8 @@ describe('#1677 PageManager: a feature-off page reads as not found', () => {
   });
 
   test('listings leave it out while the feature is off, and include it when on', async () => {
-    expect(await makeManager(false).pm.listPagesFor(reader as never, 'view')).toEqual(['Public']);
-    expect(await makeManager(true).pm.listPagesFor(reader as never, 'view')).toEqual(['Public', 'Using Captures']);
+    expect(await makeManager(false).pm.listPagesFor(reader, 'view')).toEqual(['Public']);
+    expect(await makeManager(true).pm.listPagesFor(reader, 'view')).toEqual(['Public', 'Using Captures']);
   });
 
   test('a page with no setting is unaffected either way', async () => {

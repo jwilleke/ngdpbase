@@ -119,9 +119,6 @@ export function cleanSvgText(text: string): { text: string; removed: IceWarning[
   // load a transform). The parser drops both; they are counted here.
   c.declarations = (text.match(/<!DOCTYPE/gi) ?? []).length + (text.match(/<\?(?!xml[\s?])/gi) ?? []).length;
 
-  // The names, as written, of elements dropped with their content. The parser
-  // reads this list after the transform below has added the element's name.
-  const droppedWithContent: string[] = [];
   const out = sanitizeHtml(text, {
     parser: { xmlMode: true },
     allowedTags: SVG_ELEMENTS,
@@ -129,7 +126,10 @@ export function cleanSvgText(text: string): { text: string; removed: IceWarning[
     allowedAttributes: false,
     allowedSchemes: ['http', 'https', 'data'],
     allowedSchemesAppliedToAttributes: ['href', 'xlink:href', 'src'],
-    nonTextTags: droppedWithContent,
+    // A fixed list, copied by the parser before it starts (2.19.0, lower-cased): a name added later is
+    // never seen. The transform below renames a dropped element to its local name so this list matches
+    // whatever prefix or case it was written with (#3261).
+    nonTextTags: [...DROPPED_WITH_CONTENT],
     disallowedTagsMode: 'discard',
     // `style` is a picture's CSS; in XML mode a tag inside it is parsed as an element, and held to this list.
     allowVulnerableTags: true,
@@ -141,9 +141,8 @@ export function cleanSvgText(text: string): { text: string; removed: IceWarning[
           if (local === 'script') c.scripts++;
           else if (DROPPED_WITH_CONTENT.has(local)) c.foreign++;
           else c.elements++;
-          // Not on the allow-list, so the parser drops it; these with everything inside them.
-          if (DROPPED_WITH_CONTENT.has(local)) droppedWithContent.push(tagName);
-          return { tagName, attribs: {} };
+          // Not on the allow-list, so the parser drops it; these with everything inside them (`nonTextTags`).
+          return { tagName: DROPPED_WITH_CONTENT.has(local) ? local : tagName, attribs: {} };
         }
         const target = Object.entries(attribs).find(([name]) => localPart(name) === 'attributename')?.[1];
         if (ANIMATIONS.has(local) && target !== undefined && localPart(target.trim()) === 'href') {

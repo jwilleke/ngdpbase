@@ -8430,7 +8430,7 @@ ${panes}
       res.status(400).json({ ok: false }); return;
     }
     if (!(await this.permitted(this.createWikiContext(req), 'profile-manage', req, res, 'json'))) return;
-    const saved = await this.authManagerFor2Step().rememberBrowser(req.userContext as never, {
+    const saved = await this.authManagerFor2Step().rememberBrowser(req.userContext, {
       publicKey, version: offer.version, amr: offer.amr, auditId: offer.auditId, userAgent: req.get('user-agent'), platformHint: req.get('sec-ch-ua-platform')
     }).catch((err: unknown) => { logger.warn('[known-device] remembering a browser failed:', err); return null; });
     req.session.save(() => res.json(saved ? { ok: true, deviceId: saved.deviceId } : { ok: false }));
@@ -8506,7 +8506,7 @@ ${panes}
     const wikiContext = this.createWikiContext(req);
     if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
     const token = typeof req.query.t === 'string' ? req.query.t : '';
-    const ok = await this.authManagerFor2Step().confirmEmailFactorEnrolment(wikiContext.userContext as never, token).catch(() => false);
+    const ok = await this.authManagerFor2Step().confirmEmailFactorEnrolment(wikiContext.userContext, token).catch(() => false);
     res.redirect(`/profile?${ok ? 'success=' + encodeURIComponent('Your email now approves your sign-ins.') : 'error=' + encodeURIComponent('That link has expired or was for another account.')}`);
   }
 
@@ -10619,7 +10619,7 @@ ${panes}
       // "no passkeys" made their owner think them lost.
       let credentialsUnavailable = false;
       const credentials = currentUser?.username
-        ? await authManagerForProfile?.listCredentials?.(currentUser as never, currentUser.username).catch((err: unknown) => {
+        ? await authManagerForProfile?.listCredentials?.(currentUser, currentUser.username).catch((err: unknown) => {
           credentialsUnavailable = true;
           logger.warn(`[profile] Could not list the sign-in methods of ${currentUser.username}: ${(err as Error).message}`);
           return [];
@@ -10651,7 +10651,7 @@ ${panes}
       // #1764: one "My tokens and devices" list over agent tokens and those apps,
       // shown while either is on. Null when it could not be read (#1738): not an empty list.
       const delegations = currentUser?.username && (agentTokensEnabled || approvedApps !== null)
-        ? await authManagerForProfile?.listDelegations?.(currentUser as never, currentUser.username).catch((err: unknown) => {
+        ? await authManagerForProfile?.listDelegations?.(currentUser, currentUser.username).catch((err: unknown) => {
           logger.warn(`[profile] Could not list the tokens and devices of ${currentUser.username}: ${(err as Error).message}`);
           return null;
         }) ?? null
@@ -10662,7 +10662,7 @@ ${panes}
         && !(await authManagerForProfile.secondFactorsFor?.(currentUser.username))?.some((f: { id: string }) => f.id === 'email-link'));
       // #1743: connected outside identities, and the enabled providers this account may still connect.
       const connectedIdentities = currentUser?.username && !credentialsUnavailable
-        ? await authManagerForProfile?.connectedIdentities?.(currentUser as never, currentUser.username).catch(() => []) ?? []
+        ? await authManagerForProfile?.connectedIdentities?.(currentUser, currentUser.username).catch(() => []) ?? []
         : [];
       const connectableProviders: OutsideProvider[] = [];
       for (const p of currentUser?.username ? authManagerForProfile?.outsideProviders?.() ?? [] : []) {

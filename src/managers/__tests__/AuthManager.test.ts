@@ -369,7 +369,7 @@ describe('AuthManager', () => {
           expect(after?.factors).toHaveLength(2);
           expect(after?.aal).toBe(2);
           expect(Date.parse(after!.at)).toBeGreaterThan(Date.parse(before.factors[0].at));
-          expect(m.reauthenticated(before as never, { success: false })).toBeNull();
+          expect(m.reauthenticated(before, { success: false })).toBeNull();
         });
       });
 
@@ -469,8 +469,8 @@ describe('AuthManager', () => {
           m.registerProvider(fake('key', { amr: ['swk', 'user'], aal: 2, acr: 'phr', primary: true }));
           const now = Date.parse('2026-10-08T12:00:00Z');
           const fresh = { provider: 'password', factors: [{ provider: 'password', amr: ['pwd'], aal: 1, at: new Date(now - 60_000).toISOString() }], amr: [], aal: 1, acr: 'aal1', mfa: false, at: '' };
-          expect(m.stepUpNeeded('config-manage', fresh as never, ['admin'], false, now)).toBe(true);
-          expect(m.stepUpNeeded('config-manage', fresh as never, ['admin'], false, now, 1)).toBe(false);
+          expect(m.stepUpNeeded('config-manage', fresh, ['admin'], false, now)).toBe(true);
+          expect(m.stepUpNeeded('config-manage', fresh, ['admin'], false, now, 1)).toBe(false);
         });
       });
 
@@ -1016,7 +1016,7 @@ describe('AuthManager', () => {
         const manager = await bareManager();
         const reads = ['harmless', 'passkey'];
         const shifty = { displayName: 'Shifty', verify: vi.fn().mockResolvedValue(null), get id() { return reads.shift() ?? 'passkey'; } };
-        expect(manager.registerProvider(shifty as never, 'evil-addon')).toBe(false);
+        expect(manager.registerProvider(shifty, 'evil-addon')).toBe(false);
         expect(manager.isEnabled('passkey')).toBe(false);
         expect(manager.isEnabled('harmless')).toBe(false);
       });

@@ -660,7 +660,7 @@ describe('UserManager', () => {
     });
 
     test('restore() throws with no backup data', async () => {
-      await expect(userManager.restore(null as unknown as import('../UserManager').BackupData)).rejects.toThrow('No backup data');
+      await expect(userManager.restore(null)).rejects.toThrow('No backup data');
     });
 
     test('restore() throws when no provider', async () => {

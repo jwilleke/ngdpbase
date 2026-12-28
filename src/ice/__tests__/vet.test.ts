@@ -92,6 +92,28 @@ describe('the SVG cleaner (#2149): parsed and rebuilt from an allow-list', () =>
     expect(cleanSvgText('<svg><circle r="1"/><script>alert(1)').text).toBe('<svg><circle r="1"></circle></svg>');
   });
 
+  // Postcondition (#3261): an element dropped with its content leaves none of its text behind. It holds
+  // whatever sanitize-html's parser defaults are, so the next release that changes how the shim's
+  // `nonTextTags` list is read fails here, not in the upload path. (2.19.0 stopped reading the list the
+  // shim filled during the parse, and the text of a removed script stayed in the output.)
+  describe('text inside a dropped element does not survive (#3261)', () => {
+    const MARKER = 'LEAKED_TEXT';
+    const DROPPED = ['script', 'svg:script', 'foreignObject', 'iframe', 'object', 'embed', 'noscript', 'handler', 'listener', 'SCRIPT', 'x:foreignObject'];
+
+    test.each(DROPPED)('<%s> loses its text, and the kept text beside it stays', (tag) => {
+      const { text, removed } = cleanSvgText(`<svg><title>kept title</title><${tag}>${MARKER}<b>${MARKER}</b></${tag}><desc>kept desc</desc><text>kept <tspan>tspan</tspan></text></svg>`);
+      expect(text).not.toContain(MARKER);
+      expect(text).toBe('<svg><title>kept title</title><desc>kept desc</desc><text>kept <tspan>tspan</tspan></text></svg>');
+      expect(removed.length).toBeGreaterThan(0);
+    });
+
+    test('a dropped element left open, or inside a kept one, loses its text too', () => {
+      expect(cleanSvgText(`<svg><g><script>${MARKER}`).text).not.toContain(MARKER);
+      expect(cleanSvgText(`<svg><g><text><script>${MARKER}</script>x</text></g></svg>`).text).toBe('<svg><g><text>x</text></g></svg>');
+      expect(cleanSvgText(`<svg><script><![CDATA[${MARKER}]]></script></svg>`).text).not.toContain(MARKER);
+    });
+  });
+
   test('a document type, which can define entities, is removed and the entity left as text', () => {
     const { text, removed } = cleanSvgText('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "<script>alert(1)</script>">]><svg>&x;</svg>');
     inert(text);
@@ -204,7 +226,7 @@ describe('ImportManager.vetFile (#2149)', () => {
     const im = await engineWith({});
     const vetted = await im.vetFile(upload('a.svg', '<svg onload="x()"/>'), CTX);
     expect(vetted.removed.map((r) => r.kind)).toEqual(['svg-handler']);
-    await expect(im.vetFile(upload('a.svg', '<svg/>'), null as unknown as ActorContext)).rejects.toThrow(/requires an ActorContext/);
+    await expect(im.vetFile(upload('a.svg', '<svg/>'), null)).rejects.toThrow(/requires an ActorContext/);
   });
 
   test('a shim switched off in configuration cleans nothing (D6)', async () => {

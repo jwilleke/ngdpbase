@@ -125,9 +125,9 @@ describe('environment attributes (#2261 slice 4, shipped configuration)', () => 
       const candidates = [{ title: 'P', metadata: meta }];
       now = SATURDAY_10;
       expect((await decide('page-read')).permit).toBe(true);
-      expect(await pip.filterAccessiblePages(editor as never, 'edit', candidates)).toEqual([]);
+      expect(await pip.filterAccessiblePages(editor, 'edit', candidates)).toEqual([]);
       now = TUESDAY_10;
-      expect(await pip.filterAccessiblePages(editor as never, 'edit', candidates)).toEqual(['P']);
+      expect(await pip.filterAccessiblePages(editor, 'edit', candidates)).toEqual(['P']);
     });
 
     test('the refusal\'s audit record carries the policy id', async () => {
@@ -150,7 +150,7 @@ describe('environment attributes (#2261 slice 4, shipped configuration)', () => 
       const candidates = ['A', 'B', 'C', 'D'].map((title) => ({ title, metadata: { ...meta, title } }));
       await boot([policy('qa-edit', 'allow', ['page-edit'], INSIDE, [{ type: 'role', value: 'qa' }]), policy('no-edit-outside-hours', 'deny', ['page-edit'], OUTSIDE)]);
       clockReads = 0;
-      expect(await pip.filterAccessiblePages(editor as never, 'edit', candidates)).toEqual(['A', 'B', 'C', 'D']);
+      expect(await pip.filterAccessiblePages(editor, 'edit', candidates)).toEqual(['A', 'B', 'C', 'D']);
       expect(clockReads).toBe(1);
       clockReads = 0;
       await decide();
