@@ -26,11 +26,13 @@ export interface RecordSite {
   engine: { getManager: (name: string) => unknown };
   /** The pages directory the provider stores into. */
   pagesDir: string;
+  /** The temp directory everything is stored under. */
+  dir: string;
   /** Removes the temp directory. */
   close: () => Promise<void>;
 }
 
-export async function recordSite(policies: unknown[]): Promise<RecordSite> {
+export async function recordSite(policies: unknown[], overrides: Record<string, unknown> = {}): Promise<RecordSite> {
   const testDir = path.join(os.tmpdir(), `record-site-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   await fs.ensureDir(testDir);
   // The shipped configuration declares the resource types and permissions policies are written in.
@@ -45,7 +47,8 @@ export async function recordSite(policies: unknown[]): Promise<RecordSite> {
     'ngdpbase.page.provider.filesystem.encoding': 'utf-8',
     'ngdpbase.page.provider.versioning.indexfile': path.join(testDir, 'data', 'page-index.json'),
     'ngdpbase.page.provider.versioning.maxversions': 50,
-    'ngdpbase.page.provider.versioning.checkpointinterval': 10
+    'ngdpbase.page.provider.versioning.checkpointinterval': 10,
+    ...overrides
   };
   const config = {
     getProperty: (k: string, d: unknown) => (props[k] !== undefined ? props[k] : d),
@@ -79,5 +82,5 @@ export async function recordSite(policies: unknown[]): Promise<RecordSite> {
   const pm = new PageManager(engine as never);
   pm.__setProviderForTest(provider as never);
   managers.PageManager = pm;
-  return { pm, provider, managers, engine, pagesDir: path.join(testDir, 'pages'), close: () => fs.remove(testDir) };
+  return { pm, provider, managers, engine, pagesDir: path.join(testDir, 'pages'), dir: testDir, close: () => fs.remove(testDir) };
 }
