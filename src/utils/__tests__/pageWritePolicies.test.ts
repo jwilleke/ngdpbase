@@ -214,6 +214,16 @@ describe('withoutNarrowedWrites: the category policies leave out what the site r
     ]);
   });
 
+  test('a page write the site removed takes the file write paired with it (#3274): the editor keeps asset-edit, not asset-delete', () => {
+    const paired = category({ id: 'general-page-write', subjects: [...role('admin'), ...role('editor')], actions: ['page-edit', 'page-delete', 'page-rename', 'asset-edit', 'asset-delete'] });
+    const { policies, applied } = withoutNarrowedWrites([paired], narrowed, new Set());
+    expect(policies).toEqual([
+      { ...paired, subjects: role('admin') },
+      { ...paired, id: 'general-page-write-editor', subjects: role('editor'), actions: ['page-edit', 'asset-edit'] }
+    ]);
+    expect(applied.map((a) => a.action)).toEqual(['page-delete', 'page-rename']);
+  });
+
   test('a policy that grants the role only what the site removed is dropped for it, and its condition travels with a split', () => {
     const condition = { 'string-equal': [{ attributeid: 'resource:owner', datatype: 'string' }, { attributeid: 'subject:id', datatype: 'string' }] };
     const own = category({ id: 'self-managed-author-write', subjects: role('editor'), actions: ['page-delete', 'page-rename'], condition });
