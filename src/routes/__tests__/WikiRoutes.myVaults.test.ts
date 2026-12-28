@@ -141,6 +141,38 @@ describe('my-list.ejs, listKind vaults (#2245)', () => {
     expect(buttons('medical')).toEqual([['Open and encrypt', '/stores/medical']]);
   });
 
+  test('one "Make new recovery words" link while any vault is encrypted, none when none is (#1925)', async () => {
+    const doc = await renderMyList(locals);
+    const links = [...doc.querySelectorAll('a[data-new-recovery-words]')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]);
+    expect(links).toEqual([['Make new recovery words', '/my/vaults/recovery-words']]);
+
+    const none = await renderMyList({ ...locals, items: VAULTS.filter((v) => v.state !== 'sealed') });
+    expect(none.querySelectorAll('a[data-new-recovery-words]')).toHaveLength(0);
+  });
+
+  test('the list link sits in the card header with the other actions, not on a row of its own (#1925 design review)', async () => {
+    const doc = await renderMyList(locals);
+    const link = doc.querySelector('a[data-new-recovery-words]');
+    expect(link?.closest('.card-header')).not.toBeNull();
+  });
+
+  test('with the recovery words banner showing, the link is there once: the list does not repeat it (#1925 design review)', async () => {
+    const notice = { message: 'Confirm you have saved your recovery words.', link: '/consent?scope=recovery-words', newWordsLink: '/my/vaults/recovery-words' };
+    const doc = await renderMyList({ ...locals, recoveryWordsNotice: notice });
+    expect(doc.querySelectorAll('a[href="/my/vaults/recovery-words"]')).toHaveLength(1);
+    expect(doc.querySelectorAll('a[data-new-recovery-words]')).toHaveLength(0);
+  });
+
+  test('the recovery words banner links to making new ones beside confirming (#1925)', async () => {
+    const notice = { message: 'Confirm you have saved your recovery words.', link: '/consent?scope=recovery-words', newWordsLink: '/my/vaults/recovery-words' };
+    const doc = await renderMyList({ ...locals, recoveryWordsNotice: notice });
+    const banner = doc.querySelector('[data-recovery-words-banner]');
+    expect([...banner?.querySelectorAll('a') ?? []].map((a) => a.getAttribute('href'))).toEqual(['/consent?scope=recovery-words', '/my/vaults/recovery-words']);
+
+    const bare = await renderMyList({ ...locals, recoveryWordsNotice: { message: notice.message, link: notice.link } });
+    expect([...bare.querySelector('[data-recovery-words-banner]')?.querySelectorAll('a') ?? []]).toHaveLength(1);
+  });
+
   test('a page name is escaped, never markup', async () => {
     const doc = await renderMyList(locals);
     const a = doc.querySelector('section[data-vault="notes"] a.wikipage');

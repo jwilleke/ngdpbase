@@ -27,7 +27,8 @@ import {
   openBytes,
   sameMnemonic,
   unwrapDek,
-  type UserKeyEnvelope
+  type UserKeyEnvelope,
+  type WrappedBlob
 } from './privateStoreCrypto.js';
 import {
   isSharedFolderOwner,
@@ -373,14 +374,122 @@ export function confirmWords(handle: string, username: string, store: string, en
   return { status: 'retry', mnemonic: fresh.mnemonic, attemptsLeft: entry.attemptsLeft };
 }
 
+/**
+ * A new set of recovery words for a signed-in person's existing key (#1925),
+ * waiting for them to type it back. Its own map, so it never shares a key with
+ * a door confirm in flight for the same session: `holdWordsForConfirmation`
+ * replaces whatever the door had pending, and must not drop these, nor these
+ * it. It holds the KEK only to make a fresh set after a miss, and never the
+ * envelope: the key file may change in another tab while the words wait, so
+ * the save reads it again under its lock and replaces only the recovery wrap.
+ */
+interface PendingNewWords {
+  username: string;
+  kek: Buffer;
+  mnemonic: string;
+  recoveryWrap: WrappedBlob;
+  /** The set these words replace (`recoveryWordsId`), checked again under the lock at the save. */
+  replaces: string;
+  attemptsLeft: number;
+  startedAt: number;
+}
+
+const pendingNewWords = new Map<string, PendingNewWords>();
+
+function forgetNewWords(handle: string): void {
+  const entry = pendingNewWords.get(handle);
+  if (entry) entry.kek.fill(0);
+  pendingNewWords.delete(handle);
+}
+
+function liveNewWords(handle: string, username: string): PendingNewWords | undefined {
+  const entry = pendingNewWords.get(handle);
+  if (!entry) return undefined;
+  if (Date.now() - entry.startedAt > PENDING_TTL_MS || entry.username !== username) {
+    forgetNewWords(handle);
+    return undefined;
+  }
+  return entry;
+}
+
+/** Hold a new set of words for `username`'s existing KEK. Replaces any set this session had waiting: starting over is always allowed. */
+export function holdNewRecoveryWords(handle: string, args: {
+  username: string;
+  kek: Buffer;
+  mnemonic: string;
+  recoveryWrap: WrappedBlob;
+  replaces: string;
+  attempts: number;
+}): void {
+  forgetNewWords(handle);
+  pendingNewWords.set(handle, {
+    username: args.username,
+    kek: Buffer.from(args.kek),
+    mnemonic: args.mnemonic,
+    recoveryWrap: args.recoveryWrap,
+    replaces: args.replaces,
+    attemptsLeft: Math.max(1, args.attempts),
+    startedAt: Date.now()
+  });
+}
+
+/** Whether this session has a new set of words waiting for `username` to type back. */
+export function hasPendingNewRecoveryWords(handle: string, username: string): boolean {
+  return liveNewWords(handle, username) !== undefined;
+}
+
+/** The new words waiting for this session, to download or print while they wait, or undefined: none, or they expired. */
+export function pendingNewRecoveryWordsOf(handle: string, username: string): { words: string[]; madeAt: Date; replaces: string; recoveryWrap: WrappedBlob } | undefined {
+  const entry = liveNewWords(handle, username);
+  return entry ? { words: entry.mnemonic.split(' '), madeAt: new Date(entry.startedAt), replaces: entry.replaces, recoveryWrap: entry.recoveryWrap } : undefined;
+}
+
+export type NewWordsOutcome =
+  | { status: 'confirmed'; recoveryWrap: WrappedBlob; replaces: string }
+  | { status: 'retry'; mnemonic: string; attemptsLeft: number }
+  | { status: 'exhausted' }
+  | { status: 'none' };
+
+/**
+ * Check the words typed back. A match hands over the new recovery wrap and
+ * the id of the set it replaces, and forgets the words. A miss discards the
+ * words it showed (never shown again) and, while attempts remain, makes a new
+ * set for the same KEK. Nothing is written here either way.
+ */
+export function confirmNewRecoveryWords(handle: string, username: string, entered: string): NewWordsOutcome {
+  const entry = liveNewWords(handle, username);
+  if (!entry) return { status: 'none' };
+  if (sameMnemonic(entered, entry.mnemonic)) {
+    const { recoveryWrap, replaces } = entry;
+    forgetNewWords(handle);
+    return { status: 'confirmed', recoveryWrap, replaces };
+  }
+  entry.attemptsLeft -= 1;
+  if (entry.attemptsLeft <= 0) {
+    forgetNewWords(handle);
+    return { status: 'exhausted' };
+  }
+  const fresh = newRecoveryWords(entry.kek);
+  entry.mnemonic = fresh.mnemonic;
+  entry.recoveryWrap = fresh.recoveryWrap;
+  return { status: 'retry', mnemonic: fresh.mnemonic, attemptsLeft: entry.attemptsLeft };
+}
+
+/** The person gave up on the new words, or the flow ended: forget them. */
+export function dropNewRecoveryWords(handle: string): void {
+  forgetNewWords(handle);
+}
+
 /** Logout, or a new login in this session: nothing pending survives it. */
 export function dropPendingWords(handle: string): void {
   forget(handle);
+  forgetNewWords(handle);
 }
 
 /** Test teardown only. */
 export function clearPendingWords(): void {
   for (const handle of [...pending.keys()]) forget(handle);
+  for (const handle of [...pendingNewWords.keys()]) forgetNewWords(handle);
 }
 
 async function writeExclusive(file: string, value: unknown): Promise<void> {

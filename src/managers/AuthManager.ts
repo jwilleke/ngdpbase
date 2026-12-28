@@ -1075,11 +1075,11 @@ function stepUpReplayId(next: string): string | null {
 }
 
 /**
- * Field names whose value is a secret (#2154): a password, recovery words, a
- * token. A form holding one is never kept or written back into a page; it
+ * Field names whose value is a secret (#2154): a password, recovery words (as
+ * one field, or one box per word, `word1`..`word12`, #1925), a token. A form holding one is never kept or written back into a page; it
  * returns with the note instead.
  */
-const SECRET_FIELD = /password|secret|token|^words$/i;
+const SECRET_FIELD = /password|secret|token|^words$|^word\d+$/i;
 
 /** Drop kept form POSTs past their time (#2154). */
 function dropExpiredReplays(replays: Map<string, StepUpReplay>, now: number): void {
