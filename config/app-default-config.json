@@ -3715,7 +3715,7 @@
     {
       "id": "general-page-write",
       "name": "Change general pages",
-      "description": "Edit, delete and rename pages in the general category (#2255). Admin and editor hold all three, as they did on every page before",
+      "description": "Edit, delete and rename pages in the general category (#2255). Admin and editor hold all three, as they did on every page before. A file in the category follows the same rule: asset-edit and asset-delete sit beside the page writes (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -3736,13 +3736,15 @@
       "actions": [
         "page-edit",
         "page-delete",
-        "page-rename"
+        "page-rename",
+        "asset-edit",
+        "asset-delete"
       ]
     },
     {
       "id": "general-page-edit",
       "name": "Edit general pages",
-      "description": "Edit pages in the general category (#2255). Contributor and demo-admin hold edit only, as they did on every page before",
+      "description": "Edit pages in the general category (#2255). Contributor and demo-admin hold edit only, as they did on every page before. A file in the category follows the same rule: asset-edit sits beside the page writes (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -3761,13 +3763,14 @@
         }
       ],
       "actions": [
-        "page-edit"
+        "page-edit",
+        "asset-edit"
       ]
     },
     {
       "id": "self-managed-author-write",
       "name": "Authors change their own self-managed pages",
-      "description": "Edit, delete and rename a capture or user-profile page you are the author of (#2255). The journal add-on adds journal. Changing a user-profile page also needs profile-manage, which editor holds",
+      "description": "Edit, delete and rename a capture or user-profile page you are the author of (#2255). The journal add-on adds journal. Changing a user-profile page also needs profile-manage, which editor holds. A file in the category follows the same rule: asset-edit and asset-delete sit beside the page writes (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -3788,7 +3791,9 @@
       "actions": [
         "page-edit",
         "page-delete",
-        "page-rename"
+        "page-rename",
+        "asset-edit",
+        "asset-delete"
       ],
       "condition": {
         "string-equal": [
@@ -3806,7 +3811,7 @@
     {
       "id": "self-managed-author-edit",
       "name": "Authors edit their own self-managed pages",
-      "description": "Edit a capture or user-profile page you are the author of (#2255). Changing a user-profile page also needs profile-manage, which contributor and demo-admin hold",
+      "description": "Edit a capture or user-profile page you are the author of (#2255). Changing a user-profile page also needs profile-manage, which contributor and demo-admin hold. A file in the category follows the same rule: asset-edit sits beside the page writes (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -3829,7 +3834,8 @@
         }
       ],
       "actions": [
-        "page-edit"
+        "page-edit",
+        "asset-edit"
       ],
       "condition": {
         "string-equal": [
@@ -3847,7 +3853,7 @@
     {
       "id": "self-managed-admin",
       "name": "Administrators change self-managed pages",
-      "description": "The administrator exception for capture and user-profile pages: edit, delete and rename whoever the author is (#2255)",
+      "description": "The administrator exception for capture and user-profile pages: edit, delete and rename whoever the author is (#2255). A file in the category follows the same rule: asset-edit and asset-delete sit beside the page writes (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -3868,7 +3874,9 @@
       "actions": [
         "page-edit",
         "page-delete",
-        "page-rename"
+        "page-rename",
+        "asset-edit",
+        "asset-delete"
       ]
     },
     {
@@ -3905,7 +3913,7 @@
     {
       "id": "shared-page-write",
       "name": "Change pages in shared folders",
-      "description": "The shared category's own permission (#2255): edit, delete and rename a page in a shared folder. Which folders is shared-folder-file's to say (shared-folder-default and the policies beside it); an author-lock narrows it to the author. Admin is named for the system principal, which holds no vault-owner",
+      "description": "The shared category's own permission (#2255): edit, delete and rename a page in a shared folder. Which folders is shared-folder-file's to say (shared-folder-default and the policies beside it); an author-lock narrows it to the author. Admin is named for the system principal, which holds no vault-owner. A file in the category follows the same rule: asset-edit and asset-delete sit beside the page writes (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -3926,7 +3934,9 @@
       "actions": [
         "page-edit",
         "page-delete",
-        "page-rename"
+        "page-rename",
+        "asset-edit",
+        "asset-delete"
       ]
     },
     {
