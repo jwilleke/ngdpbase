@@ -45,7 +45,9 @@ const templates = [...templatesUnder(path.join(ROOT, 'views')), ...addonTemplate
  */
 const MIGRATED_CORE_VIEWS = [
   // slice 1: confirm before submit, now public/js/confirm-submit.js
-  '_approved-apps', '_delegations', '_proxy-grants', '_shared-link-actions', 'admin-interwiki', 'admin-addons', 'my-shares'
+  '_approved-apps', '_delegations', '_proxy-grants', '_shared-link-actions', 'admin-interwiki', 'admin-addons', 'my-shares',
+  // slice 2: the header's buttons and menu items, now public/js/header-actions.js
+  'header'
 ].map((name) => path.join(ROOT, 'views', `${name}.ejs`));
 
 describe('inline scripts carry the response nonce (#1703)', () => {
