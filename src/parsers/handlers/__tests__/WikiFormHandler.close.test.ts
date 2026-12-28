@@ -48,9 +48,11 @@ function submit(dom: JSDOM, index = 0) {
 describe('[{FormClose}] output (#1733)', () => {
   test('(a) it writes one script tag with a src and no script body', async () => {
     const html = await render(FORM);
-    expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script src="/js/wiki-form-validate.js">']);
+    const scripts = Array.from(new JSDOM(html).window.document.querySelectorAll('script'));
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0].getAttribute('src')).toBe('/js/wiki-form-validate.js');
+    expect(scripts[0].textContent).toBe('');
     expect(html).toContain('<script src="/js/wiki-form-validate.js"></script>');
-    expect(html).not.toMatch(/<script>/);
     expect(html).not.toContain('checkValidity');
     expect(html.trimEnd().endsWith('</form>')).toBe(true);
   });
