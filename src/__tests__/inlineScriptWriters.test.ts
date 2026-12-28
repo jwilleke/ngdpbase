@@ -24,7 +24,6 @@ const ROOT = path.join(__dirname, '../..');
 
 /** Not yet moved to a static file. Delete a line in the pull request that moves it. */
 const REMAINING: Record<string, number> = {
-  'addons/feeds/src/DataFeedPlugin.ts': 1,
   'src/routes/WikiRoutes.ts': 1
 };
 
