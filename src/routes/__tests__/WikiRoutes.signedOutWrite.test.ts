@@ -233,9 +233,7 @@ describe('signed-out restore, ingest, capture and upload answer the same whether
     { label: 'POST /admin/convert/execute', status: 401,
       run: (routes, r) => routes.adminConvertExecute({ ...base, params: {}, path: '/admin/convert/execute', body: { page: 'P' } }, r) },
     { label: 'POST /files/upload', status: 401,
-      run: (routes, r) => routes.uploadFile({ ...base, params: {}, path: '/files/upload', body: { place: 'any' }, file: { buffer: Buffer.from('x'), originalname: 'a.txt', mimetype: 'text/plain', size: 1 } }, r) },
-    { label: 'POST /attachments/upload/:page', status: 401,
-      run: (routes, r) => routes.uploadAttachment({ ...base, params: { page: 'P' }, path: '/attachments/upload/P', body: {}, file: { buffer: Buffer.from('x'), originalname: 'a.txt', mimetype: 'text/plain', size: 1 } }, r) }
+      run: (routes, r) => routes.uploadFile({ ...base, params: {}, path: '/files/upload', body: { place: 'any' }, file: { buffer: Buffer.from('x'), originalname: 'a.txt', mimetype: 'text/plain', size: 1 } }, r) }
   ];
 
   for (const route of routesUnderTest) {

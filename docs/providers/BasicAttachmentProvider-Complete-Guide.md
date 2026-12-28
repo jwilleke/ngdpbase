@@ -7,7 +7,7 @@ Complete AttachmentManager System: ✅ Backend:
 - BaseAttachmentProvider.js - Abstract provider interface
 - BasicAttachmentProvider.js - Filesystem storage with SHA-256 hashing
 - AttachmentManager.js - Manager with permission checks and provider pattern
-- Routes: POST /attachments/upload/:page, GET /attachments/:id, DELETE /attachments/:id
+- Routes: POST /files/upload, GET /attachments/:id, DELETE /attachments/:id
 
 ### ✅ Frontend
 
@@ -55,7 +55,7 @@ Automatticlly creates reference on the page used for upload:
 
 ✅ Image Upload Migration Complete
 
-- Upload endpoint: /attachments/upload/:page. The old /images/upload route is removed (#1629): it had no permission check.
+- Upload endpoint: POST /files/upload, with a `place` field (`public`, `vault:<id>` or `folder:<name>`). The old /images/upload route is removed (#1629): it had no permission check. The old /attachments/upload and /attachments/upload/:page routes are removed too (#2165).
 - Form field name: image → file
 - Response format: Uses attachment metadata (attachmentId, url, Schema.org format)
 - Image syntax: [{Image src='/attachments/HASH' alt='filename'}]

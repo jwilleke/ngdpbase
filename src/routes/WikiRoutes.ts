@@ -6412,111 +6412,6 @@ ${panes}
   }
 
   /**
-   * Upload attachment — page context is optional and used only for privacy
-   * detection (private/ storage dir). Page-asset linkage is driven by
-   * content scanning on page save, not by the upload itself (#403 / Phase 3).
-   *
-   * pageName may be supplied via:
-   *   - URL param  : POST /attachments/upload/:page  (legacy)
-   *   - Body field : POST /attachments/upload  { pageName: '...' }
-   */
-  async uploadAttachment(req: Request, res: Response) {
-    try {
-      // #2294: someone not signed in gets one answer before the page is looked up (the upload
-      // door finds a private page's owner first), so it never tells them whether the page exists.
-      const signedOutCtx = this.createWikiContext(req);
-      if (this.isSignedOut(signedOutCtx)) {
-        return await this.refuse(signedOutCtx, req, res, 'json', 'asset-upload');
-      }
-      const pageName = req.params.page
-        ? decodeURIComponent(req.params.page)
-        : (typeof req.body.pageName === 'string' ? req.body.pageName : undefined);
-      const attachmentManager = this.engine.getManager('AttachmentManager');
-
-      // #1539: AttachmentManager.uploadAttachment is the door — asset-upload,
-      // asked with the vault for a private upload, site-wide for a public one.
-      // A refusal comes back as 'Permission denied' and refuse() classifies it.
-      const wikiContext = this.createWikiContext(req);
-      const currentUser = wikiContext.userContext;
-
-      if (!req.file) {
-        return res.status(400).json({ error: 'No file uploaded' });
-      }
-
-      // Prepare file info
-      const fileBuffer = req.file.buffer;
-      const fileInfo = {
-        originalName: req.file.originalname,
-        mimeType: req.file.mimetype,
-        size: req.file.size
-      };
-
-      // The subject goes to the door positionally (#1179); options carry the rest.
-      // `private` is the dialog's checkbox. It decides only when pageName is not
-      // a private page: AttachmentManager forces an upload onto a private page
-      // private, into that page's author's store (#1398).
-      const wantsPrivate = req.body.private === 'true' || req.body.private === 'on' || req.body.private === true;
-      const options = {
-        pageName: pageName,
-        description: req.body.description || req.file.originalname,
-        ...(wantsPrivate ? { private: true as const } : {})
-      };
-
-      // Upload via AttachmentManager (handles permission checks)
-      const attachment = await attachmentManager.uploadAttachment(
-        fileBuffer,
-        fileInfo,
-        currentUser,
-        options
-      );
-
-      // #870: uploading "to a page" previously only stored the file — linkage
-      // is content-scan driven (#403), so without a content reference the
-      // attachment never appeared anywhere on the page and users read the
-      // upload as failed. When a page context is present (and the client
-      // didn't opt out), append an [{ATTACH src='…'}] directive through the
-      // save pipeline so the attachment is actually on the page.
-      let attachedToPage = false;
-      let attachNote: string | undefined;
-      const wantsAttach = pageName && req.body.attachToPage !== 'false';
-      if (wantsAttach) {
-        attachNote = await this.appendAttachDirective(req, pageName, req.file.originalname);
-        attachedToPage = attachNote === undefined;
-      }
-
-      // #1080/#1183: the record is written by AttachmentManager after the
-      // bytes are stored — at the door, so the NCM-localization, bulk-import
-      // and thumbnail paths are covered too. They were silent while it
-      // emitted here.
-
-      // #2777: the record holds a PDF's extracted text; the uploader is not sent it back.
-      const { bodyText: _bodyText, needsOcr: _needsOcr, ...answered } = attachment as typeof attachment & { bodyText?: unknown; needsOcr?: unknown };
-      return res.json({
-        success: true,
-        attachment: answered,
-        attachmentId: attachment.identifier,
-        url: attachment.url,
-        attachedToPage,
-        ...(attachNote ? { attachNote } : {}),
-        message: attachedToPage
-          ? 'File uploaded and attached to page'
-          : 'File uploaded successfully'
-      });
-    } catch (err: unknown) {
-      logger.error('Error uploading attachment:', err);
-      const message = getErrorMessage(err) || 'Error uploading file';
-      // A refusal from the door (permission, private container) is a refusal, not a failure.
-      if (message.startsWith('Permission denied')) {
-        return this.refuse(this.createWikiContext(req), req, res, 'json', 'asset-upload');
-      }
-      return res.status(500).json({
-        success: false,
-        error: message
-      });
-    }
-  }
-
-  /**
    * GET /files — the places this user can open and one place's pages and
    * files (#2150, slice 2). The permission is FileManager's: the places are
    * `placesReadableBy` and the list is `contents`, each of which asks its
@@ -6610,48 +6505,6 @@ ${panes}
       if (message.startsWith('Permission denied')) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
       logger.error('Error uploading a file:', err);
       return res.status(500).json({ success: false, error: message });
-    }
-  }
-
-  /**
-   * Append an [{ATTACH src='<filename>'}] directive to a page through the
-   * save pipeline (#870). Returns undefined on success, or a short
-   * human-readable reason when the append was skipped (upload itself is
-   * never rolled back — the file is stored either way).
-   */
-  private async appendAttachDirective(
-    req: Request,
-    pageName: string,
-    filename: string
-  ): Promise<string | undefined> {
-    try {
-      if (filename.includes("'")) {
-        return 'filename contains a quote character — add the attachment link to the page manually';
-      }
-      const pageManager = this.engine.getManager('PageManager');
-      // page-door-ignore: the page the attachment is linked into — the editor's write door decides below.
-      const page = await pageManager.getPage(pageName, req.userContext);
-      if (!page) {
-        return `page "${pageName}" not found — attachment stored but not linked`;
-      }
-      // #1542: the editor's doors, about the page itself (#1539).
-      if (await this.writeRefusal(req, pageName, page)) {
-        return 'no page-edit permission — attachment stored but not linked';
-      }
-      const permContext = this.createWikiContext(req, { pageName });
-      if (page.content.includes(`src='${filename}'`)) {
-        return undefined; // already referenced — nothing to append, still "attached"
-      }
-
-      const newContent = `${page.content.replace(/\s*$/, '')}\n\n[{ATTACH src='${filename}'}]\n`;
-      const metadata = { ...(page.metadata as Record<string, unknown>) };
-      metadata.editor = permContext.userContext?.username || 'unknown';
-      // #1462: the door brings the shared indexes in step.
-      await pageManager.savePage(pageName, newContent, metadata, req.userContext);
-      return undefined;
-    } catch (err) {
-      logger.error(`Error attaching upload to page "${pageName}":`, err);
-      return 'attach-to-page failed — attachment stored but not linked';
     }
   }
 
@@ -21359,41 +21212,6 @@ ${panes}
           return;
         }
         void this.uploadFile(req, res);
-      });
-    });
-
-    app.post('/attachments/upload', (req: Request, res: Response) => {
-      attachmentUpload.single('file')(req, res, (err: unknown) => {
-        if (err) {
-          if (err instanceof multer.MulterError) {
-            res.status(400).json({ success: false, error: `Upload error: ${err.message}` }); return;
-          }
-          res.status(500).json({ success: false, error: 'Upload failed' }); return;
-        }
-        void this.uploadAttachment(req, res);
-      });
-    });
-    app.post('/attachments/upload/:page', (req: Request, res: Response) => {
-      attachmentUpload.single('file')(req, res, (err: unknown) => {
-        if (err) {
-          if (err instanceof multer.MulterError) {
-            if (err.code === 'LIMIT_FILE_SIZE') {
-              return res.status(400).json({
-                success: false,
-                error: 'File size exceeds limit'
-              });
-            }
-            return res.status(400).json({
-              success: false,
-              error: getErrorMessage(err)
-            });
-          }
-          return res.status(400).json({
-            success: false,
-            error: plainRouteError(req, err, 'The file could not be uploaded. Try again in a moment.')
-          });
-        }
-        return void this.uploadAttachment(req, res);
       });
     });
 
