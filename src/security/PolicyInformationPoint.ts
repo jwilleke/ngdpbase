@@ -1,5 +1,5 @@
 import BaseManager from '../managers/BaseManager.js';
-import { permissionForPageAction } from './pageActions.js';
+import { permissionForFileAction, permissionForPageAction } from './pageActions.js';
 import PolicyDecisionPoint from './PolicyDecisionPoint.js';
 import type { PolicyResource } from '../types/Policy.js';
 import { promises as fs } from 'fs';
@@ -650,7 +650,11 @@ class PolicyInformationPoint extends BaseManager {
     trace(`[ACL] ${record ? 'checkPagePermissionWithContext' : 'pageAffordance'} page=${pageName} action=${action} user=${userContext?.username} roles=${roles}`);
 
 
-    const policyAction = permissionForPageAction(action);
+    // #3274: a file record walks the same tiers, asked in asset-* names. The door sets the flag from
+    // what the record is; the page's own front matter never does.
+    const policyAction = (wikiContext as { fileRecord?: boolean }).fileRecord === true
+      ? permissionForFileAction(action)
+      : permissionForPageAction(action);
 
     // Tier -1: the delegation ceilings, asked of the PDP (#1431).
     //
@@ -998,14 +1002,17 @@ class PolicyInformationPoint extends BaseManager {
    * @param knownMetadata - The page's metadata when the caller has just
    *   resolved it: the page door (#1622), which reads the page by the same
    *   resolution it decides on. Omitted, it is loaded here.
+   * @param kind - `'file'` when the door knows the record is a file (#3274): the same tiers,
+   *   asked `asset-read`, `asset-edit` and `asset-delete` where a page is asked `page-*`.
    */
   async canUserAccessPage(
     caller: PageQuestionCaller,
     pageName: string,
     action: string,
-    knownMetadata?: PageFrontmatter
+    knownMetadata?: PageFrontmatter,
+    kind: 'page' | 'file' = 'page'
   ): Promise<boolean> {
-    return this.crossPageDecision(asSubject(caller), pageName, action, knownMetadata, true);
+    return this.crossPageDecision(asSubject(caller), pageName, action, knownMetadata, true, kind);
   }
 
   /**
@@ -1022,9 +1029,10 @@ class PolicyInformationPoint extends BaseManager {
     caller: PageQuestionCaller,
     pageName: string,
     action: string,
-    knownMetadata?: PageFrontmatter
+    knownMetadata?: PageFrontmatter,
+    kind: 'page' | 'file' = 'page'
   ): Promise<boolean> {
-    return this.crossPageDecision(asSubject(caller), pageName, action, knownMetadata, false);
+    return this.crossPageDecision(asSubject(caller), pageName, action, knownMetadata, false, kind);
   }
 
   /** The cross-page check, for the door (`record`) or an affordance (#1668). */
@@ -1033,7 +1041,8 @@ class PolicyInformationPoint extends BaseManager {
     pageName: string,
     action: string,
     knownMetadata: PageFrontmatter | undefined,
-    record: boolean
+    record: boolean,
+    kind: 'page' | 'file' = 'page'
   ): Promise<boolean> {
     if (!pageName) {
       // Conservative-on-security: no page name → deny. Pre-#714 callers in
@@ -1080,7 +1089,9 @@ class PolicyInformationPoint extends BaseManager {
       userContext: userContext ?? null,
       pageMetadata,
       content: null,
-      context: 'cross-page-check'
+      context: 'cross-page-check',
+      // #3274: only a door's own call says a record is a file.
+      fileRecord: kind === 'file'
     };
     const { allowed } = await this._runEvaluator(minimalCtx as unknown as WikiContext, action, record);
     return allowed;

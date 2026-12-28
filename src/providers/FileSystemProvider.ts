@@ -23,6 +23,7 @@ import { kindIsSealed, storeDirectoryIsEncrypted } from '../utils/privateStoreMe
 import type { SavedPage, StoreFileLocation, StorePageEntry, PrivateStorePageRef, PrivateStorePageInfoList } from '../types/Provider.js';
 import {
   PLAIN_FILE_IO,
+  privateStoreIdsOf,
   storeFileIO,
   storeFileIOForPath,
   vaultMustBeSealed,
@@ -31,7 +32,7 @@ import {
 } from '../utils/privateStoreFiles.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
-import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, writeFileRecord, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
+import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, readFileRecordMetadata, writeFileRecord, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import { migrateLegacyPrivatePages } from '../utils/migrateLegacyPrivatePages.js';
 import { moveVaultRoot } from '../utils/moveVaultRoot.js';
 import { userIndexFor } from '../utils/privateStoreUnlock.js';
@@ -1896,6 +1897,33 @@ class FileSystemProvider extends BasePageProvider {
     return readFileRecord(dir, io, this.encoding, uuid);
   }
 
+  /** A file's front matter alone, or null when this place has no such record (#3274): what a permission decision reads. */
+  async getFileRecordMetadata(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Record<string, unknown> | null> {
+    const { dir, io } = await this.fileRecordTarget(ctx, place, false);
+    return readFileRecordMetadata(dir, io, this.encoding, uuid);
+  }
+
+  /**
+   * Where a file is, when the caller does not say: the public space first, then
+   * the caller's own vaults. A locked vault is skipped, never read in the clear;
+   * another person's vault is never searched (#3274).
+   */
+  async findFileRecord(uuid: string, ctx: ActorContext): Promise<{ metadata: Record<string, unknown>; place?: { owner: string; store: string } } | null> {
+    const inPublic = await this.getFileRecordMetadata(uuid, ctx);
+    if (inPublic) return { metadata: inPublic };
+    if (!this.pagesDirectory || !ctx?.username) return null;
+    for (const store of await privateStoreIdsOf(this.pagesDirectory, ctx.username, this.privateStoreLayout)) {
+      const place = { owner: ctx.username, store };
+      try {
+        const metadata = await this.getFileRecordMetadata(uuid, ctx, place);
+        if (metadata) return { metadata, place };
+      } catch {
+        // A vault this context holds no key for: not searched.
+      }
+    }
+    return null;
+  }
+
   /**
    * Every page and file in a place: the public space, or one vault. Each entry
    * says which it is (`kind`) and its `encodingFormat`; pages are
@@ -1907,10 +1935,12 @@ class FileSystemProvider extends BasePageProvider {
     const files = await listFileRecords(dir, io, this.encoding);
     const pages: RecordListEntry[] = place
       ? Object.values(await this.readStorePages(this.pagesDirectory, { owner: place.owner, store: place.store, io })).map((p) => ({
-        uuid: p.uuid, title: p.title, encodingFormat: 'text/markdown', kind: 'page' as const, lastModified: p.lastModified
+        uuid: p.uuid, title: p.title, encodingFormat: 'text/markdown', kind: 'page' as const, lastModified: p.lastModified,
+        // What the catalogue holds of the page's front matter: its owner is the caller, whom Tier 0 admits.
+        metadata: { title: p.title, uuid: p.uuid, lastModified: p.lastModified, author: p.author, 'system-category': p.systemCategory }
       }))
       : (await this.getAllPageInfo()).map((p) => ({
-        uuid: p.uuid, title: p.title, encodingFormat: 'text/markdown', kind: 'page' as const, lastModified: p.metadata?.lastModified
+        uuid: p.uuid, title: p.title, encodingFormat: 'text/markdown', kind: 'page' as const, lastModified: p.metadata?.lastModified, metadata: p.metadata
       }));
     return [...pages, ...files];
   }

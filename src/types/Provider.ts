@@ -300,6 +300,15 @@ export interface PageProvider extends BaseProvider {
   /** A file's front matter and bytes, or null when the place has no such record (#3273). */
   getFileRecord?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null>;
 
+  /** A file's front matter alone, or null when the place has no such record (#3274): what a permission decision reads. */
+  getFileRecordMetadata?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Record<string, unknown> | null>;
+
+  /**
+   * Where a file is when the caller does not say: the public space, then the
+   * caller's own unlocked vaults (#3274). Another person's vault is never searched.
+   */
+  findFileRecord?(uuid: string, ctx: ActorContext): Promise<{ metadata: Record<string, unknown>; place?: { owner: string; store: string } } | null>;
+
   /**
    * Every page and file in a place, each with its `kind` and `encodingFormat`
    * (#3273). The page lists (`getAllPages` and the rest) stay pages only.

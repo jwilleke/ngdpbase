@@ -3335,6 +3335,7 @@
         "user-delete",
         "search-user",
         "page-read",
+        "asset-read",
         "token-mint",
         "profile-manage",
         "account-security",

@@ -2711,6 +2711,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * offered and then refused. Records nothing and changes nothing.
    */
   async mayDeleteAttachment(context: ActorContext, attachmentId: string): Promise<boolean> {
+    // #3274: a file that is a record is decided by the page walk, asked asset-delete.
+    const asRecord = await this.decideAsRecord(context, attachmentId, 'delete', false);
+    if (asRecord !== null) return asRecord;
     if (!this.attachmentProvider) return false;
     const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
     if (!own) return this.mayChangeSharedFile(context, attachmentId);
@@ -2809,6 +2812,27 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * another person's are never offered. Records nothing and changes nothing.
    */
   async mayEditAttachment(context: ActorContext, attachmentId: string): Promise<boolean> {
+    return this.mayEdit(context, attachmentId, false);
+  }
+
+  /**
+   * A file that is a record (#3274) has no rule of its own: the page door's walk
+   * decides, asked `asset-edit` or `asset-delete`, so the uploader's exception, the
+   * pool's asset-delete stand-in for an edit and the vault rule are not asked here.
+   * Null when `attachmentId` names no record, and the legacy rule below decides.
+   * A legacy id is a content hash, never a record's uuid.
+   */
+  private async decideAsRecord(context: ActorContext, attachmentId: string, verb: 'edit' | 'delete', record: boolean): Promise<boolean | null> {
+    if (!isRestorableFileId(attachmentId)) return null;
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    if (typeof pages?.hasFileRecord !== 'function' || !(await pages.hasFileRecord(attachmentId, context))) return null;
+    return pages.mayActOnFileRecord(attachmentId, verb, context, undefined, record);
+  }
+
+  /** {@link mayEditAttachment}; `record` is true at the rename door, which records a refusal, and false for the button. */
+  private async mayEdit(context: ActorContext, attachmentId: string, record: boolean): Promise<boolean> {
+    const asRecord = await this.decideAsRecord(context, attachmentId, 'edit', record);
+    if (asRecord !== null) return asRecord;
     if (!this.attachmentProvider) return false;
     const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
     if (!own) return this.mayChangeSharedFile(context, attachmentId);
@@ -2835,7 +2859,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    */
   private async renameTarget(attachmentId: string, context: ActorContext): Promise<RenameTarget> {
     if (!this.attachmentProvider) throw new Error('Attachment provider not initialized');
-    if (!(await this.mayEditAttachment(context, attachmentId))) {
+    if (!(await this.mayEdit(context, attachmentId, true))) {
       throw new AttachmentRenameError('FORBIDDEN', 'You may not change this file.');
     }
     const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
