@@ -80,26 +80,26 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
   test('the stepped-down admin views a public general page, reads public attachments and searches', async () => {
     const jim = passwordSession('jim', ['admin', 'vault-owner']);
     expect(await may(jim, 'view', meta())).toBe(true);
-    expect(await pdp.permits(jim as never, 'asset-read')).toBe(true);
-    expect(await pdp.permits(jim as never, 'search-page')).toBe(true);
+    expect(await pdp.permits(jim, 'asset-read')).toBe(true);
+    expect(await pdp.permits(jim, 'search-page')).toBe(true);
   });
 
   test('the stepped-down admin is still refused a vault page, an audience it is not in, and admin actions', async () => {
     const jim = passwordSession('jim', ['admin', 'vault-owner']);
     expect(await may(jim, 'view', meta({ author: 'alice' }), formatPrivatePageName('alice', 'default', 'Diary'))).toBe(false);
     expect(await may(jim, 'view', meta({ audience: ['editor'] }))).toBe(false);
-    for (const action of ['admin-system', 'admin-users', 'admin-roles']) expect(await pdp.permits(jim as never, action)).toBe(false);
+    for (const action of ['admin-system', 'admin-users', 'admin-roles']) expect(await pdp.permits(jim, action)).toBe(false);
     expect(await may(jim, 'edit', meta())).toBe(false);
     // The same account signed in with a passkey holds them.
     const passkey = { username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin', 'vault-owner'], 2) };
-    expect(await pdp.permits(passkey as never, 'admin-system')).toBe(true);
+    expect(await pdp.permits(passkey, 'admin-system')).toBe(true);
   });
 
   test('a signed-in user whose only role is vault-owner reads public pages', async () => {
     const vera = passwordSession('vera', ['vault-owner']);
     expect(await may(vera, 'view', meta())).toBe(true);
-    expect(await pdp.permits(vera as never, 'asset-read')).toBe(true);
-    expect(await pdp.permits(vera as never, 'search-page')).toBe(true);
+    expect(await pdp.permits(vera, 'asset-read')).toBe(true);
+    expect(await pdp.permits(vera, 'search-page')).toBe(true);
   });
 
   test('anonymous still reads public pages and is refused vault pages and restricted audiences', async () => {
@@ -122,21 +122,21 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
       test(`${kind}: admin steps down, and it views a public page, reads attachments and searches`, async () => {
         expect(actor().roles).toEqual(['vault-owner']);
         expect(await may(actor(), 'view', meta())).toBe(true);
-        expect(await pdp.permits(actor() as never, 'asset-read')).toBe(true);
-        expect(await pdp.permits(actor() as never, 'search-page')).toBe(true);
+        expect(await pdp.permits(actor(), 'asset-read')).toBe(true);
+        expect(await pdp.permits(actor(), 'search-page')).toBe(true);
       });
 
       test(`${kind}: still refused a vault page, an audience it is not in, and admin actions its scope names`, async () => {
         expect(await may(actor(), 'view', meta({ author: 'alice' }), formatPrivatePageName('alice', 'default', 'Diary'))).toBe(false);
         expect(await may(actor(), 'view', meta({ audience: ['editor'] }))).toBe(false);
-        expect(await pdp.permits(actor() as never, 'admin-system')).toBe(false);
+        expect(await pdp.permits(actor(), 'admin-system')).toBe(false);
       });
     }
 
     test('a token without a read scope is refused the read, whatever the policy grants', async () => {
       const noRead = tokenActor({ id: 't3', name: 'narrow', scopes: ['search-page'] });
       expect(await may(noRead, 'view', meta())).toBe(false);
-      expect(await pdp.permits(noRead as never, 'asset-read')).toBe(false);
+      expect(await pdp.permits(noRead, 'asset-read')).toBe(false);
     });
   });
 });

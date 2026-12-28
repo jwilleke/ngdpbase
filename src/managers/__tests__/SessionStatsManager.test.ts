@@ -91,7 +91,7 @@ describe('liveSessionHandles (#1626)', () => {
       await put('one', { privateStoreHandle: 'live-1' });
       await put('two', { privateStoreHandle: 'live-2' });
       await put('three', { username: 'nobody' });
-      expect([...(await liveSessionHandles(store as never))].sort()).toEqual(['live-1', 'live-2']);
+      expect([...(await liveSessionHandles(store))].sort()).toEqual(['live-1', 'live-2']);
     } finally {
       // Only this test's temporary folder.
       fsMod.rmSync(dir, { recursive: true, force: true });

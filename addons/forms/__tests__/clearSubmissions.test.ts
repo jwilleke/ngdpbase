@@ -96,8 +96,8 @@ async function setUp() {
     res.render = ((view: string, locals?: object) => { res.json({ view, ...locals }); });
     next();
   });
-  app.use('/addons/forms/builder', builderRoutes(engine as never, host));
-  app.use('/addons/forms', adminRoutes(engine as never, null, host));
+  app.use('/addons/forms/builder', builderRoutes(engine, host));
+  app.use('/addons/forms', adminRoutes(engine, null, host));
   return { m, app };
 }
 

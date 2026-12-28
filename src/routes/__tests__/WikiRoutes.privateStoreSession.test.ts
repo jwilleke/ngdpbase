@@ -197,7 +197,7 @@ describe('private store session bag (#1391, #1392)', () => {
     );
     await new Promise((r) => setTimeout(r, 10)); // the old reminder was sent after the sign-in, unawaited
 
-    expect(getUnlockedKek(session.privateStoreHandle as string)).toEqual(created.kek);
+    expect(getUnlockedKek(session.privateStoreHandle)).toEqual(created.kek);
     expect(notifications.addNotification).not.toHaveBeenCalled();
   });
 
@@ -212,7 +212,7 @@ describe('private store session bag (#1391, #1392)', () => {
       createMockRes()
     );
 
-    expect(getUnlockedKek(session.id as string)).toBeUndefined();
+    expect(getUnlockedKek(session.id)).toBeUndefined();
     expect(getUnlockedKek('regenerated-id')).toBeUndefined();
     expect(session.privateStoreHandle).toBeUndefined();
   });

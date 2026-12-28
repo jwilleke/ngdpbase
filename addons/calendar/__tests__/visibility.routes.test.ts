@@ -101,7 +101,7 @@ beforeEach(async () => {
   app = express();
   app.use(sessionStub());
   app.use(express.json());
-  app.use('/api/calendar', apiRoutes(engine as never, CONFIG, host()));
+  app.use('/api/calendar', apiRoutes(engine, CONFIG, host()));
 });
 
 afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }); });

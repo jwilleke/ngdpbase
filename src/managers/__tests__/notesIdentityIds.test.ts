@@ -119,7 +119,7 @@ describe('#2041 footnotes', () => {
     expect(Object.values(after).map((n) => n.createdBy)).toEqual(['orphan:migrated', 'orphan:migrated', IDS.alice]);
     expect(identities.lookups).toEqual(['alice']);
     expect(status(fm).state).not.toBe('degraded');
-    expect(await fm.isCreator(after[1] as never, subject('migrated'))).toBe(false);
+    expect(await fm.isCreator(after[1], subject('migrated'))).toBe(false);
     // Not yet converted (a vault page's): still nobody's.
     expect(await fm.isCreator({ createdBy: 'migrated' }, subject('migrated'))).toBe(false);
   });

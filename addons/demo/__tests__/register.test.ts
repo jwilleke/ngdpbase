@@ -67,7 +67,7 @@ describe('demo addon register() (#1029)', () => {
 
   test('resolves without an engine of any kind', async () => {
     const engine = { getManager: vi.fn(() => null) };
-    await expect(demoAddon.register(engine as never, {}, hostFor(engine))).resolves.toBeUndefined();
+    await expect(demoAddon.register(engine, {}, hostFor(engine))).resolves.toBeUndefined();
   });
 
   test('registers [{DemoLogin}] so the Welcome page can show live credentials', async () => {

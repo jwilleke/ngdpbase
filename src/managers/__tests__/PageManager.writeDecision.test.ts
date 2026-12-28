@@ -155,7 +155,7 @@ describe('PageManager write door (#1815)', () => {
     // delete. Sabotaged: with the recordCreateRefusal call removed from
     // assertMaySave, the page-create row was missing and this went red.
     test('a refused create is recorded as authorization-deny, with the actor', async () => {
-      await expect(site.pageManager.savePage('Brand New', 'new', {}, request('rita') as never, OPTS))
+      await expect(site.pageManager.savePage('Brand New', 'new', {}, request('rita'), OPTS))
         .rejects.toMatchObject({ action: 'page-create' });
       expect(site.audit.filter((e) => e.eventType === 'authorization-deny')).toEqual([
         expect.objectContaining({ user: 'rita', action: 'page-create', resource: 'Brand New', resourceType: 'page', result: 'deny', metadata: expect.objectContaining({ origin: 'request' }) })
@@ -169,7 +169,7 @@ describe('PageManager write door (#1815)', () => {
         subjects: [{ type: 'role', value: 'contributor' }], resources: [{ type: 'page', pattern: '*' }], actions: ['page-create']
       }];
       await site.ready();
-      await expect(site.pageManager.savePage('Brand New', 'new', {}, request('cora') as never, OPTS))
+      await expect(site.pageManager.savePage('Brand New', 'new', {}, request('cora'), OPTS))
         .rejects.toMatchObject({ action: 'page-create' });
       const denials = site.audit.filter((e) => e.eventType === 'authorization-deny');
       expect(denials).toHaveLength(1);
@@ -180,7 +180,7 @@ describe('PageManager write door (#1815)', () => {
     // cora is allowed page-create (contributor-allow); createdFor is refused
     // for a non-system job, so the record must carry no policyIds.
     test('a createdFor refusal, which no policy decided, is recorded without policyIds', async () => {
-      await expect(site.pageManager.savePage('Profile: Rita', 'hello', {}, request('cora') as never, { ...OPTS, createdFor: 'rita' }))
+      await expect(site.pageManager.savePage('Profile: Rita', 'hello', {}, request('cora'), { ...OPTS, createdFor: 'rita' }))
         .rejects.toMatchObject({ action: 'page-create' });
       const denials = site.audit.filter((e) => e.eventType === 'authorization-deny');
       expect(denials).toHaveLength(1);
@@ -189,9 +189,9 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('a reader may neither edit nor create a public page; nothing is written', async () => {
-      await expect(site.pageManager.savePage('Main', 'new', {}, request('rita') as never, OPTS))
+      await expect(site.pageManager.savePage('Main', 'new', {}, request('rita'), OPTS))
         .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-edit' });
-      await expect(site.pageManager.savePage('Brand New', 'new', {}, request('rita') as never, OPTS))
+      await expect(site.pageManager.savePage('Brand New', 'new', {}, request('rita'), OPTS))
         .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-create' });
       expect(site.saved).toEqual([]);
     });
@@ -203,11 +203,11 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('page-delete: a contributor is refused and nothing is deleted or recorded; an editor deletes, recorded first', async () => {
-      await expect(site.pageManager.deletePage('Main', request('cora') as never)).rejects.toBeInstanceOf(PageWriteRefusedError);
+      await expect(site.pageManager.deletePage('Main', request('cora'))).rejects.toBeInstanceOf(PageWriteRefusedError);
       expect(site.deleted).toEqual([]);
       expect(site.audit.filter((e) => e.eventType === 'page-delete')).toEqual([]);
 
-      expect(await site.pageManager.deletePage('Main', request('ed') as never)).toBe(true);
+      expect(await site.pageManager.deletePage('Main', request('ed'))).toBe(true);
       expect(site.deleted).toEqual(['Main']);
       expect(site.audit.filter((e) => e.eventType === 'page-delete')).toEqual([
         expect.objectContaining({ user: 'ed', metadata: expect.objectContaining({ pageName: 'Main', outcome: 'attempted' }) })
@@ -220,13 +220,13 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('a page that cannot be found is not deleted, and the provider is not asked', async () => {
-      expect(await site.pageManager.deletePage('Nowhere', request('ed') as never)).toBe(false);
+      expect(await site.pageManager.deletePage('Nowhere', request('ed'))).toBe(false);
       expect(site.deleted).toEqual([]);
     });
 
     test('the affordance agrees with the door, and records nothing', async () => {
-      expect(await site.pageManager.mayEditPage('Main', request('rita') as never)).toBe(false);
-      expect(await site.pageManager.mayEditPage('Main', request('cora') as never)).toBe(true);
+      expect(await site.pageManager.mayEditPage('Main', request('rita'))).toBe(false);
+      expect(await site.pageManager.mayEditPage('Main', request('cora'))).toBe(true);
       expect(site.audit).toEqual([]);
     });
   });
@@ -237,9 +237,9 @@ describe('PageManager write door (#1815)', () => {
       expect(site.saved.map((s) => s.name)).toEqual([ALICE_DIARY]);
 
       for (const who of ['ed', 'bob']) {
-        await expect(site.pageManager.savePage(ALICE_DIARY, 'x', { private: true }, request(who) as never, OPTS))
+        await expect(site.pageManager.savePage(ALICE_DIARY, 'x', { private: true }, request(who), OPTS))
           .rejects.toBeInstanceOf(PageWriteRefusedError);
-        await expect(site.pageManager.deletePage(ALICE_DIARY, request(who) as never)).rejects.toBeInstanceOf(PageWriteRefusedError);
+        await expect(site.pageManager.deletePage(ALICE_DIARY, request(who))).rejects.toBeInstanceOf(PageWriteRefusedError);
       }
       expect(site.saved).toHaveLength(1);
       expect(site.deleted).toEqual([]);
@@ -248,7 +248,7 @@ describe('PageManager write door (#1815)', () => {
     test('a new vault page: the owner creates it, someone else may not create in it', async () => {
       const note = formatPrivatePageName('alice', 'default', 'Note');
       await site.pageManager.savePage(note, 'new', {}, request('alice'), OPTS);
-      await expect(site.pageManager.savePage(formatPrivatePageName('alice', 'default', 'Other'), 'x', {}, request('ed') as never, OPTS))
+      await expect(site.pageManager.savePage(formatPrivatePageName('alice', 'default', 'Other'), 'x', {}, request('ed'), OPTS))
         .rejects.toMatchObject({ action: 'page-create' });
       expect(site.saved.map((s) => s.name)).toEqual([note]);
     });
@@ -257,7 +257,7 @@ describe('PageManager write door (#1815)', () => {
   describe('the destination vault, from the page\'s own frontmatter (decision 7)', () => {
     test('a public title saved private: true is decided in the creator\'s vault, where a reader may create', async () => {
       // Alice may not create a public page …
-      await expect(site.pageManager.savePage('Journal Entry', 'x', {}, request('alice') as never, OPTS))
+      await expect(site.pageManager.savePage('Journal Entry', 'x', {}, request('alice'), OPTS))
         .rejects.toMatchObject({ action: 'page-create' });
       // … but the same title, private, is a page in her own vault, and vault-owner lets her.
       await site.pageManager.savePage('Journal Entry', 'x', { private: true, store: 'journal' }, request('alice'), OPTS);
@@ -268,7 +268,7 @@ describe('PageManager write door (#1815)', () => {
       ROLES.edna = ['editor'];
       try {
         site.put('Shared Notes', { author: 'edna' });
-        await expect(site.pageManager.savePage('Shared Notes', 'x', { private: true }, request('edna') as never, OPTS))
+        await expect(site.pageManager.savePage('Shared Notes', 'x', { private: true }, request('edna'), OPTS))
           .rejects.toMatchObject({ action: 'page-create' });
         // An edit that stays public is hers to make.
         await site.pageManager.savePage('Shared Notes', 'x', {}, request('edna'), OPTS);
@@ -287,14 +287,14 @@ describe('PageManager write door (#1815)', () => {
     const RAW_OPTS = { ...OPTS, rawFrontmatter: true };
 
     test('an administrator raw-saving a new page for another user\'s vault is refused; nothing is written', async () => {
-      await expect(site.pageManager.savePage('Planted', 'x', { private: true, author: 'alice', store: 'default' }, request('bob') as never, RAW_OPTS))
+      await expect(site.pageManager.savePage('Planted', 'x', { private: true, author: 'alice', store: 'default' }, request('bob'), RAW_OPTS))
         .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-create' });
       expect(site.saved).toEqual([]);
     });
 
     test('so is a raw save of an existing public page that turns it private for another user', async () => {
       site.put('Main', { author: 'bob' });
-      await expect(site.pageManager.savePage('Main', 'x', { private: true, author: 'alice' }, request('bob') as never, RAW_OPTS))
+      await expect(site.pageManager.savePage('Main', 'x', { private: true, author: 'alice' }, request('bob'), RAW_OPTS))
         .rejects.toMatchObject({ action: 'page-create' });
       expect(site.saved).toEqual([]);
     });
@@ -319,13 +319,13 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('a delete the grant does not carry is refused, though jim holds page-delete', async () => {
-      await expect(site.pageManager.deletePage('Main', forMom(['page-read', 'page-edit']) as never)).rejects.toBeInstanceOf(PageWriteRefusedError);
+      await expect(site.pageManager.deletePage('Main', forMom(['page-read', 'page-edit']))).rejects.toBeInstanceOf(PageWriteRefusedError);
       expect(site.deleted).toEqual([]);
     });
 
     test('the grant revoked: the edit it carried is refused', async () => {
       site.grants.delete('g1');
-      await expect(site.pageManager.savePage('Main', 'new', {}, forMom(['page-read', 'page-edit']) as never, OPTS))
+      await expect(site.pageManager.savePage('Main', 'new', {}, forMom(['page-read', 'page-edit']), OPTS))
         .rejects.toBeInstanceOf(PageWriteRefusedError);
     });
   });
@@ -527,7 +527,7 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('createdFor from any other context is refused, before anything is written, and recorded', async () => {
-      await expect(site.pageManager.savePage('Profile: Rita', 'hello', {}, request('ed') as never, { ...OPTS, createdFor: 'rita' }))
+      await expect(site.pageManager.savePage('Profile: Rita', 'hello', {}, request('ed'), { ...OPTS, createdFor: 'rita' }))
         .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-create' });
       await expect(site.pageManager.savePage('Profile: Rita', 'hello', {}, jobContextForOwner('ed', 'not the system'), { ...OPTS, createdFor: 'rita' }))
         .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-create' });
@@ -557,7 +557,7 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('the new user alone could not have made it: they hold no page-create', async () => {
-      await expect(site.pageManager.savePage('Profile: Rita', 'hello', {}, request('rita') as never, OPTS))
+      await expect(site.pageManager.savePage('Profile: Rita', 'hello', {}, request('rita'), OPTS))
         .rejects.toMatchObject({ action: 'page-create' });
     });
   });
@@ -573,7 +573,7 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('someone who may not create the page there may not restore it; nothing is restored, the refusal recorded', async () => {
-      await expect(site.pageManager.restoreDeletedPage('u-old', request('rita') as never))
+      await expect(site.pageManager.restoreDeletedPage('u-old', request('rita')))
         .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-create' });
       expect(site.restored).toEqual([]);
       expect(site.audit.filter((e) => e.eventType === 'authorization-deny')).toEqual([
@@ -582,7 +582,7 @@ describe('PageManager write door (#1815)', () => {
     });
 
     test('a vault page goes back only by its owner; an administrator is refused', async () => {
-      await expect(site.pageManager.restoreDeletedPage('u-diary', request('bob') as never)).rejects.toBeInstanceOf(PageWriteRefusedError);
+      await expect(site.pageManager.restoreDeletedPage('u-diary', request('bob'))).rejects.toBeInstanceOf(PageWriteRefusedError);
       expect(site.restored).toEqual([]);
       expect(await site.pageManager.restoreDeletedPage('u-diary', request('alice'))).toMatchObject({ ok: true });
       expect(site.restored).toEqual(['u-diary']);
@@ -608,7 +608,7 @@ describe('PageManager write door by system-category (#2255)', () => {
 
   test('an editor edits a general page but not a documentation page; an admin edits both', async () => {
     await site.pageManager.savePage('Main', 'new', {}, request('ed'), OPTS);
-    await expect(site.pageManager.savePage('Install Guide', 'new', {}, request('ed') as never, OPTS))
+    await expect(site.pageManager.savePage('Install Guide', 'new', {}, request('ed'), OPTS))
       .rejects.toMatchObject({ name: 'PageWriteRefusedError', action: 'page-edit' });
     await site.pageManager.savePage('Install Guide', 'new', {}, request('bob'), OPTS);
     expect(site.saved.map((s) => s.name)).toEqual(['Main', 'Install Guide']);
@@ -619,7 +619,7 @@ describe('PageManager write door by system-category (#2255)', () => {
       ...(site.config['ngdpbase.access.policies'] as unknown[]),
       { id: 'freeze-main', effect: 'deny', priority: 1, subjects: [{ type: 'role', value: 'editor' }], resources: [{ type: 'page', pattern: 'Main' }], actions: ['page-edit'] }
     ];
-    await expect(site.pageManager.savePage('Main', 'new', {}, request('ed') as never, OPTS)).rejects.toBeInstanceOf(PageWriteRefusedError);
+    await expect(site.pageManager.savePage('Main', 'new', {}, request('ed'), OPTS)).rejects.toBeInstanceOf(PageWriteRefusedError);
     expect(site.audit.filter((e) => e.eventType === 'authorization-deny')).toEqual([
       expect.objectContaining({ user: 'ed', action: 'edit', resource: 'Main', metadata: expect.objectContaining({ policyIds: ['freeze-main'] }) })
     ]);
@@ -627,7 +627,7 @@ describe('PageManager write door by system-category (#2255)', () => {
 
   test('a save that changes the title is a rename too: a contributor may edit but not rename', async () => {
     await site.pageManager.savePage('Main', 'new', { title: 'Main' }, request('cora'), OPTS);
-    await expect(site.pageManager.savePage('Main', 'new', { title: 'Main Two' }, request('cora') as never, OPTS))
+    await expect(site.pageManager.savePage('Main', 'new', { title: 'Main Two' }, request('cora'), OPTS))
       .rejects.toMatchObject({ action: 'page-rename' });
     await site.pageManager.savePage('Main', 'new', { title: 'Main Two' }, request('ed'), OPTS);
   });
@@ -638,25 +638,25 @@ describe('PageManager write door by system-category (#2255)', () => {
   });
 
   test('no other save may give a page the shared category, an admin\'s included', async () => {
-    await expect(site.pageManager.savePage('Main', 'new', { 'system-category': 'shared' }, request('bob') as never, OPTS))
+    await expect(site.pageManager.savePage('Main', 'new', { 'system-category': 'shared' }, request('bob'), OPTS))
       .rejects.toThrow(SHARED_CATEGORY_REFUSAL);
-    await expect(site.pageManager.savePage('Fresh', 'new', { 'system-category': 'shared' }, request('bob') as never, OPTS))
+    await expect(site.pageManager.savePage('Fresh', 'new', { 'system-category': 'shared' }, request('bob'), OPTS))
       .rejects.toThrow(SHARED_CATEGORY_REFUSAL);
     // Written for the person, so a route may show it as written (#2494).
-    await expect(site.pageManager.savePage('Fresh', 'new', { 'system-category': 'shared' }, request('bob') as never, OPTS))
+    await expect(site.pageManager.savePage('Fresh', 'new', { 'system-category': 'shared' }, request('bob'), OPTS))
       .rejects.toBeInstanceOf(PageRuleRefusedError);
   });
 
   test('#2484 a save of an existing shared-folder page by a non-admin names the page\'s own category (shared), as the edit form does; naming another is refused', async () => {
-    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'shared', 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
-    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, undefined, 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
-    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'general', 'shared')).toEqual({ ok: false, reason: SYSTEM_CATEGORY_ADMIN_ONLY });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed'), 'shared', 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed'), undefined, 'shared')).toMatchObject({ ok: true, category: 'shared', admin: false });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed'), 'general', 'shared')).toEqual({ ok: false, reason: SYSTEM_CATEGORY_ADMIN_ONLY });
   });
 
   test('setting a system-category needs page-categorize (admin); nobody may ask for shared', async () => {
-    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'documentation', 'general')).toEqual({ ok: false, reason: SYSTEM_CATEGORY_ADMIN_ONLY });
-    expect(await site.pageManager.systemCategoryForWrite(request('ed') as never, 'general', 'general')).toMatchObject({ ok: true, category: 'general' });
-    expect(await site.pageManager.systemCategoryForWrite(request('bob') as never, 'documentation', 'general')).toMatchObject({ ok: true, category: 'documentation', admin: true });
-    expect(await site.pageManager.systemCategoryForWrite(request('bob') as never, 'shared', 'general')).toEqual({ ok: false, reason: SHARED_CATEGORY_REFUSAL });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed'), 'documentation', 'general')).toEqual({ ok: false, reason: SYSTEM_CATEGORY_ADMIN_ONLY });
+    expect(await site.pageManager.systemCategoryForWrite(request('ed'), 'general', 'general')).toMatchObject({ ok: true, category: 'general' });
+    expect(await site.pageManager.systemCategoryForWrite(request('bob'), 'documentation', 'general')).toMatchObject({ ok: true, category: 'documentation', admin: true });
+    expect(await site.pageManager.systemCategoryForWrite(request('bob'), 'shared', 'general')).toEqual({ ok: false, reason: SHARED_CATEGORY_REFUSAL });
   });
 });

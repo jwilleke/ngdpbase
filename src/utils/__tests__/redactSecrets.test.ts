@@ -166,7 +166,7 @@ describe('redactSecrets', () => {
 
   test('tolerates non-string input', () => {
     refreshRedactedSecrets(reader({ [SECRET_KEYS]: ['a.key'], 'a.key': 'a-secret-value' }));
-    expect(redactSecrets(undefined as unknown as string)).toBeUndefined();
+    expect(redactSecrets(undefined)).toBeUndefined();
   });
 
   test('cannot catch a transformed value — documented limit, not a bug', () => {

@@ -113,7 +113,7 @@ describe('isPublicBaseUrl', () => {
 
   test('rejects empty, relative, non-http and loopback values', () => {
     for (const v of ['', '   ', '/wiki', 'wiki.example.com', 'ftp://wiki.example.com', 'http://localhost:3000', 'http://127.0.0.1', 'http://[::1]:3000', 'http://0.0.0.0', undefined, null, 5]) {
-      expect(isPublicBaseUrl(v as string), String(v)).toBe(false);
+      expect(isPublicBaseUrl(v), String(v)).toBe(false);
     }
   });
 });

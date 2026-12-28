@@ -263,14 +263,14 @@ describe('the shared folders\' recovery words on Admin → Backup (#2124, #2144)
       await routes.adminSharedFoldersNewWords(req(), res);
       expect(res.render).not.toHaveBeenCalled();
       expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/reauth\?next=/));
-      expect(folders.waitingWords(admin as never)).toBeNull();
+      expect(folders.waitingWords(admin)).toBeNull();
       // Not holding config-manage at all: a plain refusal, still nothing made.
       holdsConfig = false;
       const refused = newRes();
       await routes.adminSharedFoldersNewWords(req(), refused);
       expect(refused.render).not.toHaveBeenCalled();
       expect(refused.redirect).not.toHaveBeenCalledWith(expect.stringMatching(/reauth/));
-      expect(folders.waitingWords(admin as never)).toBeNull();
+      expect(folders.waitingWords(admin)).toBeNull();
     });
 
     test('shown and typed back as the first set; saved, every folder key sealed for it, the consent recorded as new-words', async () => {
@@ -289,8 +289,8 @@ describe('the shared folders\' recovery words on Admin → Backup (#2124, #2144)
       const info = folders.recoveryWordsInfo()!;
       expect(info.wordsId).not.toBe(oldId);
       expect(consent.accept).toHaveBeenLastCalledWith(admin, SCOPE, [{ id: SCOPE, version: '1' }], 'new-words', info.wordsId);
-      await expect(folders.openFolderKeyWithWords(admin as never, 'default', first.words.join(' '))).rejects.toThrow();
-      expect((await folders.openFolderKeyWithWords(admin as never, 'default', next.words.join(' '))).length).toBe(32);
+      await expect(folders.openFolderKeyWithWords(admin, 'default', first.words.join(' '))).rejects.toThrow();
+      expect((await folders.openFolderKeyWithWords(admin, 'default', next.words.join(' '))).length).toBe(32);
     });
 
     test('saving it asks the fresh sign-in again', async () => {
@@ -302,7 +302,7 @@ describe('the shared folders\' recovery words on Admin → Backup (#2124, #2144)
       const res = await finish(next.token, next.words);
       expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/auth\/reauth\?next=/));
       expect(folders.recoveryWordsInfo()!.wordsId).toBe(oldId);
-      expect(folders.waitingWords(admin as never)?.replacing).toBe(true);
+      expect(folders.waitingWords(admin)?.replacing).toBe(true);
     });
   });
 

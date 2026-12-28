@@ -201,7 +201,7 @@ describe('administrator recovery (#1698)', () => {
       await am.sendRecoveryLink(ADMIN, 'alice', 'lost her phone');
       expect(store.get('alice').sessionGeneration).toBeUndefined();
       const req = fakeReq();
-      expect(await am.useInvitation(req as never, linkToken())).toBe('/account/setup');
+      expect(await am.useInvitation(req, linkToken())).toBe('/account/setup');
       expect(store.get('alice').sessionGeneration).toBe(1);
       // The new session is stamped with the new generation, so it is the one that stays.
       expect(req.session.sessionGeneration).toBe(1);
@@ -215,7 +215,7 @@ describe('administrator recovery (#1698)', () => {
       roles.newbie = ['reader'];
       expect((await am.inviteUser(ADMIN, 'newbie')).outcome).toBe('sent');
       const req = fakeReq();
-      expect(await am.useInvitation(req as never, linkToken())).toBe('/account/setup');
+      expect(await am.useInvitation(req, linkToken())).toBe('/account/setup');
       expect(store.get('newbie').sessionGeneration).toBeUndefined();
       expect(req.session.recoverySetup).toBeUndefined();
     });

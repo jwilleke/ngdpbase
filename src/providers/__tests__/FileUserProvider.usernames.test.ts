@@ -85,8 +85,8 @@ describe('#1436 FileUserProvider username normalization', () => {
     const provider = new FileUserProvider(engineFor(tempDir));
     await provider.initialize();
 
-    await expect(provider.createUser(user('Jim') as never)).rejects.toThrow(/already exists/i);
-    await expect(provider.createUser(user(' jim ') as never)).rejects.toThrow(/already exists/i);
+    await expect(provider.createUser(user('Jim'))).rejects.toThrow(/already exists/i);
+    await expect(provider.createUser(user(' jim '))).rejects.toThrow(/already exists/i);
   });
 
   test('a store holding two names that are one account refuses to load', async () => {
