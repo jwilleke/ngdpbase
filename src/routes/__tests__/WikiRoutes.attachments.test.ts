@@ -1,5 +1,6 @@
 import WikiRoutes from '../WikiRoutes';
 import { ANONYMOUS_SUBJECT } from '../../managers/UserManager';
+import { VaultFileInUseError } from '../../managers/AttachmentManager';
 import { policyShaped } from './__fixtures__/policyShaped';
 import type { WikiEngine } from '../../types/WikiEngine';
 
@@ -337,10 +338,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
       });
-      mockAttachmentManager.deleteAttachment.mockRejectedValue(Object.assign(
-        new Error('This file is still used by the phr add-on, so it was not deleted. Remove it there first, then try again.'),
-        { code: 'VAULT_FILE_IN_USE' }
-      ));
+      mockAttachmentManager.deleteAttachment.mockRejectedValue(new VaultFileInUseError('phr'));
 
       await wikiRoutes.deleteAttachment(mockReq, mockRes);
 
