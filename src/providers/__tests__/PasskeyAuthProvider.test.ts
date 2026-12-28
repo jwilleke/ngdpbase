@@ -76,6 +76,6 @@ describe('PasskeyAuthProvider (#448)', () => {
 
   test('an enrolment that does not verify stores nothing', async () => {
     const bogus = { id: 'x', rawId: 'x', type: 'public-key', response: { clientDataJSON: 'e30', attestationObject: 'AA' }, clientExtensionResults: {} };
-    expect(await new PasskeyAuthProvider(RP, store()).verifyRegistration(bogus as never, 'c')).toBeNull();
+    expect(await new PasskeyAuthProvider(RP, store()).verifyRegistration(bogus, 'c')).toBeNull();
   });
 });

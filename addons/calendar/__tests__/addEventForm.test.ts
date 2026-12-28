@@ -235,7 +235,7 @@ describe('the add-event form handler', () => {
     const app = express();
     app.use(sessionStub());
     app.use(express.json());
-    app.use('/api/calendar', apiRoutes(engine as never, { calendars: CALENDARS }, buildAddonHost('calendar', {})));
+    app.use('/api/calendar', apiRoutes(engine, { calendars: CALENDARS }, buildAddonHost('calendar', {})));
     const res = await request(app).get('/api/calendar/events').query({ calendarId: 'association-events' });
     expect(res.status).toBe(200);
     expect(res.body.map((e: { title: string }) => e.title)).toEqual(['Annual meeting']);

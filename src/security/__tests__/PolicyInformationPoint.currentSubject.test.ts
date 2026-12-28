@@ -53,19 +53,19 @@ describe('#1165 — the session shape that login actually writes', () => {
     // is that the flat shape alone is sufficient.
     const m = makeManager({ jim });
     const req = { session: { username: 'jim', isAuthenticated: true, user: undefined } } as Req;
-    expect((await m.currentSubject(req as never)).username).toBe('jim');
+    expect((await m.currentSubject(req)).username).toBe('jim');
   });
 
   test('an unauthenticated session is Anonymous', async () => {
     const m = makeManager({ jim });
     const req = { session: { username: 'jim', isAuthenticated: false } } as Req;
-    expect((await m.currentSubject(req as never)).isAuthenticated).toBeFalsy();
+    expect((await m.currentSubject(req)).isAuthenticated).toBeFalsy();
   });
 
   test('a session naming an inactive user is Anonymous', async () => {
     const m = makeManager({ jim: { ...jim, isActive: false } });
     const req = { session: { username: 'jim', isAuthenticated: true } } as Req;
-    expect((await m.currentSubject(req as never)).isAuthenticated).toBeFalsy();
+    expect((await m.currentSubject(req)).isAuthenticated).toBeFalsy();
   });
 
   test('no session at all is Anonymous', async () => {
@@ -95,7 +95,7 @@ describe('#1165 — req.userContext is preferred over the session', () => {
     // would have said Anonymous even after the field name was corrected.
     const m = makeManager({});
     const req = { userContext: { username: 'agent', isAuthenticated: true } } as Req;
-    expect((await m.currentSubject(req as never)).username).toBe('agent');
+    expect((await m.currentSubject(req)).username).toBe('agent');
   });
 
   test('an anonymous userContext does not shadow a valid session', async () => {
@@ -107,6 +107,6 @@ describe('#1165 — req.userContext is preferred over the session', () => {
       userContext: { username: 'Anonymous', isAuthenticated: false },
       session: { username: 'jim', isAuthenticated: true }
     } as Req;
-    expect((await m.currentSubject(req as never)).username).toBe('jim');
+    expect((await m.currentSubject(req)).username).toBe('jim');
   });
 });

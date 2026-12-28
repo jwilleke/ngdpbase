@@ -171,7 +171,7 @@ describe('invitations (#2049)', () => {
     expect(await am.invitationFor(token)).not.toBeNull();
 
     const req = fakeReq();
-    expect(await am.useInvitation(req as never, token)).toBe('/account/setup');
+    expect(await am.useInvitation(req, token)).toBe('/account/setup');
     expect(req.session.username).toBe('newbie');
     expect(req.session.isAuthenticated).toBe(true);
     expect(req.session.signIn).toMatchObject({ provider: 'invitation', amr: ['email'], aal: 1 });
@@ -183,10 +183,10 @@ describe('invitations (#2049)', () => {
     const am = await started();
     await am.inviteUser(ADMIN, 'newbie');
     const token = linkToken();
-    expect(await am.useInvitation(fakeReq() as never, token)).toBe('/account/setup');
+    expect(await am.useInvitation(fakeReq(), token)).toBe('/account/setup');
     expect(await am.invitationFor(token)).toBeNull();
     const second = fakeReq();
-    expect(await am.useInvitation(second as never, token)).toBeNull();
+    expect(await am.useInvitation(second, token)).toBeNull();
     expect(second.session.username).toBeUndefined();
     expect(events('invitation-use')).toHaveLength(1);
   });
@@ -195,7 +195,7 @@ describe('invitations (#2049)', () => {
     const am = await started();
     await am.inviteUser(ADMIN, 'newbie');
     const token = linkToken();
-    const results = await Promise.all([am.useInvitation(fakeReq() as never, token), am.useInvitation(fakeReq() as never, token)]);
+    const results = await Promise.all([am.useInvitation(fakeReq(), token), am.useInvitation(fakeReq(), token)]);
     expect(results.filter((r) => r !== null)).toHaveLength(1);
   });
 
@@ -206,7 +206,7 @@ describe('invitations (#2049)', () => {
         (am as unknown as { engine: { getManager: (n: string) => unknown } }).engine.getManager)
     };
     await am.inviteUser(ADMIN, 'newbie');
-    expect(await am.useInvitation(fakeReq() as never, linkToken())).toBe('/consent?returnTo=%2Faccount%2Fsetup');
+    expect(await am.useInvitation(fakeReq(), linkToken())).toBe('/consent?returnTo=%2Faccount%2Fsetup');
   });
 
   test('expired: refused after ttl-days, removed, and recorded as invitation-expire once', async () => {
@@ -219,7 +219,7 @@ describe('invitations (#2049)', () => {
     const token = linkToken();
     vi.setSystemTime(new Date('2026-10-27T12:00:01Z'));
     expect(await am.invitationFor(token)).toBeNull();
-    expect(await am.useInvitation(fakeReq() as never, token)).toBeNull();
+    expect(await am.useInvitation(fakeReq(), token)).toBeNull();
     expect(await am.listInvitations(ADMIN)).toEqual([]);
     expect(events('invitation-expire')).toEqual([expect.objectContaining({ resource: 'newbie' })]);
   });
@@ -243,7 +243,7 @@ describe('invitations (#2049)', () => {
     const second = await started();
     expect(await second.invitationFor(token)).toMatchObject({ username: 'newbie' });
     expect(await second.listInvitations(ADMIN)).toEqual([expect.objectContaining({ username: 'newbie', createdBy: 'admin' })]);
-    expect(await second.useInvitation(fakeReq() as never, token)).toBe('/account/setup');
+    expect(await second.useInvitation(fakeReq(), token)).toBe('/account/setup');
   });
 
   test('resend: a new link, and the old one stops working', async () => {
@@ -265,7 +265,7 @@ describe('invitations (#2049)', () => {
     const token = linkToken();
     expect(await am.cancelInvitation(ADMIN, 'newbie')).toBe(true);
     expect(await am.invitationFor(token)).toBeNull();
-    expect(await am.useInvitation(fakeReq() as never, token)).toBeNull();
+    expect(await am.useInvitation(fakeReq(), token)).toBeNull();
     expect(await am.cancelInvitation(ADMIN, 'newbie')).toBe(false);
     expect(events('invitation-cancel')).toEqual([expect.objectContaining({ user: 'admin', resource: 'newbie', reason: 'cancelled' })]);
   });
@@ -315,7 +315,7 @@ describe('invitations (#2049)', () => {
     await am.inviteUser(ADMIN, 'newbie');
     accounts.newbie.isActive = false;
     expect(await am.invitationFor(linkToken())).toBeNull();
-    expect(await am.useInvitation(fakeReq() as never, linkToken())).toBeNull();
+    expect(await am.useInvitation(fakeReq(), linkToken())).toBeNull();
   });
 
   test('not a sign-in method: never listed with the account\'s credentials; deleting the account cancels it', async () => {

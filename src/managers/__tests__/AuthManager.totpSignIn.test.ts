@@ -106,7 +106,7 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
     expect(await am.approveByTotp(handle, 'b1', nextCode(seed))).toBe('approved');
     const done = am.completeTwoStep(handle, 'b1');
     expect(done?.result.factors?.map(f => f.provider)).toEqual(['password', 'totp']);
-    expect(am.signInRecord(done?.result as never)?.aal).toBe(2);
+    expect(am.signInRecord(done?.result)?.aal).toBe(2);
     expect(am.pendingSignIn(handle, 'b1')).toBeNull(); // single use
   });
 
@@ -146,7 +146,7 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
     const handle = await am.beginTwoStep(first('molly'), { binding: 'b1' });
     const pending = am.pendingSignIn(handle, 'b1');
     expect(pending?.requiredAal).toBe(1);
-    expect(am.knownDeviceMaySkip(pending as never)).toBe(true);
+    expect(am.knownDeviceMaySkip(pending)).toBe(true);
     (pending as { knownDevice?: string }).knownDevice = 'device-1'; // what proveKnownDevice sets
     const done = am.completeTwoStep(handle, 'b1');
     expect(done?.result.knownDevice).toBe(true);
@@ -160,11 +160,11 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
     const handle = await am.beginTwoStep(first('jim'), { binding: 'b1' });
     const pending = am.pendingSignIn(handle, 'b1');
     expect(pending?.requiredAal).toBe(2);
-    expect(am.knownDeviceMaySkip(pending as never)).toBe(false);
+    expect(am.knownDeviceMaySkip(pending)).toBe(false);
     (pending as { knownDevice?: string }).knownDevice = 'device-1';
     expect(am.completeTwoStep(handle, 'b1')).toBeNull();
     expect(await am.approveByTotp(handle, 'b1', nextCode(seed))).toBe('approved');
-    expect(am.signInRecord(am.completeTwoStep(handle, 'b1')?.result as never)?.aal).toBe(2);
+    expect(am.signInRecord(am.completeTwoStep(handle, 'b1')?.result)?.aal).toBe(2);
   });
 
   test('an admin allowed an app but without one is told to add it, not cut off', async () => {
@@ -186,7 +186,7 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
       expect(await am.approveByTotp(handle, 'b1', nextCode(seed), FROM)).toBe('approved');
       const done = am.completeTwoStep(handle, 'b1');
       expect(done?.result.unknownDevice).toBe(true);
-      expect(am.signInRecord(done?.result as never)).toMatchObject({ unknownDevice: true, aal: 2 });
+      expect(am.signInRecord(done?.result)).toMatchObject({ unknownDevice: true, aal: 2 });
       await vi.waitFor(() => expect(notices).toHaveLength(1));
       expect(notices[0]).toMatchObject({ targetUsers: ['molly'], level: 'warning' });
       expect(String(notices[0].message)).toMatch(/authenticator app/);
@@ -217,7 +217,7 @@ describe('the authenticator app at sign-in (#421 slice 2b)', () => {
       expect(approves()[0].metadata).not.toHaveProperty('unknownDevice');
       const done = am.completeTwoStep(handle, 'b1');
       expect(done?.result.unknownDevice).toBeUndefined();
-      expect(am.signInRecord(done?.result as never)).not.toHaveProperty('unknownDevice');
+      expect(am.signInRecord(done?.result)).not.toHaveProperty('unknownDevice');
       await settle();
       expect(notices).toEqual([]);
     });

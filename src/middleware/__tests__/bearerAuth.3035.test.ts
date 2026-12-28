@@ -56,7 +56,7 @@ function build(opts: { cap?: number; roleManager?: boolean } = {}) {
     (req as unknown as { userContext: unknown }).userContext = { username: 'Anonymous', roles: [], isAuthenticated: false };
     next();
   });
-  app.use(bearerAuth(engine as never, pip as never));
+  app.use(bearerAuth(engine, pip));
   const route = (req: Request, res: Response) => {
     const ctx = req.userContext as { username: string; roles: string[]; bearerWithoutLevel?: boolean };
     res.json({ username: ctx.username, roles: ctx.roles, bearerWithoutLevel: ctx.bearerWithoutLevel ?? false, minted: isCoreMinted(ctx), frozen: Object.isFrozen(ctx) });
