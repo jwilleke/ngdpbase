@@ -270,6 +270,8 @@
   "ngdpbase.tab.style": "tabs",
   "ngdpbase.tab.persist": true,
   "_comment_attachment_storage": "Attachment storage configuration (ALL LOWERCASE)",
+  "_comment_files_storage": "Where a file is stored (#3273). legacy: the attachments pool, named by the SHA-256 of the bytes (today's behaviour). records: a front-matter record plus {uuid}.bin on the page provider path. Reversible; switching back leaves records and the old pool as they are.",
+  "ngdpbase.files.storage": "legacy",
   "ngdpbase.attachment.enabled": true,
   "ngdpbase.attachment.provider.default": "basicattachmentprovider",
   "ngdpbase.attachment.provider": "basicattachmentprovider",
