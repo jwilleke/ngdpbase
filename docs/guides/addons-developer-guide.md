@@ -2246,4 +2246,4 @@ A site that bakes an add-on into its own image (a `FROM ghcr.io/jwilleke/ngdpbas
 
 ---
 
-Last updated: 2026-10-31
+Last updated: 2026-12-28
