@@ -45,6 +45,8 @@ import { isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStore
 import { privateStoreIdsOf } from '../utils/privateStoreFiles.js';
 import { planClashRenames, planFileMigration, type FileMigrationReport } from '../utils/fileMigrationPlan.js';
 import logger from '../utils/logger.js';
+import { createHash } from 'node:crypto';
+import { FileNameTaken, sameFileName } from '../utils/sameFileName.js';
 
 const SYSTEM_CATEGORY_KEY = 'ngdpbase.system-category';
 
@@ -403,6 +405,7 @@ class FileManager extends BaseManager {
    * @throws Error 'Permission denied: …' when `ctx` may not write there, or
    *   is nobody (#1926); a route answers it 401 or 403.
    * @throws IceVetRefused when the file could not be checked; nothing is stored
+   * @throws FileNameTaken when the place already holds a different file of this name (#3246); nothing is stored
    */
   async put(ctx: ActorContext, place: FilePlace, file: PutFile, options: PutOptions = {}): Promise<PutResult> {
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
@@ -420,6 +423,8 @@ class FileManager extends BaseManager {
       bytes: file.bytes,
       ...(file.info.mimeType ? { mediaType: file.info.mimeType } : {})
     }, ctx, options.importRun);
+    // #3246: after vetting, since the cleaned bytes are what is kept and what the pool hashes.
+    await this.assertNameFree(ctx, place, file.info.originalName, vetted.bytes);
     const stored = await attachments.storeInPlace(ctx, place, {
       bytes: vetted.bytes,
       // A cleaned file is the size of what is kept; otherwise the size given, as before.
@@ -431,6 +436,29 @@ class FileManager extends BaseManager {
     // #1183, #2149: recorded here, at the owner's door, so every write path is covered.
     await this.recordFileEvent('upload', ctx, cleaned.length > 0 ? { ...stored.record, cleaned } : stored.record, options.wikiContext);
     return cleaned.length > 0 ? { ...stored.metadata, cleaned } : stored.metadata;
+  }
+
+  /**
+   * Refuse a file whose name `place` already holds, unless the held file of
+   * that name has the same bytes (the stores keep one copy of identical bytes
+   * and return its record, so nothing new would be stored). Names compare as
+   * {@link sameFileName} does. The place is listed without the caller's read
+   * permission, so a write-only uploader is refused too; if it cannot be
+   * listed the error propagates and nothing is stored. Logged by place only,
+   * never the name.
+   *
+   * @throws FileNameTaken when a different file of this name is there
+   */
+  private async assertNameFree(ctx: ActorContext, place: FilePlace, name: string, bytes: Buffer): Promise<void> {
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    const held = (await attachments?.heldFilesIn(ctx, place)) ?? [];
+    const fingerprint = createHash('sha256').update(bytes).digest('hex');
+    if (!held.some((f) => sameFileName(f.name, name)) || held.some((f) => f.fingerprint === fingerprint)) return;
+    logger.warn(`📎 File name taken: a file of that name is already in ${FileManager.describePlace(place)}, upload by ${ctx.username} refused`);
+    const where = place.kind === 'public' ? 'the public place'
+      : place.kind === 'shared-folder' ? `the shared folder '${place.folder}'`
+        : `your vault '${place.vault}'`;
+    throw new FileNameTaken(`A file named "${name}" is already in ${where}. Rename or delete the first file, then upload this one again.`);
   }
 
   /**

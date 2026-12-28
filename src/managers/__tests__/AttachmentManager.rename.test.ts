@@ -296,7 +296,8 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('a name another file holds in another case, so Photo and photo never make an ambiguous reference', async () => {
       const id = await upload('Photo.txt', 'one');
-      await upload('photo.txt', 'two');
+      // Seeded in the store: a second upload of the name is refused at put (#3246).
+      await provider.storeAttachment(bytes('two'), info('photo.txt', bytes('two')), {}, { username: 'jim' });
       const err = await manager.reviewRename(id, 'PHOTO.txt', person('jim')).catch((e: unknown) => e);
       expect(err).toMatchObject({ code: 'NAME_TAKEN' });
       const err2 = await manager.reviewRename(id, 'photo.TXT', person('jim')).catch((e: unknown) => e);
