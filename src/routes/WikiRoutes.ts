@@ -3325,23 +3325,13 @@ class WikiRoutes {
       `role="tabpanel" aria-labelledby="tab-${uid}-${t.slug}">\n${t.html}\n</div>`
     ).join('\n');
 
-    const persistScript = persist ? `
-<script>
-(function(){
-  var restore=sessionStorage.getItem('ngdp-restore-tab');
-  if(restore){sessionStorage.removeItem('ngdp-restore-tab');var _r=restore;function _act(){var re=document.querySelector('[data-bs-target$="-'+_r+'"]');if(re)re.click();}document.readyState==='complete'?_act():window.addEventListener('load',_act);return;}
-  var key='ngdp-tab-${uid}';
-  var saved=localStorage.getItem(key);
-  if(saved){var el=document.getElementById('tab-${uid}-'+saved);if(el)el.click();}
-  document.querySelectorAll('#tabs-${uid} .nav-link').forEach(function(btn){
-    btn.addEventListener('shown.bs.tab',function(){
-      localStorage.setItem(key,btn.dataset.bsTarget.replace('#pane-${uid}-',''));
-    });
-  });
-})();
-</script>` : '';
+    // #3267: the tab is saved and restored by the static file the [{Tab}] sets
+    // use; it reads the uid and key off the wrapper, so no inline script is
+    // written into the cached page.
+    const persistAttrs = persist ? ` data-tab-uid="${uid}" data-tab-storage-key="ngdp-tab-${uid}"` : '';
+    const persistScript = persist ? '\n<script src="/js/tabs-persist.js"></script>' : '';
 
-    return `<div class="ngdp-tabs" id="tabs-${uid}">
+    return `<div class="ngdp-tabs" id="tabs-${uid}"${persistAttrs}>
 <ul class="nav ${navClass} mb-3" role="tablist">
 ${navItems}
 </ul>
