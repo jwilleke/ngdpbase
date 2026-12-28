@@ -187,22 +187,32 @@ describe('a bracket link to a file name in the page render (#3231)', () => {
     await expect(attachments.deleteAttachment(ID, MOLLY)).resolves.toBe(true);
     const html = await read('See [labs.txt].');
     expect(html).not.toContain(`/attachments/${ID}`);
-    expect(html).toContain('redlink');
+    expect(html).toContain('File not found: labs.txt.');
   });
 
-  test('an upload puts the link into a cached page that showed a red link', async () => {
+  test('an upload puts the link into a cached page that showed the not-found marker', async () => {
     await attachments.deleteAttachment(ID, MOLLY);
-    expect(await read('See [labs.txt].')).toContain('redlink');
+    expect(await read('See [labs.txt].')).toContain('File not found: labs.txt.');
     const files = (attachments as unknown as { engine: { getManager: (n: string) => FileDoor } }).engine.getManager('FileManager');
     await files.put(MOLLY, { kind: 'public' }, { bytes: BYTES, info: FILE });
     expect(await read('See [labs.txt].')).toContain(`href="/attachments/${ID}"`);
   });
 
-  test('a file in a vault stays a red link, even for the vault member', async () => {
+  test('a file in a vault reads as not found, even for the vault member', async () => {
     await pages.savePage('Lab Results', 'private', { uuid: UUID, author: 'molly', private: true, store: 'notes' }, MOLLY);
     expect(await attachments.isOwnPrivateStoreFile(ID, MOLLY)).toBe(true);
     const html = await read('See [labs.txt].', MOLLY);
     expect(html).not.toContain(`/attachments/${ID}`);
-    expect(html).toContain('href="/edit/labs.txt"');
+    expect(html).toContain('File not found: labs.txt.');
+    expect(html).not.toContain('/edit/labs.txt');
+  });
+
+  test('[Missing.pdf] on the page shows the not-found marker, signed in and signed out (#1854)', async () => {
+    for (const user of [READER, { username: 'anonymous', roles: ['anonymous'], isAuthenticated: false } as ActorContext]) {
+      const html = await read('See [Missing.pdf] and [Scan.PDF].', user);
+      expect(html).toContain('<span class="error file-not-found">File not found: Missing.pdf. Use the name of an uploaded file.</span>');
+      expect(html).toContain('File not found: Scan.PDF.');
+      expect(html).not.toContain('/edit/Missing.pdf');
+    }
   });
 });

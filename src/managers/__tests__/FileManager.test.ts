@@ -308,6 +308,14 @@ describe('FileManager — today\'s attachments as file records (#1852)', () => {
     expect(await files.findByName('route.png', MOLLY)).toEqual([]);
   });
 
+  test('findByName compares names in Unicode NFC, case kept (#1854)', async () => {
+    const nfd = 'Résumé.png'.normalize('NFD');
+    const pub = await attachments.uploadAttachment(PNG, { originalName: nfd, mimeType: 'image/png', size: PNG.length }, MOLLY, {});
+    expect((await files.findByName('Résumé.png'.normalize('NFC'), MOLLY)).map((f) => f.id)).toEqual([pub.identifier]);
+    expect((await files.findByName(nfd, MOLLY)).map((f) => f.id)).toEqual([pub.identifier]);
+    expect(await files.findByName('résumé.png', MOLLY)).toEqual([]);
+  });
+
   test('the operator inventory is not on the engine\'s door', async () => {
     const operator = { username: 'jim', origin: 'operator', reason: 'test', requestedAt: new Date().toISOString() } as ActorContext;
     await expect(files.inventory(operator)).rejects.toThrow(/operator command only/);
