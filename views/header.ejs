@@ -49,6 +49,9 @@
     <!-- A form with data-confirm asks before it submits (#1704) -->
     <script src="/js/confirm-submit.js"></script>
 
+    <!-- The header's buttons and menu items run through one listener, by data-action (#1704) -->
+    <script src="/js/header-actions.js" defer></script>
+
     <!-- Trail dropdown storage and drawing (#2390) -->
     <script src="/js/nav-trail.js"></script>
 
@@ -101,7 +104,7 @@
             <div class="d-flex d-md-none align-items-center gap-1">
                 <button type="button"
                         class="btn btn-outline-secondary btn-sm theme-toggle-btn"
-                        onclick="window.themeManager.cycleTheme()"
+                        data-action="cycleTheme"
                         title="Toggle light/dark mode">
                     <i class="fas fa-adjust"></i>
                 </button>
@@ -123,7 +126,7 @@
                         <% if (typeof hasSharedFolders !== 'undefined' && hasSharedFolders) { %>
                         <li><a class="dropdown-item" href="/shared"><i class="fas fa-folder-tree me-2"></i>Shared folders</a></li>
                         <% } %>
-                        <li><a class="dropdown-item" href="#" onclick="showUploadFile(); return false;"><i class="fas fa-upload me-2"></i>Upload file</a></li>
+                        <li><a class="dropdown-item" href="#" data-action="showUploadFile" data-prevent-default><i class="fas fa-upload me-2"></i>Upload file</a></li>
                         <%# #1029: permission, not role name — a read-only admin role must see this too %>
                         <% if (typeof canViewAdmin !== 'undefined' && canViewAdmin) { %>
                         <li><a class="dropdown-item" href="/admin"><i class="fas fa-cogs me-2"></i>Admin</a></li>
@@ -163,7 +166,7 @@
                 <!-- Light/dark mode toggle (#377) -->
                 <button type="button"
                         class="btn btn-outline-secondary btn-sm me-2 theme-toggle-btn"
-                        onclick="window.themeManager.cycleTheme()"
+                        data-action="cycleTheme"
                         title="Toggle light/dark mode">
                     <i class="fas fa-adjust"></i>
                 </button>
@@ -185,7 +188,7 @@
                             <% if (typeof hasSharedFolders !== 'undefined' && hasSharedFolders) { %>
                                 <a class="dropdown-item" href="/shared"><i class="fas fa-folder-tree"></i> Shared folders</a>
                             <% } %>
-                            <a class="dropdown-item" href="#" id="userMenuUploadFile" onclick="showUploadFile(); return false;"><i class="fas fa-upload"></i> Upload file</a>
+                            <a class="dropdown-item" href="#" id="userMenuUploadFile" data-action="showUploadFile" data-prevent-default><i class="fas fa-upload"></i> Upload file</a>
                             <% if (typeof can === 'function' && can('executive-read')) { %>
                                 <a class="dropdown-item" href="/executive"><i class="fas fa-landmark"></i> Executive Hub</a>
                             <% } %>
@@ -231,7 +234,7 @@
                     <ul class="nav nav-pills mb-0">
                         <li class="nav-item" id="menu">
                             <!-- Desktop: toggle sidebar in document flow -->
-                            <button class="btn btn-outline-secondary btn-sm me-2 d-none d-md-inline-flex" onclick="toggleLeftMenu()" title="Show/Hide Sidebar">
+                            <button class="btn btn-outline-secondary btn-sm me-2 d-none d-md-inline-flex" data-action="toggleLeftMenu" title="Show/Hide Sidebar">
                                 <i class="fas fa-bars"></i>
                             </button>
                             <!-- Mobile: Bootstrap offcanvas -->
@@ -308,13 +311,13 @@
                     <div class="btn-group float-end" role="group">
                         <!-- Edit Page Actions (only show in edit mode) -->
                         <% if (typeof title !== 'undefined' && title && title.startsWith('Edit ')) { %>
-                            <button type="button" class="btn btn-outline-success btn-sm me-2" onclick="saveEditForm()">
+                            <button type="button" class="btn btn-outline-success btn-sm me-2" data-action="saveEditForm">
                                 <i class="fas fa-save"></i> Save Page
                             </button>
                             <a href="<%= pageUrl(pageName) %>" class="btn btn-outline-secondary btn-sm me-2">
                                 <i class="fas fa-times"></i> Cancel
                             </a>
-                            <button type="button" class="btn btn-outline-danger btn-sm me-2" onclick="deletePageFromNavbar()">
+                            <button type="button" class="btn btn-outline-danger btn-sm me-2" data-action="deletePageFromNavbar">
                                 <i class="fas fa-trash"></i> Delete Page
                             </button>
                         <% } %>
@@ -325,16 +328,16 @@
                                 <i class="fas fa-info-circle"></i> Info
                             </button>
                             <ul class="dropdown-menu">
-                                <li><a class="dropdown-item" href="#" onclick="showPageInfo(); return false;">
+                                <li><a class="dropdown-item" href="#" data-action="showPageInfo" data-prevent-default>
                                     <i class="fas fa-info"></i> Page Information
                                 </a></li>
-                                <li><a class="dropdown-item" href="#" onclick="showPageHistory(); return false;">
+                                <li><a class="dropdown-item" href="#" data-action="showPageHistory" data-prevent-default>
                                     <i class="fas fa-history"></i> Page History
                                 </a></li>
-                                <li><a class="dropdown-item" href="#" onclick="showPageSource(); return false;">
+                                <li><a class="dropdown-item" href="#" data-action="showPageSource" data-prevent-default>
                                     <i class="fas fa-code"></i> View Page Source
                                 </a></li>
-                                <li><a class="dropdown-item" href="#" onclick="showPageStats(); return false;">
+                                <li><a class="dropdown-item" href="#" data-action="showPageStats" data-prevent-default>
                                     <i class="fas fa-chart-bar"></i> Page Statistics
                                 </a></li>
                             </ul>
@@ -384,7 +387,7 @@
                                     </a></li>
                                 <% } %>
                                 <% if ((typeof can === 'function' && can('page-create'))) { %>
-                                    <li><a class="dropdown-item" href="#" onclick="openBrowseFiles(); return false;">
+                                    <li><a class="dropdown-item" href="#" data-action="openBrowseFiles" data-prevent-default>
                                         <i class="fas fa-photo-video"></i> Browse files
                                     </a></li>
                                     <li><hr class="dropdown-divider"></li>
@@ -425,7 +428,7 @@
                                         <i class="fas fa-book-reader"></i> Show Reader View
                                     </a></li>
                                     <% if ((typeof can === 'function' && can('page-edit'))) { %>
-                                    <li><a class="dropdown-item" href="#" onclick="ngdpNcmConvertOpen(); return false;" title="Preview this page normalized to ngdp Compatible Markdown, then apply. (#1127)">
+                                    <li><a class="dropdown-item" href="#" data-action="ngdpNcmConvertOpen" data-prevent-default title="Preview this page normalized to ngdp Compatible Markdown, then apply. (#1127)">
                                         <i class="fas fa-wand-magic-sparkles"></i> Convert to NCM&hellip;
                                     </a></li>
                                     <% } %>
@@ -451,16 +454,15 @@
                                         if (p && p.pageName && _hasPageHere) return p.pageName === pageName;
                                         return false;
                                     });
-                                    const _escJs = function(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); };
                                 %>
                                 <% if (_pinUrl) { %>
                                 <li><hr class="dropdown-divider"></li>
                                 <% if (_isPinned) { %>
-                                <li><a class="dropdown-item" href="#" onclick="removePinnedItem('<%= _escJs(_pinUrl) %>'); return false;">
+                                <li><a class="dropdown-item" href="#" data-action="removePinnedItem" data-pin-url="<%= _pinUrl %>" data-prevent-default>
                                     <i class="fas fa-bookmark me-2 text-primary"></i> Remove from pinned pages
                                 </a></li>
                                 <% } else { %>
-                                <li><a class="dropdown-item" href="#" onclick="addPinnedItem('<%= _escJs(_pinUrl) %>', '<%= _escJs(_pinTitle) %>'<%= _hasPageHere ? ", '" + _escJs(pageName) + "'" : '' %>); return false;">
+                                <li><a class="dropdown-item" href="#" data-action="addPinnedItem" data-pin-url="<%= _pinUrl %>" data-pin-title="<%= _pinTitle %>"<% if (_hasPageHere) { %> data-pin-page="<%= pageName %>"<% } %> data-prevent-default>
                                     <i class="fas fa-bookmark me-2"></i> Add to pinned pages
                                 </a></li>
                                 <% } %>
@@ -519,8 +521,6 @@
                   return false;
               });
               const _showPageActions = _hasPage || _canCreate || _canCreatePage || _journalEntry || (_authed && _pinUrl);
-              const _hideOC = "bootstrap.Offcanvas.getInstance(this.closest('.offcanvas')).hide();";
-              const _escJs = function(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); };
             %>
             <% if (_showPageActions) { %>
             <hr class="mt-0">
@@ -543,26 +543,26 @@
                 <% } %>
                 <% if (_authed && _pinUrl) { %>
                     <% if (_isPinned) { %>
-                    <a class="nav-link py-2" href="#" onclick="removePinnedItem('<%= _escJs(_pinUrl) %>'); <%- _hideOC %> return false;">
+                    <a class="nav-link py-2" href="#" data-action="removePinnedItem" data-pin-url="<%= _pinUrl %>" data-prevent-default data-hide-offcanvas>
                         <i class="fas fa-bookmark me-2 text-primary"></i> Remove from pinned pages
                     </a>
                     <% } else { %>
-                    <a class="nav-link py-2" href="#" onclick="addPinnedItem('<%= _escJs(_pinUrl) %>', '<%= _escJs(_pinTitle) %>'<%= _hasPage ? ", '" + _escJs(pageName) + "'" : '' %>); <%- _hideOC %> return false;">
+                    <a class="nav-link py-2" href="#" data-action="addPinnedItem" data-pin-url="<%= _pinUrl %>" data-pin-title="<%= _pinTitle %>"<% if (_hasPage) { %> data-pin-page="<%= pageName %>"<% } %> data-prevent-default data-hide-offcanvas>
                         <i class="fas fa-bookmark me-2"></i> Add to pinned pages
                     </a>
                     <% } %>
                 <% } %>
                 <% if (_hasPage) { %>
-                <a class="nav-link py-2" href="#" onclick="showPageInfo(); <%- _hideOC %> return false;">
+                <a class="nav-link py-2" href="#" data-action="showPageInfo" data-prevent-default data-hide-offcanvas>
                     <i class="fas fa-info-circle me-2"></i> Page Information
                 </a>
-                <a class="nav-link py-2" href="#" onclick="showPageHistory(); <%- _hideOC %> return false;">
+                <a class="nav-link py-2" href="#" data-action="showPageHistory" data-prevent-default data-hide-offcanvas>
                     <i class="fas fa-history me-2"></i> Page History
                 </a>
-                <a class="nav-link py-2" href="#" onclick="showPageSource(); <%- _hideOC %> return false;">
+                <a class="nav-link py-2" href="#" data-action="showPageSource" data-prevent-default data-hide-offcanvas>
                     <i class="fas fa-code me-2"></i> View Page Source
                 </a>
-                <a class="nav-link py-2" href="#" onclick="showPageStats(); <%- _hideOC %> return false;">
+                <a class="nav-link py-2" href="#" data-action="showPageStats" data-prevent-default data-hide-offcanvas>
                     <i class="fas fa-chart-bar me-2"></i> Page Statistics
                 </a>
                 <a class="nav-link py-2" href="<%= pageUrl(pageName) %>?view=reader">
@@ -575,7 +575,7 @@
                 </a>
                 <% } %>
                 <% if (_canCreate) { %>
-                <a class="nav-link py-2" href="#" onclick="openBrowseFiles(); <%- _hideOC %> return false;">
+                <a class="nav-link py-2" href="#" data-action="openBrowseFiles" data-prevent-default data-hide-offcanvas>
                     <i class="fas fa-photo-video me-2"></i> Browse files
                 </a>
                 <% } %>
@@ -610,7 +610,6 @@
                        const _tmplPinned = (currentUser.preferences && Array.isArray(currentUser.preferences['nav.pinnedPages']))
                          ? currentUser.preferences['nav.pinnedPages'] : [];
                        if (_tmplPinned.length > 0) {
-                         const _tmplEscJs = function(s) { return String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); };
                     %>
                     <div class="my-links-sidebar mt-2">
                       <h6 class="sidebar-heading text-muted fw-semibold mb-1">Pinned pages</h6>
@@ -623,7 +622,7 @@
                           %>
                           <li class="d-flex align-items-center gap-1 py-0">
                             <a href="<%= _href %>" class="flex-grow-1 text-truncate small"><i class="fas fa-bookmark me-1"></i><%= _label %></a>
-                            <button type="button" class="btn btn-link btn-sm p-0 text-muted" title="Remove" onclick="removePinnedItem('<%= _tmplEscJs(_ident) %>')">&times;</button>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-muted" title="Remove" data-action="removePinnedItem" data-pin-url="<%= _ident %>">&times;</button>
                           </li>
                           <% }); %>
                         </ul>
@@ -756,6 +755,10 @@
                     <i class="fas fa-key" aria-hidden="true"></i>
                     <span><%= recoveryWordsNotice.message %></span>
                     <a class="btn btn-sm btn-warning ms-auto" href="<%= recoveryWordsNotice.link %>">I have saved them</a>
+                    <% if (recoveryWordsNotice.newWordsLink) { %>
+                    <%# #1925: lost the words? Make a new set, signed in. %>
+                    <a class="btn btn-sm btn-outline-dark" href="<%= recoveryWordsNotice.newWordsLink %>">Make new recovery words</a>
+                    <% } %>
                 </div>
                 <% } %>
                 <% if (typeof sharedFoldersWordsNotice !== 'undefined' && sharedFoldersWordsNotice) { %>
@@ -1208,7 +1211,7 @@
                             ` : ''}
                         </div>
                         <div class="modal-footer">
-                            <button type="button" class="btn btn-outline-primary btn-sm" onclick="copyPageInfo()">
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-action="copyPageInfo">
                                 <i class="fas fa-copy"></i> Copy Information
                             </button>
                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
@@ -1262,6 +1265,12 @@
             return kb >= 1024 ? (kb / 1024).toFixed(2) + ' MB' : kb + ' KB';
         }
 
+        // A value that goes into a data-copy attribute: all of & < > " ' are
+        // escaped, so no value can close the attribute or open an element.
+        function escAttr(v) {
+            return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
         const itemUrl = `/media/item/${item.id}`;
         const keywords = Array.isArray(item.keywords) ? item.keywords : [];
         function kwSyntax(kw) {
@@ -1273,9 +1282,9 @@
                 const syn = kwSyntax(kw);
                 const safeKw = String(kw).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
                 const safeSyn = syn.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-                return `<tr><td><strong>Plugin Syntax</strong><br><small class="text-muted">${safeKw}</small></td><td><code class="small">${safeSyn}</code> <button class="btn btn-sm btn-outline-secondary py-0 px-1" title="Copy" data-syn="${safeSyn}" onclick="copyText(this.dataset.syn)"><i class="fas fa-copy"></i></button></td></tr>`;
+                return `<tr><td><strong>Plugin Syntax</strong><br><small class="text-muted">${safeKw}</small></td><td><code class="small">${safeSyn}</code> <button class="btn btn-sm btn-outline-secondary py-0 px-1" title="Copy" data-action="copyText" data-copy="${escAttr(syn)}"><i class="fas fa-copy"></i></button></td></tr>`;
               }).join('')
-            : `<tr><td><strong>Plugin Syntax</strong></td><td><code class="small">[{MediaPlugin format='list' keyword='current'}]</code> <button class="btn btn-sm btn-outline-secondary py-0 px-1" title="Copy" onclick="copyText(&quot;[{MediaPlugin format=&apos;list&apos; keyword=&apos;current&apos;}]&quot;)"><i class="fas fa-copy"></i></button></td></tr>`;
+            : `<tr><td><strong>Plugin Syntax</strong></td><td><code class="small">[{MediaPlugin format='list' keyword='current'}]</code> <button class="btn btn-sm btn-outline-secondary py-0 px-1" title="Copy" data-action="copyText" data-copy="${escAttr("[{MediaPlugin format='list' keyword='current'}]")}"><i class="fas fa-copy"></i></button></td></tr>`;
 
         const modalHtml = `
             <div class="modal fade" id="pageInfoModal" tabindex="-1">
@@ -1290,13 +1299,13 @@
                                 <tr>
                                     <td style="width:35%"><strong>Item ID</strong></td>
                                     <td><code class="small">${item.id}</code>
-                                        <button class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" title="Copy" onclick="copyText('${item.id}')"><i class="fas fa-copy"></i></button>
+                                        <button class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" title="Copy" data-action="copyText" data-copy="${escAttr(item.id)}"><i class="fas fa-copy"></i></button>
                                     </td>
                                 </tr>
                                 <tr>
                                     <td><strong>URL</strong></td>
                                     <td><code class="small">${itemUrl}</code>
-                                        <button class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" title="Copy" onclick="copyText(window.location.origin + '${itemUrl}')"><i class="fas fa-copy"></i></button>
+                                        <button class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" title="Copy" data-action="copyText" data-copy="${escAttr(window.location.origin + itemUrl)}"><i class="fas fa-copy"></i></button>
                                     </td>
                                 </tr>
                                 ${pluginSyntaxRows}
@@ -1304,7 +1313,7 @@
                                 <tr>
                                     <td><strong>File Path</strong></td>
                                     <td><code class="small" style="word-break:break-all">${item.filePath}</code>
-                                        <button class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" title="Copy" data-copy="${item.filePath.replace(/"/g, '&quot;')}" onclick="copyText(this.dataset.copy)"><i class="fas fa-copy"></i></button>
+                                        <button class="btn btn-sm btn-outline-secondary ms-1 py-0 px-1" title="Copy" data-action="copyText" data-copy="${escAttr(item.filePath)}"><i class="fas fa-copy"></i></button>
                                     </td>
                                 </tr>` : ''}
                                 ${(item.imageWidth && item.imageHeight) ? `

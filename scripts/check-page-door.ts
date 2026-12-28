@@ -16,7 +16,7 @@
  * two shapes it takes:
  *
  * 1. __No page write outside the door__ — `provider.savePage`,
- *    `provider.deletePage`, `provider.restoreDeletedPage` and the private
+ *    `provider.deletePage`, `provider.restoreDeletedPage`, `provider.saveFileRecord` (#3273) and the private
  *    store's trash writes (`restoreStorePage`, `purgeStorePage`,
  *    `purgeExpiredStoreTrash`, #1459) are PageManager's to call. A caller that
  *    reaches past it gets no validation, no audit and no index work — a
@@ -74,7 +74,7 @@ const DOOR = 'src/managers/PageManager.ts';
 const PROVIDERS = /^src\/providers\//;
 
 /** A write that belongs to the page door. */
-const PROVIDER_WRITE = /\b(?:provider|this\.provider|pageProvider)\s*(?:\??\.)\s*(savePage|deletePage|restoreDeletedPage|restoreStorePage|purgeStorePage|purgeExpiredStoreTrash)\s*\(/;
+const PROVIDER_WRITE = /\b(?:provider|this\.provider|pageProvider)\s*(?:\??\.)\s*(savePage|deletePage|restoreDeletedPage|restoreStorePage|purgeStorePage|purgeExpiredStoreTrash|saveFileRecord)\s*\(/;
 
 /** The asset-upload door, and the write it guards. */
 const ASSET_DOOR = 'src/managers/AttachmentManager.ts';

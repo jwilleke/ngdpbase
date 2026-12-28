@@ -31,6 +31,7 @@ import {
 } from '../utils/privateStoreFiles.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
+import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, writeFileRecord, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import { migrateLegacyPrivatePages } from '../utils/migrateLegacyPrivatePages.js';
 import { moveVaultRoot } from '../utils/moveVaultRoot.js';
 import { userIndexFor } from '../utils/privateStoreUnlock.js';
@@ -108,6 +109,18 @@ export interface BackupData {
     base64: string;
     size: number;
     mtime: string;
+  }>;
+  /**
+   * The public space's file records and their bytes (#3273): `{uuid}.file` and
+   * `{uuid}.bin` in the pages folder, as base64 bytes (a file's bytes are not
+   * text, and `pages` holds decoded text). A vault's files travel in
+   * `privateFiles`. Absent from a backup that holds none.
+   */
+  publicFiles?: Array<{
+    /** A bare file name in the pages folder. */
+    name: string;
+    base64: string;
+    size: number;
   }>;
   /**
    * Set when the private tree was too large to carry and was left out. A
@@ -1840,6 +1853,68 @@ class FileSystemProvider extends BasePageProvider {
     return Promise.resolve(Array.from(this.pageCache.keys()).sort((a, b) => a.localeCompare(b)));
   }
 
+  // ── Files as records on the page path (#3273) ─────────────────────────────
+  //
+  // A file is `{uuid}.file` (front matter) plus `{uuid}.bin` (its bytes) in the
+  // folder a page of the same place would sit in. It never enters the page
+  // cache, a page index or a count, so every page list stays markdown-only by
+  // construction; the listing that includes files is `getAllRecords`. Reads
+  // and writes go through the place's I/O, so a sealed vault holds both sealed.
+
+  /** `ngdpbase.files.storage`: `records` stores files here, anything else (the default `legacy`) leaves the old pool in charge. Asked on every call, so the switch is reversible. */
+  protected filesStorageIsRecords(): boolean {
+    const cfg = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    return cfg?.getProperty('ngdpbase.files.storage', 'legacy') === 'records';
+  }
+
+  /** Where a record lives and how it is read and written. Permissions beyond the owner come with #3274. */
+  private async fileRecordTarget(ctx: ActorContext, place: FileRecordInput['place'], write: boolean): Promise<{ dir: string; io: StoreFileIO }> {
+    if (!this.pagesDirectory) throw new Error('FileSystemProvider not initialized - directories not set');
+    if (!place) return { dir: this.pagesDirectory, io: PLAIN_FILE_IO };
+    if (ctx.username !== place.owner) throw new Error('A file record can only be placed in the caller\'s own vault');
+    const dir = path.dirname(privatePageFilePath(this.pagesDirectory, place.owner, 'x', place.store, this.privateStoreLayout));
+    if (write) await this.assertPrivateStoreWritable(ctx, this.pagesDirectory, place.owner, place.store);
+    const io = await storeFileIO(ctx, { pagesDirectory: this.pagesDirectory, owner: place.owner, store: place.store, layout: this.privateStoreLayout });
+    return { dir, io };
+  }
+
+  /**
+   * Store a file: its record and its bytes. Refused unless
+   * `ngdpbase.files.storage` is `records`; nothing is written in that case.
+   */
+  async saveFileRecord(input: FileRecordInput, ctx: ActorContext): Promise<{ uuid: string; name: string }> {
+    if (!this.filesStorageIsRecords()) {
+      throw new Error('File records are off: set ngdpbase.files.storage to "records" to store a file as a record');
+    }
+    const { dir, io } = await this.fileRecordTarget(ctx, input.place, true);
+    return writeFileRecord(dir, io, this.encoding, input);
+  }
+
+  /** A file's front matter and bytes, or null when this place has no such record. */
+  async getFileRecord(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null> {
+    const { dir, io } = await this.fileRecordTarget(ctx, place, false);
+    return readFileRecord(dir, io, this.encoding, uuid);
+  }
+
+  /**
+   * Every page and file in a place: the public space, or one vault. Each entry
+   * says which it is (`kind`) and its `encodingFormat`; pages are
+   * `text/markdown`. `getAllPages` and the other page lists stay pages only.
+   */
+  async getAllRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<RecordListEntry[]> {
+    const { dir, io } = await this.fileRecordTarget(ctx, place, false);
+    if (!this.pagesDirectory) return [];
+    const files = await listFileRecords(dir, io, this.encoding);
+    const pages: RecordListEntry[] = place
+      ? Object.values(await this.readStorePages(this.pagesDirectory, { owner: place.owner, store: place.store, io })).map((p) => ({
+        uuid: p.uuid, title: p.title, encodingFormat: 'text/markdown', kind: 'page' as const, lastModified: p.lastModified
+      }))
+      : (await this.getAllPageInfo()).map((p) => ({
+        uuid: p.uuid, title: p.title, encodingFormat: 'text/markdown', kind: 'page' as const, lastModified: p.metadata?.lastModified
+      }));
+    return [...pages, ...files];
+  }
+
   /**
    * Get all page info objects
    * @param {PageListOptions} _options - List options (unused, for future filtering)
@@ -2211,6 +2286,10 @@ class FileSystemProvider extends BasePageProvider {
         }
       }
 
+      // #3273: the public space's file records and their bytes, as bytes.
+      const publicFiles = await this.backupPublicFiles();
+      if (publicFiles.length) backupData.publicFiles = publicFiles;
+
       // #1387: the private tree, as bytes. `walkDir` skips it (#1456), so until
       // now an instance backup held no private store at all — a disk failure
       // lost every sealed one, and nobody found out until a restore.
@@ -2224,6 +2303,23 @@ class FileSystemProvider extends BasePageProvider {
       logger.error('[FileSystemProvider] Backup failed:', error);
       throw error;
     }
+  }
+
+  /** The pages folder's own `{uuid}.file` and `{uuid}.bin` (#3273), read as bytes; a vault's travel with it. */
+  private async backupPublicFiles(): Promise<NonNullable<BackupData['publicFiles']>> {
+    const out: NonNullable<BackupData['publicFiles']> = [];
+    if (!this.pagesDirectory) return out;
+    for (const entry of await fs.readdir(this.pagesDirectory, { withFileTypes: true })) {
+      if (!entry.isFile() || !(entry.name.endsWith(FILE_RECORD_EXT) || entry.name.endsWith(FILE_BYTES_EXT))) continue;
+      const full = path.join(this.pagesDirectory, entry.name);
+      try {
+        const bytes = await fs.readFile(full);
+        out.push({ name: entry.name, base64: bytes.toString('base64'), size: bytes.length });
+      } catch (error) {
+        this.skipVanished(error, full);
+      }
+    }
+    return out;
   }
 
   /** Files and folders a running backup found deleted since they were listed (#1563); reset when a backup starts. */
@@ -2449,6 +2545,22 @@ class FileSystemProvider extends BasePageProvider {
           } catch (error) {
             logger.error(`[FileSystemProvider] Failed to restore required page: ${page.relativePath}`, error);
           }
+        }
+      }
+
+      // #3273: the public space's file records and bytes, written back as bytes.
+      for (const file of Array.isArray(backupData.publicFiles) ? backupData.publicFiles : []) {
+        try {
+          // A bare `{uuid}.file` or `{uuid}.bin`: a backup's name is still data.
+          const ext = path.extname(file.name);
+          if (file.name !== path.basename(file.name) || !isUuid(path.basename(file.name, ext)) || (ext !== FILE_RECORD_EXT && ext !== FILE_BYTES_EXT)) {
+            logger.error(`[FileSystemProvider] Refusing public file with an unexpected name: ${file.name}`);
+            continue;
+          }
+          await writeFileAtomic(path.join(this.pagesDirectory, file.name), Buffer.from(file.base64, 'base64'));
+          restoredCount++;
+        } catch (error) {
+          logger.error(`[FileSystemProvider] Failed to restore public file: ${file.name}`, error);
         }
       }
 

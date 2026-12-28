@@ -2,7 +2,7 @@
 
 One file layer: every file the site keeps, pages included, owned by one manager, coming in and going out through one doorway, and seen in one browser. Epic [#1851](https://github.com/jwilleke/ngdpbase/issues/1851) (its [decision log](https://github.com/jwilleke/ngdpbase/issues/1851#issuecomment-6236003946) holds the earlier review); upload work [#2135](https://github.com/jwilleke/ngdpbase/issues/2135); import and export [ICE, #1979](https://github.com/jwilleke/ngdpbase/issues/1979) ([ice-planing.md](ice-planing.md)). Terms follow [docs/GLOSSARY.md](../GLOSSARY.md).
 
-Status: updated 2026-12-28 ([#3277](https://github.com/jwilleke/ngdpbase/issues/3277)). The plan below is pending jwilleke's confirmation of four answers (listed under "The direction of 2026-12-28"). Steps 1 to 3 of the 2026-10-30 build order are built. Step 4 is replaced by the seven slices under "To do".
+Status: updated 2026-12-28 ([#3277](https://github.com/jwilleke/ngdpbase/issues/3277)). jwilleke confirmed the four answers listed under "The direction of 2026-12-28" on 2026-12-28 ([#1859](https://github.com/jwilleke/ngdpbase/issues/1859#issuecomment-8145560687)). Steps 1 to 3 of the 2026-10-30 build order are built. Step 4 is replaced by the seven slices under "To do".
 
 ## Goal
 
@@ -10,12 +10,12 @@ Whatever the type (a page, an image, a video, a PDF), a file is handled like a p
 
 ## The direction of 2026-12-28
 
-jwilleke, 2026-12-28: regardless of pages, media, PDFs or any file type, files are handled like pages. A file is kept, listed, searched and shown to people as a page is, with no rules of its own and no separate store. Four answers are pending jwilleke's confirmation; the review on #1859 reports them as given, and nothing below treats them as decided:
+jwilleke, 2026-12-28: regardless of pages, media, PDFs or any file type, files are handled like pages. A file is kept, listed, searched and shown to people as a page is, with no rules of its own and no separate store. jwilleke confirmed the four answers below on 2026-12-28 ([#1859](https://github.com/jwilleke/ngdpbase/issues/1859#issuecomment-8145560687)):
 
-1. One list and one search over pages and files; the usual page lists (Recent changes, All pages, counts) stay markdown-only. Pending confirmation.
-2. Replacing a file keeps no old binary copies; the history keeps who changed it, when, and the checksum. Pending confirmation.
-3. The 386 pool files on jimstest whose uploader is "Unknown" get the owner `jwilleke`. Pending confirmation.
-4. Files with no text (photos, video, zip) are found by name, description and keywords; PDFs by their text. Other text extractors come later, one type at a time, only if needed. Pending confirmation.
+1. One list and one search over pages and files; the usual page lists (Recent changes, All pages, counts) stay markdown-only.
+2. Replacing a file keeps no old binary copies; the history keeps who changed it, when, and the checksum.
+3. The 386 pool files on jimstest whose uploader is "Unknown" get the owner `jwilleke`.
+4. Files with no text (photos, video, zip) are found by name, description and keywords; PDFs by their text. Other text extractors come later, one type at a time, only if needed.
 
 ## Decisions that hold
 
@@ -74,6 +74,7 @@ The design, in short: a file is a front-matter record with a uuid, written by th
 Slices 1 to 4 are sub-issues of [#1851](https://github.com/jwilleke/ngdpbase/issues/1851), each blocked by the one before. [#1859](https://github.com/jwilleke/ngdpbase/issues/1859) keeps slices 5 to 7 and is blocked by slice 4.
 
 1. [#3273](https://github.com/jwilleke/ngdpbase/issues/3273): a file is a record plus bytes on the page path. Page lists do not list it. Two saves of the same bytes make two records. Spell out and test `{uuid}.bin` on the database, Docker and K8s providers, and that sealed vaults and backup and restore carry the `.bin` files. List the operator scripts that walk `pages/` recursively and check each skips non-markdown.
+   Built in [#3286](https://github.com/jwilleke/ngdpbase/pull/3286), awaiting review: see the [storage developer guide](../guides/storage-developer-guide.md#a-file-as-a-record-on-the-page-path-3273). The record is `{uuid}.file`, not `.md`; the listing reads each record, and the persisted index waits for slice 3.
 2. [#3274](https://github.com/jwilleke/ngdpbase/issues/3274): the same permission walk (`canUserAccessPage`) for a file record, with a parity table over place, audience and the share, token and proxy limits. Check that shipped `asset-*` policies do not hide files from readers who hold `page-read` on the same category or folder. The rename check of [#3253](https://github.com/jwilleke/ngdpbase/pull/3253) moves onto this walk.
 3. [#3275](https://github.com/jwilleke/ngdpbase/issues/3275): file records in the same search index as pages, with the same visibility cut; a sealed vault's files go to its own per-store index. Afterwards `FileManager.search`'s separate scan is retired.
 4. [#3276](https://github.com/jwilleke/ngdpbase/issues/3276): FileManager reads and writes records behind `ngdpbase.files.storage`: `put`, `list`, `get`, `findByName`, `history`, rename, replace as a version and delete. Closes the gap that a vault file is not found by name from a vault page.

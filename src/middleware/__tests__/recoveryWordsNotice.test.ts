@@ -106,6 +106,8 @@ describe('recoveryWordsNotice (#1928)', () => {
       expect(notice(r)?.message).toMatch(/12 recovery words are the only way back; without them those files are lost for good/);
       expect(notice(r)?.message).not.toMatch(/default|private pages|record/);
       expect(notice(r)?.link).toBe(`/consent?scope=recovery-words&returnTo=${encodeURIComponent(p)}`);
+      // #1925: and the way to make a new set, for someone who has lost the old words.
+      expect((notice(r) as { newWordsLink?: string } | undefined)?.newWordsLink).toBe('/my/vaults/recovery-words');
     }
   });
 

@@ -1,0 +1,107 @@
+<%- include('header', { pageName: '' }) %>
+<%
+  // #1925: make a new set of recovery words while signed in. One step at a time:
+  // no-keys | password | words | confirm | too-many | exhausted | changed | done
+  const baseUrl = '/my/vaults/recovery-words';
+%>
+<div class="container">
+  <div class="row justify-content-center">
+    <div class="col-lg-8">
+      <div class="card mt-4" data-new-recovery-words-card>
+        <div class="card-header">
+          <h4 class="mb-0"><i class="fas fa-key"></i> New recovery words</h4>
+        </div>
+        <div class="card-body">
+          <% if (typeof error !== 'undefined' && error) { %>
+            <div class="alert alert-danger" role="alert"><%= error %></div>
+          <% } %>
+          <% if (typeof notice !== 'undefined' && notice) { %>
+            <div class="alert alert-warning" role="alert"><%= notice %></div>
+          <% } %>
+
+          <% if (step === 'no-keys') { %>
+            <p>You have no encrypted vault yet, so there are no recovery words to replace.</p>
+            <a class="btn btn-primary" href="/my/vaults">Back to your vaults</a>
+
+          <% } else if (step === 'password') { %>
+            <p>
+              This makes a new set of <strong><%= wordCount %> recovery words</strong> for all of your encrypted vaults.
+              Your old words stop working once you finish. Have a pen and paper ready.
+            </p>
+            <form method="post" action="<%= baseUrl %>" autocomplete="off">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <div class="mb-3">
+                <label for="new-words-password" class="form-label">Your password</label>
+                <input type="password" class="form-control" id="new-words-password" name="password" required autocomplete="current-password">
+                <div class="form-text">Asked again because it opens your vault key.</div>
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary">Make new recovery words</button>
+                <a class="btn btn-outline-secondary" href="/my/vaults">Cancel</a>
+              </div>
+            </form>
+
+          <% } else if (step === 'words') { %>
+            <div class="alert alert-danger" role="alert">
+              <strong>Write these <%= wordCount %> words down now, in order.</strong> They are shown only once.
+            </div>
+            <%- include('_recovery-words-show', { words: words, copyId: 'new-words', listId: '', downloadAction: baseUrl + '/download', printAction: baseUrl + '/print', exportFields: null }) %>
+            <p>Next you will type all <%= wordCount %> back.</p>
+            <details class="mb-3">
+              <summary>Why these words matter</summary>
+              <p class="mt-2 mb-0">
+                If you forget your password, these words are the only way back into your vaults. Your old words keep
+                working until you finish on the next page.
+              </p>
+            </details>
+            <div class="d-flex flex-wrap gap-2">
+              <a class="btn btn-primary" href="<%= baseUrl %>/confirm">I have written them down</a>
+              <form method="post" action="<%= baseUrl %>/cancel" class="d-inline">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="btn btn-outline-secondary">Cancel</button>
+              </form>
+            </div>
+
+          <% } else if (step === 'confirm') { %>
+            <p>Type your new <%= wordCount %> recovery words, in order. Nothing is changed until they match.</p>
+            <form method="post" action="<%= baseUrl %>/confirm" autocomplete="off" id="new-words-confirm-form">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+              <%- include('_recovery-words-typeback') %>
+              <%- include('_recovery-words-consent') %>
+            </form>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="submit" class="btn btn-primary" form="new-words-confirm-form">Confirm</button>
+              <form method="post" action="<%= baseUrl %>/cancel" class="d-inline">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <button type="submit" class="btn btn-outline-secondary">Cancel</button>
+              </form>
+            </div>
+
+          <% } else if (step === 'too-many') { %>
+            <p>
+              Too many tries to <%= what %>. Try again in <%= retryAfterText %>.
+              Nothing was changed.
+            </p>
+            <a class="btn btn-primary" href="/my/vaults">Back to your vaults</a>
+
+          <% } else if (step === 'exhausted') { %>
+            <p>The words did not match, so nothing was changed. Your old recovery words still work.</p>
+            <a class="btn btn-outline-primary" href="<%= baseUrl %>">Start again</a>
+
+          <% } else if (step === 'changed') { %>
+            <p>
+              Your recovery words were changed somewhere else while you were doing this (another tab or device), so
+              these new words were not saved and have been forgotten. Nothing was overwritten.
+            </p>
+            <a class="btn btn-outline-primary" href="<%= baseUrl %>">Start again</a>
+
+          <% } else if (step === 'done') { %>
+            <p>Your new recovery words are saved. The old ones no longer work.</p>
+            <a class="btn btn-primary" href="/my/vaults">Back to your vaults</a>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<%- include('footer') %>
