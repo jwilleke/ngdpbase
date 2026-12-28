@@ -51,7 +51,7 @@ const CalendarPlugin = {
     const height       = parseInt(String(params.height ?? '650'), 10) || 650;
     const editable     = params.editable     !== 'false';
     const weekNumbers  = params.weekNumbers  === 'true';
-    const firstDay     = parseInt(String(params.firstDay ?? '0'), 10);
+    const firstDay     = parseInt(String(params.firstDay ?? '0'), 10) || 0;
     const modalEnabled = params.modal        === 'true' || params.modal === true;
 
     const eventsUrl = calendarId
@@ -66,64 +66,23 @@ const CalendarPlugin = {
         : ''
     ].filter(Boolean).join('\n');
 
-    // data-* attributes let calendar-modal.js discover config without inline JS
+    // data-* attributes let calendar-init.js and calendar-modal.js discover config without inline JS
     const dataAttrs = [
       `data-calendar-id="${calendarId}"`,
       `data-events-url="${eventsUrl}"`,
-      `data-modal="${modalEnabled}"`
+      `data-modal="${modalEnabled}"`,
+      `data-calendar-view="${view}"`,
+      `data-calendar-height="${height}"`,
+      `data-calendar-editable="${editable}"`,
+      `data-calendar-week-numbers="${weekNumbers}"`,
+      `data-calendar-first-day="${firstDay}"`
     ].join(' ');
 
     return `
 ${loaderHtml}
 <div id="${instanceId}" class="calendar-container" style="min-height:${height}px"
      ${dataAttrs}></div>
-<script>
-(function () {
-  function initCalendar() {
-    var el = document.getElementById('${instanceId}');
-    if (!el || !window.FullCalendar) return;
-    new window.FullCalendar.Calendar(el, {
-      initialView: '${view}',
-      height: ${height},
-      editable: ${editable},
-      selectable: ${editable},
-      weekNumbers: ${weekNumbers},
-      firstDay: ${firstDay},
-      headerToolbar: {
-        left:   'prev,next today',
-        center: 'title',
-        right:  'dayGridMonth,timeGridWeek,timeGridDay,listWeek'
-      },
-      events: {
-        url: '${eventsUrl}',
-        method: 'GET',
-        failure: function () {
-          el.insertAdjacentHTML('beforeend',
-            '<p class="plugin-error">Calendar: could not load events.</p>');
-        }
-      },
-      eventClick: function (info) {
-        if (${modalEnabled} && window.calendarModal) {
-          info.jsEvent.preventDefault();
-          window.calendarModal.openEdit(info.event);
-        } else if (info.event.url) {
-          info.jsEvent.preventDefault();
-          window.location.href = info.event.url;
-        }
-      },
-      dateClick: ${modalEnabled}
-        ? 'function (info) { if (window.calendarModal) window.calendarModal.openCreate(info.dateStr, "${calendarId}"); }'
-        : 'undefined'
-    }).render();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initCalendar);
-  } else {
-    initCalendar();
-  }
-}());
-</script>`.trim();
+<script src="/addons/calendar/js/calendar-init.js"></script>`.trim();
   }
 };
 
