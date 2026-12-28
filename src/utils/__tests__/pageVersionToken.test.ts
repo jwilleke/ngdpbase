@@ -52,7 +52,7 @@ describe('#1061 — versionTokenOf', () => {
     ['invalid Date', { lastModified: new Date('nonsense') }],
     ['wrong type', { lastModified: { nested: true } }]
   ])('returns null for %s', (_label, metadata) => {
-    expect(versionTokenOf(metadata as never)).toBeNull();
+    expect(versionTokenOf(metadata)).toBeNull();
   });
 });
 
@@ -91,6 +91,6 @@ describe('#1061 — isStaleSave allows everything it cannot judge', () => {
     // Each of these is a deliberate allow. A missing token is not evidence of a
     // conflict, and refusing on absence would break saves that never had this
     // problem.
-    expect(isStaleSave(base as never, current as never)).toBe(false);
+    expect(isStaleSave(base, current)).toBe(false);
   });
 });

@@ -52,7 +52,7 @@ function makeApp(existing: string[] | Record<string, FormDefinition> = []) {
     res.render = ((view: string, locals?: object) => { res.json({ view, ...locals }); });
     next();
   });
-  app.use('/forms/builder', builderRoutes(engine as never, host));
+  app.use('/forms/builder', builderRoutes(engine, host));
   return { app, saved };
 }
 
@@ -254,7 +254,7 @@ describe('builder routes refuse a form an add-on provides (#1973)', () => {
       next();
     });
     const engine = { getManager: () => m, createRouter: () => express.Router() };
-    app.use('/forms/builder', builderRoutes(engine as never, host));
+    app.use('/forms/builder', builderRoutes(engine, host));
     const file = path.join(dir, 'definitions', 'phr-note.json');
     return { m, app, file, before: await fsp.readFile(file, 'utf8') };
   }

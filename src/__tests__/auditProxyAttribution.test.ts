@@ -115,7 +115,7 @@ describe('#1762 slice 3: denials (PolicyInformationPoint.auditDenial)', () => {
   test('a refused media read under a proxy grant names both people', async () => {
     const pip = makePip();
     await pip.initialize();
-    expect(await pip.canUserAccessMediaItem(momViaJim as never, { id: 'm1', metadata: {} })).toBe(false);
+    expect(await pip.canUserAccessMediaItem(momViaJim, { id: 'm1', metadata: {} })).toBe(false);
     await settle();
     expect(records[0]).toMatchObject({ eventType: 'authorization-deny', resourceType: 'media', user: 'mom', actor: 'jim' });
   });

@@ -81,6 +81,6 @@ describe('safeStoredExtension — a name that is not an extension (#1387)', () =
 
   test('missing inputs are handled rather than thrown on', () => {
     expect(safeStoredExtension('', undefined)).toBe('');
-    expect(safeStoredExtension(undefined as unknown as string, undefined)).toBe('');
+    expect(safeStoredExtension(undefined, undefined)).toBe('');
   });
 });

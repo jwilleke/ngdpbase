@@ -23,14 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '../..');
 
 /** Not yet moved to a static file. Delete a line in the pull request that moves it. */
-const REMAINING: Record<string, number> = {
-  'src/plugins/FootnotesPlugin.ts': 1,
-  'src/plugins/CommentsPlugin.ts': 1,
-  'src/parsers/handlers/WikiFormHandler.ts': 1,
-  'addons/calendar/plugins/CalendarPlugin.ts': 1,
-  'addons/feeds/src/DataFeedPlugin.ts': 1,
-  'src/routes/WikiRoutes.ts': 1
-};
+const REMAINING: Record<string, number> = {};
 
 describe('the guard reads literals, not prose (#1733)', () => {
   test('finds an inline script in a string, a template and a template with holes', () => {

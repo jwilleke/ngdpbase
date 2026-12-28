@@ -1,5 +1,5 @@
 /**
- * Unit tests for LunrSearchProvider — author/editor filtering (#339)
+ * Unit tests for MiniSearchProvider — author/editor filtering (#339)
  *
  * We instantiate the compiled provider (from dist/), inject documents
  * directly via the private `documents` field (accessible at runtime despite
@@ -18,7 +18,7 @@
 
 // Use the compiled output (same as CI — no build step required for this file).
 // The provider is a class exported via module.exports from the dist file.
-import LunrSearchProvider from '../../../dist/src/providers/LunrSearchProvider';
+import MiniSearchProvider from '../../../dist/src/providers/MiniSearchProvider';
 
 // ---------------------------------------------------------------------------
 // Minimal mock engine (only needs ConfigurationManager for initialize())
@@ -30,10 +30,10 @@ function makeEngine(snippetLength = 200) {
       if (name === 'ConfigurationManager') {
         return {
           getProperty: (key, def) => {
-            if (key === 'ngdpbase.search.provider.lunr.stemming') return false;
-            if (key === 'ngdpbase.search.provider.lunr.snippetlength') return snippetLength;
-            if (key.startsWith('ngdpbase.search.provider.lunr.boost')) return 1;
-            if (key === 'ngdpbase.search.provider.lunr.maxresults') return 100;
+            if (key === 'ngdpbase.search.provider.minisearch.stemming') return false;
+            if (key === 'ngdpbase.search.provider.minisearch.snippetlength') return snippetLength;
+            if (key.startsWith('ngdpbase.search.provider.minisearch.boost')) return 1;
+            if (key === 'ngdpbase.search.provider.minisearch.maxresults') return 100;
             return def;
           },
           getResolvedDataPath: (_key, def) => def
@@ -46,7 +46,7 @@ function makeEngine(snippetLength = 200) {
 }
 
 // ---------------------------------------------------------------------------
-// Helper to build a minimal LunrDocument (all required fields)
+// Helper to build a minimal IndexedDocument (all required fields)
 // ---------------------------------------------------------------------------
 
 function makeDoc(id, opts: {
@@ -88,7 +88,7 @@ function makeDoc(id, opts: {
 let provider;
 
 beforeEach(() => {
-  provider = new LunrSearchProvider(makeEngine());
+  provider = new MiniSearchProvider(makeEngine());
 
   // Inject test documents directly — bypasses disk I/O and full index build.
   // TypeScript `private` does not affect runtime access.
@@ -114,7 +114,7 @@ beforeEach(() => {
 // No filters — returns all documents
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — no filters', () => {
+describe('MiniSearchProvider.advancedSearch — no filters', () => {
   test('returns all documents when no criteria given', async () => {
     const results = await provider.advancedSearch({});
     expect(results).toHaveLength(5);
@@ -135,7 +135,7 @@ describe('LunrSearchProvider.advancedSearch — no filters', () => {
 // author filter
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — author filter', () => {
+describe('MiniSearchProvider.advancedSearch — author filter', () => {
   test('filters to pages authored by jim', async () => {
     const results = await provider.advancedSearch({ author: 'jim' });
     expect(results).toHaveLength(2);
@@ -176,7 +176,7 @@ describe('LunrSearchProvider.advancedSearch — author filter', () => {
 // editor filter
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — editor filter', () => {
+describe('MiniSearchProvider.advancedSearch — editor filter', () => {
   test('filters to pages last edited by jim', async () => {
     const results = await provider.advancedSearch({ editor: 'jim' });
     expect(results).toHaveLength(1);
@@ -207,7 +207,7 @@ describe('LunrSearchProvider.advancedSearch — editor filter', () => {
 // Combined filters
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — combined filters', () => {
+describe('MiniSearchProvider.advancedSearch — combined filters', () => {
   test('author + category narrows results', async () => {
     // jim has 2 pages: JimPage1 (general) and JimPage2 (documentation)
     const results = await provider.advancedSearch({
@@ -246,7 +246,7 @@ describe('LunrSearchProvider.advancedSearch — combined filters', () => {
 // author/editor in result metadata
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — metadata fields', () => {
+describe('MiniSearchProvider.advancedSearch — metadata fields', () => {
   test('result metadata includes author field', async () => {
     const results = await provider.advancedSearch({ author: 'jim' });
     for (const result of results) {
@@ -281,7 +281,7 @@ describe('LunrSearchProvider.advancedSearch — metadata fields', () => {
 // #740 — single-field (title) multi-word search is field-scoped AND
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — #740 field-scoped AND (title)', () => {
+describe('MiniSearchProvider.advancedSearch — #740 field-scoped AND (title)', () => {
   beforeEach(() => {
     provider['documents'] = {
       'PubEd':   makeDoc('PubEd',   { title: 'Public Education Programs', content: 'about local schools' }),
@@ -314,17 +314,17 @@ describe('LunrSearchProvider.advancedSearch — #740 field-scoped AND (title)', 
 // #724 — rebuild() drops ghosts (deleted-page entries) by re-scanning disk
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.rebuild — #724 ghost reconciliation', () => {
+describe('MiniSearchProvider.rebuild — #724 ghost reconciliation', () => {
   function makeEngineWithPages(realPages: string[]) {
     return {
       getManager: (name) => {
         if (name === 'ConfigurationManager') {
           return {
             getProperty: (key, def) => {
-              if (key === 'ngdpbase.search.provider.lunr.stemming') return false;
-              if (key === 'ngdpbase.search.provider.lunr.snippetlength') return 200;
-              if (key.startsWith('ngdpbase.search.provider.lunr.boost')) return 1;
-              if (key === 'ngdpbase.search.provider.lunr.maxresults') return 100;
+              if (key === 'ngdpbase.search.provider.minisearch.stemming') return false;
+              if (key === 'ngdpbase.search.provider.minisearch.snippetlength') return 200;
+              if (key.startsWith('ngdpbase.search.provider.minisearch.boost')) return 1;
+              if (key === 'ngdpbase.search.provider.minisearch.maxresults') return 100;
               return def;
             },
             getResolvedDataPath: (_key, def) => def
@@ -346,7 +346,7 @@ describe('LunrSearchProvider.rebuild — #724 ghost reconciliation', () => {
   }
 
   test('drops a ghost (indexed page no longer on disk) and keeps real pages', async () => {
-    const prov = new LunrSearchProvider(makeEngineWithPages(['RealPage']));
+    const prov = new MiniSearchProvider(makeEngineWithPages(['RealPage']));
     prov['config'] = {
       indexDir: '/tmp', stemming: false,
       boost: { title: 1, systemCategory: 1, knowledgeRole: 1, userKeywords: 1, tags: 1, keywords: 1 },
@@ -368,7 +368,7 @@ describe('LunrSearchProvider.rebuild — #724 ghost reconciliation', () => {
   });
 
   test('rebuild starts from an empty map even if a stale persisted map exists', async () => {
-    const prov = new LunrSearchProvider(makeEngineWithPages([]));
+    const prov = new MiniSearchProvider(makeEngineWithPages([]));
     prov['config'] = {
       indexDir: '/tmp', stemming: false,
       boost: { title: 1, systemCategory: 1, knowledgeRole: 1, userKeywords: 1, tags: 1, keywords: 1 },
@@ -383,7 +383,7 @@ describe('LunrSearchProvider.rebuild — #724 ghost reconciliation', () => {
   });
 
   test('#1168: not healthy before its index is built; healthy once built, even when empty', async () => {
-    const prov = new LunrSearchProvider(makeEngineWithPages([]));
+    const prov = new MiniSearchProvider(makeEngineWithPages([]));
     prov['config'] = {
       indexDir: '/tmp', stemming: false,
       boost: { title: 1, systemCategory: 1, knowledgeRole: 1, userKeywords: 1, tags: 1, keywords: 1 },
@@ -424,10 +424,10 @@ function makeDateDoc(id, created, lastModified) {
   };
 }
 
-describe('LunrSearchProvider.advancedSearch — dateField=created (#774)', () => {
+describe('MiniSearchProvider.advancedSearch — dateField=created (#774)', () => {
   let prov;
   beforeEach(() => {
-    prov = new LunrSearchProvider(makeEngine());
+    prov = new MiniSearchProvider(makeEngine());
     // Three pages — A created in Jan, B in June, C in Dec; lastModified
     // intentionally inverted so a `dateField=created` filter must read
     // `created` (not lastModified) to get the right answer.
@@ -496,7 +496,7 @@ describe('LunrSearchProvider.advancedSearch — dateField=created (#774)', () =>
 // #893 (Slice 1 of #869): systemKeywords + status filters, getAllSystemKeywords
 // ---------------------------------------------------------------------------
 
-describe('LunrSearchProvider.advancedSearch — systemKeywords filter (#893)', () => {
+describe('MiniSearchProvider.advancedSearch — systemKeywords filter (#893)', () => {
   beforeEach(() => {
     provider['documents'] = {
       Captured: makeDoc('Captured', { systemKeywords: 'capture', userKeywords: 'travel' }),
@@ -526,7 +526,7 @@ describe('LunrSearchProvider.advancedSearch — systemKeywords filter (#893)', (
   });
 });
 
-describe('LunrSearchProvider.advancedSearch — status filter (#893)', () => {
+describe('MiniSearchProvider.advancedSearch — status filter (#893)', () => {
   beforeEach(() => {
     provider['documents'] = {
       Draft:     makeDoc('Draft',     { status: 'draft' }),
@@ -552,7 +552,7 @@ describe('LunrSearchProvider.advancedSearch — status filter (#893)', () => {
   });
 });
 
-describe('LunrSearchProvider.getAllSystemKeywords (#893)', () => {
+describe('MiniSearchProvider.getAllSystemKeywords (#893)', () => {
   test('returns sorted unique system keywords across docs', async () => {
     provider['documents'] = {
       A: makeDoc('A', { systemKeywords: 'capture,general' }),
@@ -571,7 +571,7 @@ describe('LunrSearchProvider.getAllSystemKeywords (#893)', () => {
 
 // #2097: SearchManager hands a list (a user's identity @id and username); any of them matches.
 // Sabotage: matching only the first value of the list turned this red.
-describe('LunrSearchProvider.advancedSearch — author and editor lists (#2097)', () => {
+describe('MiniSearchProvider.advancedSearch — author and editor lists (#2097)', () => {
   test('a list matches any of its values, an @id included', async () => {
     provider['documents']['ById'] = makeDoc('ById', { author: 'urn:uuid:jim-1', editor: 'urn:uuid:jim-1', systemCategory: 'general', userKeywords: 'foo' });
     provider['documents']['Orphan'] = makeDoc('Orphan', { author: 'orphan:jim', editor: 'orphan:jim', systemCategory: 'general', userKeywords: 'foo' });

@@ -84,7 +84,7 @@ interface OrganizationManagerLike {
  */
 interface DecisionContext {
   /** The system-categories as ConfigurationManager serves them: shipped, operator and add-on declared. */
-  categories: Record<string, { storageLocation?: { privatestore?: string } } | undefined>;
+  categories: Record<string, { storageLocation?: { privatestore?: string }; encrypt?: boolean } | undefined>;
 }
 
 /** What one answered decision does: config to write, and what to hand off after install. */
@@ -110,8 +110,36 @@ export interface InstallDecision {
   title: string;
   /** The trade-off in one or two sentences, in the words the form shows. */
   summary: string;
+  /** The kind of input the form draws; `perCategory` is one on/off choice per private-store category. */
+  control: 'number' | 'choice' | 'perCategory';
+  /** The shipped default, in the words the form shows beside the skip. */
+  defaultLabel: string;
+  /** The answers the form offers besides the skip, as `[value, label]`; unused by `number`. */
+  choices?: ReadonlyArray<readonly [string, string]>;
+  /** What the form pre-selects when the admin names a kind of site. Only a starting point: the server resolves what is posted. */
+  suggested: Partial<Record<SiteKindId, string>>;
+  /** True for a step that writes no config, only hands off to the first sign-in: the admin screen does not re-run it. */
+  firstRunOnly?: boolean;
+  /** What is in force now, in the words the admin screen shows beside the step. */
+  current?(read: ConfigReader): string;
   resolve(answer: unknown, context: DecisionContext): DecisionOutcome | null;
 }
+
+/** The two reads of ConfigurationManager the re-run needs: what is in force, and what the site's own file holds. */
+export interface ConfigReader {
+  getProperty(key: string, fallback?: unknown): unknown;
+  getCustomProperty(key: string): unknown;
+}
+
+/** The kinds of site the setup form asks about to pre-select its other steps (#3169). Never sent to the server. */
+export const SITE_KINDS = [
+  { id: 'notes', label: 'Notes only' },
+  { id: 'personal', label: 'Personal data' },
+  { id: 'shared', label: 'Shared with other people' }
+] as const;
+export type SiteKindId = (typeof SITE_KINDS)[number]['id'];
+
+const ON_OFF_CHOICES = [['on', 'On'], ['off', 'Off']] as const;
 
 /** The shortest password any form accepts when the setting is missing (#1632); a decision cannot go below it. */
 const PASSWORD_MIN_LENGTH_FLOOR = 6;
@@ -120,10 +148,19 @@ const PASSWORD_MIN_LENGTH_CEILING = 128;
 const ADMIN_PASSWORD_FLOOR = 8;
 
 const SYSTEM_CATEGORY_KEY = 'ngdpbase.system-category';
+const PASSWORD_MIN_LENGTH_KEY = 'ngdpbase.user.security.password-min-length';
+const REGISTRATION_KEY = 'ngdpbase.application.registration';
+/** What is in force when the site has set nothing: the values in app-default-config.json. */
+const SHIPPED_DEFAULTS: Record<string, unknown> = { [PASSWORD_MIN_LENGTH_KEY]: 6, [REGISTRATION_KEY]: true };
 
 /** A blank or missing answer: the operator skipped the step. */
 function isSkipped(answer: unknown): boolean {
   return answer === undefined || answer === null || (typeof answer === 'string' && answer.trim() === '');
+}
+
+/** A stored on/off setting that reads as off: false, or the text "false". */
+function isOff(value: unknown): boolean {
+  return value === false || (typeof value === 'string' && value.trim().toLowerCase() === 'false');
 }
 
 /** An on/off answer, or null for a skip; anything else is refused naming the step. */
@@ -146,6 +183,10 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     id: 'passwordMinLength',
     title: 'Password minimum length',
     summary: 'The shortest password anyone may choose. The default is 6; NIST suggests 8 or more. The first admin password must meet it too.',
+    control: 'number',
+    defaultLabel: '6 characters',
+    suggested: { notes: '8', personal: '12', shared: '10' },
+    current: (read) => String(read.getProperty(PASSWORD_MIN_LENGTH_KEY, SHIPPED_DEFAULTS[PASSWORD_MIN_LENGTH_KEY])),
     resolve(answer) {
       if (isSkipped(answer)) return null;
       const text = String(answer).trim();
@@ -153,22 +194,32 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
       if (!(length >= PASSWORD_MIN_LENGTH_FLOOR && length <= PASSWORD_MIN_LENGTH_CEILING)) {
         throw new Error(`Password minimum length must be a whole number from ${PASSWORD_MIN_LENGTH_FLOOR} to ${PASSWORD_MIN_LENGTH_CEILING}`);
       }
-      return { config: { 'ngdpbase.user.security.password-min-length': length }, passwordMinLength: length };
+      return { config: { [PASSWORD_MIN_LENGTH_KEY]: length }, passwordMinLength: length };
     }
   },
   {
     id: 'selfRegistration',
     title: 'Self-registration',
     summary: 'On lets visitors ask for an account. Off means only an admin adds people.',
+    control: 'choice',
+    defaultLabel: 'On',
+    choices: ON_OFF_CHOICES,
+    suggested: { notes: 'off', personal: 'off' },
+    current: (read) => (isOff(read.getProperty(REGISTRATION_KEY, SHIPPED_DEFAULTS[REGISTRATION_KEY])) ? 'off' : 'on'),
     resolve(answer) {
       const on = onOff(answer, 'Self-registration');
-      return on === null ? null : { config: { 'ngdpbase.application.registration': on } };
+      return on === null ? null : { config: { [REGISTRATION_KEY]: on } };
     }
   },
   {
     id: 'encrypt',
     title: 'Private store encryption',
     summary: 'Encrypts the private pages of a category on disk. If the password and the recovery words are both lost, the data is lost.',
+    control: 'perCategory',
+    defaultLabel: 'Each category as shipped',
+    choices: ON_OFF_CHOICES,
+    suggested: { personal: 'on' },
+    current: () => '',
     resolve(answer, context) {
       if (isSkipped(answer)) return null;
       if (typeof answer !== 'object' || Array.isArray(answer)) {
@@ -191,6 +242,11 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     id: 'adminSecondFactor',
     title: 'Second factor for the admin',
     summary: 'Passkey enrolment needs a signed-in admin, so "now" sends the admin to enrol after the first sign-in. "Later" leaves it to the profile page.',
+    control: 'choice',
+    defaultLabel: 'Later',
+    choices: [['now', 'Now, after the first sign-in'], ['later', 'Later, from the profile page']],
+    suggested: { personal: 'now', shared: 'now' },
+    firstRunOnly: true,
     resolve(answer) {
       if (isSkipped(answer)) return null;
       const value = String(answer).trim().toLowerCase();
@@ -199,6 +255,40 @@ export const INSTALL_DECISIONS: readonly InstallDecision[] = [
     }
   }
 ];
+
+/** One decision as the setup form draws it (#3169): the table's words plus what the form needs to build the input. */
+export interface InstallDecisionStep {
+  id: string;
+  title: string;
+  summary: string;
+  control: InstallDecision['control'];
+  defaultLabel: string;
+  choices: ReadonlyArray<readonly [string, string]>;
+  /** For `perCategory`: the categories of this site that have a private store. Empty otherwise. */
+  categories: string[];
+  suggested: Partial<Record<SiteKindId, string>>;
+}
+
+/**
+ * The setup form's view of {@link INSTALL_DECISIONS}, so the form shows what
+ * the server resolves and a decision added to the table shows up in both.
+ * `categories` is the site's `ngdpbase.system-category` config.
+ */
+export function describeDecisions(categories: DecisionContext['categories'] | undefined): InstallDecisionStep[] {
+  const privateStore = Object.entries(categories ?? {})
+    .filter(([, category]) => category?.storageLocation?.privatestore)
+    .map(([name]) => name);
+  return INSTALL_DECISIONS.map((d) => ({
+    id: d.id,
+    title: d.title,
+    summary: d.summary,
+    control: d.control,
+    defaultLabel: d.defaultLabel,
+    choices: d.choices ?? [],
+    categories: d.control === 'perCategory' ? privateStore : [],
+    suggested: d.suggested
+  }));
+}
 
 /** Everything the answered decisions amount to. */
 interface ResolvedDecisions {
@@ -224,6 +314,95 @@ function mergeDecisionConfig(target: Record<string, unknown>, fragment: Record<s
     }
     target[key] = merged;
   }
+}
+
+/**
+ * Resolve every answer through its decision's own `resolve`. Refuses an id that
+ * is not a decision, so a typo is not a silent skip. On the re-run screen
+ * (`rerun`) a first-run-only step is refused too: it writes nothing there.
+ */
+function resolveAnswers(answers: Record<string, unknown> | undefined, categories: DecisionContext['categories'], rerun: boolean): ResolvedDecisions {
+  const resolved: ResolvedDecisions = { config: {}, handoff: { enrolPasskey: false } };
+  if (answers === undefined || answers === null) return resolved;
+  if (typeof answers !== 'object' || Array.isArray(answers)) throw new Error('The setup decisions must be a set of answers');
+  const known = new Set(INSTALL_DECISIONS.map((d) => d.id));
+  for (const id of Object.keys(answers)) {
+    if (!known.has(id)) throw new Error(`Unknown setup decision: ${id}`);
+    if (rerun && INSTALL_DECISIONS.find((d) => d.id === id)?.firstRunOnly) {
+      throw new Error(`${id} is answered at the first sign-in, and cannot be changed here`);
+    }
+  }
+  const context: DecisionContext = { categories };
+  for (const decision of INSTALL_DECISIONS) {
+    const outcome = decision.resolve(answers[decision.id], context);
+    if (!outcome) continue;
+    if (outcome.config) mergeDecisionConfig(resolved.config, outcome.config);
+    if (outcome.passwordMinLength !== undefined) resolved.passwordMinLength = outcome.passwordMinLength;
+    if (outcome.handoff?.enrolPasskey !== undefined) resolved.handoff.enrolPasskey = outcome.handoff.enrolPasskey;
+  }
+  return resolved;
+}
+
+/** One write the admin re-run makes: the config key and the value to set. */
+export interface RerunChange {
+  key: string;
+  value: unknown;
+}
+
+/** A decision as the admin re-run screen draws it: the form's step plus what is in force now. */
+export interface RerunStep extends InstallDecisionStep {
+  /** What is in force now, as the screen words it (empty for `perCategory`, which has `categoryCurrent`). */
+  current: string;
+  /** For `perCategory`: on or off for each category in `categories`. */
+  categoryCurrent: Record<string, 'on' | 'off'>;
+}
+
+function categoriesOf(read: ConfigReader): DecisionContext['categories'] {
+  return (read.getProperty(SYSTEM_CATEGORY_KEY, {}) ?? {}) as DecisionContext['categories'];
+}
+
+/** The decisions the admin screen can change, each with what is in force now. */
+export function describeRerun(read: ConfigReader): RerunStep[] {
+  const categories = categoriesOf(read);
+  const rerunnable = new Set(INSTALL_DECISIONS.filter((d) => !d.firstRunOnly).map((d) => d.id));
+  return describeDecisions(categories)
+    .filter((step) => rerunnable.has(step.id))
+    .map((step) => ({
+      ...step,
+      current: INSTALL_DECISIONS.find((d) => d.id === step.id)?.current?.(read) ?? '',
+      categoryCurrent: Object.fromEntries(step.categories.map((name) => [name, categories[name]?.encrypt === true ? 'on' : 'off']))
+    }));
+}
+
+/**
+ * The writes the admin re-run makes for the submitted answers (#3169). Reads
+ * only. A blank or missing answer is a skip: the setting stays as it is, it is
+ * never reset to its default. An answer is compared once resolved, so "8" for
+ * 8 or " off " for off changes nothing and leaves no audit entry. Any answer
+ * that does not resolve throws, so the caller writes none of them.
+ */
+export function planRerun(answers: unknown, read: ConfigReader): RerunChange[] {
+  const categories = categoriesOf(read);
+  const { config } = resolveAnswers(answers as Record<string, unknown> | undefined, categories, true);
+  const changes: RerunChange[] = [];
+  for (const [key, value] of Object.entries(config)) {
+    if (key !== SYSTEM_CATEGORY_KEY) {
+      if (String(read.getProperty(key, SHIPPED_DEFAULTS[key])) !== String(value)) changes.push({ key, value });
+      continue;
+    }
+    // Only the categories whose answer differs from what is in force; the rest of the site's own entry is kept as written.
+    const asked = value as Record<string, { encrypt: boolean }>;
+    const differing = Object.entries(asked).filter(([name, fields]) => (categories[name]?.encrypt === true) !== fields.encrypt);
+    if (differing.length === 0) continue;
+    const own = read.getCustomProperty(SYSTEM_CATEGORY_KEY);
+    const merged: Record<string, unknown> = own && typeof own === 'object' && !Array.isArray(own) ? { ...(own as Record<string, unknown>) } : {};
+    for (const [name, fields] of differing) {
+      const ownEntry = merged[name];
+      merged[name] = { ...(ownEntry && typeof ownEntry === 'object' ? ownEntry : {}), ...fields };
+    }
+    changes.push({ key, value: merged });
+  }
+  return changes;
 }
 
 /**
@@ -782,24 +961,8 @@ class InstallService {
    * @private
    */
   #resolveDecisions(answers: Record<string, unknown> | undefined): ResolvedDecisions {
-    const resolved: ResolvedDecisions = { config: {}, handoff: { enrolPasskey: false } };
-    if (answers === undefined || answers === null) return resolved;
-    if (typeof answers !== 'object' || Array.isArray(answers)) throw new Error('The setup decisions must be a set of answers');
-    const known = new Set(INSTALL_DECISIONS.map((d) => d.id));
-    for (const id of Object.keys(answers)) {
-      if (!known.has(id)) throw new Error(`Unknown setup decision: ${id}`);
-    }
-    const context: DecisionContext = {
-      categories: (this.configManager.getProperty('ngdpbase.system-category', {}) ?? {}) as DecisionContext['categories']
-    };
-    for (const decision of INSTALL_DECISIONS) {
-      const outcome = decision.resolve(answers[decision.id], context);
-      if (!outcome) continue;
-      if (outcome.config) mergeDecisionConfig(resolved.config, outcome.config);
-      if (outcome.passwordMinLength !== undefined) resolved.passwordMinLength = outcome.passwordMinLength;
-      if (outcome.handoff?.enrolPasskey !== undefined) resolved.handoff.enrolPasskey = outcome.handoff.enrolPasskey;
-    }
-    return resolved;
+    const categories = (this.configManager.getProperty('ngdpbase.system-category', {}) ?? {}) as DecisionContext['categories'];
+    return resolveAnswers(answers, categories, false);
   }
 
   /**

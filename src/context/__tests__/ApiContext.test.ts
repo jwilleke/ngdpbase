@@ -111,7 +111,7 @@ describe('ApiContext.from()', () => {
 
 // ── hasRole() ─────────────────────────────────────────────────────────────────
 
-// #1198: hasRole / requireRole are gone from ApiContext — a role name is not authority (security-posture.md P2).
+// #1198: hasRole / requireRole are gone from ApiContext — a role name is not authority (docs/guides/security-developer-guide.md P2).
 
 // ── actingUsername() ─────────────────────────────────────────────────────────
 
@@ -454,7 +454,7 @@ describe('#1431 ApiContext#enforceDeny() turns a deny decision into the refusal'
 
 // ── requireRole() ─────────────────────────────────────────────────────────────
 
-// #1198: hasRole / requireRole are gone from ApiContext — a role name is not authority (security-posture.md P2).
+// #1198: hasRole / requireRole are gone from ApiContext — a role name is not authority (docs/guides/security-developer-guide.md P2).
 
 // ── #1667: the address travels with the context ─────────────────────────────
 
@@ -465,7 +465,7 @@ describe('#1667 ApiContext carries the request address', () => {
   });
 
   test('undefined when the subject has none', () => {
-    expect(ApiContext.from(makeReq(), mockEngine as never).ipAddress).toBeUndefined();
+    expect(ApiContext.from(makeReq(), mockEngine).ipAddress).toBeUndefined();
   });
 
   test('a job started from a forwarded ApiContext records the address', async () => {

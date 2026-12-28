@@ -18,7 +18,8 @@ import logger from '../utils/logger.js';
  * failed" (#1183). A caller refusing a destructive action needs to say which.
  */
 export const AUDIT_WRITE_FAILED = 'EAUDITWRITE';
-import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
+import { recordAuditEvent, type AuditEventSink, type RenameNote } from '../utils/auditEvents.js';
+import { AttachmentRenameError, checkNewName, renameToken, rewriteAttachmentRefs } from '../utils/attachmentRename.js';
 import { auditOwnerOf } from '../utils/auditOwner.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { enabledEntries } from '../utils/configFiles.js';
@@ -327,6 +328,66 @@ export interface AttachmentBackupData extends BackupData {
  * https://github.com/apache/jspwiki/blob/master/jspwiki-main/src/main/java/org/apache/wiki/attachment/AttachmentManager.java
  */
 
+export { AttachmentRenameError };
+
+/** What the rename of a file will do to the pages, before it is applied (#2558). */
+export interface RenameReview {
+  id: string;
+  from: string;
+  to: string;
+  /** Binds the file, both names and the file's stamp; the apply refuses any other. */
+  token: string;
+  /** The pages that will be rewritten. */
+  pages: string[];
+  /** Pages the person may open but not change, left as they are. */
+  notChangeable: Array<{ name: string; reason: string }>;
+  /** Pages that name the file and that the person may not open: counted, never named. */
+  hidden: number;
+}
+
+export interface RenamePageResult { name: string; result: 'updated' | 'skipped'; reason?: string }
+
+export interface RenameResult {
+  id: string;
+  from: string;
+  to: string;
+  pages: RenamePageResult[];
+  hidden: number;
+}
+
+/** The page door's reads and writes a rename uses, as the person may. */
+interface RenamePages {
+  listPagesFor(ctx: ActorContext, action: string): Promise<string[]>;
+  filterPagesFor(ctx: ActorContext, names: readonly string[], action: string): Promise<string[]>;
+  getPage(name: string, ctx: ActorContext): Promise<{ content?: string; metadata?: Record<string, unknown> } | null>;
+  listVaultPages(ctx: ActorContext, owner: string, vault: string): Promise<Array<{ name: string }>>;
+  savePage(name: string, content: string, metadata: Record<string, unknown>, ctx: ActorContext): Promise<unknown>;
+}
+
+interface RenameTarget {
+  id: string;
+  from: string;
+  stamp: string;
+  mentions: string[];
+  /** Set for a file in the person's own vault; null for the shared pool. */
+  own: { location: StoreFileLocation; entry: StoreFileEntry } | null;
+  /** In an encrypted vault: no name goes in a record, log line or message. */
+  sealed: boolean;
+}
+
+interface RenamePlan {
+  /** Every page the person may open that now names the file by name, with the text read and the references to rewrite. */
+  willChange: Array<{ name: string; content: string; metadata: Record<string, unknown>; refs: Set<string> }>;
+  notChangeable: Array<{ name: string; reason: string }>;
+  hidden: number;
+  /** Pages the person may open, and which of them link the file by id (their mention stays whatever the name). */
+  idLinked: Set<string>;
+  scanned: Set<string>;
+}
+
+const CANNOT_CHANGE_PAGE = 'You may not change this page.';
+const PAGE_NOT_SAVED = 'The page could not be saved. Open it and change the file name there by hand.';
+
 /** What is done to a file in a private store, and the permission it is (#1539). */
 type StoreFileAction = 'view' | 'edit' | 'delete';
 const STORE_FILE_PERMISSION: Record<StoreFileAction, string> = { view: 'asset-read', edit: 'asset-edit', delete: 'asset-delete' };
@@ -334,7 +395,8 @@ const STORE_FILE_PERMISSION: Record<StoreFileAction, string> = { view: 'asset-re
 /** `code` of the error {@link AttachmentManager.deleteAttachment} throws for a file an add-on still holds (#2838). */
 export const VAULT_FILE_IN_USE = 'VAULT_FILE_IN_USE';
 
-class VaultFileInUseError extends Error {
+/** A file an add-on still holds, so it was not deleted (#2838). `message` is written for the person: it names the add-on and what to do. */
+export class VaultFileInUseError extends Error {
   readonly code = VAULT_FILE_IN_USE;
   constructor(addon: string) {
     super(`This file is still used by the ${addon} add-on, so it was not deleted. Remove it there first, then try again.`);
@@ -1126,6 +1188,26 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     if (!configManager || !pagesDirectory) throw new Error('AttachmentManager requires ConfigurationManager');
     const layout = privateStoreLayoutFromConfig((key, fallback) => configManager.getProperty(key, fallback));
     return { owner, store, io: await storeFileIO(ctx, { pagesDirectory, owner, store, layout }) };
+  }
+
+  /**
+   * The names and content fingerprints of the files `place` holds (#3246), for
+   * the write door's duplicate-name check. It lists the one place the caller
+   * may put into whether or not the caller may read it (`asset-read`,
+   * `shared-folder-read`), so a write-only uploader is checked like anyone
+   * else; the answer never leaves FileManager. A vault or folder is opened
+   * through `ctx` as the write itself is, and throws as that does.
+   */
+  async heldFilesIn(ctx: ActorContext, place: FilePlace): Promise<Array<{ name: string; fingerprint: string }>> {
+    if (!this.attachmentProvider) return [];
+    if (place.kind === 'public') {
+      // The pool names a file by the hash of its bytes.
+      return (await this.sharedPoolAssetRecords()).map((r) => ({ name: r.filename, fingerprint: r.id }));
+    }
+    const location = place.kind === 'shared-folder'
+      ? await this.vaultLocation(ctx, SHARED_FOLDER_OWNER, place.folder)
+      : await this.vaultLocation(ctx, place.owner, place.vault);
+    return (await this.attachmentProvider.listFilesInStore(location)).map((e) => ({ name: e.name, fingerprint: e.fingerprint }));
   }
 
   /**
@@ -2576,8 +2658,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * May `context` delete the shared file `attachmentId` (#2534)? The
-   * `asset-delete` permission, or being the person who uploaded it.
+   * May `context` delete or rename the shared file `attachmentId` (#2534,
+   * #2558)? The `asset-delete` permission, or being the person who uploaded
+   * it. One rule for both, so the name says neither.
    *
    * The uploader's right is an exception to a MISSING permission and nothing
    * more, so it is decided here, in the door, and the button asks the same
@@ -2591,7 +2674,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    *     orphan and "Unknown" never match.
    * A file in a vault or shared folder is decided by the vault rule instead.
    */
-  private async mayDeleteSharedFile(context: ActorContext, attachmentId: string): Promise<boolean> {
+  private async mayChangeSharedFile(context: ActorContext, attachmentId: string): Promise<boolean> {
     if (await this.checkPermission('asset-delete', context)) return true;
     if (!context || isJobContext(context) || carriesCeiling(context)) return false;
     const username = typeof context.username === 'string' ? context.username.trim() : '';
@@ -2630,7 +2713,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   async mayDeleteAttachment(context: ActorContext, attachmentId: string): Promise<boolean> {
     if (!this.attachmentProvider) return false;
     const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
-    if (!own) return this.mayDeleteSharedFile(context, attachmentId);
+    if (!own) return this.mayChangeSharedFile(context, attachmentId);
     const { owner, store } = own.location;
     return (await this.mayInVault(context, 'asset-delete', owner, store, attachmentId))
       && !(await this.heldByAddon(context, owner, store, [attachmentId])).ids.has(attachmentId);
@@ -2657,7 +2740,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
     const allowed = own
       ? await this.mayInVault(context, 'asset-delete', own.location.owner, own.location.store, attachmentId)
-      : await this.mayDeleteSharedFile(context, attachmentId);
+      : await this.mayChangeSharedFile(context, attachmentId);
     if (!allowed) {
       throw new Error('Permission denied: You do not have permission to delete attachments');
     }
@@ -2716,6 +2799,307 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     await this.fileManager().recordFileEvent('delete', context, { attachmentId, filename, sizeBytes }, wikiContext);
 
     return await this.writeAttachments(this.attachmentProvider.deleteAttachment(attachmentId));
+  }
+
+  /**
+   * Whether the Edit button is offered for the file `attachmentId` (#2558): the
+   * same answer {@link renameAttachment} gives, so the button is never offered
+   * and then refused. A file in the shared pool follows the rule delete does;
+   * one in the person's own vault, the vault rule. A shared folder's file and
+   * another person's are never offered. Records nothing and changes nothing.
+   */
+  async mayEditAttachment(context: ActorContext, attachmentId: string): Promise<boolean> {
+    if (!this.attachmentProvider) return false;
+    const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
+    if (!own) return this.mayChangeSharedFile(context, attachmentId);
+    const { owner, store } = own.location;
+    return !isSharedFolderOwner(owner) && await this.mayInVault(context, 'asset-delete', owner, store, attachmentId);
+  }
+
+  /** One rename of a file at a time, by id (#2558): a promise chain, in this process (the site is single-instance). */
+  private readonly renameLocks = new Map<string, Promise<unknown>>();
+
+  private withRenameLock<T>(attachmentId: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.renameLocks.get(attachmentId) ?? Promise.resolve();
+    const run = previous.then(work);
+    const tail = run.catch(() => undefined);
+    this.renameLocks.set(attachmentId, tail);
+    void tail.then(() => { if (this.renameLocks.get(attachmentId) === tail) this.renameLocks.delete(attachmentId); });
+    return run;
+  }
+
+  /**
+   * The file a rename acts on, as the person may reach it, read now. The
+   * permission is asked first, so a refusal is the same whether or not the id
+   * names a file (#2534); a file that is not there is then NOT_FOUND.
+   */
+  private async renameTarget(attachmentId: string, context: ActorContext): Promise<RenameTarget> {
+    if (!this.attachmentProvider) throw new Error('Attachment provider not initialized');
+    if (!(await this.mayEditAttachment(context, attachmentId))) {
+      throw new AttachmentRenameError('FORBIDDEN', 'You may not change this file.');
+    }
+    const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
+    if (own) {
+      return { id: attachmentId, from: own.entry.name, stamp: own.entry.dateModified, mentions: [...own.entry.mentions], own, sealed: own.location.io.sealed === true };
+    }
+    const meta = await this.attachmentProvider.getAttachmentMetadata(attachmentId);
+    if (!meta) throw new AttachmentRenameError('NOT_FOUND', 'That file could not be found. Search for it again.');
+    return {
+      id: attachmentId,
+      from: String(meta.filename),
+      stamp: typeof meta.dateModified === 'string' ? meta.dateModified : '',
+      mentions: (meta.mentions ?? []).map((m) => String(m.name ?? '')).filter(Boolean),
+      own: null,
+      sealed: false
+    };
+  }
+
+  /**
+   * No other file in the same place holds `to`, in any case: the name lookup a
+   * page uses is per place (the pool, or one vault) and matches the exact
+   * name, but two names that differ only in case would still read as one to a
+   * person writing `src='Photo.jpg'`. A vault file is told nothing of the name.
+   */
+  private async assertNameFree(target: RenameTarget, to: string): Promise<void> {
+    const provider = this.attachmentProvider;
+    if (!provider) throw new Error('Attachment provider not initialized');
+    const held = (target.own
+      ? (await provider.listFilesInStore(target.own.location)).map((f) => ({ id: f.id, name: f.name }))
+      : (await provider.getAllAttachments()).map((a) => ({ id: String(a.identifier), name: typeof a.filename === 'string' ? a.filename : '' })))
+      .find((f) => f.id !== target.id && f.name.toLowerCase() === to.toLowerCase());
+    if (!held) return;
+    throw new AttachmentRenameError('NAME_TAKEN', target.sealed
+      ? 'Another file in this private area already has that name, in some letter case. Choose a different name.'
+      : `Another file already has that name, in some letter case: ${held.name} (id ${held.id}). Choose a different name.`);
+  }
+
+  /**
+   * The pages a rename of `target` will touch, read as the person may
+   * (#2558). The candidates are every page the person may open; one counts when
+   * a reference `extractLocalAttachmentRefs` finds names the file and the
+   * resolver the page itself uses lands on this file, so a same-named file in
+   * another place is not mistaken for it. A page the person may not open is
+   * counted from `mentions[]` and never read or named.
+   */
+  private async planRename(target: RenameTarget, context: ActorContext): Promise<RenamePlan> {
+    const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
+    const plan: RenamePlan = { willChange: [], notChangeable: [], hidden: 0, idLinked: new Set(), scanned: new Set() };
+    if (!pages) return plan;
+    let openable: string[];
+    if (target.own) {
+      const vaultPages = (await pages.listVaultPages(context, target.own.location.owner, target.own.location.store)).map((p) => p.name);
+      openable = await pages.filterPagesFor(context, [...new Set([...vaultPages, ...target.mentions])], 'view');
+    } else {
+      openable = await pages.listPagesFor(context, 'view');
+    }
+    const open = new Set(openable);
+    plan.hidden = target.mentions.filter((m) => !open.has(m)).length;
+
+    const found: RenamePlan['willChange'] = [];
+    for (const name of openable) {
+      const page = await pages.getPage(name, context);
+      const content = page?.content ?? '';
+      if (!content) continue;
+      plan.scanned.add(name);
+      if (AttachmentManager.extractAttachmentIdRefs(content).has(target.id)) plan.idLinked.add(name);
+      const refs = new Set<string>();
+      for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) {
+        if (ref !== target.from && AttachmentManager.basenameOf(ref) !== target.from) continue;
+        const resolved = await this.resolveAttachmentSrc(ref, name, context);
+        if (resolved?.url?.includes(target.id)) refs.add(ref);
+      }
+      if (refs.size > 0) found.push({ name, content, metadata: page?.metadata ?? {}, refs });
+    }
+    const editable = new Set(found.length > 0 ? await pages.filterPagesFor(context, found.map((f) => f.name), 'edit') : []);
+    for (const f of found) {
+      if (editable.has(f.name)) plan.willChange.push(f);
+      else plan.notChangeable.push({ name: f.name, reason: CANNOT_CHANGE_PAGE });
+    }
+    return plan;
+  }
+
+  /** A refusal is one info line with the id and the code, never a name (#2558); anything else passes through for the route. */
+  private refusedRename(attachmentId: string, err: unknown): unknown {
+    if (err instanceof AttachmentRenameError) logger.info(`[AttachmentManager] attachment.rename.refused id=${attachmentId} code=${err.code}`);
+    return err;
+  }
+
+  /**
+   * Review a rename (#2558): what it would do to the pages, and the token the
+   * apply must bring back. Changes nothing and records nothing in the audit
+   * log; it is an affordance, not a door. The permission, the rename rules and
+   * the name's uniqueness are asked here too, so a refusal comes before the
+   * person sees a list of pages.
+   *
+   * @throws AttachmentRenameError FORBIDDEN, NOT_FOUND, BAD_NAME, EXTENSION, UNCHANGED or NAME_TAKEN, each with what to do next
+   */
+  async reviewRename(attachmentId: string, newName: string, context: ActorContext): Promise<RenameReview> {
+    try {
+      const target = await this.renameTarget(attachmentId, context);
+      const to = checkNewName(target.from, newName);
+      await this.assertNameFree(target, to);
+      const plan = await this.planRename(target, context);
+      logger.info(`[AttachmentManager] attachment.rename.reviewed id=${attachmentId} pages=${plan.willChange.length} skipped=${plan.notChangeable.length} hidden=${plan.hidden}`);
+      return {
+        id: attachmentId,
+        from: target.from,
+        to,
+        token: renameToken(attachmentId, target.from, to, target.stamp),
+        pages: plan.willChange.map((p) => p.name),
+        notChangeable: plan.notChangeable,
+        hidden: plan.hidden
+      };
+    } catch (err) {
+      throw this.refusedRename(attachmentId, err);
+    }
+  }
+
+  /**
+   * Rename a local file in place and rewrite the pages that name it (#2558).
+   *
+   * The id and the stored `${id}${ext}` file stay; only `name` changes, under a
+   * per-file lock. Inside the lock the file is read again and the plan
+   * recomputed: a token that is not the one for this file, both names and the
+   * file's stamp now is STALE, and nothing is written. Then, in this order:
+   *   1. the critical `asset-rename` record, awaited; if it cannot be written,
+   *      nothing changes (as delete does since #1158);
+   *   2. the swap of the name; if it fails, a second record says so (result
+   *      `failure`), the name is as it was, and no page is touched;
+   *   3. each page, by name, through `PageManager.savePage` with the person's
+   *      own context: a page the person may not change, or the page door
+   *      refuses, is skipped with a reason and the rest go on;
+   *   4. `mentions[]` set to the pages that now name the file;
+   *   5. a second record with the counts, which if it cannot be written is
+   *      logged and never undoes the rename.
+   * A file in an encrypted vault is recorded by id and store only, and no log
+   * line or message here carries its old or new name.
+   *
+   * @param token - The token {@link reviewRename} returned for this name
+   * @throws AttachmentRenameError, or an error tagged `AUDIT_WRITE_FAILED` when the first record could not be written
+   */
+  async renameAttachment(
+    attachmentId: string,
+    newName: string,
+    token: string,
+    context: ActorContext,
+    wikiContext?: { request?: { ip?: string } | null }
+  ): Promise<RenameResult> {
+    return this.withRenameLock(attachmentId, async () => {
+      let target: RenameTarget;
+      let to: string;
+      let plan: RenamePlan;
+      try {
+        target = await this.renameTarget(attachmentId, context);
+        to = typeof newName === 'string' ? newName.trim() : '';
+        if (typeof token !== 'string' || token !== renameToken(attachmentId, target.from, to, target.stamp)) {
+          throw new AttachmentRenameError('STALE', 'This file or its name changed since you looked. Look again, then confirm.');
+        }
+        checkNewName(target.from, to);
+        await this.assertNameFree(target, to);
+        plan = await this.planRename(target, context);
+      } catch (err) {
+        throw this.refusedRename(attachmentId, err);
+      }
+
+      const from = target.from;
+      const where = target.own ? { owner: target.own.location.owner, store: target.own.location.store } : null;
+      const recorded = (note: RenameNote): AttachmentDetail & { rename: RenameNote } => target.sealed && where
+        ? { attachmentId, sealedStore: where, rename: note }
+        : { attachmentId, filename: to, ...(where ? { inStore: where } : {}), rename: note.phase === 'start' ? { ...note, from } : note };
+
+      try {
+        await this.fileManager().recordFileEvent('rename', context, recorded({ phase: 'start', pagesPlanned: plan.willChange.length }), wikiContext);
+      } catch (err) {
+        logger.error(`[AttachmentManager] attachment.rename.failed id=${attachmentId} stage=audit error=${errorClassOf(err)}`);
+        throw err;
+      }
+
+      let swapped = false;
+      try {
+        if (target.own) {
+          swapped = (await this.writeAttachments(this.attachmentProvider!.updateFileMetadataInStore(
+            target.own.location, attachmentId, { name: to }, await this.userReference(context.username ?? '')))) !== null;
+        } else {
+          swapped = await this.writeAttachments(this.attachmentProvider!.updateAttachmentMetadata(attachmentId, {
+            filename: to,
+            editor: { '@type': 'Person', name: await this.userReference(context.username ?? ''), email: (context as { email?: string }).email || undefined }
+          }));
+        }
+      } catch (err) {
+        logger.error(`[AttachmentManager] attachment.rename.failed id=${attachmentId} stage=swap error=${errorClassOf(err)}`);
+      }
+      if (!swapped) {
+        await this.recordRenameOutcome(context, recorded({ phase: 'outcome', outcome: 'failed' }), wikiContext);
+        throw new AttachmentRenameError('NOT_RENAMED', 'The file was not renamed, and no page was changed. Try again in a moment, and tell an administrator if it keeps failing.');
+      }
+
+      const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
+      const results: RenamePageResult[] = plan.notChangeable.map((p) => ({ name: p.name, result: 'skipped', reason: p.reason }));
+      for (const page of plan.willChange) {
+        try {
+          await pages!.savePage(page.name, rewriteAttachmentRefs(page.content, from, to, page.refs), page.metadata, context);
+          results.push({ name: page.name, result: 'updated' });
+        } catch (err) {
+          const refused = (err as { name?: string } | null)?.name === 'PageWriteRefusedError';
+          logger.warn(`[AttachmentManager] attachment.rename.page-skipped id=${attachmentId} error=${errorClassOf(err)}`);
+          results.push({ name: page.name, result: 'skipped', reason: refused ? (err as Error).message : PAGE_NOT_SAVED });
+        }
+      }
+
+      await this.syncRenameMentions(target, plan, results);
+
+      const updated = results.filter((r) => r.result === 'updated').length;
+      const skipped = results.length - updated;
+      await this.recordRenameOutcome(context, recorded({ phase: 'outcome', outcome: 'done', pagesChanged: updated, pagesNotUpdated: skipped + plan.hidden }), wikiContext);
+      logger.info(`[AttachmentManager] attachment.rename.applied id=${attachmentId} updated=${updated} skipped=${skipped} hidden=${plan.hidden}`);
+      return { id: attachmentId, from, to, pages: results, hidden: plan.hidden };
+    });
+  }
+
+  /** The second record of a rename: written after the fact, so a failure is logged and never undoes it. */
+  private async recordRenameOutcome(
+    context: ActorContext,
+    detail: AttachmentDetail & { rename: RenameNote },
+    wikiContext?: { request?: { ip?: string } | null }
+  ): Promise<void> {
+    try {
+      await this.fileManager().recordFileEvent('rename', context, detail, wikiContext);
+    } catch (err) {
+      logger.error(`[AttachmentManager] attachment.rename.outcome-not-recorded id=${detail.attachmentId} error=${errorClassOf(err)}`);
+    }
+  }
+
+  /**
+   * After the pages are rewritten, `mentions[]` names the pages that now use
+   * the file (#2558): the ones rewritten, and the ones that link it by id, which
+   * a name change leaves working. A page that was skipped still names the old
+   * name and no longer reaches the file, so it is dropped: the list tells the
+   * truth, and the person has the skipped pages in the result. Pages the person
+   * may not open were never read, so their mention is kept as it was.
+   */
+  private async syncRenameMentions(target: RenameTarget, plan: RenamePlan, results: RenamePageResult[]): Promise<void> {
+    const provider = this.attachmentProvider;
+    if (!provider) return;
+    const updated = new Set(results.filter((r) => r.result === 'updated').map((r) => r.name));
+    const names = [
+      ...target.mentions.filter((m) => !plan.scanned.has(m)),
+      ...[...plan.scanned].filter((n) => updated.has(n) || plan.idLinked.has(n))
+    ];
+    const wanted = [...new Set(names)];
+    try {
+      if (target.own) {
+        for (const name of target.mentions.filter((m) => !wanted.includes(m))) {
+          await this.writeAttachments(provider.setFileMentionInStore(target.own.location, target.id, name, false));
+        }
+        for (const name of wanted.filter((n) => !target.mentions.includes(n))) {
+          await this.writeAttachments(provider.setFileMentionInStore(target.own.location, target.id, name, true));
+        }
+      } else {
+        await this.writeAttachments(provider.setPoolMentions(target.id, wanted));
+      }
+    } catch (err) {
+      logger.warn(`[AttachmentManager] attachment.rename.mentions-not-synced id=${target.id} error=${errorClassOf(err)}`);
+    }
   }
 
   /**

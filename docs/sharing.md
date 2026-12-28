@@ -4,7 +4,7 @@ What a share link is, how the code serves one, the two kinds of link, and what i
 
 __This page is the source of truth for all sharing.__ It describes the share machinery as the code has it, read from the code. The manager's own reference, [managers/ShareManager.md](managers/ShareManager.md), points here for everything but its interface.
 
-The law it serves is [security-posture.md](security-posture.md): every security call carries a context (P1), and allow and deny come only from `hasPermission` / `canAccess` (P2). How a decision is made is [access-policies.md](access-policies.md); what a vault is, is [private-stores.md](private-stores.md) and [system-category.md](system-category.md).
+The law it serves is [security-developer-guide.md](guides/security-developer-guide.md): every security call carries a context (P1), and allow and deny come only from `hasPermission` / `canAccess` (P2). How a decision is made is [access-policies.md](access-policies.md); what a vault is, is [private-stores.md](private-stores.md) and [system-category.md](system-category.md).
 
 ## The model
 

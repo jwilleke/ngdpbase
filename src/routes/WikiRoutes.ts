@@ -81,6 +81,7 @@ import type ShareManager from '../managers/ShareManager.js';
 import type ConsentManager from '../managers/ConsentManager.js';
 import { ConsentChangedError, ConsentRefusedError } from '../managers/ConsentManager.js';
 import type ChannelManager from '../managers/ChannelManager.js';
+import { ChannelRefused } from '../managers/ChannelManager.js';
 import type { ChannelSection, VerificationOutcome } from '../managers/ChannelManager.js';
 import type { DeliveryMethod } from '../types/Person.js';
 import { CONSENT_PATH, CORE_CONSENT_SCOPE, RECOVERY_WORDS_CONSENT_SCOPE, REMEMBER_BROWSER_CONSENT_SCOPE, SHARED_FOLDERS_WORDS_CONSENT_SCOPE, type ConsentDocument, type ConsentSeen } from '../types/Consent.js';
@@ -230,7 +231,7 @@ import type AddonsManager from '../managers/AddonsManager.js';
 import type AssetManager from '../managers/AssetManager.js';
 import type AssetService from '../managers/AssetService.js';
 import type AttachmentManager from '../managers/AttachmentManager.js';
-import { AUDIT_WRITE_FAILED, VAULT_FILE_IN_USE } from '../managers/AttachmentManager.js';
+import { AUDIT_WRITE_FAILED, AttachmentRenameError, VaultFileInUseError } from '../managers/AttachmentManager.js';
 import type AuthManager from '../managers/AuthManager.js';
 import type { AuthenticateResult, AuthAttempt, ReauthMode, TrustedNetworkEnrolment } from '../managers/AuthManager.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
@@ -251,6 +252,7 @@ import type { ReviewRequest } from '../types/Request.js';
 const REVIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import { ContactDetailsInvalidError, ContactLinkRefused } from '../managers/IdentityManager.js';
 import { ACCESS_PAGE_SIZE, accessOffsetOf, accessPageData, accessViewOf } from './profileAccess.js';
+import { signInActivityPage, signInOffsetOf } from './signInActivity.js';
 import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDetailsCardFromForm, contactDetailsFromForm, type ContactDetailsCard } from './profileContactDetails.js';
 import { isEmail, isUuid } from '../types/guards.js';
 import { ACCOUNTLESS_PERSON_PREFIX } from '../utils/username.js';
@@ -262,7 +264,9 @@ import type { RecentImport } from '../ice/types.js';
 import { isZip } from '../ice/fileHandling.js';
 import { relativePathProblem } from '../ice/givenName.js';
 import { IceVetRefused } from '../ice/vet.js';
+import { FileNameTaken } from '../utils/sameFileName.js';
 import FileManager from '../managers/FileManager.js';
+import type { FilePlace } from '../types/File.js';
 import { IceExportBusy, IceExportNeedsFreshSignIn, IceExportRefused, ImportUploadRefused, UrlImportRefused, type UrlImportRefusal } from '../managers/ImportManager.js';
 import { IceExportFailed, PAGES_EXPORT_SOURCE } from '../ice/runExport.js';
 import { SEARCH_EXPORT_SOURCE, searchExportParams, searchExportRef } from '../ice/searchExportSource.js';
@@ -290,6 +294,8 @@ import { privateStoreLockedFor } from '../utils/privateStoreLock.js';
 import { LoginThrottle } from '../utils/LoginThrottle.js';
 import { resolveMaintenanceState, MAINTENANCE_ENABLED_KEY, ADMIN_SWITCH_REASON } from '../utils/maintenanceState.js';
 import { resolvePosture, POSTURE_KEY } from '../utils/securityPosture.js';
+import { describeRerun, planRerun } from '../services/InstallService.js';
+import { currentBackupKey } from '../utils/backupKey.js';
 import { untrustedFileHeaders, vaultFileDisposition } from '../utils/securityHeaders.js';
 import { featureNameFor } from '../utils/featureNames.js';
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
@@ -453,6 +459,8 @@ interface IConfigManager {
   setProperty(key: string, value: unknown, ctx: ActorContext): Promise<void> | void;
   getCustomProperty(key: string): unknown;
   getCustomProperties(): unknown;
+  /** Read the config files again, after a write whose in-memory form is only the site's own layer (#3169). */
+  reload?(): Promise<void>;
   /** Whether base-url was set explicitly rather than defaulted (#1190). */
   isBaseUrlExplicit?(): boolean;
   getDefaultProperties(): unknown;
@@ -2717,6 +2725,8 @@ class WikiRoutes {
       // Pass the request object to get all common data
       const commonData = await this.getCommonTemplateData(req);
 
+      // Express 5 reports a failed render through req.next(err), not a throw, so the callback
+      // sends the same plain sentence as the catch below.
       return res.status(status).render('error', {
         ...commonData,
         title: title,
@@ -2724,6 +2734,13 @@ class WikiRoutes {
         ...extra,
         error: { status: status },
         originalUrl: req.originalUrl || '/'
+      }, (renderErr: Error | null, html: string) => {
+        if (!renderErr) {
+          res.send(html);
+          return;
+        }
+        logger.error('Error rendering error page:', renderErr);
+        if (!res.headersSent) res.status(status).send(`${title}: ${message}`);
       });
     } catch (err: unknown) {
       logger.error('Error rendering error page:', err);
@@ -3326,23 +3343,13 @@ class WikiRoutes {
       `role="tabpanel" aria-labelledby="tab-${uid}-${t.slug}">\n${t.html}\n</div>`
     ).join('\n');
 
-    const persistScript = persist ? `
-<script>
-(function(){
-  var restore=sessionStorage.getItem('ngdp-restore-tab');
-  if(restore){sessionStorage.removeItem('ngdp-restore-tab');var _r=restore;function _act(){var re=document.querySelector('[data-bs-target$="-'+_r+'"]');if(re)re.click();}document.readyState==='complete'?_act():window.addEventListener('load',_act);return;}
-  var key='ngdp-tab-${uid}';
-  var saved=localStorage.getItem(key);
-  if(saved){var el=document.getElementById('tab-${uid}-'+saved);if(el)el.click();}
-  document.querySelectorAll('#tabs-${uid} .nav-link').forEach(function(btn){
-    btn.addEventListener('shown.bs.tab',function(){
-      localStorage.setItem(key,btn.dataset.bsTarget.replace('#pane-${uid}-',''));
-    });
-  });
-})();
-</script>` : '';
+    // #3267: the tab is saved and restored by the static file the [{Tab}] sets
+    // use; it reads the uid and key off the wrapper, so no inline script is
+    // written into the cached page.
+    const persistAttrs = persist ? ` data-tab-uid="${uid}" data-tab-storage-key="ngdp-tab-${uid}"` : '';
+    const persistScript = persist ? '\n<script src="/js/tabs-persist.js"></script>' : '';
 
-    return `<div class="ngdp-tabs" id="tabs-${uid}">
+    return `<div class="ngdp-tabs" id="tabs-${uid}"${persistAttrs}>
 <ul class="nav ${navClass} mb-3" role="tablist">
 ${navItems}
 </ul>
@@ -5824,7 +5831,7 @@ ${panes}
   /**
    * Record a page view — when the deployment asks for it (#1129).
    *
-   * `page-read` ships `enabled: false` in `ngdpbase.audit.events` (#1203) and
+   * `page-read` ships `enabled: false` on its permission entry's `audit` field (#1203, #1638) and
    * `recordAuditEvent` honours the switch, so this emits unconditionally. Off,
    * a general-purpose deployment does not drown its audit log in reads; on, a
    * records-style deployment gets access accounting — who looked at what —
@@ -5860,7 +5867,7 @@ ${panes}
    * the thumbnail upload and the media-browser delete were all silent, the
    * last of those an on-failure: refuse destruction.
    *
-   * `docs/audit-posture.md` already states the rule — an action is emitted
+   * `docs/guides/audit-developer-guide.md` already states the rule — an action is emitted
    * "through `recordAuditEvent` (or the manager door that calls it)". Every
    * caller passes through the manager; not all of them pass through here.
    */
@@ -6428,111 +6435,6 @@ ${panes}
   }
 
   /**
-   * Upload attachment — page context is optional and used only for privacy
-   * detection (private/ storage dir). Page-asset linkage is driven by
-   * content scanning on page save, not by the upload itself (#403 / Phase 3).
-   *
-   * pageName may be supplied via:
-   *   - URL param  : POST /attachments/upload/:page  (legacy)
-   *   - Body field : POST /attachments/upload  { pageName: '...' }
-   */
-  async uploadAttachment(req: Request, res: Response) {
-    try {
-      // #2294: someone not signed in gets one answer before the page is looked up (the upload
-      // door finds a private page's owner first), so it never tells them whether the page exists.
-      const signedOutCtx = this.createWikiContext(req);
-      if (this.isSignedOut(signedOutCtx)) {
-        return await this.refuse(signedOutCtx, req, res, 'json', 'asset-upload');
-      }
-      const pageName = req.params.page
-        ? decodeURIComponent(req.params.page)
-        : (typeof req.body.pageName === 'string' ? req.body.pageName : undefined);
-      const attachmentManager = this.engine.getManager('AttachmentManager');
-
-      // #1539: AttachmentManager.uploadAttachment is the door — asset-upload,
-      // asked with the vault for a private upload, site-wide for a public one.
-      // A refusal comes back as 'Permission denied' and refuse() classifies it.
-      const wikiContext = this.createWikiContext(req);
-      const currentUser = wikiContext.userContext;
-
-      if (!req.file) {
-        return res.status(400).json({ error: 'No file uploaded' });
-      }
-
-      // Prepare file info
-      const fileBuffer = req.file.buffer;
-      const fileInfo = {
-        originalName: req.file.originalname,
-        mimeType: req.file.mimetype,
-        size: req.file.size
-      };
-
-      // The subject goes to the door positionally (#1179); options carry the rest.
-      // `private` is the dialog's checkbox. It decides only when pageName is not
-      // a private page: AttachmentManager forces an upload onto a private page
-      // private, into that page's author's store (#1398).
-      const wantsPrivate = req.body.private === 'true' || req.body.private === 'on' || req.body.private === true;
-      const options = {
-        pageName: pageName,
-        description: req.body.description || req.file.originalname,
-        ...(wantsPrivate ? { private: true as const } : {})
-      };
-
-      // Upload via AttachmentManager (handles permission checks)
-      const attachment = await attachmentManager.uploadAttachment(
-        fileBuffer,
-        fileInfo,
-        currentUser,
-        options
-      );
-
-      // #870: uploading "to a page" previously only stored the file — linkage
-      // is content-scan driven (#403), so without a content reference the
-      // attachment never appeared anywhere on the page and users read the
-      // upload as failed. When a page context is present (and the client
-      // didn't opt out), append an [{ATTACH src='…'}] directive through the
-      // save pipeline so the attachment is actually on the page.
-      let attachedToPage = false;
-      let attachNote: string | undefined;
-      const wantsAttach = pageName && req.body.attachToPage !== 'false';
-      if (wantsAttach) {
-        attachNote = await this.appendAttachDirective(req, pageName, req.file.originalname);
-        attachedToPage = attachNote === undefined;
-      }
-
-      // #1080/#1183: the record is written by AttachmentManager after the
-      // bytes are stored — at the door, so the NCM-localization, bulk-import
-      // and thumbnail paths are covered too. They were silent while it
-      // emitted here.
-
-      // #2777: the record holds a PDF's extracted text; the uploader is not sent it back.
-      const { bodyText: _bodyText, needsOcr: _needsOcr, ...answered } = attachment as typeof attachment & { bodyText?: unknown; needsOcr?: unknown };
-      return res.json({
-        success: true,
-        attachment: answered,
-        attachmentId: attachment.identifier,
-        url: attachment.url,
-        attachedToPage,
-        ...(attachNote ? { attachNote } : {}),
-        message: attachedToPage
-          ? 'File uploaded and attached to page'
-          : 'File uploaded successfully'
-      });
-    } catch (err: unknown) {
-      logger.error('Error uploading attachment:', err);
-      const message = getErrorMessage(err) || 'Error uploading file';
-      // A refusal from the door (permission, private container) is a refusal, not a failure.
-      if (message.startsWith('Permission denied')) {
-        return this.refuse(this.createWikiContext(req), req, res, 'json', 'asset-upload');
-      }
-      return res.status(500).json({
-        success: false,
-        error: message
-      });
-    }
-  }
-
-  /**
    * GET /files — the places this user can open and one place's pages and
    * files (#2150, slice 2). The permission is FileManager's: the places are
    * `placesReadableBy` and the list is `contents`, each of which asks its
@@ -6622,52 +6524,11 @@ ${panes}
       });
     } catch (err: unknown) {
       if (err instanceof IceVetRefused) return res.status(422).json({ success: false, error: err.message });
+      if (err instanceof FileNameTaken) return res.status(409).json({ success: false, error: err.message });
       const message = getErrorMessage(err) || 'Error uploading file';
       if (message.startsWith('Permission denied')) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
       logger.error('Error uploading a file:', err);
       return res.status(500).json({ success: false, error: message });
-    }
-  }
-
-  /**
-   * Append an [{ATTACH src='<filename>'}] directive to a page through the
-   * save pipeline (#870). Returns undefined on success, or a short
-   * human-readable reason when the append was skipped (upload itself is
-   * never rolled back — the file is stored either way).
-   */
-  private async appendAttachDirective(
-    req: Request,
-    pageName: string,
-    filename: string
-  ): Promise<string | undefined> {
-    try {
-      if (filename.includes("'")) {
-        return 'filename contains a quote character — add the attachment link to the page manually';
-      }
-      const pageManager = this.engine.getManager('PageManager');
-      // page-door-ignore: the page the attachment is linked into — the editor's write door decides below.
-      const page = await pageManager.getPage(pageName, req.userContext);
-      if (!page) {
-        return `page "${pageName}" not found — attachment stored but not linked`;
-      }
-      // #1542: the editor's doors, about the page itself (#1539).
-      if (await this.writeRefusal(req, pageName, page)) {
-        return 'no page-edit permission — attachment stored but not linked';
-      }
-      const permContext = this.createWikiContext(req, { pageName });
-      if (page.content.includes(`src='${filename}'`)) {
-        return undefined; // already referenced — nothing to append, still "attached"
-      }
-
-      const newContent = `${page.content.replace(/\s*$/, '')}\n\n[{ATTACH src='${filename}'}]\n`;
-      const metadata = { ...(page.metadata as Record<string, unknown>) };
-      metadata.editor = permContext.userContext?.username || 'unknown';
-      // #1462: the door brings the shared indexes in step.
-      await pageManager.savePage(pageName, newContent, metadata, req.userContext);
-      return undefined;
-    } catch (err) {
-      logger.error(`Error attaching upload to page "${pageName}":`, err);
-      return 'attach-to-page failed — attachment stored but not linked';
     }
   }
 
@@ -6951,8 +6812,43 @@ ${panes}
    * Serve attachment file
    */
   async serveAttachment(req: Request, res: Response) {
+    return this.sendAttachment(req, res, String(req.params.attachmentId));
+  }
+
+  /**
+   * GET /files/public/:name and /files/vault/:owner/:vault/:name (#1854): a
+   * file by its place and its URL-encoded name. FileManager answers the name
+   * only for a reader it lets read the file (`findByName`, the read rule `get`
+   * applies); the bytes then go out as /attachments/:id sends them, headers
+   * included. A name it does not answer, missing or not readable, gets one
+   * 404, so the route says nothing about which names exist. Logs carry the
+   * place and the id, never the name.
+   */
+  async serveFileByName(req: Request, res: Response) {
+    const place: FilePlace = req.params.owner === undefined
+      ? { kind: 'public' }
+      : { kind: 'vault', owner: String(req.params.owner), vault: String(req.params.vault) };
+    const where = place.kind === 'vault' ? `vault:${place.owner}/${place.vault}` : 'public';
     try {
-      const { attachmentId } = req.params;
+      const files = this.engine.getManager<FileManager>('FileManager');
+      const wikiContext = this.createWikiContext(req);
+      const found = files ? await files.findByName(String(req.params.name ?? ''), wikiContext.userContext, place) : [];
+      const id = found[0]?.id;
+      if (!id) {
+        logger.info(`📎 file by name: not found place=${where}`);
+        return res.status(404).send('File not found');
+      }
+      logger.info(`📎 file by name: served place=${where} id=${id}`);
+      return this.sendAttachment(req, res, id);
+    } catch (err: unknown) {
+      logger.error(`Error serving a file by name in ${where}:`, err);
+      return res.status(500).send('Error serving attachment');
+    }
+  }
+
+  /** The bytes of the file `attachmentId`, for whoever may read it: /attachments/:id and a file by name. */
+  private async sendAttachment(req: Request, res: Response, attachmentId: string) {
+    try {
       const attachmentManager = this.engine.getManager('AttachmentManager');
 
       const wikiContext = this.createWikiContext(req);
@@ -7047,10 +6943,8 @@ ${panes}
         : rawMime;
       res.setHeader('Content-Type', contentType);
       for (const [name, value] of Object.entries(untrustedFileHeaders(contentType))) res.setHeader(name, value);
-      res.setHeader(
-        'Content-Disposition',
-        `inline; filename="${fileName}"`
-      );
+      // A vault file's name cleaning, so a quote in a name cannot end the header's filename.
+      for (const [name, value] of Object.entries(vaultFileDisposition(fileName, false))) res.setHeader(name, value);
       res.setHeader('Content-Length', typeof metadata.contentSize === 'number' ? String(metadata.contentSize) : '');
 
       // Send buffer
@@ -7169,8 +7063,9 @@ ${panes}
         return this.refuse(this.createWikiContext(req), req, res, 'json', 'asset-delete');
       }
       // #2838: an add-on still holds this file; its message says which and what to do.
-      if ((err as { code?: string })?.code === VAULT_FILE_IN_USE) {
-        return res.status(409).json({ success: false, error: getErrorMessage(err) });
+      if (err instanceof VaultFileInUseError) {
+        refusedOnPurpose(req, 'attachment delete (an add-on still uses the file)');
+        return res.status(409).json({ success: false, error: err.message });
       }
       return res.status(500).json({
         success: false,
@@ -8198,6 +8093,41 @@ ${panes}
     }
   }
 
+  /**
+   * GET /profile/sign-in-activity — the signed-in person's own sign-ins, failed
+   * attempts, credential and token changes, and what was done for them under a
+   * proxy grant (#1766), from core's audit log. Read-only and never cached. The
+   * person is always the signed-in one: nothing in the request names whose rows
+   * to read, and the manager asks the PDP (`profile-manage`) and refuses anyone
+   * else's.
+   */
+  async profileSignInActivityPage(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    const user = wikiContext.userContext;
+    const offset = signInOffsetOf(req.query.page);
+    try {
+      const audit = this.engine.getManager('AuditManager') as {
+        signInActivity: (person: string, caller: unknown) => Promise<Parameters<typeof signInActivityPage>[1]>;
+      } | null;
+      if (!audit) throw new Error('The audit log is not running');
+      const found = await audit.signInActivity(user.username, user);
+      const page = signInActivityPage(user.username, found, offset);
+      logger.info(`[profile] sign-in-activity.viewed user=${user.username} rows=${page.rows.length} total=${page.total} truncated=${page.truncated}`);
+      const commonData = await this.getCommonTemplateData(req);
+      res.set('Cache-Control', 'no-store');
+      res.render('profile-sign-in-activity', { ...commonData, title: 'Recent sign-in activity', ...page });
+    } catch (err) {
+      if (err instanceof AuditQueryForbiddenError) {
+        logger.warn(`[profile] sign-in-activity.refused user=${user.username}`);
+        await this.renderError(req, res, 403, 'Access Denied', 'You do not have permission to see this.');
+        return;
+      }
+      logger.error(`[profile] sign-in-activity.failed user=${user.username}:`, err);
+      await this.renderError(req, res, 500, 'Sign-in activity unavailable', 'The audit log could not be read. The error has been logged.');
+    }
+  }
+
   /** POST /profile/totp — confirm the offered seed with a code from the app, and keep it (#421). */
   async totpEnrolConfirm(req: Request, res: Response): Promise<void> {
     const wikiContext = this.createWikiContext(req);
@@ -8509,7 +8439,7 @@ ${panes}
       res.status(400).json({ ok: false }); return;
     }
     if (!(await this.permitted(this.createWikiContext(req), 'profile-manage', req, res, 'json'))) return;
-    const saved = await this.authManagerFor2Step().rememberBrowser(req.userContext as never, {
+    const saved = await this.authManagerFor2Step().rememberBrowser(req.userContext, {
       publicKey, version: offer.version, amr: offer.amr, auditId: offer.auditId, userAgent: req.get('user-agent'), platformHint: req.get('sec-ch-ua-platform')
     }).catch((err: unknown) => { logger.warn('[known-device] remembering a browser failed:', err); return null; });
     req.session.save(() => res.json(saved ? { ok: true, deviceId: saved.deviceId } : { ok: false }));
@@ -8585,7 +8515,7 @@ ${panes}
     const wikiContext = this.createWikiContext(req);
     if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return;
     const token = typeof req.query.t === 'string' ? req.query.t : '';
-    const ok = await this.authManagerFor2Step().confirmEmailFactorEnrolment(wikiContext.userContext as never, token).catch(() => false);
+    const ok = await this.authManagerFor2Step().confirmEmailFactorEnrolment(wikiContext.userContext, token).catch(() => false);
     res.redirect(`/profile?${ok ? 'success=' + encodeURIComponent('Your email now approves your sign-ins.') : 'error=' + encodeURIComponent('That link has expired or was for another account.')}`);
   }
 
@@ -8686,11 +8616,14 @@ ${panes}
     const which = (req.body as { which?: unknown }).which;
     const channels = this.engine.getManager<ChannelManager>('ChannelManager');
     try {
-      if (!channels) throw new Error('That channel is not available on this site right now.');
+      if (!channels) throw new ChannelRefused('That channel is not available on this site right now.');
       await channels.setSignInChannel(wikiContext.userContext, typeof which === 'string' ? which : '');
       res.redirect(`/profile?success=${encodeURIComponent('Saved. That address is preferred for sign-in links.')}#how-we-reach-you`);
     } catch (err) {
-      res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
+      // #2494: ChannelManager's refusal is written for the person; any other failure is not shown.
+      if (err instanceof ChannelRefused) refusedOnPurpose(req, 'sign-in address choice');
+      const message = err instanceof ChannelRefused ? err.message : plainRouteError(req, err, 'Your sign-in address could not be saved. Try again in a moment.');
+      res.redirect(`/profile?error=${encodeURIComponent(message)}#how-we-reach-you`);
     }
   }
 
@@ -8705,11 +8638,13 @@ ${panes}
     const methods = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter((m): m is string => typeof m === 'string');
     const channels = this.engine.getManager<ChannelManager>('ChannelManager');
     try {
-      if (!channels) throw new Error('That choice is not available on this site right now.');
+      if (!channels) throw new ChannelRefused('That choice is not available on this site right now.');
       await channels.setDelivery(wikiContext.userContext, wikiContext.userContext.username, methods as DeliveryMethod[]);
       res.redirect(`/profile?success=${encodeURIComponent('Saved. That is how documents are delivered to you.')}#how-we-reach-you`);
     } catch (err) {
-      res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
+      if (err instanceof ChannelRefused) refusedOnPurpose(req, 'delivery choice');
+      const message = err instanceof ChannelRefused ? err.message : plainRouteError(req, err, 'How documents are delivered to you could not be saved. Try again in a moment.');
+      res.redirect(`/profile?error=${encodeURIComponent(message)}#how-we-reach-you`);
     }
   }
 
@@ -8726,11 +8661,13 @@ ${panes}
     const methods = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter((m): m is string => typeof m === 'string');
     const channels = this.engine.getManager<ChannelManager>('ChannelManager');
     try {
-      if (!channels) throw new Error('That choice is not available on this site right now.');
+      if (!channels) throw new ChannelRefused('That choice is not available on this site right now.');
       await channels.setDelivery(wikiContext.userContext, username, methods as DeliveryMethod[]);
       res.redirect(`${back}?success=${encodeURIComponent(`Saved. That is how documents are delivered to ${username}.`)}#delivery`);
     } catch (err) {
-      res.redirect(`${back}?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#delivery`);
+      if (err instanceof ChannelRefused) refusedOnPurpose(req, 'delivery choice for another person');
+      const message = err instanceof ChannelRefused ? err.message : plainRouteError(req, err, `How documents are delivered to ${username} could not be saved. Try again in a moment.`);
+      res.redirect(`${back}?error=${encodeURIComponent(message)}#delivery`);
     }
   }
 
@@ -10691,7 +10628,7 @@ ${panes}
       // "no passkeys" made their owner think them lost.
       let credentialsUnavailable = false;
       const credentials = currentUser?.username
-        ? await authManagerForProfile?.listCredentials?.(currentUser as never, currentUser.username).catch((err: unknown) => {
+        ? await authManagerForProfile?.listCredentials?.(currentUser, currentUser.username).catch((err: unknown) => {
           credentialsUnavailable = true;
           logger.warn(`[profile] Could not list the sign-in methods of ${currentUser.username}: ${(err as Error).message}`);
           return [];
@@ -10723,7 +10660,7 @@ ${panes}
       // #1764: one "My tokens and devices" list over agent tokens and those apps,
       // shown while either is on. Null when it could not be read (#1738): not an empty list.
       const delegations = currentUser?.username && (agentTokensEnabled || approvedApps !== null)
-        ? await authManagerForProfile?.listDelegations?.(currentUser as never, currentUser.username).catch((err: unknown) => {
+        ? await authManagerForProfile?.listDelegations?.(currentUser, currentUser.username).catch((err: unknown) => {
           logger.warn(`[profile] Could not list the tokens and devices of ${currentUser.username}: ${(err as Error).message}`);
           return null;
         }) ?? null
@@ -10734,7 +10671,7 @@ ${panes}
         && !(await authManagerForProfile.secondFactorsFor?.(currentUser.username))?.some((f: { id: string }) => f.id === 'email-link'));
       // #1743: connected outside identities, and the enabled providers this account may still connect.
       const connectedIdentities = currentUser?.username && !credentialsUnavailable
-        ? await authManagerForProfile?.connectedIdentities?.(currentUser as never, currentUser.username).catch(() => []) ?? []
+        ? await authManagerForProfile?.connectedIdentities?.(currentUser, currentUser.username).catch(() => []) ?? []
         : [];
       const connectableProviders: OutsideProvider[] = [];
       for (const p of currentUser?.username ? authManagerForProfile?.outsideProviders?.() ?? [] : []) {
@@ -16193,10 +16130,19 @@ ${panes}
 
       const commonData = await this.getCommonTemplateData(req);
 
+      // #3169: the answers of a refused re-run come back once, so the admin does not type them again.
+      const rerunSession = req.session as { setupDecisionAnswers?: Record<string, unknown> };
+      const setupAnswers = rerunSession.setupDecisionAnswers ?? {};
+      delete rerunSession.setupDecisionAnswers;
+
       const templateData = {
         ...commonData,
         title: 'Configuration Management',
         configProblems,
+        // #3169: the setup decisions again, with what is in force. Reported only: whether the backup key is set, never its value.
+        setupDecisions: (await wikiContext.holdsPermission('config-manage')) ? describeRerun(configManager) : null, // #1635: an affordance, as the posture's gate
+        setupAnswers,
+        backupKeySet: currentBackupKey() !== '',
         // #2317: passkeys are on in the setting but the site's address cannot support them.
         passkeysCannotWork: this.engine.getManager<AuthManager>('AuthManager')?.passkeysCannotWork?.() ?? false,
         passkeyWording: { cannotWork: PASSKEYS_CANNOT_WORK, addressInServerSettings: PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, button: PASSKEYS_OFF_BUTTON, hint: PASSKEYS_OFF_HINT, setting: PASSKEY_SETTING },
@@ -16309,6 +16255,56 @@ ${panes}
     } catch (err: unknown) {
       logger.error('Error updating the security posture', { error: getErrorMessage(err) });
       return back('error=' + encodeURIComponent('Failed to update the security posture.'));
+    }
+  }
+
+  /**
+   * Re-run the setup decisions from the admin screen (#3169).
+   *
+   * The same decision table the install form reads, written through
+   * setProperty() so each change is audited (#1150). A blank or missing
+   * answer means "leave as it is", never a reset to the default. An answer is
+   * compared once resolved, so one that changes nothing writes nothing. Any
+   * answer that does not resolve refuses the whole POST before a key is
+   * written, and the submitted values come back on the screen.
+   */
+  async adminRerunDecisions(req: Request, res: Response) {
+    const back = (params: string) => res.redirect(`/admin/configuration?${params}#setup-decisions`);
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+
+      // Same two steps as adminPostureIngredient: freshEnough only answers the step-up prompt and refuses nothing else.
+      if (!(await this.freshEnough(wikiContext, 'config-manage', req, res, 'page'))) return; // #1525, #1635: the prompt, not this handler's refusal
+      if (
+        !currentUser?.isAuthenticated ||
+        !(await wikiContext.hasPermission('config-manage'))
+      ) {
+        return res.status(403).send('Access denied');
+      }
+
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const answers = (req.body as { decision?: Record<string, unknown> }).decision;
+      let changes;
+      try {
+        changes = planRerun(answers, configManager);
+      } catch (err: unknown) {
+        (req.session as { setupDecisionAnswers?: unknown }).setupDecisionAnswers = answers ?? {};
+        return back('error=' + encodeURIComponent(`${getErrorMessage(err)}. Nothing was changed.`));
+      }
+      if (changes.length === 0) {
+        return back('success=' + encodeURIComponent('Nothing changed: every answer matches what is already set, or was left as it is.'));
+      }
+
+      for (const change of changes) {
+        await configManager.setProperty(change.key, change.value, currentUser);
+      }
+      // A category change is stored as the site's own layer only; reading the files again restores the shipped categories under it.
+      if (changes.some((c) => c.key === 'ngdpbase.system-category')) await configManager.reload?.();
+      return back('success=' + encodeURIComponent(`Saved ${changes.length} setting${changes.length === 1 ? '' : 's'}: ${changes.map((c) => c.key).join(', ')}.`));
+    } catch (err: unknown) {
+      logger.error('Error re-running the setup decisions', { error: getErrorMessage(err) });
+      return back('error=' + encodeURIComponent('Failed to save the setup decisions. Some may have been saved: check the audit log, then try again.'));
     }
   }
 
@@ -18669,7 +18665,7 @@ ${panes}
   });
 
   /**
-   * What the picker needs to offer Delete on a local file row (#2534).
+   * What the picker needs to offer Delete, and Edit (#2558), on a local file row (#2534).
    *
    * `canDelete` is AttachmentManager's own answer, the one the delete door
    * gives, asked with the request's context; it records nothing and decides
@@ -18683,7 +18679,10 @@ ${panes}
 
   private async annotateFileDeletes(rows: Array<Record<string, unknown>>, wikiContext: WikiContext): Promise<void> {
     const ctx = wikiContext.userContext;
-    const attachments = this.engine.getManager('AttachmentManager') as { mayDeleteAttachment?: (c: unknown, id: string) => Promise<boolean> } | null;
+    const attachments = this.engine.getManager('AttachmentManager') as {
+      mayDeleteAttachment?: (c: unknown, id: string) => Promise<boolean>;
+      mayEditAttachment?: (c: unknown, id: string) => Promise<boolean>;
+    } | null;
     const pages = this.engine.getManager('PageManager') as { filterPagesFor?: (c: unknown, names: readonly string[], action: string) => Promise<string[]> } | null;
     for (const row of rows) {
       if (row.providerId !== 'local' || typeof row.id !== 'string') continue;
@@ -18694,6 +18693,14 @@ ${panes}
         logger.warn(`[AssetSearch] Delete check failed for a file row: ${err instanceof Error ? err.message : String(err)}`);
       }
       row.canDelete = canDelete;
+      // #2558: the Edit button, from the manager's own answer for rename; asked apart from Delete, which it may differ from.
+      let canEdit = false;
+      try {
+        canEdit = Boolean(ctx && typeof attachments?.mayEditAttachment === 'function' && await attachments.mayEditAttachment(ctx, row.id));
+      } catch (err) {
+        logger.warn(`[AssetSearch] Edit check failed for a file row: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      row.canEdit = canEdit;
       if (!canDelete) continue;
       const mentioned = Array.isArray(row.mentions) ? row.mentions.filter((n): n is string => typeof n === 'string') : [];
       let visible: string[] = [];
@@ -19187,7 +19194,7 @@ ${panes}
         // Mirrors SearchPlugin #643 exactly — `date` = whole-day match;
         // otherwise since (lower bound) / until (upper bound). Pages carry no
         // creation timestamp, so this is last-modified only. Forwarded as
-        // SearchCriteria.dateRange, which LunrSearchProvider.advancedSearch
+        // SearchCriteria.dateRange, which MiniSearchProvider.advancedSearch
         // (and ES) honour as inclusive whole-day UTC bounds.
         const dateRe = /^\d{4}-\d{2}-\d{2}$/;
         const rawDate  = typeof req.query.date  === 'string' ? req.query.date.trim()  : '';
@@ -19722,7 +19729,8 @@ ${panes}
       'not-web-address': { status: 400, message: 'Only web addresses that start with http:// or https:// can be imported.' },
       'not-found': { status: 422, message: 'That page was not found, or the site does not let us read it. Check the address and try again.' },
       'not-a-page': { status: 422, message: 'That address is not a web page (it may be an image or a file). Use the address of a page.' },
-      'site-unavailable': { status: 502, message: "That site isn't answering right now; try again later." }
+      'site-unavailable': { status: 502, message: "That site isn't answering right now; try again later." },
+      'site-unreachable': { status: 502, message: 'That site could not be reached. Check the address, or try again later.' }
     };
     return answers[err.reason];
   }
@@ -21300,6 +21308,7 @@ ${panes}
     app.post('/contact', (req: Request, res: Response) => this.processContact(req, res));
     app.get('/profile', (req: Request, res: Response) => this.profilePage(req, res));
     app.get('/profile/access', (req: Request, res: Response) => void this.profileAccessPage(req, res)); // #1825
+    app.get('/profile/sign-in-activity', (req: Request, res: Response) => void this.profileSignInActivityPage(req, res)); // #1766
     app.post('/profile', (req: Request, res: Response) => this.updateProfile(req, res));
     app.post('/profile/contact-details', (req: Request, res: Response) => void this.updateOwnContactDetails(req, res));
     app.get('/account/email/confirm', (req: Request, res: Response) => void this.emailChangeConfirmPage(req, res));
@@ -21442,6 +21451,10 @@ ${panes}
     app.post('/admin/configuration/posture', (req: Request, res: Response) =>
       void this.adminPostureIngredient(req, res)
     );
+    // #3169: the setup decisions again; config-manage after the step-up prompt, as the posture route.
+    app.post('/admin/configuration/decisions', (req: Request, res: Response) =>
+      void this.adminRerunDecisions(req, res)
+    );
     app.post('/admin/configuration/reset', (req: Request, res: Response) =>
       this.adminResetConfiguration(req, res)
     );
@@ -21547,6 +21560,8 @@ ${panes}
     // #2149: the Upload file dialog — FileManager's places, and its one upload door.
     app.get('/files', (req: Request, res: Response) => void this.filesPage(req, res));
     app.get('/files/places', (req: Request, res: Response) => void this.uploadFilePlaces(req, res));
+    app.get('/files/public/:name', (req: Request, res: Response) => void this.serveFileByName(req, res));
+    app.get('/files/vault/:owner/:vault/:name', (req: Request, res: Response) => void this.serveFileByName(req, res));
     app.post('/files/upload', (req: Request, res: Response) => {
       // #2359: sign-in is asked before multer reads the body, so a signed-out caller's file is never buffered.
       const uploadContext = this.createWikiContext(req);
@@ -21558,41 +21573,6 @@ ${panes}
           return;
         }
         void this.uploadFile(req, res);
-      });
-    });
-
-    app.post('/attachments/upload', (req: Request, res: Response) => {
-      attachmentUpload.single('file')(req, res, (err: unknown) => {
-        if (err) {
-          if (err instanceof multer.MulterError) {
-            res.status(400).json({ success: false, error: `Upload error: ${err.message}` }); return;
-          }
-          res.status(500).json({ success: false, error: 'Upload failed' }); return;
-        }
-        void this.uploadAttachment(req, res);
-      });
-    });
-    app.post('/attachments/upload/:page', (req: Request, res: Response) => {
-      attachmentUpload.single('file')(req, res, (err: unknown) => {
-        if (err) {
-          if (err instanceof multer.MulterError) {
-            if (err.code === 'LIMIT_FILE_SIZE') {
-              return res.status(400).json({
-                success: false,
-                error: 'File size exceeds limit'
-              });
-            }
-            return res.status(400).json({
-              success: false,
-              error: getErrorMessage(err)
-            });
-          }
-          return res.status(400).json({
-            success: false,
-            error: plainRouteError(req, err, 'The file could not be uploaded. Try again in a moment.')
-          });
-        }
-        return void this.uploadAttachment(req, res);
       });
     });
 
@@ -21765,6 +21745,9 @@ ${panes}
     // BasicAttachmentProvider.updateMetadata.
     app.patch('/attachments/api/:attachmentId', (req: Request, res: Response) =>
       void this.attachmentApiMetadataUpdate(req, res));
+    // #2558: rename a local file and rewrite the pages that name it; `apply` false reviews, true applies.
+    app.post('/attachments/api/:attachmentId/rename', (req: Request, res: Response) =>
+      void this.attachmentApiRename(req, res));
     app.get('/media/api/year/:year', (req: Request, res: Response) => void this.mediaApiYear(req, res));
     app.get('/media/file/:id', (req: Request, res: Response) => void this.mediaFile(req, res));
     app.get('/media/thumb/:id', (req: Request, res: Response) => void this.mediaThumb(req, res));
@@ -24844,6 +24827,68 @@ ${description}
       }
       logger.error('[attachments] Error updating attachment metadata:', err);
       return res.status(500).json({ error: 'Metadata update failed', detail: message });
+    }
+  }
+
+  /**
+   * POST /attachments/api/:attachmentId/rename — rename a local file and fix
+   * the pages that name it (#2558, slice 1 of #2536).
+   *
+   * Body `{ name, apply, token }`. With `apply` false (the default) it reviews:
+   * the pages that will change, the ones the person may not change, a count of
+   * the ones they may not open, and a token. With `apply` true and that token
+   * it renames. The permission, the name rules and the token are
+   * AttachmentManager's; this route carries the person's own context in and
+   * gives each refusal its status: 403 nothing changed, 404, 400 for a name
+   * that cannot be used, 409 for a name taken or a review gone stale (never a
+   * 500), 503 when the audit record could not be written. Every message says
+   * what to do next.
+   */
+  async attachmentApiRename(req: Request, res: Response) {
+    const attachmentManager = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    if (!attachmentManager) {
+      return res.status(503).json({ success: false, error: 'Attachments are not enabled on this site. Ask an administrator to turn them on.' });
+    }
+    const wikiContext = this.createWikiContext(req);
+    const userContext = wikiContext.userContext;
+    const id = req.params.attachmentId;
+    const body = (req.body ?? {}) as { name?: unknown; apply?: unknown; token?: unknown };
+    const apply = body.apply === true || body.apply === 'true' || body.apply === 1 || body.apply === '1';
+    if (!userContext || this.isSignedOut(wikiContext)) {
+      refusedOnPurpose(req, 'file rename refused: not signed in');
+      return this.refuse(wikiContext, req, res, 'json', 'asset-delete');
+    }
+    if (typeof body.name !== 'string' || body.name.trim() === '') {
+      return res.status(400).json({ success: false, error: 'Enter the new name for the file, then try again.' });
+    }
+    if (apply && (typeof body.token !== 'string' || body.token === '')) {
+      return res.status(400).json({ success: false, error: 'Review the change first, then confirm it with the token the review gave.' });
+    }
+    logger.info(`[attachments] attachment.rename.requested id=${id} apply=${apply}`);
+    try {
+      if (!apply) {
+        const review = await attachmentManager.reviewRename(id, body.name, userContext);
+        return res.json({ success: true, applied: false, ...review });
+      }
+      const result = await attachmentManager.renameAttachment(id, body.name, body.token as string, userContext, wikiContext);
+      return res.json({ success: true, applied: true, ...result });
+    } catch (err: unknown) {
+      if (err instanceof AttachmentRenameError) {
+        const status = { FORBIDDEN: 403, NOT_FOUND: 404, BAD_NAME: 400, EXTENSION: 400, UNCHANGED: 400, NAME_TAKEN: 409, STALE: 409, NOT_RENAMED: 500 }[err.code];
+        if (status < 500) refusedOnPurpose(req, `file rename refused: ${err.code}`);
+        return res.status(status).json({ success: false, error: err.message, code: err.code });
+      }
+      if ((err as { code?: string })?.code === AUDIT_WRITE_FAILED) {
+        logger.error(`[attachments] Refusing to rename ${id}: its audit record could not be written`, err);
+        return res.status(503).json({
+          success: false,
+          error: 'The file was not renamed: the audit record could not be written. Try again in a moment, and tell an administrator if it keeps failing.'
+        });
+      }
+      return res.status(500).json({
+        success: false,
+        error: plainRouteError(req, err, 'The file could not be renamed. Try again in a moment.')
+      });
     }
   }
 

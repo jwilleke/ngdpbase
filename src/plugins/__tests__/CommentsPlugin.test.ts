@@ -279,7 +279,7 @@ describe('CommentsPlugin', () => {
     const VAULT_PAGE = 'vaults/molly/phr/Lab Results';
     const molly = { isAuthenticated: true, username: 'molly', roles: ['editor'] };
 
-    test('comments are read by the page name, and the script names the page on every request', async () => {
+    test('comments are read by the page name, and the host carries it for the static script', async () => {
       const cm = makeCommentManager(true, []);
       const result = await CommentsPlugin.execute({
         engine: makeEngine({ CommentManager: cm }),
@@ -289,9 +289,8 @@ describe('CommentsPlugin', () => {
       }, {});
       expect(cm.getComments).toHaveBeenCalledWith({ name: VAULT_PAGE, uuid: 'uuid-v' }, molly);
       expect(result).toContain(`data-page-name="${VAULT_PAGE}"`);
-      expect(result).toContain("fetch('/api/comments/' + pageUuid + '/html' + ngdpCommentQuery())");
-      expect(result).toContain("('/api/comments/' + pageUuid + ngdpCommentQuery(), {");
-      expect(result).toContain("('/api/comments/' + pageUuid + '/' + commentId + ngdpCommentQuery(), {");
+      expect(result).toContain('<script src="/js/comments-crud.js"></script>');
+      expect(result).not.toContain('ngdpCommentQuery');
     });
 
     test('a vault that cannot be opened renders nothing rather than failing the page', async () => {

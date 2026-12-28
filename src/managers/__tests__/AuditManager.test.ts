@@ -125,7 +125,7 @@ describe('AuditManager', () => {
       await makeInitializedManager({ 'ngdpbase.audit.read-events': false });
       const said = vi.mocked(logger.warn).mock.calls.filter(([m]) => String(m).includes('read-events is retired'));
       expect(said).toHaveLength(1);
-      expect(String(said[0][0])).toContain('ngdpbase.audit.events["page-read"].enabled');
+      expect(String(said[0][0])).toContain('ngdpbase.permissions.definitions["page-read"].audit.enabled');
     });
 
     test('#1638: an event an enabled addon declares boots; one only the operator file names still blocks', async () => {
@@ -175,7 +175,7 @@ describe('AuditManager', () => {
       // continue.
       engine = makeEngine({ 'ngdpbase.audit.provider': 'nullauditprovider', 'ngdpbase.audit.events': { ...events, 'page-delete': { tier: 'critical', description: 'old field' } } });
       await new AuditManager(engine).initialize();
-      expect(engine.maintenance.reasons().join('\n')).toMatch(/'page-delete'\] must declare on-failure: refuse \| continue \(the field was called tier before #1218/);
+      expect(engine.maintenance.reasons().join('\n')).toMatch(/'page-delete' must declare on-failure: refuse \| continue \(the field was called tier before #1218/);
 
       // The shipped map: nothing blocked.
       engine = makeEngine({ 'ngdpbase.audit.provider': 'nullauditprovider' });
@@ -419,7 +419,7 @@ describe('AuditManager', () => {
  * Falling back to inert is right for mail, where somebody notices an unsent
  * message. It is wrong for audit, where the degradation is unobservable.
  *
- * The split (docs/security-posture.md): `ngdpbase.audit.on-failure` ships
+ * The split (docs/guides/security-developer-guide.md): `ngdpbase.audit.on-failure` ships
  * `continue` and an operator sets `refuse-boot` explicitly — nothing defaults it
  * from a posture label, since #1144 removed the preset. Whichever is set,
  * continue must mark the instance DEGRADED rather than carrying on quietly. It
@@ -838,6 +838,64 @@ describe('#1537 searchEntriesAbout', () => {
     await expect(am.searchEntriesAbout('jim', {})).rejects.toThrow(AuditQueryForbiddenError);
     await expect(am.searchEntriesAbout('jim', {}, { username: 'jim', roles: [], isAuthenticated: true })).rejects.toThrow(AuditQueryForbiddenError);
     expect(searchEntriesAbout).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #1766 — a person's own sign-in activity. Decided by the PDP with the
+ * caller's subject (profile-manage), and only ever the caller's own: no
+ * permission, an administrator's included, reads another person's through it.
+ */
+describe('#1766 signInActivity', () => {
+  const read = { results: [], truncated: false };
+
+  function managerWith(grants: Record<string, string[]>, identities?: unknown) {
+    const permits = vi.fn(async ({ username }: { username?: string | null }, permission: string) => (grants[username ?? ''] ?? []).includes(permission));
+    const engine = {
+      maintenance: new MaintenanceState(),
+      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'IdentityManager' ? identities ?? null : null)
+    } as unknown as WikiEngine;
+    const am = new AuditManager(engine);
+    const signInActivityRead = vi.fn().mockResolvedValue(read);
+    (am as unknown as { provider: unknown }).provider = { signInActivityRead, getProviderInfo: () => ({ name: 'P' }) };
+    return { am, permits, signInActivityRead };
+  }
+
+  test('a person reads their own with profile-manage, through the PDP with their subject', async () => {
+    const { am, permits, signInActivityRead } = managerWith({ ann: ['profile-manage'] });
+    const caller = { username: 'ann', roles: [], isAuthenticated: true };
+    await expect(am.signInActivity('ann', caller)).resolves.toEqual(read);
+    expect(permits).toHaveBeenCalledWith(caller, 'profile-manage');
+    expect(signInActivityRead).toHaveBeenCalledWith('ann', {});
+  });
+
+  test('another person\'s is never read: not with profile-manage, and not with admin-system', async () => {
+    const { am, signInActivityRead } = managerWith({ ann: ['profile-manage'], admin: ['admin-system', 'profile-manage'] });
+    await expect(am.signInActivity('bob', { username: 'ann', roles: [], isAuthenticated: true })).rejects.toThrow(AuditQueryForbiddenError);
+    await expect(am.signInActivity('bob', { username: 'admin', roles: ['admin'], isAuthenticated: true })).rejects.toThrow(AuditQueryForbiddenError);
+    expect(signInActivityRead).not.toHaveBeenCalled();
+  });
+
+  test('no caller, or a caller the PDP refuses, never reaches the provider', async () => {
+    const { am, signInActivityRead } = managerWith({});
+    await expect(am.signInActivity('ann')).rejects.toThrow(AuditQueryForbiddenError);
+    await expect(am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true })).rejects.toThrow(AuditQueryForbiddenError);
+    expect(signInActivityRead).not.toHaveBeenCalled();
+  });
+
+  test('the user\'s identity @id is passed on, after the decision, so rows naming them by it are theirs', async () => {
+    const lookups: unknown[] = [];
+    const identities = fakeIdentityManager({ ann: 'urn:uuid:ann-1' }, { onLookup: (ctx) => lookups.push(ctx) });
+    const { am, signInActivityRead } = managerWith({ ann: ['profile-manage'] }, identities);
+    await am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true });
+    expect(signInActivityRead).toHaveBeenCalledWith('ann', { ownerId: 'urn:uuid:ann-1' });
+    expect(lookups[0]).toMatchObject({ origin: 'boot' });
+  });
+
+  test('a provider that cannot answer says so, rather than an empty list', async () => {
+    const { am } = managerWith({ ann: ['profile-manage'] });
+    (am as unknown as { provider: unknown }).provider = { getProviderInfo: () => ({ name: 'NullAuditProvider' }) };
+    await expect(am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true })).rejects.toThrow(/cannot list the sign-in activity/);
   });
 });
 

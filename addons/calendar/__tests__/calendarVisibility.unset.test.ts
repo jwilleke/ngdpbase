@@ -112,7 +112,7 @@ describe('GET /addons/calendar hands the page the calendars with no setting', ()
     };
     const app = express();
     app.use((_req, res, next) => { res.render = ((_v: string, data: unknown) => res.json(data)) as never; next(); });
-    app.use('/addons/calendar', adminRoutes(engine as never, {}, host as never));
+    app.use('/addons/calendar', adminRoutes(engine, {}, host));
     return (await request(app).get('/addons/calendar')).body as { unsetVisibility: string[] };
   };
 

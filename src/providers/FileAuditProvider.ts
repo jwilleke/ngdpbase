@@ -13,7 +13,7 @@ import logger from '../utils/logger.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import { AuditEvent } from '../types/index.js';
 import type { ProviderDurability } from './BaseProvider.js';
-import type { AuditReport, CredentialAddRead } from './BaseAuditProvider.js';
+import { recordIsSignInActivity, SIGN_IN_ACTIVITY_MAX, type AuditReport, type CredentialAddRead, type SignInActivityRead } from './BaseAuditProvider.js';
 import { refusesOnFailure, refuseOnFailureEventTypes } from '../utils/auditRegistry.js';
 import { attributedTo, scheduleContext, systemContext } from '../context/bootActions.js';
 import type { JobContext } from '../context/JobContext.js';
@@ -601,6 +601,50 @@ class FileAuditProvider extends BaseAuditProvider {
       truncated: index.truncated,
       oldestTimestamp: index.oldestTimestamp
     };
+  }
+
+  /**
+   * One person's sign-in activity (#1766) from the live log and the archives
+   * inside `ngdpbase.audit.retentiondays`, not the records held in memory: an
+   * older sign-in is what a person looking for a stranger needs. An archive
+   * counts while its newest record, its modification time, is inside the window,
+   * the test {@link cleanup} removes it by, so a past-retention archive the job
+   * has not yet removed is left out. `truncated` when a file could not be read
+   * or there were more rows than the cap. The queue is flushed first.
+   */
+  override async signInActivityRead(person: string, options: { ownerId?: string } = {}): Promise<SignInActivityRead> {
+    if (!this.config) throw new Error('FileAuditProvider is not initialized');
+    await this.flush();
+    const cutoff = Date.now() - this.config.retentionDays * 24 * 60 * 60 * 1000;
+    // A record that names the person holds their name, or their @id, as JSON wrote it.
+    const needles = [person, options.ownerId].filter((n): n is string => Boolean(n)).map((n) => JSON.stringify(n).slice(1, -1));
+    const rows: AuditEvent[] = [];
+    let truncated = false;
+    for (const name of await this.auditFileNames()) {
+      const file = path.join(this.config.logDirectory, name);
+      if (name !== this.config.auditFileName) {
+        const st = await fs.stat(file).catch(() => null);
+        if (!st || st.mtime.getTime() <= cutoff) continue;
+      }
+      let text: string;
+      try {
+        text = await fs.readFile(file, 'utf8');
+      } catch (err) {
+        truncated = true;
+        logger.warn(`[FileAuditProvider] Could not read ${name} for the sign-in activity: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
+      for (const row of text.split('\n')) {
+        if (!needles.some((n) => row.includes(n))) continue;
+        try {
+          const record = JSON.parse(row) as Record<string, unknown>;
+          if (recordIsSignInActivity(record, person, options.ownerId)) rows.push(record as unknown as AuditEvent);
+        } catch { /* a torn line is not a record */ }
+      }
+    }
+    rows.reverse().sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+    if (rows.length > SIGN_IN_ACTIVITY_MAX) truncated = true;
+    return { results: rows.slice(0, SIGN_IN_ACTIVITY_MAX), truncated };
   }
 
   /**

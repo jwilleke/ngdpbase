@@ -50,7 +50,7 @@ __Key Features:__
          ┌───────────────────┼───────────────────┐
          ▼                   ▼                   ▼
 ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐
-│ LunrSearchProvider│ │Elasticsearch     │ │AlgoliaSearch     │
+│ MiniSearchProvider│ │Elasticsearch     │ │AlgoliaSearch     │
 │                  │ │Provider          │ │Provider          │
 │ - In-Memory      │ │ - Distributed    │ │ - Cloud-Managed  │
 │ - Stemming       │ │ - Scalable       │ │ - Instant Search │
@@ -83,8 +83,8 @@ All configuration keys use __lowercase__ format per Issue #102 refactoring.
 {
   "_comment_search_storage": "Search indexing configuration (ALL LOWERCASE)",
   "ngdpbase.search.enabled": true,
-  "ngdpbase.search.provider.default": "lunrsearchprovider",
-  "ngdpbase.search.provider": "lunrsearchprovider",
+  "ngdpbase.search.provider.default": "minisearchprovider",
+  "ngdpbase.search.provider": "minisearchprovider",
   "ngdpbase.search.maxresults": 50,
   "ngdpbase.search.autocomplete.enabled": true,
   "ngdpbase.search.autocomplete.minlength": 2,
@@ -98,8 +98,8 @@ All configuration keys use __lowercase__ format per Issue #102 refactoring.
 | Configuration Key | Type | Default | Description |
 | ------------------ | ------ | --------- | ------------- |
 | `ngdpbase.search.enabled` | boolean | `true` | Enable/disable search functionality |
-| `ngdpbase.search.provider.default` | string | `"lunrsearchprovider"` | Fallback provider if primary fails |
-| `ngdpbase.search.provider` | string | `"lunrsearchprovider"` | Active search provider |
+| `ngdpbase.search.provider.default` | string | `"minisearchprovider"` | Fallback provider if primary fails |
+| `ngdpbase.search.provider` | string | `"minisearchprovider"` | Active search provider |
 | `ngdpbase.search.maxresults` | number | `50` | Maximum search results to return |
 | `ngdpbase.search.autocomplete.enabled` | boolean | `true` | Enable autocomplete suggestions |
 | `ngdpbase.search.autocomplete.minlength` | number | `2` | Minimum characters for autocomplete |
@@ -108,24 +108,24 @@ All configuration keys use __lowercase__ format per Issue #102 refactoring.
 
 ### Provider-Specific Configuration
 
-#### LunrSearchProvider
+#### MiniSearchProvider
 
 ```json
 {
-  "_comment_search_provider_lunr": "LunrSearchProvider settings",
-  "ngdpbase.search.provider.lunr.indexdir": "./search-index",
-  "ngdpbase.search.provider.lunr.stemming": true,
-  "ngdpbase.search.provider.lunr.boost.title": 10,
-  "ngdpbase.search.provider.lunr.boost.systemcategory": 8,
-  "ngdpbase.search.provider.lunr.boost.userkeywords": 6,
-  "ngdpbase.search.provider.lunr.boost.tags": 5,
-  "ngdpbase.search.provider.lunr.boost.keywords": 4,
-  "ngdpbase.search.provider.lunr.maxresults": 50,
-  "ngdpbase.search.provider.lunr.snippetlength": 200
+  "_comment_search_provider_minisearch": "MiniSearchProvider settings",
+  "ngdpbase.search.provider.minisearch.indexdir": "./search-index",
+  "ngdpbase.search.provider.minisearch.stemming": true,
+  "ngdpbase.search.provider.minisearch.boost.title": 10,
+  "ngdpbase.search.provider.minisearch.boost.systemcategory": 8,
+  "ngdpbase.search.provider.minisearch.boost.userkeywords": 6,
+  "ngdpbase.search.provider.minisearch.boost.tags": 5,
+  "ngdpbase.search.provider.minisearch.boost.keywords": 4,
+  "ngdpbase.search.provider.minisearch.maxresults": 50,
+  "ngdpbase.search.provider.minisearch.snippetlength": 200
 }
 ```
 
-__LunrSearchProvider Configuration:__
+__MiniSearchProvider Configuration:__
 
 | Key | Type | Default | Description |
 | ----- | ------ | --------- | ------------- |
@@ -749,7 +749,7 @@ __Example:__
 
 ```javascript
 await searchManager.shutdown();
-// Logs: [LunrSearchProvider] Closed successfully
+// Logs: [MiniSearchProvider] Closed successfully
 // Logs: [SearchManager] Shut down successfully
 ```
 
@@ -757,7 +757,7 @@ await searchManager.shutdown();
 
 ### Field Boost Configuration
 
-The LunrSearchProvider uses field boosting to improve search relevance:
+The MiniSearchProvider uses field boosting to improve search relevance:
 
 | Field | Default Boost | Description |
 | ------- | -------------- | ------------- |
@@ -772,11 +772,11 @@ The LunrSearchProvider uses field boosting to improve search relevance:
 
 ```json
 {
-  "ngdpbase.search.provider.lunr.boost.title": 15,
-  "ngdpbase.search.provider.lunr.boost.systemcategory": 10,
-  "ngdpbase.search.provider.lunr.boost.userkeywords": 8,
-  "ngdpbase.search.provider.lunr.boost.tags": 6,
-  "ngdpbase.search.provider.lunr.boost.keywords": 5
+  "ngdpbase.search.provider.minisearch.boost.title": 15,
+  "ngdpbase.search.provider.minisearch.boost.systemcategory": 10,
+  "ngdpbase.search.provider.minisearch.boost.userkeywords": 8,
+  "ngdpbase.search.provider.minisearch.boost.tags": 6,
+  "ngdpbase.search.provider.minisearch.boost.keywords": 5
 }
 ```
 
@@ -825,13 +825,13 @@ including creating pages, editing content...
 
 ```json
 {
-  "ngdpbase.search.provider.lunr.snippetlength": 200
+  "ngdpbase.search.provider.minisearch.snippetlength": 200
 }
 ```
 
 ## Provider Information
 
-### LunrSearchProvider
+### MiniSearchProvider
 
 __Current Implementation:__ ✅ __Available__
 
@@ -844,7 +844,7 @@ __Output:__
 
 ```javascript
 {
-  name: 'LunrSearchProvider',
+  name: 'MiniSearchProvider',
   version: '1.0.0',
   description: 'Full-text search using Lunr.js',
   features: [
@@ -953,7 +953,7 @@ await searchManager.rebuildIndex();
 
 ## Performance Considerations
 
-### LunrSearchProvider Performance
+### MiniSearchProvider Performance
 
 __Index Building:__
 
@@ -995,8 +995,8 @@ __Search Performance:__
    ```json
    // Fine-tune boost values for your content
    {
-     "ngdpbase.search.provider.lunr.boost.title": 15,
-     "ngdpbase.search.provider.lunr.boost.content": 1
+     "ngdpbase.search.provider.minisearch.boost.title": 15,
+     "ngdpbase.search.provider.minisearch.boost.content": 1
    }
    ```
 
@@ -1041,7 +1041,7 @@ __Solutions:__
 __Symptoms:__
 
 ```
-Error: Failed to load search provider: Cannot find module '../providers/LunrSearchProvider'
+Error: Failed to load search provider: Cannot find module '../providers/MiniSearchProvider'
 ```
 
 __Solutions:__
@@ -1049,21 +1049,21 @@ __Solutions:__
 1. Verify provider file exists:
 
    ```bash
-   ls -la src/providers/LunrSearchProvider.js
+   ls -la src/providers/MiniSearchProvider.js
    ```
 
 2. Check configuration:
 
    ```json
    {
-     "ngdpbase.search.provider": "lunrsearchprovider"
+     "ngdpbase.search.provider": "minisearchprovider"
    }
    ```
 
 3. Check provider normalization:
 
    ```javascript
-   // Should convert: lunrsearchprovider → LunrSearchProvider
+   // Should convert: minisearchprovider → MiniSearchProvider
    ```
 
 #### 3. Poor Search Relevance
@@ -1196,7 +1196,7 @@ __Before:__
 
 ```json
 {
-  "ngdpbase.searchProvider": "LunrSearchProvider"
+  "ngdpbase.searchProvider": "MiniSearchProvider"
 }
 ```
 
@@ -1205,15 +1205,15 @@ __After:__
 ```json
 {
   "ngdpbase.search.enabled": true,
-  "ngdpbase.search.provider": "lunrsearchprovider",
-  "ngdpbase.search.provider.lunr.stemming": true
+  "ngdpbase.search.provider": "minisearchprovider",
+  "ngdpbase.search.provider.minisearch.stemming": true
 }
 ```
 
 ## Related Documentation
 
 - [BaseSearchProvider](../../src/providers/BaseSearchProvider.js) - Provider interface
-- [LunrSearchProvider](../../src/providers/LunrSearchProvider.js) - Lunr.js implementation
+- [MiniSearchProvider](../../src/providers/MiniSearchProvider.js) - Lunr.js implementation
 - [PageManager](./PageManager.md) - Page content management
 - [CacheManager](./CacheManager.md) - Similar provider pattern
 - [AuditManager](./AuditManager.md) - Similar provider pattern
@@ -1224,7 +1224,7 @@ __After:__
 ### v1.0.0 (2025-10-12)
 
 - ✅ Initial implementation with provider pattern
-- ✅ LunrSearchProvider with full-text search
+- ✅ MiniSearchProvider with full-text search
 - ✅ Field boosting and relevance tuning
 - ✅ Snippet generation with highlighting
 - ✅ Autocomplete suggestions

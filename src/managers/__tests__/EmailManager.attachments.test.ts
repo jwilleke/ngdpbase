@@ -95,7 +95,7 @@ describe('EmailManager attachments (#1974)', () => {
 
   test('a context is required', async () => {
     const { manager } = await setup();
-    await expect(manager.sendTo(undefined as never, ADDRESS, 's', 't')).rejects.toThrow(/context is required/);
+    await expect(manager.sendTo(undefined, ADDRESS, 's', 't')).rejects.toThrow(/context is required/);
   });
 
   test('sendInBackground carries attachments and logs a refusal (domain only), never rejecting', async () => {

@@ -227,8 +227,9 @@ await provider.restore(backup);
 
 ```javascript
 // 1. User uploads image via editor or navbar
-POST /attachments/upload/MyPage
+POST /files/upload
 Content-Type: multipart/form-data
+place: public
 file: <image buffer>
 
 // 2. AttachmentManager calls provider

@@ -104,7 +104,7 @@ export interface AuditEvent {
  * queries without having to guess from the content.
  */
 export type PageMutationOp = 'create' | 'edit' | 'rename' | 'link-rewrite';
-export type AttachmentOp = 'upload' | 'delete';
+export type AttachmentOp = 'upload' | 'delete' | 'rename';
 export type TokenOp = 'mint' | 'revoke' | 'extend';
 
 // #1201: the builders look the name up rather than interpolating it, so the
@@ -117,7 +117,8 @@ const PAGE_EVENT: Record<PageMutationOp, AuditEventName> = {
 };
 const ASSET_EVENT: Record<AttachmentOp, AuditEventName> = {
   upload: AUDIT_EVENT.ASSET_UPLOAD,
-  delete: AUDIT_EVENT.ASSET_DELETE
+  delete: AUDIT_EVENT.ASSET_DELETE,
+  rename: AUDIT_EVENT.ASSET_RENAME
 };
 const TOKEN_EVENT: Record<TokenOp, AuditEventName> = {
   mint: AUDIT_EVENT.TOKEN_MINT,
@@ -212,7 +213,21 @@ export type AttachmentDetail =
   /** A sealed store's file: `owner` is the store owner's identity @id in the record, `ownerUser` their username beside it (#2041). */
   | { attachmentId: string; sealedStore: { owner: string; store: string; ownerUser?: string }; cleaned?: string[] };
 
-export type AttachmentInput = CommonInput & { op: AttachmentOp } & AttachmentDetail;
+/**
+ * What a rename record says beyond the file (#2558). `start` is written before
+ * the name changes; `outcome` after, with the counts or the failure. `from` (the
+ * old name) is dropped for a sealed store's file, whose names are never recorded.
+ */
+export interface RenameNote {
+  phase: 'start' | 'outcome';
+  from?: string;
+  pagesPlanned?: number;
+  outcome?: 'done' | 'failed';
+  pagesChanged?: number;
+  pagesNotUpdated?: number;
+}
+
+export type AttachmentInput = CommonInput & { op: AttachmentOp; rename?: RenameNote } & AttachmentDetail;
 
 /**
  * Token identity as metadata. Always present as explicit nulls for a human
@@ -303,8 +318,8 @@ function ownerMetadata(input: { owner?: string; ownerUser?: string }): Record<st
 /**
  * Build the audit event for a page view (#1129).
  *
- * Emission is a deployment posture: `page-read` ships `enabled: false` in
- * `ngdpbase.audit.events` (#1203), and `recordAuditEvent` honours the switch.
+ * Emission is a deployment posture: `page-read` ships `enabled: false` on its permission entry's
+ * `audit` field (#1203, #1638), and `recordAuditEvent` honours the switch.
  * Off, a general-purpose deployment does not drown its log in reads; on, a
  * records-style deployment gets the access accounting — who looked at what —
  * that read auditing exists for.
@@ -357,8 +372,17 @@ export function buildAttachmentAuditEvent(input: AttachmentInput): AuditEvent {
   }
   // #2149: what vetting removed, in either form: kinds and counts, nothing of the file.
   if (input.cleaned && input.cleaned.length > 0) metadata.cleaned = [...input.cleaned];
+  const note = input.rename;
+  if (note) {
+    metadata.phase = note.phase;
+    if (note.from && !('sealedStore' in input)) metadata.previousName = note.from;
+    if (typeof note.pagesPlanned === 'number') metadata.pagesPlanned = note.pagesPlanned;
+    if (note.outcome) metadata.outcome = note.outcome;
+    if (typeof note.pagesChanged === 'number') metadata.pagesChanged = note.pagesChanged;
+    if (typeof note.pagesNotUpdated === 'number') metadata.pagesNotUpdated = note.pagesNotUpdated;
+  }
 
-  const severity: AuditSeverity = op === 'delete'
+  const severity: AuditSeverity = op === 'delete' || op === 'rename'
     ? (viaToken ? 'high' : 'medium')
     : (viaToken ? 'medium' : 'low');
 
@@ -366,7 +390,7 @@ export function buildAttachmentAuditEvent(input: AttachmentInput): AuditEvent {
     eventType: ASSET_EVENT[op],
     ...who.fields,
     action: `asset-${op}`,
-    result: 'success',
+    result: note?.outcome === 'failed' ? 'failure' : 'success',
     severity,
     metadata
   };
@@ -455,7 +479,7 @@ function shouldShout(count: number): boolean {
  * from "switched off in configuration" from "no sink on this instance".
  *
  * - `recorded`    — the sink accepted it (and, for a refuse-on-failure event, flushed it)
- * - `not-enabled` — `enabled: false` in `ngdpbase.audit.events`; a decision on the record
+ * - `not-enabled` — `enabled: false` in the event's declaration; a decision on the record
  * - `no-sink`     — auditing is off or not yet initialised; visible through #1118's posture
  * - `dropped`     — the sink failed on a continue-on-failure event; counted in the drop statistics
  *
@@ -482,7 +506,7 @@ export async function recordAuditEvent(
     throw new Error(message);
   }
 
-  // #1203: `enabled: false` on the event in `ngdpbase.audit.events` is a
+  // #1203: `enabled: false` on the event's declaration is a
   // decision on the record. The emitter still exists and still calls this;
   // the switch is honoured here, once, rather than at every call site.
   if (!isAuditEventEnabled(event.eventType)) return 'not-enabled';

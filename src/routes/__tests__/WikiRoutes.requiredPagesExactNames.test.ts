@@ -145,7 +145,7 @@ describe('#2140 Required Pages Sync: a UUID Mismatch is an exact name clash', ()
     const { data, doc, pageManager } = await render(dirs);
 
     // The link resolver still takes the plural: [Reviews] reaches "review".
-    expect((await pageManager.getPage('Reviews', admin as never))?.uuid).toBe(LIVE);
+    expect((await pageManager.getPage('Reviews', admin))?.uuid).toBe(LIVE);
     expect(data.comparison.find((p) => p.uuid === SHIPPED)).toMatchObject({ status: 'new', liveUuid: undefined });
     expect(doc.querySelector('[data-testid="uuid-mismatch-help"]')).toBeNull();
   });

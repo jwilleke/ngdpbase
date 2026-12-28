@@ -2,6 +2,10 @@ import BaseSyntaxHandler, { InitializationContext, ParseContext } from './BaseSy
 import { LinkParser, type InterWikiSiteConfig, type ParserStats } from '../LinkParser.js';
 import logger from '../../utils/logger.js';
 import { interWikiCaseSensitive } from '../interWikiLookup.js';
+import { allowedUploadTypes, looksLikeFileName, namesUploadType, resolvePublicFileNames } from '../publicFileNames.js';
+
+/** A bracket link's target: `[name]`, `[text|name]`. */
+const BRACKET_TARGET = /\[(?:[^[\]|]*\|)?([^[\]|]+)\]/g;
 
 /**
  * Wiki engine interface
@@ -257,10 +261,13 @@ class LinkParserHandler extends BaseSyntaxHandler {
     try {
       const startTime = Date.now();
 
+      const files = await this.resolveFileNames(content, context);
+
       // Use LinkParser for comprehensive link processing
       const processedContent = this.linkParser.parseLinks(content, {
         pageName: context.wikiContext?.pageName || 'unknown',
-        engine: this.engine
+        engine: this.engine,
+        ...(files ? { files, namesFile: (name: string) => namesUploadType(name, allowedUploadTypes(this.engine)) } : {})
       });
 
       // Update statistics
@@ -279,6 +286,21 @@ class LinkParserHandler extends BaseSyntaxHandler {
       // Return original content on error (fail-safe behavior)
       return content;
     }
+  }
+
+  /**
+   * The files the bracket links in `content` name (#1854), as NFC name to id,
+   * for the reader in `context`: one read through the lookup the page render
+   * shares (`publicFileNames.ts`), and none when no link can name a file.
+   */
+  private async resolveFileNames(content: string, context: ParseContext): Promise<Map<string, string> | null> {
+    if (!content.includes('[')) return null;
+    let wanted = false;
+    for (const m of content.matchAll(BRACKET_TARGET)) {
+      const name = (m[1] ?? '').trim();
+      if (looksLikeFileName(name) && !this.linkParser.pageNames.has(name)) { wanted = true; break; }
+    }
+    return wanted ? resolvePublicFileNames(this.engine, context) : null;
   }
 
   /**

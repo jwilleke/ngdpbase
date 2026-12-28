@@ -73,7 +73,7 @@ function build(opts: { authenticate?: 'throws'; session?: boolean } = {}) {
       : { username: 'Anonymous', roles: [], isAuthenticated: false };
     next();
   });
-  app.use(bearerAuth(engine, pip as never));
+  app.use(bearerAuth(engine, pip));
   const route = (req: Request, res: Response) => {
     reached.push(`${req.method} ${req.path}`);
     const ctx = (req as unknown as { userContext: { username: string; viaToken?: { clientId?: string } } }).userContext;

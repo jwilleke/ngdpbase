@@ -44,6 +44,7 @@
 import type { ActorContext } from '../context/ActorContext.js';
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
 import { renderImageHtml } from './renderImage.js';
+import { fileNotFoundHtml } from '../utils/fileNotFound.js';
 
 interface AttachmentManager {
   resolveAttachmentSrc(src: string, pageName: string, ctx: ActorContext): Promise<{ url: string; mimeType: string } | null>;
@@ -129,7 +130,7 @@ const AttachPlugin: SimplePlugin = {
         : null;
 
       if (!resolved) {
-        return `<span class="attachment-missing">[Attachment not found: ${escapeHtml(filename)}]</span>`;
+        return fileNotFoundHtml(filename, escapeHtml);
       }
 
       const target = opts.target ? String(opts.target) : null;

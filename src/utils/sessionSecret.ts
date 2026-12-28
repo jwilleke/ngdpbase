@@ -26,7 +26,7 @@
  *
  * ## Why fatal, not maintenance mode
  *
- * D10 in docs/security-posture.md keeps `process.exit(1)` for the case where
+ * D10 in docs/guides/security-developer-guide.md keeps `process.exit(1)` for the case where
  * the admin UI cannot perform the repair. An env-owned key is exactly that
  * case: nothing in `/admin` can set it, and the session layer it protects is
  * the layer the operator would sign in through. The message names the

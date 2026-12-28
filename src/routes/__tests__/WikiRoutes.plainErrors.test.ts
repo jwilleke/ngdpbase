@@ -25,6 +25,8 @@ import { buildTestApp } from './__fixtures__/buildTestApp';
 import { csrfTestHeaders } from '../../middleware/__tests__/__fixtures__/csrfTestHelpers';
 import logger from '../../utils/logger';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
+import { ChannelRefused } from '../../managers/ChannelManager';
+import { VaultFileInUseError } from '../../managers/AttachmentManager';
 
 const NODE_ERROR_TEXT = /ENOENT|EACCES|ECONNREFUSED|no such file|permission denied|connect ECONN/i;
 const STACK_LINE = /\n?\s{2,}at\s/;
@@ -176,7 +178,13 @@ const CASES: Array<[string, Record<string, unknown>, string, number, string]> = 
   ['adminImportExecuteStream', { body: { sourceDir: '/imports/a' } }, 'admin: streaming import', 200, 'The import could not be completed. Check the folder and format, then try again.'],
   ['adminAddonUpdate', { params: { name: 'forms' } }, 'admin: add-on update', 200, `The add-on was not updated. ${TRY_AGAIN}`],
   ['adminLinkContact', { body: { personId: 'p1', username: 'bob' } }, 'admin: link contact', 200, `The person could not be linked to that account. ${TRY_AGAIN}`],
-  ['apiJobEnqueue', { params: { jobId: 'pages.reindex' } }, 'admin: start a job', 500, `The job could not be started. ${TRY_AGAIN}`]
+  ['apiJobEnqueue', { params: { jobId: 'pages.reindex' } }, 'admin: start a job', 500, `The job could not be started. ${TRY_AGAIN}`],
+
+  // Slice 3: the profile choices and the attachment an add-on holds.
+  ['channelSetPreferred', { body: { which: 'a1' } }, 'profile: sign-in address', 200, `Your sign-in address could not be saved. ${TRY_AGAIN}`],
+  ['channelSetDelivery', { body: { method: 'email' } }, 'profile: delivery', 200, `How documents are delivered to you could not be saved. ${TRY_AGAIN}`],
+  ['adminSetDelivery', { params: { username: 'bob' }, body: { method: 'email' } }, 'admin: delivery', 200, `How documents are delivered to bob could not be saved. ${TRY_AGAIN}`],
+  ['deleteAttachment', { method: 'DELETE', params: { attachmentId: 'a1' }, code: 'VAULT_FILE_IN_USE' }, 'delete attachment, failure with the in-use code', 500, `The attachment could not be deleted. ${TRY_AGAIN}`]
 ];
 
 /** The first JSON body a handler sent, or what it redirected to. */
@@ -208,8 +216,8 @@ describe('a failing route shows a plain message (#2494)', () => {
   });
 
   test.each(CASES)('%s (%s): that status, that one sentence, one log line with the full error', async (handler, extra, _label, status, message) => {
-    const { configFails, overrides, args, ...reqExtra } = extra as { configFails?: boolean; overrides?: Record<string, object>; args?: unknown[] };
-    const routes = makeRoutes(failure, configFails === true, overrides ?? {});
+    const { configFails, overrides, args, code, ...reqExtra } = extra as { configFails?: boolean; overrides?: Record<string, object>; args?: unknown[]; code?: string };
+    const routes = makeRoutes(code ? () => Object.assign(failure(), { code }) : failure, configFails === true, overrides ?? {});
     const res = makeRes();
 
     await routes[handler](makeReq(reqExtra), res, ...(args ?? []));
@@ -316,7 +324,11 @@ describe('an admin refusal written for the person is still shown, and is not a s
     ['apiJobEnqueue', { params: { jobId: 'nope' } }, () => new JobActionError("'nope' is not a job this site knows", 404), 404],
     ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageContentValidationError('Home', [{ message: 'The title is missing' }] as never), 400],
     ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageRuleRefusedError(SHARED_CATEGORY_REFUSAL), 400],
-    ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageRuleRefusedError("You may not add, edit or delete pages in shared folder 'executive'"), 400]
+    ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageRuleRefusedError("You may not add, edit or delete pages in shared folder 'executive'"), 400],
+    ['channelSetPreferred', { body: { which: 'a1' } }, () => new ChannelRefused('Turn sign-in links on for that address first'), 200],
+    ['channelSetDelivery', { body: { method: 'email' } }, () => new ChannelRefused('Add an email address first, to have documents sent by email'), 200],
+    ['adminSetDelivery', { params: { username: 'bob' }, body: { method: 'mail' } }, () => new ChannelRefused('Add a postal address first, to have documents sent by postal mail'), 200],
+    ['deleteAttachment', { method: 'DELETE', params: { attachmentId: 'a1' } }, () => new VaultFileInUseError('phr'), 409]
   ];
 
   test.each(SHOWN)('%s shows the refusal as written', async (handler, extra, make, status) => {
@@ -473,7 +485,12 @@ describe('a refusal made on purpose leaves one line in the server log (#2494)', 
     ['title taken', 'apiRenamePage', { params: { page: 'Home' }, body: { newTitle: 'Away' } }, () => new PageTitleConflictError('Existing', 'id-1', 'Away')],
     ['URL preview', 'adminImportUrlPreview', { body: { url: 'nope' } }, () => new UrlImportRefused('invalid-address', 'x')],
     ['URL import', 'adminImportUrlExecute', { body: { url: 'nope' } }, () => new UrlImportRefused('not-found', 'x')],
-    ['passkey', 'passkeyRegisterOptions', { method: 'GET' }, () => new PasskeyRefused('Passkeys are not available on this site')]
+    ['passkey', 'passkeyRegisterOptions', { method: 'GET' }, () => new PasskeyRefused('Passkeys are not available on this site')],
+    ['sign-in address', 'channelSetPreferred', { body: { which: 'a1' } }, () => new ChannelRefused('That is not one of your addresses')],
+    ['delivery', 'channelSetDelivery', { body: { method: 'email' } }, () => new ChannelRefused('Add an email address first, to have documents sent by email')],
+    ['delivery for another person', 'adminSetDelivery', { params: { username: 'bob' }, body: { method: 'mail' } }, () => new ChannelRefused('There is no such person')],
+    ['attachment an add-on holds', 'deleteAttachment', { method: 'DELETE', params: { attachmentId: 'a1' } }, () => new VaultFileInUseError('phr')],
+    ['unreachable host', 'adminImportUrlPreview', { body: { url: 'https://nosuch.example.org/' } }, () => new UrlImportRefused('site-unreachable', 'x')]
   ])('%s', async (_what, handler, extra, make) => {
     const routes = makeRoutes(make);
 
@@ -502,7 +519,8 @@ describe('a web address that can not be imported says why (#2494)', () => {
     ['not-web-address', 400, 'Only web addresses that start with http:// or https:// can be imported.'],
     ['not-found', 422, 'That page was not found, or the site does not let us read it. Check the address and try again.'],
     ['not-a-page', 422, 'That address is not a web page (it may be an image or a file). Use the address of a page.'],
-    ['site-unavailable', 502, "That site isn't answering right now; try again later."]
+    ['site-unavailable', 502, "That site isn't answering right now; try again later."],
+    ['site-unreachable', 502, 'That site could not be reached. Check the address, or try again later.']
   ];
 
   test.each(REASONS.flatMap(([reason, status, message]) => [
@@ -519,8 +537,8 @@ describe('a web address that can not be imported says why (#2494)', () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
-  test('the five sentences differ', () => {
-    expect(new Set(REASONS.map(([, , message]) => message)).size).toBe(5);
+  test('the six sentences differ', () => {
+    expect(new Set(REASONS.map(([, , message]) => message)).size).toBe(6);
   });
 });
 
@@ -605,18 +623,17 @@ describe('an upload that can not be read shows a plain message (#2494)', () => {
     expect(errorLog).toHaveBeenCalledTimes(1);
   });
 
-  test('the attachment upload says to try again, and logs the parser error once', async () => {
+  test('the file upload says the file could not be read when the body is cut off', async () => {
     const app = buildTestApp({ withCsrf: true, userContext: admin });
     new WikiRoutes({ getManager: vi.fn(() => null), logger }).registerRoutes(app);
 
     const response = await request(app)
-      .post('/attachments/upload/Home')
+      .post('/files/upload')
       .set(csrfTestHeaders())
       .set('Content-Type', 'multipart/form-data; boundary=xx')
       .send('--xx\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\nhalf a file');
 
     expect(response.status).toBe(400);
-    expect(response.body).toEqual({ success: false, error: 'The file could not be uploaded. Try again in a moment.' });
-    expect(errorLog).toHaveBeenCalledTimes(1);
+    expect(response.body).toEqual({ success: false, error: 'The file could not be read' });
   });
 });

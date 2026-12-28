@@ -1,19 +1,19 @@
 /**
- * LunrSearchProvider - Full-text search provider using Lunr.js
+ * MiniSearchProvider - Full-text search provider using MiniSearch
  *
  * Provides client-side full-text search with stemming, stopwords, and field boosting.
  * Suitable for small to medium-sized wikis (<10,000 pages).
  *
  * Configuration keys (all lowercase):
- * - ngdpbase.search.provider.lunr.indexdir - Directory for persisted index
- * - ngdpbase.search.provider.lunr.stemming - Enable/disable stemming
- * - ngdpbase.search.provider.lunr.boost.title - Title field boost factor
- * - ngdpbase.search.provider.lunr.boost.systemcategory - System category boost
- * - ngdpbase.search.provider.lunr.boost.userkeywords - User keywords boost
- * - ngdpbase.search.provider.lunr.boost.tags - Tags boost
- * - ngdpbase.search.provider.lunr.maxresults - Maximum results to return
- * - ngdpbase.search.provider.lunr.snippetlength - Snippet length in characters
- * - ngdpbase.search.provider.lunr.flushinterval - Document persistence flush interval (ms)
+ * - ngdpbase.search.provider.minisearch.indexdir - Directory for persisted index
+ * - ngdpbase.search.provider.minisearch.stemming - Enable/disable stemming
+ * - ngdpbase.search.provider.minisearch.boost.title - Title field boost factor
+ * - ngdpbase.search.provider.minisearch.boost.systemcategory - System category boost
+ * - ngdpbase.search.provider.minisearch.boost.userkeywords - User keywords boost
+ * - ngdpbase.search.provider.minisearch.boost.tags - Tags boost
+ * - ngdpbase.search.provider.minisearch.maxresults - Maximum results to return
+ * - ngdpbase.search.provider.minisearch.snippetlength - Snippet length in characters
+ * - ngdpbase.search.provider.minisearch.flushinterval - Document persistence flush interval (ms)
  *
  * Related: GitHub Issue #102 - Configuration reorganization
  * Related: GitHub Issue #267 - Incremental search index + document persistence
@@ -24,7 +24,7 @@ import { ANONYMOUS_SUBJECT } from '../managers/UserManager.js';
 import { WikiPage } from '../types/index.js';
 import lunr from 'lunr';
 import MiniSearch from 'minisearch';
-import { lunrQueryToMiniSearch } from './lunrQueryToMiniSearch.js';
+import { searchQueryToMiniSearch } from './searchQueryToMiniSearch.js';
 import { mayActInPrivateContainer } from '../utils/privateStoreAccess.js';
 import { parsePrivatePageName } from '../utils/privateStorePath.js';
 import type { ActorContext } from '../context/ActorContext.js';
@@ -128,7 +128,7 @@ export function tokenizeUrls(content: string): string {
   return [...seen].join(' ');
 }
 
-interface LunrDocument {
+interface IndexedDocument {
   id: string;
   title: string;
   content: string;
@@ -171,7 +171,7 @@ interface LunrDocument {
 /**
  * Provider configuration
  */
-interface LunrConfig {
+interface MiniSearchConfig {
   indexDir: string;
   stemming: boolean;
   boost: {
@@ -208,13 +208,13 @@ interface PageManager {
 }
 
 /**
- * LunrSearchProvider - Full-text search using Lunr.js
+ * MiniSearchProvider - Full-text search using MiniSearch
  */
-class LunrSearchProvider extends BaseSearchProvider {
-  private searchIndex: MiniSearch<LunrDocument> | null;
+class MiniSearchProvider extends BaseSearchProvider {
+  private searchIndex: MiniSearch<IndexedDocument> | null;
   private persistTimer: NodeJS.Timeout | null = null;
-  private documents: Record<string, LunrDocument>;
-  private config: LunrConfig | null;
+  private documents: Record<string, IndexedDocument>;
+  private config: MiniSearchConfig | null;
   private flushInterval: NodeJS.Timeout | null = null;
   private documentsPath: string | null = null;
   private lastBuildPath: string | null = null;
@@ -228,19 +228,19 @@ class LunrSearchProvider extends BaseSearchProvider {
   }
 
   /**
-   * Initialize the Lunr search provider
+   * Initialize the MiniSearch search provider
    * Loads configuration from ConfigurationManager
    * @returns {Promise<void>}
    */
   async initialize(): Promise<void> {
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     if (!configManager) {
-      throw new Error('LunrSearchProvider requires ConfigurationManager');
+      throw new Error('MiniSearchProvider requires ConfigurationManager');
     }
 
     // indexDir uses getResolvedDataPath to support INSTANCE_DATA_FOLDER
     const indexDir = configManager.getResolvedDataPath(
-      'ngdpbase.search.provider.lunr.indexdir',
+      'ngdpbase.search.provider.minisearch.indexdir',
       './search-index'
     );
 
@@ -248,50 +248,50 @@ class LunrSearchProvider extends BaseSearchProvider {
     this.config = {
       indexDir,
       stemming: configManager.getProperty<boolean>(
-        'ngdpbase.search.provider.lunr.stemming',
+        'ngdpbase.search.provider.minisearch.stemming',
         true
       ),
       boost: {
         title: configManager.getProperty<number>(
-          'ngdpbase.search.provider.lunr.boost.title',
+          'ngdpbase.search.provider.minisearch.boost.title',
           10
         ),
         systemCategory: configManager.getProperty<number>(
-          'ngdpbase.search.provider.lunr.boost.systemcategory',
+          'ngdpbase.search.provider.minisearch.boost.systemcategory',
           8
         ),
         // #706: knowledge-role boost — same weight as system-category since
         // both are short, high-signal axis fields.
         knowledgeRole: configManager.getProperty<number>(
-          'ngdpbase.search.provider.lunr.boost.knowledgerole',
+          'ngdpbase.search.provider.minisearch.boost.knowledgerole',
           8
         ),
         userKeywords: configManager.getProperty<number>(
-          'ngdpbase.search.provider.lunr.boost.userkeywords',
+          'ngdpbase.search.provider.minisearch.boost.userkeywords',
           6
         ),
         tags: configManager.getProperty<number>(
-          'ngdpbase.search.provider.lunr.boost.tags',
+          'ngdpbase.search.provider.minisearch.boost.tags',
           5
         ),
         keywords: configManager.getProperty<number>(
-          'ngdpbase.search.provider.lunr.boost.keywords',
+          'ngdpbase.search.provider.minisearch.boost.keywords',
           4
         ),
         // #884: below every metadata field and above raw content. A domain
         // match is a real signal — someone searching "wikipedia" wants pages
         // citing it — but weaker than a page actually being *about* the term.
         urlTokens: configManager.getProperty<number>(
-          'ngdpbase.search.provider.lunr.boost.urltokens',
+          'ngdpbase.search.provider.minisearch.boost.urltokens',
           3
         )
       },
       maxResults: configManager.getProperty<number>(
-        'ngdpbase.search.provider.lunr.maxresults',
+        'ngdpbase.search.provider.minisearch.maxresults',
         50
       ),
       snippetLength: configManager.getProperty<number>(
-        'ngdpbase.search.provider.lunr.snippetlength',
+        'ngdpbase.search.provider.minisearch.snippetlength',
         200
       )
     };
@@ -305,16 +305,16 @@ class LunrSearchProvider extends BaseSearchProvider {
 
     // Set up periodic flush (default 5 minutes)
     const intervalMs = configManager.getProperty<number>(
-      'ngdpbase.search.provider.lunr.flushinterval',
+      'ngdpbase.search.provider.minisearch.flushinterval',
       300000
     );
     this.flushInterval = setInterval(() => { void this.persistDocuments(); }, intervalMs).unref();
 
     this.initialized = true;
 
-    logger.info('[LunrSearchProvider] Initialized with stemming=' +
+    logger.info('[MiniSearchProvider] Initialized with stemming=' +
       this.config.stemming + ', maxResults=' + this.config.maxResults);
-    logger.info(`[LunrSearchProvider] Documents path: ${this.documentsPath}, flush interval: ${intervalMs}ms`);
+    logger.info(`[MiniSearchProvider] Documents path: ${this.documentsPath}, flush interval: ${intervalMs}ms`);
   }
 
   /**
@@ -324,7 +324,7 @@ class LunrSearchProvider extends BaseSearchProvider {
     if (!this.documentsPath) return;
     try {
       const raw = await fs.readFile(this.documentsPath, 'utf8');
-      const data = JSON.parse(raw) as { savedAt: string; documents: Record<string, LunrDocument> };
+      const data = JSON.parse(raw) as { savedAt: string; documents: Record<string, IndexedDocument> };
       this.documents = data.documents;
       // #1458: a `documents.json` written before #1456 holds private page text
       // in plaintext. It is dropped as it is read, so the rest of this process
@@ -333,17 +333,17 @@ class LunrSearchProvider extends BaseSearchProvider {
       this.documents = this.sharedDocuments();
       const dropped = loaded - Object.keys(this.documents).length;
       if (dropped > 0) {
-        logger.info(`[LunrSearchProvider] Dropped ${dropped} private document(s) found in the persisted index (#1458)`);
+        logger.info(`[MiniSearchProvider] Dropped ${dropped} private document(s) found in the persisted index (#1458)`);
         // Written back at once: the point is that the plaintext leaves the
         // disk, not merely that this process stops reading it.
         await this.persistDocuments();
       }
-      logger.info(`[LunrSearchProvider] Loaded ${Object.keys(this.documents).length} documents from disk`);
+      logger.info(`[MiniSearchProvider] Loaded ${Object.keys(this.documents).length} documents from disk`);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        logger.info('[LunrSearchProvider] No persisted documents found, will build from pages');
+        logger.info('[MiniSearchProvider] No persisted documents found, will build from pages');
       } else {
-        logger.warn('[LunrSearchProvider] Failed to load persisted documents:', (err as Error).message);
+        logger.warn('[MiniSearchProvider] Failed to load persisted documents:', (err as Error).message);
       }
     }
   }
@@ -353,7 +353,7 @@ class LunrSearchProvider extends BaseSearchProvider {
    * path (#1456) or the document itself says so — a document written before
    * private pages left the shared indexes has the flag and an ordinary title.
    */
-  private static isPrivateDocument(name: string, doc: LunrDocument | undefined): boolean {
+  private static isPrivateDocument(name: string, doc: IndexedDocument | undefined): boolean {
     return parsePrivatePageName(name) !== null || doc?.isPrivate === true;
   }
 
@@ -365,10 +365,10 @@ class LunrSearchProvider extends BaseSearchProvider {
    * rule that keeps it out, whatever put it in the map: a private page's text
    * lives in its own store's search index and nowhere else.
    */
-  private sharedDocuments(): Record<string, LunrDocument> {
-    const out: Record<string, LunrDocument> = {};
+  private sharedDocuments(): Record<string, IndexedDocument> {
+    const out: Record<string, IndexedDocument> = {};
     for (const [name, doc] of Object.entries(this.documents)) {
-      if (LunrSearchProvider.isPrivateDocument(name, doc)) continue;
+      if (MiniSearchProvider.isPrivateDocument(name, doc)) continue;
       out[name] = doc;
     }
     return out;
@@ -387,9 +387,9 @@ class LunrSearchProvider extends BaseSearchProvider {
     try {
       const data = { savedAt: new Date().toISOString(), documents };
       await fs.writeFile(this.documentsPath, JSON.stringify(data), 'utf8');
-      logger.debug(`[LunrSearchProvider] Persisted ${Object.keys(documents).length} documents to disk`);
+      logger.debug(`[MiniSearchProvider] Persisted ${Object.keys(documents).length} documents to disk`);
     } catch (err) {
-      logger.error('[LunrSearchProvider] Failed to persist documents:', (err as Error).message);
+      logger.error('[MiniSearchProvider] Failed to persist documents:', (err as Error).message);
     }
   }
 
@@ -411,7 +411,7 @@ class LunrSearchProvider extends BaseSearchProvider {
    */
   private rebuildSearchIndexFromDocuments(): void {
     if (!this.config) return;
-    const index = new MiniSearch<LunrDocument>({
+    const index = new MiniSearch<IndexedDocument>({
       fields: [...INDEXED_FIELDS],
       idField: 'id',
       processTerm: (term) => this.processTerm(term)
@@ -444,9 +444,9 @@ class LunrSearchProvider extends BaseSearchProvider {
   }
 
   /**
-   * Convert page data from WikiRoutes into a LunrDocument
+   * Convert page data from WikiRoutes into a IndexedDocument
    */
-  private buildDocumentFromPageData(pageName: string, pageData: Record<string, unknown>): LunrDocument {
+  private buildDocumentFromPageData(pageName: string, pageData: Record<string, unknown>): IndexedDocument {
     const toStr = (val: unknown, fallback = ''): string => {
       if (typeof val === 'string') return val;
       if (typeof val === 'number' || typeof val === 'boolean') return String(val);
@@ -517,9 +517,9 @@ class LunrSearchProvider extends BaseSearchProvider {
    */
   getProviderInfo(): { name: string; version: string; description: string; features: string[] } {
     return {
-      name: 'LunrSearchProvider',
+      name: 'MiniSearchProvider',
       version: '1.0.0',
-      description: 'Full-text search using Lunr.js',
+      description: 'Full-text search using MiniSearch',
       features: ['full-text', 'stemming', 'field-boosting', 'snippets', 'suggestions']
     };
   }
@@ -535,7 +535,7 @@ class LunrSearchProvider extends BaseSearchProvider {
     try {
       await fs.writeJson(this.lastBuildPath, this.lastBuild);
     } catch (err) {
-      logger.warn('[LunrSearchProvider] Could not save the last build record:', (err as Error).message);
+      logger.warn('[MiniSearchProvider] Could not save the last build record:', (err as Error).message);
     }
   }
 
@@ -558,11 +558,11 @@ class LunrSearchProvider extends BaseSearchProvider {
       // has its title. The private half of this test needs no PageManager: a
       // private document is one whatever else is or is not loaded.
       const sealed = Object.keys(this.documents).filter((name) =>
-        LunrSearchProvider.isPrivateDocument(name, this.documents[name])
+        MiniSearchProvider.isPrivateDocument(name, this.documents[name])
         || (pageManager ? !pageManager.isSharedIndexable(name) : false));
       for (const name of sealed) delete this.documents[name];
       if (sealed.length > 0) {
-        logger.info(`[LunrSearchProvider] Dropped ${sealed.length} persisted document(s) that may not be in a shared index`);
+        logger.info(`[MiniSearchProvider] Dropped ${sealed.length} persisted document(s) that may not be in a shared index`);
         await this.persistDocuments();
       }
     }
@@ -574,7 +574,7 @@ class LunrSearchProvider extends BaseSearchProvider {
       this.rebuildSearchIndexFromDocuments();
       this.engine.getManager<MetricsManager>('MetricsManager')
         ?.recordSearchRebuild?.(Date.now() - metricsStart);
-      logger.info(`[LunrSearchProvider] Index rebuilt from ${Object.keys(this.documents).length} persisted documents (no NAS reads)`);
+      logger.info(`[MiniSearchProvider] Index rebuilt from ${Object.keys(this.documents).length} persisted documents (no NAS reads)`);
       await this.recordBuild(trigger, 'saved copy');
       return;
     }
@@ -582,13 +582,13 @@ class LunrSearchProvider extends BaseSearchProvider {
     // Cold path: no documents in memory — read all pages from NAS (existing logic)
     const pageManager = this.engine.getManager<PageManager>('PageManager');
     if (!pageManager) {
-      logger.warn('[LunrSearchProvider] PageManager not available for indexing');
+      logger.warn('[MiniSearchProvider] PageManager not available for indexing');
       return;
     }
 
     try {
       const pageNames = await pageManager.getAllPages();
-      const documents: Record<string, LunrDocument> = {};
+      const documents: Record<string, IndexedDocument> = {};
 
       // #626: cold path now uses buildDocumentFromPageData so isPrivate /
       // creator / audience are populated for all pages. Pre-#626 the cold
@@ -607,7 +607,7 @@ class LunrSearchProvider extends BaseSearchProvider {
         // #1458: the cold path is a scan, and a scan must not put private text
         // into a shared index either. A private page's text belongs to its own
         // store's search index and nowhere else.
-        if (LunrSearchProvider.isPrivateDocument(pageName, document)) continue;
+        if (MiniSearchProvider.isPrivateDocument(pageName, document)) continue;
         documents[pageName] = document;
       }
 
@@ -615,12 +615,12 @@ class LunrSearchProvider extends BaseSearchProvider {
       this.rebuildSearchIndexFromDocuments();
 
       this.engine.getManager<MetricsManager>('MetricsManager')?.recordSearchRebuild?.(Date.now() - metricsStart);
-      logger.info(`[LunrSearchProvider] Index built with ${Object.keys(documents).length} documents`);
+      logger.info(`[MiniSearchProvider] Index built with ${Object.keys(documents).length} documents`);
       await this.persistDocuments();
       await this.recordBuild(trigger, 'page scan');
     } catch (err) {
       this.engine.getManager<MetricsManager>('MetricsManager')?.recordSearchRebuild?.(Date.now() - metricsStart);
-      logger.error('[LunrSearchProvider] Failed to build search index:', err);
+      logger.error('[MiniSearchProvider] Failed to build search index:', err);
       throw err;
     }
   }
@@ -639,7 +639,7 @@ class LunrSearchProvider extends BaseSearchProvider {
     try {
       const maxResults = options.maxResults || this.config?.maxResults || 50;
       const effectiveQuery = options.prefixLastTerm ? applyPrefixToLastTerm(query) : query;
-      const parsed = lunrQueryToMiniSearch(effectiveQuery, INDEXED_FIELDS);
+      const parsed = searchQueryToMiniSearch(effectiveQuery, INDEXED_FIELDS);
       if (!parsed) return Promise.resolve([] as SearchResult[]);
       const results = this.searchIndex.search(parsed, { boost: this.fieldBoosts() });
 
@@ -688,7 +688,7 @@ class LunrSearchProvider extends BaseSearchProvider {
 
       return Promise.resolve(searchResults);
     } catch (err) {
-      logger.error('[LunrSearchProvider] Search failed:', err);
+      logger.error('[MiniSearchProvider] Search failed:', err);
       return Promise.resolve([] as SearchResult[]);
     }
   }
@@ -704,7 +704,7 @@ class LunrSearchProvider extends BaseSearchProvider {
    * rules and the policies are not here: SearchManager puts every hit through
    * the page-list door before it reaches anyone (#1962).
    */
-  private isDocVisible(doc: LunrDocument, wikiContext?: SearchOptions['wikiContext']): boolean {
+  private isDocVisible(doc: IndexedDocument, wikiContext?: SearchOptions['wikiContext']): boolean {
     if (!doc.isPrivate) return true;
     // The forwarded request subject; SearchOptions declares its own loose shape
     // for it (one of the duplicated identity types #1399 consolidates).
@@ -774,12 +774,12 @@ class LunrSearchProvider extends BaseSearchProvider {
           // binds the next term, so the old `title:Public Education` left
           // "Education" unscoped + OR'd).
           searchQuery = tokens.map(t => `+${fields[0]}:${t}`).join(' ');
-          logger.debug(`[LunrSearchProvider] Field-scoped AND search: "${searchQuery}"`);
+          logger.debug(`[MiniSearchProvider] Field-scoped AND search: "${searchQuery}"`);
         } else if (fields.length > 0) {
           // Multi-field: keep the prior best-effort field:query form (not the
           // reported #740 case; avoid over-engineering the multi-field query).
           searchQuery = fields.map(f => `${f}:${query}`).join(' ');
-          logger.debug(`[LunrSearchProvider] Field-specific search: "${searchQuery}" (searchIn: [${searchInList.join(', ')}])`);
+          logger.debug(`[MiniSearchProvider] Field-specific search: "${searchQuery}" (searchIn: [${searchInList.join(', ')}])`);
         }
       }
 
@@ -825,7 +825,7 @@ class LunrSearchProvider extends BaseSearchProvider {
       results = results.filter(result => {
         const docCategory = result.metadata.systemCategory;
         if (!docCategory || typeof docCategory !== 'string') {
-          logger.debug(`[LunrSearchProvider] No category for: ${result.name}`);
+          logger.debug(`[MiniSearchProvider] No category for: ${result.name}`);
           return false;
         }
 
@@ -835,12 +835,12 @@ class LunrSearchProvider extends BaseSearchProvider {
         const matches = categoryList.some(cat => cat.toLowerCase() === docCategoryLower);
 
         if (!matches) {
-          logger.debug(`[LunrSearchProvider] Filtered out ${result.name}: category "${docCategoryStr}" not in [${categoryList.join(', ')}]`);
+          logger.debug(`[MiniSearchProvider] Filtered out ${result.name}: category "${docCategoryStr}" not in [${categoryList.join(', ')}]`);
         }
 
         return matches;
       });
-      logger.info(`[LunrSearchProvider] Category filter: ${beforeCount} -> ${results.length} results (filter: [${categoryList.join(', ')}])`);
+      logger.info(`[MiniSearchProvider] Category filter: ${beforeCount} -> ${results.length} results (filter: [${categoryList.join(', ')}])`);
     }
 
     // #706: Filter by knowledge-role if specified (case-insensitive). Pages
@@ -854,7 +854,7 @@ class LunrSearchProvider extends BaseSearchProvider {
         if (!docRole || typeof docRole !== 'string') return false;
         return roleListLower.includes(docRole.toLowerCase());
       });
-      logger.info(`[LunrSearchProvider] Knowledge-role filter: ${beforeCount} -> ${results.length} results (filter: [${roleList.join(', ')}])`);
+      logger.info(`[MiniSearchProvider] Knowledge-role filter: ${beforeCount} -> ${results.length} results (filter: [${roleList.join(', ')}])`);
     }
 
     // Filter by user keywords if specified (exact word matching)
@@ -1078,7 +1078,7 @@ class LunrSearchProvider extends BaseSearchProvider {
       // Filter out the source page
       return results.filter(result => result.name !== pageName).slice(0, limit);
     } catch (err) {
-      logger.error('[LunrSearchProvider] Similar page suggestion failed:', err);
+      logger.error('[MiniSearchProvider] Similar page suggestion failed:', err);
       return [];
     }
   }
@@ -1094,8 +1094,8 @@ class LunrSearchProvider extends BaseSearchProvider {
     // #1458: the shared index takes public pages only. The page door already
     // keeps a private page out (#1462); this refuses one that reaches here by
     // any other road, rather than writing its text to `documents.json`.
-    if (LunrSearchProvider.isPrivateDocument(pageName, document)) {
-      logger.debug('[LunrSearchProvider] A private page is not put in the shared index (#1458)');
+    if (MiniSearchProvider.isPrivateDocument(pageName, document)) {
+      logger.debug('[MiniSearchProvider] A private page is not put in the shared index (#1458)');
       return;
     }
     this.documents[pageName] = document;
@@ -1107,7 +1107,7 @@ class LunrSearchProvider extends BaseSearchProvider {
       this.rebuildSearchIndexFromDocuments();
     }
     this.schedulePersist();
-    logger.debug(`[LunrSearchProvider] Incrementally updated index for page: ${pageName}`);
+    logger.debug(`[MiniSearchProvider] Incrementally updated index for page: ${pageName}`);
   }
 
   /**
@@ -1142,15 +1142,15 @@ class LunrSearchProvider extends BaseSearchProvider {
    * never source data — deleting it is safe and not the data/-tree rule.
    */
   async rebuild(trigger = 'Rebuild'): Promise<void> {
-    logger.info('[LunrSearchProvider] rebuild() — clearing index + persisted documents, rescanning all pages from disk');
+    logger.info('[MiniSearchProvider] rebuild() — clearing index + persisted documents, rescanning all pages from disk');
     this.documents = {};
     try {
       if (this.documentsPath && await fs.pathExists(this.documentsPath)) {
         await fs.remove(this.documentsPath);
-        logger.debug(`[LunrSearchProvider] Deleted persisted documents: ${this.documentsPath}`);
+        logger.debug(`[MiniSearchProvider] Deleted persisted documents: ${this.documentsPath}`);
       }
     } catch (err) {
-      logger.warn(`[LunrSearchProvider] Could not delete persisted documents: ${err instanceof Error ? err.message : String(err)}`);
+      logger.warn(`[MiniSearchProvider] Could not delete persisted documents: ${err instanceof Error ? err.message : String(err)}`);
     }
     // this.documents is now empty → buildIndex() takes the cold path:
     // re-scan every page from PageManager and re-persist. Ghosts gone.
@@ -1304,7 +1304,7 @@ class LunrSearchProvider extends BaseSearchProvider {
         sum + doc.content.length, 0) / Object.keys(this.documents).length || 0,
       totalCategories: categories.length,
       totalUserKeywords: userKeywords.length,
-      providerName: 'LunrSearchProvider',
+      providerName: 'MiniSearchProvider',
       providerVersion: this.getProviderInfo().version,
       documentCount: Object.keys(this.documents).length
     };
@@ -1329,7 +1329,7 @@ class LunrSearchProvider extends BaseSearchProvider {
       const healthy = this.initialized && this.searchIndex !== null;
       return Promise.resolve(healthy);
     } catch (error) {
-      logger.error('[LunrSearchProvider] Health check failed:', error);
+      logger.error('[MiniSearchProvider] Health check failed:', error);
       return Promise.resolve(false);
     }
   }
@@ -1352,9 +1352,9 @@ class LunrSearchProvider extends BaseSearchProvider {
       this.searchIndex = null;
       this.documents = {};
       this.initialized = false;
-      logger.info('[LunrSearchProvider] Closed and documents flushed to disk');
+      logger.info('[MiniSearchProvider] Closed and documents flushed to disk');
     } catch (error) {
-      logger.error('[LunrSearchProvider] Close error:', error);
+      logger.error('[MiniSearchProvider] Close error:', error);
     }
   }
 
@@ -1386,14 +1386,14 @@ class LunrSearchProvider extends BaseSearchProvider {
     if (backupData.documents) {
       // #1458: a backup taken before private text left the shared index may
       // carry it. Restoring one must not put it back.
-      this.documents = backupData.documents as Record<string, LunrDocument>;
+      this.documents = backupData.documents as Record<string, IndexedDocument>;
       this.documents = this.sharedDocuments();
       await this.buildIndex();
       await this.persistDocuments();
-      logger.info(`[LunrSearchProvider] Restored ${Object.keys(this.documents).length} documents from backup`);
+      logger.info(`[MiniSearchProvider] Restored ${Object.keys(this.documents).length} documents from backup`);
     }
   }
 }
 
-export default LunrSearchProvider;
+export default MiniSearchProvider;
 

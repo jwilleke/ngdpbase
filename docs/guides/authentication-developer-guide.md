@@ -137,11 +137,11 @@ __The banners and the confirm page offer only what this account can add or use__
 - [Provider docs](#provider-docs) — one page per sign-in method and outside provider
 - [planning/authentication.md](../planning/authentication.md) — decisions, plans, prior art, YourPHR
 - [security-developer-guide.md](security-developer-guide.md) — permissions once signed in
-- [security-posture.md](../security-posture.md)
+- [security-developer-guide.md](security-developer-guide.md)
 
 ## Known gaps
 
-- [#2071](https://github.com/jwilleke/ngdpbase/issues/2071) — the withheld-cookie notice holds UserManager's one state. It clears only at the next restart, and is raised again by the first plain-http request after it.
+- [#2071](https://github.com/jwilleke/ngdpbase/issues/2071) — the withheld-cookie notice holds UserManager's one state. It clears itself after 10 minutes with no plain-http request ([#3151](https://github.com/jwilleke/ngdpbase/issues/3151)), not only at the next restart, and is raised again by the first plain-http request after it.
 - [#421](https://github.com/jwilleke/ngdpbase/issues/421) — TOTP: an authenticator app is added and removed on the profile (`/profile/totp`) and asked for at the second step of a sign-in and at step-up (rules above). No backup codes (Q9).
 - [#1878](https://github.com/jwilleke/ngdpbase/issues/1878) — passkey labels don't carry the site name yet, nothing warns that a base-URL hostname change orphans N enrolled passkeys, and nothing warns when two instances could share a hostname.
 - [#1767](https://github.com/jwilleke/ngdpbase/issues/1767) — copies of the server a process cannot see (several containers or pods behind one address, several hosts) get no throttling warning; only pm2's are detected. A session signed in before #1767 starts its 30-day cap at its first request after the upgrade, and keeps its old one-day cookie until the user signs in again. The page warns before an idle sign-out, not before the cap ends a session

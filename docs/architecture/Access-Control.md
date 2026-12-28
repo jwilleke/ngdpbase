@@ -4,7 +4,7 @@ __Status__: Production (as of 2026-05-03, post-v3.6.0)
 __Source__: `src/context/WikiContext.ts`, `src/parsers/context/ParseContext.ts`, `src/context/ApiContext.ts`, `src/managers/UserManager.ts`, `src/managers/PolicyInformationPoint.ts`, `src/managers/PolicyEvaluator.ts`
 __Related__: [policy-based-access-control-design.md](../design/policy-based-access-control-design.md) | [WikiContext-Complete-Guide.md](../WikiContext-Complete-Guide.md) | [MANAGERS-OVERVIEW.md](./MANAGERS-OVERVIEW.md)
 
-> __Superseded for allow and deny.__ Parts of this page predate [#1198](https://github.com/jwilleke/ngdpbase/issues/1198) and still show role-name gates. A role name is never an allow or a deny: follow [security-developer-guide.md](../guides/security-developer-guide.md) and [security-posture.md](../security-posture.md) P2 where this page disagrees.
+> __Superseded for allow and deny.__ Parts of this page predate [#1198](https://github.com/jwilleke/ngdpbase/issues/1198) and still show role-name gates. A role name is never an allow or a deny: follow [security-developer-guide.md](../guides/security-developer-guide.md) (P2) where this page disagrees.
 
 How to do permission and role checks in ngdpbase code. One canonical method per question; no inline `userContext.roles.includes('admin')` or `userContext.isAdmin` reads.
 
@@ -365,7 +365,7 @@ You generally __don't__ need to cache the result of `canAccess` per request. The
 
 You *might* want to think about cost if:
 
-- __Search-result filtering__: don't call `canAccess(action)` per result — that's why `getPrincipals()` exists. Search providers compare audience fields against the principals list at query-build time, not per result. See [LunrSearchProvider / ElasticsearchSearchProvider](#search-provider-audience-filter).
+- __Search-result filtering__: don't call `canAccess(action)` per result — that's why `getPrincipals()` exists. Search providers compare audience fields against the principals list at query-build time, not per result. See [MiniSearchProvider / ElasticsearchSearchProvider](#search-provider-audience-filter).
 - __Bulk page operations__ (admin reindex, batch export): if you're iterating thousands of pages, prefer the cheaper `pageManager.getPageMetadata` over `pageManager.getPage` (which can fall back to disk for cold-cache pages).
 - __Hot-path middleware__ (maintenance gate, `/metrics`): use `WikiContext.userHasRole(req.userContext, 'admin')` instead of constructing a full WikiContext. The static helper avoids the manager-reference resolution at construction time.
 
@@ -387,7 +387,7 @@ Per-request HTTP traffic on a steady-state server typically does __zero or one__
 The following remain open as separately-tracked follow-ups (none block typical access-control work):
 
 - __#622__ — vitest cold-start race; band-aided with `testTimeout: 30000`, `pool: 'forks'`, `maxWorkers: 4`.
-- __#626__ — `LunrSearchProvider` ignores frontmatter `audience` (drift from ES which evaluates it correctly). Lunr uses an admin-OR-creator rule only.
+- __#626__ — `MiniSearchProvider` ignores frontmatter `audience` (drift from ES which evaluates it correctly). Lunr uses an admin-OR-creator rule only.
 - __#627 / #628__ — Neither Lunr nor ES evaluates `AuthorLocked` for search visibility. Open design call: should AuthorLocked hide pages from search, or remain edit-only?
 - __#629__ — `ParseContext` still copies user/page-data fields from `WikiContext.toParseOptions()` snapshot. Refactor to hold a `wikiContext` reference would let the access methods live on `WikiContext` only.
 - __#631__ — Service / non-request principals (`WikiContext.system()` / `WikiContext.forUser(username)` factories for background jobs and schedulers).

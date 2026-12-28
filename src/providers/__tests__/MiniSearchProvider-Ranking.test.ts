@@ -1,5 +1,5 @@
 /**
- * @file LunrSearchProvider-Ranking.test.ts
+ * @file MiniSearchProvider-Ranking.test.ts
  * @description #884 — URL tokenization and prefix typeahead.
  *
  * Field weighting (bullet 1) was already implemented: title 10, systemCategory
@@ -7,10 +7,10 @@
  * cover the two bullets that were genuinely missing.
  */
 // Opt out of the global provider mock — these test the real helpers.
-vi.unmock('../LunrSearchProvider');
-vi.unmock('../../providers/LunrSearchProvider');
+vi.unmock('../MiniSearchProvider');
+vi.unmock('../../providers/MiniSearchProvider');
 
-import { tokenizeUrls, applyPrefixToLastTerm } from '../LunrSearchProvider';
+import { tokenizeUrls, applyPrefixToLastTerm } from '../MiniSearchProvider';
 
 describe('#884 URL tokenization', () => {
   test('splits a URL into its component words', () => {

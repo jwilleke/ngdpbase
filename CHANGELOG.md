@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
+### Changed
+
+- __#2494__: a failed sign-in address or delivery choice, attachment delete or journal page shows one plain sentence instead of the error's own text, and the full error goes to the server log. A refusal written for the person, such as "Add an email address first", is still shown. A web address whose host cannot be reached now says so when imported.
+
+- __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
+
 ### Added
 
 - __#1925__: make a new set of recovery words while signed in, from `/my/vaults` or the recovery words banner: the owner's password, a fresh sign-in on both steps, the 12 words typed back with the #1928 tick; only the recovery wrap is replaced, on the key file as it is then, and recorded first as `vault-recovery-words-replace`.
@@ -19,7 +25,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1640__: a policy can carry `"enabled": false` to switch it off without deleting it. It is skipped by the evaluator, the role summary and the policy displays, and the configuration save refuses a non-boolean value. The Admin → Policies screen that sets it is a later change.
 
+- __#1854 (#3240)__: a file of the exact name beats a page that matches it only loosely; `[Missing.pdf]` and the Image and ATTACH plugins show one "File not found" marker instead of a Create page link or their own wording; `GET /files/public/:name` and `GET /files/vault/:owner/:vault/:name` serve a file by place and name, with the same headers as `/attachments/:id`.
+
 - Future enhancements
+
+## [5.66.0] - 2026-12-27
+
+### Added
+
+- __#1853 (#3193)__: a version list for each file (first step).
+- __#2164 (#3202)__: an Upload file button on shared folder pages.
+- __#1639 (#3207)__: a permissions screen for the audit and step-up settings.
+- __#1825 (#3218)__: audit rows name the vault owner (slice 2).
+- __#3222__: an access policy can be disabled with `"enabled": false`.
+- __#3225__: an add-on job's schedule and enabled setting are read under `ngdpbase.addons`.
+- __#1854 (#3216, #3234)__: a bracket link can link a file by name, in the page render too.
+- __#3227__: a recent sign-in activity page on the profile.
+- __#3169 (#3233)__: the install form shows the setup decisions.
+- __#3117 (#3235)__: the system info page shows the release, commit and build date.
+
+### Fixed
+
+- __#3126 (#3192)__: the page provider is an ES private field.
+- __#3198__: the page provider is sealed after `initialize()`.
+- __#3213__: a version is recorded for vault file description and filename edits.
+- __#3204 (#3209)__: the e2e setup's passkey is kept for the whole run.
+
+### Changed
+
+- __#3220__: the menus, admin page and editor say Files.
+- __#1744 (#3221)__: `LunrSearchProvider` is renamed `MiniSearchProvider`; the old name and `ngdpbase.search.provider.lunr.*` keys are still accepted.
+- __#1850 (#3226)__: the guides are the single source of truth; the posture docs are retired.
+- __#3208, #3195, #3201__: e2e host setup docs and two tests.
 
 ## [5.65.0] - 2026-12-27
 

@@ -77,7 +77,7 @@ Both AttachPlugin and ImagePlugin delegate to `AttachmentManager.resolveAttachme
 | 2 | `src` starts with `/` | Returned as-is (absolute path) |
 | 3 | plain filename | Looked up in the current page's attachments (exact match) |
 | 4 | plain filename | Global attachment search across all pages (lazily populates `mentions`) |
-| — | no match | Renders `<span class="attachment-missing">[Attachment not found: filename]</span>` |
+| — | no match | Renders `<span class="error file-not-found">File not found: filename. Use the name of an uploaded file.</span>`, the marker a bracket link and `[{Image}]` show too (#1854) |
 
 ### media:// URI scheme
 
@@ -253,7 +253,7 @@ function parsePositional(originalMatch: string): { filename: string; caption: st
 | Error | Cause | Output |
 | ------- | ------- | -------- |
 | Missing src | No filename in params or positional | `<span class="error">ATTACH plugin: src is required</span>` |
-| Attachment not found | File not in AttachmentManager | `<span class="attachment-missing">[Attachment not found: filename]</span>` |
+| File not found | File not in AttachmentManager | `<span class="error file-not-found">File not found: filename. Use the name of an uploaded file.</span>` |
 | Plugin exception | Unexpected error in execute() | `<span class="error">ATTACH plugin error</span>` |
 
 ## CSS Classes
@@ -267,7 +267,7 @@ function parsePositional(originalMatch: string): { filename: string; caption: st
 | `attachment-link` | `a` | Anchor for non-image file downloads |
 | `attachment-icon` | `span` | Icon span inside file download links |
 | `attachment-icon-{type}` | `span` | Type-specific icon class (pdf, word, etc.) |
-| `attachment-missing` | `span` | Error span when attachment is not found |
+| `file-not-found` | `span` | Marker when the file is not found, with `error` (`src/utils/fileNotFound.ts`) |
 
 ## Related Plugins
 

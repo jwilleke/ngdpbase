@@ -79,16 +79,16 @@ describe('vault pages answer to policy, not to ownership alone (#1539)', () => {
   });
 
   test('a capability check with no resource never matches the vault policy', async () => {
-    expect(await pdp.permits(alice(['reader', 'vault-owner']) as never, 'page-create')).toBe(false);
+    expect(await pdp.permits(alice(['reader', 'vault-owner']), 'page-create')).toBe(false);
     // #2255: a page write asked with no page holds on some category; vault-owner's
     // is `shared`, a shared folder's, which does not count (#2268).
-    expect(await pdp.permits(alice(['reader', 'vault-owner']) as never, 'page-edit')).toBe(false);
-    expect(await pdp.permits(alice(['reader', 'vault-owner']) as never, 'asset-delete')).toBe(false);
+    expect(await pdp.permits(alice(['reader', 'vault-owner']), 'page-edit')).toBe(false);
+    expect(await pdp.permits(alice(['reader', 'vault-owner']), 'asset-delete')).toBe(false);
   });
 
   test('the list filter agrees with the decider', async () => {
     const candidates = [{ title: DIARY, metadata: vaultMeta }, { title: 'Main', metadata: publicMeta }];
-    expect(await pip.filterAccessiblePages(alice(['reader']) as never, 'edit', candidates as never)).toEqual([]);
-    expect(await pip.filterAccessiblePages(alice(['reader', 'vault-owner']) as never, 'edit', candidates as never)).toEqual([DIARY]);
+    expect(await pip.filterAccessiblePages(alice(['reader']), 'edit', candidates)).toEqual([]);
+    expect(await pip.filterAccessiblePages(alice(['reader', 'vault-owner']), 'edit', candidates)).toEqual([DIARY]);
   });
 });

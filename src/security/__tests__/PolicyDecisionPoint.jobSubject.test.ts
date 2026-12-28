@@ -118,6 +118,6 @@ describe('only the system principal acts as a job (#1999)', () => {
   test('a role policy never matches a job, and a job policy never matches a role', async () => {
     const { pdp } = await build([jobPolicy, adminPolicy]);
     const admin = { username: 'ada', roles: ['admin'], isAuthenticated: true };
-    expect(await pdp.permits(admin as never, 'ledger-read')).toBe(false);
+    expect(await pdp.permits(admin, 'ledger-read')).toBe(false);
   });
 });

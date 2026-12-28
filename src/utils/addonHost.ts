@@ -64,6 +64,7 @@ import { recordAuditEvent } from './auditEvents.js';
 import { addonAuditEventName } from './auditEventNames.js';
 import { auditDeclarationsFrom } from './auditRegistry.js';
 import logger from './logger.js';
+import { plainRouteError } from './plainRouteError.js';
 import type { IceExportSource, IceReceiver, IceShim } from '../ice/types.js';
 import type { AddonDataSource, DataSourceRegistry } from './dataSources.js';
 import type { AddonReviews, ReviewHandler } from '../types/Request.js';
@@ -80,6 +81,8 @@ export interface AddonHost {
   readonly ApiContext: typeof ApiContext;
   readonly ApiError: typeof ApiError;
   readonly sendApiError: typeof sendApiError;
+  /** #2494: log a route's failure in full and return the plain sentence to send instead of the error's own text. */
+  readonly plainRouteError: typeof plainRouteError;
   readonly recordAuditEvent: typeof recordAuditEvent;
   readonly addonAuditEventName: typeof addonAuditEventName;
   readonly actorOf: typeof actorOf;
@@ -460,6 +463,7 @@ export function buildAddonHost(
     ApiContext: hostApiContext,
     ApiError,
     sendApiError,
+    plainRouteError,
     recordAuditEvent: hostRecordAuditEvent,
     addonAuditEventName: hostAddonAuditEventName,
     actorOf,

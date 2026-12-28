@@ -22,6 +22,8 @@ import type { SignInRecord, PendingConnection, OutsideChoice, PendingStepUp, Ste
 declare module 'express-session' {
   interface SessionData {
     csrfToken?: string;
+    /** The setup-decision answers of a refused re-run on Admin > Configuration, shown again once (#3169). */
+    setupDecisionAnswers?: Record<string, unknown>;
     /** The client address, for the admin Session Manager (#776, #777). */
     ip?: string;
     username?: string;

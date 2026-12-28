@@ -90,6 +90,7 @@ function makeManager(opts: {
       return Promise.resolve({ identifier: 'att-priv-1', name: FILE.originalName });
     },
     // #1400/#1460: a private store keeps its own files, encrypted or not.
+    listFilesInStore: () => Promise.resolve([]),
     storeFileInStore: (...args: unknown[]) => {
       (opts.storeStored ?? []).push(args);
       return Promise.resolve({
@@ -261,10 +262,10 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     const storeStored: unknown[] = [];
     const m = makeManager({ pagesDir, stored, storeStored, pageOwner });
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, shareVisitor as never, { pageName: 'Diary' })
+      m.uploadAttachment(Buffer.from('x'), FILE, shareVisitor, { pageName: 'Diary' })
     ).rejects.toThrow(/permission denied/i);
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, shareVisitor as never, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, shareVisitor, { private: true })
     ).rejects.toThrow(/permission denied/i);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);

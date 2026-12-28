@@ -8,7 +8,7 @@
  * browser's delete) produced no record at all. The last of those is
  * `asset-delete`, declared on-failure: refuse with description 'destruction'.
  *
- * `docs/audit-posture.md` already states the rule these assert:
+ * `docs/guides/audit-developer-guide.md` already states the rule these assert:
  *
  *   > A security-relevant action is declared in `auditRegistry.ts`, named in
  *   > `auditVocabulary.ts`, and emitted through `recordAuditEvent` (or the

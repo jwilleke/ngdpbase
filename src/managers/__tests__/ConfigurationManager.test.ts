@@ -1748,5 +1748,88 @@ describe('ConfigurationManager', () => {
       expect(cm.getProperty('ngdpbase.filters.validation.enabled')).toBe(true);
     });
   });
-});
 
+  // #1744: LunrSearchProvider is now MiniSearchProvider. A site's custom
+  // ngdpbase.search.provider.lunr.* settings are read under the new
+  // ngdpbase.search.provider.minisearch.* names, in memory only.
+  describe('search provider lunr.* key migration (#1744)', () => {
+    const customPath = () => path.join(tempDir, 'data', 'config', 'app-custom-config.json');
+    const writeCustom = async (custom: Record<string, unknown>) => {
+      await fs.ensureDir(path.join(tempDir, 'data', 'config'));
+      await fs.writeJson(customPath(), custom, { spaces: 2 });
+    };
+    const writeDefault = async () => {
+      await fs.writeJson(
+        path.join(tempDir, 'config', 'app-default-config.json'),
+        {
+          'ngdpbase.application-name': 'TestWiki',
+          'ngdpbase.search.provider': 'minisearchprovider',
+          'ngdpbase.search.provider.minisearch.indexdir': './search-index',
+          'ngdpbase.search.provider.minisearch.boost.title': 10,
+          'ngdpbase.search.provider.minisearch.maxresults': 50
+        },
+        { spaces: 2 }
+      );
+    };
+
+    test('legacy lunr.* custom keys are read under the minisearch.* names and override the shipped defaults', async () => {
+      await writeDefault();
+      await writeCustom({
+        'ngdpbase.search.provider.lunr.boost.title': 42,
+        'ngdpbase.search.provider.lunr.indexdir': './custom-index'
+      });
+
+      const cm = new ConfigurationManager(mockEngine);
+      await cm.initialize();
+
+      expect(cm.getProperty('ngdpbase.search.provider.minisearch.boost.title')).toBe(42);
+      expect(cm.getProperty('ngdpbase.search.provider.minisearch.indexdir')).toBe('./custom-index');
+      expect(cm.getProperty('ngdpbase.search.provider.minisearch.maxresults')).toBe(50);
+      expect(cm.getProperty('ngdpbase.search.provider.lunr.boost.title', '__missing__')).toBe('__missing__');
+    });
+
+    test('an explicit minisearch.* custom key wins over its legacy lunr.* twin', async () => {
+      await writeDefault();
+      await writeCustom({
+        'ngdpbase.search.provider.minisearch.boost.title': 7,
+        'ngdpbase.search.provider.lunr.boost.title': 42
+      });
+
+      const cm = new ConfigurationManager(mockEngine);
+      await cm.initialize();
+
+      expect(cm.getProperty('ngdpbase.search.provider.minisearch.boost.title')).toBe(7);
+    });
+
+    test('the custom config file on disk is not rewritten, and one deprecation warning names the old keys', async () => {
+      await writeDefault();
+      const custom = { 'ngdpbase.search.provider.lunr.maxresults': 5 };
+      await writeCustom(custom);
+      const before = await fs.readFile(customPath(), 'utf8');
+      vi.mocked(logger.warn).mockClear();
+
+      const cm = new ConfigurationManager(mockEngine);
+      await cm.initialize();
+
+      expect(await fs.readFile(customPath(), 'utf8')).toBe(before);
+      const warnings = vi.mocked(logger.warn).mock.calls.map((c) => c.map(String).join(' '));
+      const deprecation = warnings.filter((w) => w.includes('ngdpbase.search.provider.lunr.*'));
+      expect(deprecation).toHaveLength(1);
+      expect(deprecation[0]).toContain('DEPRECATED');
+      expect(deprecation[0]).toContain('#1744');
+    });
+
+    test('no legacy keys: nothing to migrate, no deprecation warning, defaults read', async () => {
+      await writeDefault();
+      await writeCustom({});
+      vi.mocked(logger.warn).mockClear();
+
+      const cm = new ConfigurationManager(mockEngine);
+      await cm.initialize();
+
+      expect(cm.getProperty('ngdpbase.search.provider.minisearch.boost.title')).toBe(10);
+      const warnings = vi.mocked(logger.warn).mock.calls.map((c) => c.map(String).join(' '));
+      expect(warnings.filter((w) => w.includes('ngdpbase.search.provider.lunr.*'))).toHaveLength(0);
+    });
+  });
+});

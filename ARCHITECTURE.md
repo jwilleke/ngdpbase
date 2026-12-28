@@ -131,7 +131,7 @@ Also new and not in the table: the ICE import and export engine ([#1981](https:/
 
 ## Where decisions live
 
-- Decisions about one area are in its [developer guide](./docs/guides/README.md); standing law is in [security-posture.md](./docs/security-posture.md), [audit-posture.md](./docs/audit-posture.md) and [guiding-framework.md](./docs/guiding-framework.md).
+- Decisions about one area are in its [developer guide](./docs/guides/README.md); standing law is in [security-developer-guide.md](./docs/guides/security-developer-guide.md), [audit-developer-guide.md](./docs/guides/audit-developer-guide.md) and [guiding-framework.md](./docs/guiding-framework.md).
 - Manager by manager: [MANAGERS-OVERVIEW.md](./docs/architecture/MANAGERS-OVERVIEW.md) and [docs/managers/](./docs/managers/). Its initialisation-order table is out of date (see the note below); read `WikiEngine.ts` for the real order.
 - Other architecture notes: [docs/architecture/](./docs/architecture/) (access control, rendering and save pipelines, page metadata, WikiDocument DOM).
 - Design docs: [docs/design/](./docs/design/) and [docs/planning/](./docs/planning/), for example [identity model](./docs/planning/identity-model.md), [shared folders](./docs/planning/shared-folders.md) and [authentication](./docs/planning/authentication.md).

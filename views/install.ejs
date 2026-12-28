@@ -172,7 +172,6 @@
                    name="adminPasswordConfirm" required>
           </div>
         </div>
-        </div>
 
         <div class="mb-3">
           <label for="orgName" class="form-label required-field">Organization Name</label>
@@ -201,6 +200,47 @@
                     rows="3" required><%= formData?.orgDescription || '' %></textarea>
           <div class="help-text">Brief description of your organization or wiki purpose</div>
         </div>
+
+        <!-- Security decisions (#1627, #3169): drawn from INSTALL_DECISIONS, so the form and the server share one table. -->
+        <% if (locals.decisions && decisions.length > 0) { %>
+        <div class="section-header">
+          <i class="bi bi-shield-lock"></i> Security Decisions (Optional)
+        </div>
+        <p class="help-text">Each step is optional. Leaving one on skip keeps today's default and writes nothing.</p>
+
+        <div class="mb-3">
+          <label for="siteKind" class="form-label">What is this wiki for?</label>
+          <select class="form-select" id="siteKind">
+            <option value="">No suggestion</option>
+            <% (locals.siteKinds || []).forEach(function (kind) { %>
+              <option value="<%= kind.id %>"><%= kind.label %></option>
+            <% }); %>
+          </select>
+          <div class="help-text">Pre-selects the steps below with suggested answers. Change any of them; what you submit is what counts.</div>
+        </div>
+
+        <% decisions.forEach(function (step) { %>
+        <div class="mb-3">
+          <label class="form-label" for="decision-<%= step.id %>"><%= step.title %></label>
+          <%- include('_decision-input', { step: step, mode: 'install', answers: (formData && formData.decisions) || {}, siteKinds: locals.siteKinds || [] }) %>
+          <div class="help-text"><%= step.summary %> Default: <%= step.defaultLabel %>. Leave on skip to keep it.</div>
+        </div>
+        <% }); %>
+
+        <div class="mb-3">
+          <div class="form-label">Base URL and HTTPS</div>
+          <div class="help-text">Passkeys need HTTPS (or localhost). The wiki works without them over plain HTTP. Set the Base URL above to the address people will use; this step changes nothing by itself.</div>
+        </div>
+
+        <div class="mb-3">
+          <div class="form-label">Backup encryption</div>
+          <% if (locals.backupKeySet) { %>
+            <div class="help-text">NGDPBASE_BACKUP_KEY is set, so backups are encrypted. Keep a copy of it somewhere safe: without it a backup cannot be restored.</div>
+          <% } else { %>
+            <div class="help-text">NGDPBASE_BACKUP_KEY is not set, so encrypted parts of a backup are left out. Set it in the server's environment (the <code>.env</code> file) and keep a copy of the file. This form does not write it.</div>
+          <% } %>
+        </div>
+        <% } %>
 
         <!-- Advanced Settings (Collapsible) -->
         <div class="accordion mb-3" id="advancedAccordion">
@@ -273,6 +313,29 @@
 
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
   <script nonce="<%= locals.cspNonce %>">
+    // The kind of site only pre-selects the steps; the server resolves what is posted.
+    // The first admin password must meet the chosen minimum, and never be shorter than 8; the server checks it again.
+    var minimumLength = document.querySelector('[name="decision[passwordMinLength]"]');
+    function followMinimumLength() {
+      var chosen = minimumLength ? parseInt(minimumLength.value, 10) : NaN;
+      document.getElementById('adminPassword').minLength = Math.max(8, isNaN(chosen) ? 8 : chosen);
+    }
+    if (minimumLength) {
+      minimumLength.addEventListener('input', followMinimumLength);
+      followMinimumLength();
+    }
+
+    var siteKind = document.getElementById('siteKind');
+    if (siteKind) {
+      siteKind.addEventListener('change', function () {
+        var kind = this.value;
+        document.querySelectorAll('[data-decision-input]').forEach(function (el) {
+          el.value = (kind && el.getAttribute('data-suggest-' + kind)) || '';
+        });
+        followMinimumLength();
+      });
+    }
+
     // Password validation
     document.getElementById('installForm').addEventListener('submit', function(e) {
       const password = document.getElementById('adminPassword').value;

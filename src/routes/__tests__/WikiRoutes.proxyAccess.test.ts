@@ -180,7 +180,7 @@ describe('#1762 slice 7 — an administrator on a user\'s page', () => {
     const vault = res();
     await r.adminGiveProxyAccess(req('admin', { params: { username: 'mom' }, body: { proxy: 'jim', permissions: ['page-read', 'vault-proxy'] } }), vault);
     expect(vault.redirect).toHaveBeenCalledWith(expect.stringMatching(/error=.*never%20include%20access%20to%20their%20vaults/));
-    expect(await am.listProxyGrants(req('admin').userContext as never, { asOwner: 'mom' })).toHaveLength(1);
+    expect(await am.listProxyGrants(req('admin').userContext, { asOwner: 'mom' })).toHaveLength(1);
   });
 
   test('a stale administrator is sent to confirm it is them; someone without user-edit is refused', async () => {

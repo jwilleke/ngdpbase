@@ -64,8 +64,8 @@ describe('AttachmentManager — a file in an unsealed vault names its owner (#18
   const upload = () => manager.uploadAttachment(PDF, FILE, MOLLY, { private: true, store: STORE, description: 'labs' });
   const expectAboutMolly = (row: { user: string; metadata: Record<string, unknown> } | undefined) => {
     expect(row?.metadata).toMatchObject({ owner: 'urn:uuid:molly', ownerUser: 'molly', store: STORE });
-    expect(recordIsAbout(row as never, 'molly', 'urn:uuid:molly')).toBe(true);
-    expect(recordIsAbout(row as never, 'bob', 'urn:uuid:bob')).toBe(false);
+    expect(recordIsAbout(row, 'molly', 'urn:uuid:molly')).toBe(true);
+    expect(recordIsAbout(row, 'bob', 'urn:uuid:bob')).toBe(false);
   };
 
   test('asset-upload', async () => {

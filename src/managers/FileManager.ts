@@ -32,10 +32,11 @@ import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
 import { auditOwnerOf } from '../utils/auditOwner.js';
-import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type AuditEventSink } from '../utils/auditEvents.js';
+import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type RenameNote, type AuditEventSink } from '../utils/auditEvents.js';
 import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
+import { FILE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type { FileInventory, FilePlace, FileRecord, PlaceEntry } from '../types/File.js';
 import type { FileVersionEntry } from '../types/Version.js';
 import { pageUrl } from '../utils/pageUrl.js';
@@ -44,6 +45,8 @@ import { isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStore
 import { privateStoreIdsOf } from '../utils/privateStoreFiles.js';
 import { planClashRenames, planFileMigration, type FileMigrationReport } from '../utils/fileMigrationPlan.js';
 import logger from '../utils/logger.js';
+import { createHash } from 'node:crypto';
+import { FileNameTaken, sameFileName } from '../utils/sameFileName.js';
 
 const SYSTEM_CATEGORY_KEY = 'ngdpbase.system-category';
 
@@ -163,9 +166,12 @@ class FileManager extends BaseManager {
    * The files named `filename` that `ctx` may read: one per place at most,
    * since a name is unique within a place (today's pool can hold more than
    * one, which is what the migration's suffixes are for). `place` narrows it.
+   * Names compare in Unicode NFC, case kept (#1854), so a macOS NFD file name
+   * and the name typed find the same file.
    */
   async findByName(filename: string, ctx: ActorContext, place?: FilePlace): Promise<FileRecord[]> {
-    return (await this.list(ctx, place ? { place } : {})).filter((f) => f.filename === filename);
+    const name = filename.normalize('NFC');
+    return (await this.list(ctx, place ? { place } : {})).filter((f) => f.filename.normalize('NFC') === name);
   }
 
   /**
@@ -399,6 +405,7 @@ class FileManager extends BaseManager {
    * @throws Error 'Permission denied: …' when `ctx` may not write there, or
    *   is nobody (#1926); a route answers it 401 or 403.
    * @throws IceVetRefused when the file could not be checked; nothing is stored
+   * @throws FileNameTaken when the place already holds a different file of this name (#3246); nothing is stored
    */
   async put(ctx: ActorContext, place: FilePlace, file: PutFile, options: PutOptions = {}): Promise<PutResult> {
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
@@ -416,15 +423,42 @@ class FileManager extends BaseManager {
       bytes: file.bytes,
       ...(file.info.mimeType ? { mediaType: file.info.mimeType } : {})
     }, ctx, options.importRun);
+    // #3246: after vetting, since the cleaned bytes are what is kept and what the pool hashes.
+    await this.assertNameFree(ctx, place, file.info.originalName, vetted.bytes);
     const stored = await attachments.storeInPlace(ctx, place, {
       bytes: vetted.bytes,
       // A cleaned file is the size of what is kept; otherwise the size given, as before.
       info: { ...file.info, mimeType: vetted.mediaType, ...(vetted.removed.length > 0 ? { size: vetted.bytes.length } : {}) }
     }, options, vetted.text ? { text: vetted.text.text, needsOcr: vetted.text.needsOcr } : undefined);
     const cleaned = vetted.removed.map(r => r.detail);
+    // #1854: a page linking this file by name re-renders.
+    await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
     // #1183, #2149: recorded here, at the owner's door, so every write path is covered.
     await this.recordFileEvent('upload', ctx, cleaned.length > 0 ? { ...stored.record, cleaned } : stored.record, options.wikiContext);
     return cleaned.length > 0 ? { ...stored.metadata, cleaned } : stored.metadata;
+  }
+
+  /**
+   * Refuse a file whose name `place` already holds, unless the held file of
+   * that name has the same bytes (the stores keep one copy of identical bytes
+   * and return its record, so nothing new would be stored). Names compare as
+   * {@link sameFileName} does. The place is listed without the caller's read
+   * permission, so a write-only uploader is refused too; if it cannot be
+   * listed the error propagates and nothing is stored. Logged by place only,
+   * never the name.
+   *
+   * @throws FileNameTaken when a different file of this name is there
+   */
+  private async assertNameFree(ctx: ActorContext, place: FilePlace, name: string, bytes: Buffer): Promise<void> {
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    const held = (await attachments?.heldFilesIn(ctx, place)) ?? [];
+    const fingerprint = createHash('sha256').update(bytes).digest('hex');
+    if (!held.some((f) => sameFileName(f.name, name)) || held.some((f) => f.fingerprint === fingerprint)) return;
+    logger.warn(`📎 File name taken: a file of that name is already in ${FileManager.describePlace(place)}, upload by ${ctx.username} refused`);
+    const where = place.kind === 'public' ? 'the public place'
+      : place.kind === 'shared-folder' ? `the shared folder '${place.folder}'`
+        : `your vault '${place.vault}'`;
+    throw new FileNameTaken(`A file named "${name}" is already in ${where}. Rename or delete the first file, then upload this one again.`);
   }
 
   /**
@@ -439,20 +473,22 @@ class FileManager extends BaseManager {
   }
 
   /**
-   * Record a file stored or deleted (#2149: moved here from AttachmentManager,
+   * Record a file stored, deleted or renamed (#2149: moved here from AttachmentManager,
    * which stores and records nothing itself). An upload is `continue`: a
-   * failed record is logged, never fatal. A delete is critical: it rethrows,
+   * failed record is logged, never fatal. A delete or a rename is critical: it rethrows,
    * tagged `AUDIT_WRITE_FAILED`, so the delete does not happen unrecorded and
-   * a caller can tell an unwritable record from a failed delete.
+   * a caller can tell an unwritable record from a failed delete. A rename's
+   * second record, the outcome (#2558), is declared the same way; its caller
+   * catches that one, since the rename it describes has already happened.
    *
    * A sealed store's file is recorded by id and store only (#2048), its
    * owner by identity @id with the username beside it (#2041).
    * AttachmentManager's delete door calls this until deleting is FileManager's.
    */
   async recordFileEvent(
-    op: 'upload' | 'delete',
+    op: 'upload' | 'delete' | 'rename',
     context: ActorContext,
-    detail: AttachmentDetail,
+    detail: AttachmentDetail & { rename?: RenameNote },
     wikiContext?: { request?: { ip?: string } | null }
   ): Promise<void> {
     // Lazily resolved: absent during early boot, which recordAuditEvent treats as a configuration state, not a failure.
@@ -487,10 +523,11 @@ class FileManager extends BaseManager {
       // context (P1). Without it a token-driven upload records as its owner
       // with no sign a token was involved.
       viaToken: context.viaToken,
-      viaProxy: context.viaProxy
+      viaProxy: context.viaProxy,
+      ...(detail.rename ? { rename: detail.rename } : {})
     });
 
-    if (op === 'delete') {
+    if (op !== 'upload') {
       try {
         await recordAuditEvent(sink, event);
       } catch (err) {
