@@ -23,7 +23,6 @@ import type { PageFootnote } from '../managers/FootnoteManager.js';
 import { ANONYMOUS_SUBJECT } from '../managers/UserManager.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type { PageRef } from '../utils/pageNotes.js';
-import { jsonForScript } from '../utils/jsonForScript.js';
 import { safeSourceUrl } from '../utils/footnoteLinks.js';
 import { findInterWikiSite, interWikiCaseSensitive } from '../parsers/interWikiLookup.js';
 import { FOOTNOTE_DATA_TOPIC } from '../cache/CacheDependencies.js';
@@ -200,94 +199,6 @@ export async function renderFootnoteListHtml(
   return rows.join('\n');
 }
 
-function renderCrudScript(page: PageRef): string {
-  // #590: replace location.reload() with a fetch-and-swap of the
-  // #footnote-list-host container. Event delegation on the host lets newly
-  // rendered Edit/Delete buttons keep working without re-binding listeners.
-  // #1839: every call names the page, so a vault page's footnotes are found
-  // in its vault — its uuid alone says nothing about where it is.
-  return `<script>
-(function() {
-  const _uuid = ${jsonForScript(page.uuid)};
-  const _q = '?page=' + encodeURIComponent(${jsonForScript(page.name)});
-  const host = document.getElementById('footnote-list-host');
-  const form = document.getElementById('footnote-add-form');
-
-  function refreshList() {
-    return fetch('/api/footnotes/' + _uuid + '/html' + _q)
-      .then(r => r.text())
-      .then(html => { if (host) host.innerHTML = html; })
-      .catch(() => { /* swallow; user will see stale list until next view */ });
-  }
-
-  function resetForm() {
-    if (!form) return;
-    form.reset();
-    form.dataset.editId = '';
-    const submitBtn = form.querySelector('button[type=submit]');
-    if (submitBtn) submitBtn.textContent = 'Add Footnote';
-  }
-
-  // Single submit handler — POST to add, PUT when editing.
-  form?.addEventListener('submit', function(e) {
-    e.preventDefault();
-    const editId = form.dataset.editId;
-    const display = form.querySelector('[name=display]').value.trim();
-    const url = form.querySelector('[name=url]').value.trim();
-    const note = form.querySelector('[name=note]').value.trim();
-    const isEdit = !!editId;
-    const target = (isEdit ? '/api/footnotes/' + _uuid + '/' + editId : '/api/footnotes/' + _uuid) + _q;
-    // #709: state-changing requests must carry the CSRF token (#663
-    // app-wide middleware). Raw fetch() got a text/plain 403 that
-    // r.json() then choked on, surfacing only the opaque .catch()
-    // "Failed to add footnote." csrfFetch injects X-CSRF-Token.
-    (window.csrfFetch || fetch)(target, {
-      method: isEdit ? 'PUT' : 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ display, url, note })
-    }).then(r => r.json()).then(d => {
-      if (d.success) {
-        resetForm();
-        return refreshList();
-      }
-      alert(d.error || 'Failed');
-    }).catch(() => alert(isEdit ? 'Failed to update footnote.' : 'Failed to add footnote.'));
-  });
-
-  // Delegated click handlers — survive DOM swaps.
-  host?.addEventListener('click', function(e) {
-    const target = e.target;
-    if (!(target instanceof Element)) return;
-
-    const delBtn = target.closest('.footnote-delete-btn');
-    if (delBtn) {
-      const id = delBtn.dataset.id;
-      if (!confirm('Delete footnote [' + id + ']?')) return;
-      // #709: DELETE is state-changing — needs the CSRF token too.
-      (window.csrfFetch || fetch)('/api/footnotes/' + _uuid + '/' + id + _q, { method: 'DELETE' })
-        .then(r => r.json()).then(d => {
-          if (d.success) return refreshList();
-          alert(d.error || 'Failed');
-        })
-        .catch(() => alert('Failed to delete footnote.'));
-      return;
-    }
-
-    const editBtn = target.closest('.footnote-edit-btn');
-    if (editBtn && form) {
-      form.querySelector('[name=display]').value = editBtn.dataset.display || '';
-      form.querySelector('[name=url]').value = editBtn.dataset.url || '';
-      form.querySelector('[name=note]').value = editBtn.dataset.note || '';
-      form.dataset.editId = editBtn.dataset.id;
-      const submitBtn = form.querySelector('button[type=submit]');
-      if (submitBtn) submitBtn.textContent = 'Save Changes';
-      form.scrollIntoView({ behavior: 'smooth' });
-    }
-  });
-})();
-</script>`;
-}
-
 // ── Plugin ───────────────────────────────────────────────────────────────────
 
 const FootnotesPlugin: SimplePlugin = {
@@ -336,7 +247,9 @@ const FootnotesPlugin: SimplePlugin = {
       }
       // List wrapped in a stable container so #590 can swap its innerHTML
       // after add/edit/delete instead of doing a full page reload.
-      parts.push(`<div id="footnote-list-host" data-page-uuid="${escapeHtml(pageUuid)}">`);
+      // #1733: the page's uuid and name are data on the host for the static /js/footnotes-crud.js;
+      // they stay on the host because the swap replaces only its innerHTML.
+      parts.push(`<div id="footnote-list-host" data-page-uuid="${escapeHtml(pageUuid)}" data-footnote-page="${escapeHtml(page.name)}">`);
       parts.push(listHtml);
       parts.push('</div>');
 
@@ -360,7 +273,8 @@ const FootnotesPlugin: SimplePlugin = {
   </div>
   <button type="submit" class="btn btn-sm btn-primary mt-2">Add Footnote</button>
 </form>`);
-        parts.push(renderCrudScript(page));
+        // #590, #1733: add, edit and delete run from a static file, not an inline script.
+        parts.push('<script src="/js/footnotes-crud.js"></script>');
       }
 
       parts.push('</section>');

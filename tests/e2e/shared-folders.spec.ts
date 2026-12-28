@@ -146,9 +146,9 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
     expect(edited.ok()).toBe(true);
     await page.goto(pagePath);
     await expect(page.getByText(`The ${WORD} closed note, edited.`)).toBeVisible();
-    const up = await page.request.post(`/attachments/upload/${encodeURIComponent(`shared/${CLOSED}/${TITLE}`)}`, {
+    const up = await page.request.post('/files/upload', {
       headers: { 'X-CSRF-Token': await csrfFrom(page) },
-      multipart: { file: { name: `closed-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`file ${WORD}`) } }
+      multipart: { place: `folder:${CLOSED}`, file: { name: `closed-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`file ${WORD}`) } }
     });
     expect(up.ok()).toBe(true);
     const deleted = await page.request.post(`${pagePath}/delete`, { form: { _csrf: await csrfFrom(page) } });
@@ -181,11 +181,11 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
       expect(await statusOf(p, `${closedPath}/edit`)).toBe(404);
       const refused = await p.request.post(`${closedPath}/save`, { form: { _csrf: await csrfFrom(p), content: 'not here', 'system-category': 'general' }, maxRedirects: 0 });
       expect(refused.status()).toBe(404);
-      const upRefused = await p.request.post(`/attachments/upload/${encodeURIComponent(`shared/${CLOSED}/${EXEC_TITLE}`)}`, {
+      const upRefused = await p.request.post('/files/upload', {
         headers: { 'X-CSRF-Token': await csrfFrom(p) },
-        multipart: { file: { name: `exec-closed-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from('not here') } }
+        multipart: { place: `folder:${CLOSED}`, file: { name: `exec-closed-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from('not here') } }
       });
-      expect(upRefused.ok()).toBe(false);
+      expect(upRefused.status()).toBe(403);
 
       // Adds, edits and deletes in /shared/executive.
       await p.goto('/shared/executive');
@@ -203,9 +203,9 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
       await saved(execPath, { content: `The ${WORD} board pack, edited.`, 'system-category': 'shared' }, 'the executive edits it');
       await p.goto(execPath);
       await expect(p.getByText(`The ${WORD} board pack, edited.`)).toBeVisible();
-      const up = await p.request.post(`/attachments/upload/${encodeURIComponent(`shared/executive/${EXEC_TITLE}`)}`, {
+      const up = await p.request.post('/files/upload', {
         headers: { 'X-CSRF-Token': await csrfFrom(p) },
-        multipart: { file: { name: `board-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`board ${WORD}`) } }
+        multipart: { place: 'folder:executive', file: { name: `board-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`board ${WORD}`) } }
       });
       expect(up.ok()).toBe(true);
       const scratch = `/shared/executive/${encodeURIComponent(`${EXEC_TITLE} scratch`)}`;
@@ -220,13 +220,13 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
 
   test('a file uploaded onto the page is the folder\'s, served to its readers only', async ({ page, browser }) => {
     await page.goto(`/shared/default/${encodeURIComponent(TITLE)}`);
-    const up = await page.request.post(`/attachments/upload/${encodeURIComponent(`shared/default/${TITLE}`)}`, {
+    const up = await page.request.post('/files/upload', {
       headers: { 'X-CSRF-Token': await csrfFrom(page) },
-      multipart: { file: { name: `notes-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`file ${WORD}`) } }
+      multipart: { place: 'folder:default', file: { name: `notes-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`file ${WORD}`) } }
     });
     expect(up.ok()).toBe(true);
-    const body = await up.json() as { attachment?: { id?: string; identifier?: string; url?: string } };
-    const id = body.attachment?.identifier ?? body.attachment?.id;
+    const body = await up.json() as { attachmentId?: string };
+    const id = body.attachmentId;
     expect(id).toBeTruthy();
     const got = await page.request.get(`/attachments/${id}`);
     expect(got.status()).toBe(200);
@@ -237,14 +237,14 @@ test.describe('Shared folders hold pages and files (#2125)', () => {
     await visitor.goto('/');
     expect([403, 404]).toContain(await statusOf(visitor, `/attachments/${id}`));
 
-    // From a page not saved yet, the file still goes into the folder: served to its readers, to nobody signed out.
-    const early = await page.request.post(`/attachments/upload/${encodeURIComponent(`shared/default/${TITLE} draft`)}`, {
+    // A second file into the same folder, with no page behind it: served to its readers, to nobody signed out.
+    const early = await page.request.post('/files/upload', {
       headers: { 'X-CSRF-Token': await csrfFrom(page) },
-      multipart: { file: { name: `draft-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`draft ${WORD}`) } }
+      multipart: { place: 'folder:default', file: { name: `draft-${RUN}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`draft ${WORD}`) } }
     });
     expect(early.ok()).toBe(true);
-    const earlyBody = await early.json() as { attachment?: { id?: string; identifier?: string } };
-    const earlyId = earlyBody.attachment?.identifier ?? earlyBody.attachment?.id;
+    const earlyBody = await early.json() as { attachmentId?: string };
+    const earlyId = earlyBody.attachmentId;
     expect(earlyId).toBeTruthy();
     const earlyGot = await page.request.get(`/attachments/${earlyId}`);
     expect(earlyGot.status()).toBe(200);
