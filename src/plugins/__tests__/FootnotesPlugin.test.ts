@@ -172,7 +172,7 @@ describe('FootnotesPlugin', () => {
       };
       const result = await FootnotesPlugin.execute(context, {});
       const host = /<div id="footnote-list-host"[^>]*>/.exec(result)?.[0] ?? '';
-      expect(host).toContain('data-footnote-page="A&quot; onmouseover=&quot;x()&quot; b=&#39;c&#39;"');
+      expect(host).toContain('data-footnote-page="A&quot; onmouseover=&quot;x()&quot; b=&#039;c&#039;"');
       expect(host.match(/"/g)).toHaveLength(6); // id, uuid, page: three pairs, no stray quote
     });
 

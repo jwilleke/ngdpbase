@@ -74,7 +74,7 @@ describe('footnotes-crud.js (#1733)', () => {
     submit(dom, 'Source', 'https://example.com');
     await tick();
     expect(calls[0]).toMatchObject({ url: '/api/footnotes/abc-123?page=Plain%20Page', method: 'POST', via: 'csrfFetch' });
-    expect(JSON.parse(calls[0].body as string)).toMatchObject({ display: 'Source', url: 'https://example.com' });
+    expect(JSON.parse(calls[0].body)).toMatchObject({ display: 'Source', url: 'https://example.com' });
     // The list is then fetched again, by plain GET, naming the page.
     expect(calls[1]).toMatchObject({ url: '/api/footnotes/abc-123/html?page=Plain%20Page', method: 'GET', via: 'fetch' });
   });
