@@ -90,8 +90,8 @@ describe('header-actions.js (#1704)', () => {
   });
 
   test('a pin title with quotes and markup reaches addPinnedItem unchanged', () => {
-    const title = `O'Neil "x"><img src=x onerror=alert(1)>`;
-    const body = `<a id="a" href="#" data-action="addPinnedItem" data-pin-url="/u" data-pin-title=""></a>`;
+    const title = 'O\'Neil "x"><img src=x onerror=alert(1)>';
+    const body = '<a id="a" href="#" data-action="addPinnedItem" data-pin-url="/u" data-pin-title=""></a>';
     const { w, calls } = page(body);
     (w.document.querySelector('#a') as HTMLElement).dataset.pinTitle = title;
     click(w, '#a');
@@ -107,7 +107,7 @@ describe('header-actions.js (#1704)', () => {
   test('copyText gets the data-copy value as it is', () => {
     const { w, calls } = page('<button id="b" data-action="copyText" data-copy="[{MediaPlugin format=\'list\' keyword=&quot;a&quot;}]">x</button>');
     click(w, '#b');
-    expect(calls).toEqual([['copyText', [`[{MediaPlugin format='list' keyword="a"}]`]]]);
+    expect(calls).toEqual([['copyText', ['[{MediaPlugin format=\'list\' keyword="a"}]']]]);
   });
 
   test('a name outside the table calls nothing, whatever window holds', () => {
@@ -217,10 +217,10 @@ describe('header.ejs carries data-action, not inline handlers (#1704)', () => {
   });
 
   test('a pin title with a quote and markup travels as an attribute value, in the More menu and the mobile menu', async () => {
-    const title = `O'Neil "x"><img src=x onerror=alert(1)>`;
+    const title = 'O\'Neil "x"><img src=x onerror=alert(1)>';
     const html = await render({ currentUser: EDITOR, can, title });
     const doc = new JSDOM(html).window.document;
-    const pins = Array.from(doc.querySelectorAll('[data-action="addPinnedItem"]')) as HTMLElement[];
+    const pins = Array.from(doc.querySelectorAll<HTMLElement>('[data-action="addPinnedItem"]'));
     expect(pins.length).toBeGreaterThanOrEqual(2);
     for (const pin of pins) {
       expect(pin.dataset.pinTitle).toBe(title);
@@ -256,13 +256,16 @@ describe('header.ejs carries data-action, not inline handlers (#1704)', () => {
     }
   });
 
-  test('a rendered control runs its action once the listener is loaded: Page Information', async () => {
+  test('a rendered control runs its action through the script the header loads: Page Information', async () => {
     const html = await render({ currentUser: EDITOR, can });
     const dom = new JSDOM(html, { runScripts: 'outside-only' });
     const w = dom.window as unknown as W;
     let called = 0;
     w.showPageInfo = () => { called++; };
-    w.eval(SCRIPT);
+    // Load only what the page itself asks for as a same-origin file.
+    for (const tag of Array.from(w.document.querySelectorAll('script[src="/js/header-actions.js"]'))) {
+      w.eval(fs.readFileSync(path.join(ROOT, 'public', (tag as HTMLScriptElement).getAttribute('src') as string), 'utf8'));
+    }
     const item = w.document.querySelector('.dropdown-menu a[data-action="showPageInfo"]') as HTMLElement;
     const event = new w.MouseEvent('click', { bubbles: true, cancelable: true });
     item.dispatchEvent(event);
@@ -273,7 +276,7 @@ describe('header.ejs carries data-action, not inline handlers (#1704)', () => {
 
 // ---------------------------------------------------------------------------
 
-const BAD = `x"><img src=x onerror=alert(1)>`;
+const BAD = 'x"><img src=x onerror=alert(1)>';
 
 describe('the page-info dialog\'s script-built copy buttons (#1704)', () => {
   async function dialogFor(item: Record<string, unknown>) {
@@ -293,13 +296,13 @@ describe('the page-info dialog\'s script-built copy buttons (#1704)', () => {
   }
 
   const ITEM = {
-    id: `7${BAD}`, filename: 'a.png', filePath: `/m/a'b"c${BAD}`, keywords: [`k"'${BAD}`, `it's`],
+    id: `7${BAD}`, filename: 'a.png', filePath: `/m/a'b"c${BAD}`, keywords: [`k"'${BAD}`, 'it\'s'],
     imageWidth: 1, imageHeight: 1, fileSize: 10
   };
 
   test('each button copies exactly its value, and no value adds an attribute or an element to a button', async () => {
     const { w, copied } = await dialogFor(ITEM);
-    const buttons = Array.from(w.document.querySelectorAll('#pageInfoModal button[data-action="copyText"]')) as HTMLElement[];
+    const buttons = Array.from(w.document.querySelectorAll<HTMLElement>('#pageInfoModal button[data-action="copyText"]'));
     expect(buttons).toHaveLength(2 + ITEM.keywords.length + 1);
     for (const b of buttons) {
       expect(b.getAttributeNames().sort()).toEqual(['class', 'data-action', 'data-copy', 'title']);
@@ -317,10 +320,10 @@ describe('the page-info dialog\'s script-built copy buttons (#1704)', () => {
 
   test('with no keywords the sample plugin line copies as it reads', async () => {
     const { w, copied } = await dialogFor({ id: '1', filename: 'a.png', keywords: [] });
-    const buttons = Array.from(w.document.querySelectorAll('#pageInfoModal button[data-action="copyText"]')) as HTMLElement[];
+    const buttons = Array.from(w.document.querySelectorAll<HTMLElement>('#pageInfoModal button[data-action="copyText"]'));
     expect(buttons).toHaveLength(3);
     buttons[2].click();
-    expect(copied).toEqual([`[{MediaPlugin format='list' keyword='current'}]`]);
+    expect(copied).toEqual(['[{MediaPlugin format=\'list\' keyword=\'current\'}]']);
   });
 
   test('the Copy Information button is a data-action, not a handler', async () => {

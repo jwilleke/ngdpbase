@@ -33,7 +33,7 @@ test.describe('Mobile Navigation', () => {
       await page.waitForLoadState('domcontentloaded');
 
       // Desktop toggle button has d-none d-md-inline-flex — hidden on mobile
-      const desktopToggle = page.locator('button.d-none.d-md-inline-flex[onclick*="toggleLeftMenu"]');
+      const desktopToggle = page.locator('button.d-none.d-md-inline-flex[data-action="toggleLeftMenu"]');
       await expect(desktopToggle).toBeHidden();
     });
 
@@ -213,7 +213,7 @@ test.describe('Desktop Navigation', () => {
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
 
-    const desktopToggle = page.locator('button.d-none.d-md-inline-flex[onclick*="toggleLeftMenu"]');
+    const desktopToggle = page.locator('button.d-none.d-md-inline-flex[data-action="toggleLeftMenu"]');
     await expect(desktopToggle).toBeVisible();
   });
 
@@ -238,7 +238,7 @@ test.describe('Desktop Navigation', () => {
     await page.waitForLoadState('domcontentloaded');
 
     const sidebar = page.locator('.sidebar.jspwiki-sidebar');
-    const desktopToggle = page.locator('button.d-none.d-md-inline-flex[onclick*="toggleLeftMenu"]');
+    const desktopToggle = page.locator('button.d-none.d-md-inline-flex[data-action="toggleLeftMenu"]');
 
     await expect(sidebar).toBeVisible();
 
