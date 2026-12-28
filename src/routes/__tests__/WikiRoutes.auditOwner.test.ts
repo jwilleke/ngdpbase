@@ -37,8 +37,8 @@ function makeRoutes() {
 
 const aboutAnn = (row: { user: string; metadata: Record<string, unknown> } | undefined) => {
   expect(row?.metadata).toMatchObject({ owner: 'urn:uuid:ann', ownerUser: 'ann' });
-  expect(recordIsAbout(row as never, 'ann', 'urn:uuid:ann')).toBe(true);
-  expect(recordIsAbout(row as never, 'bob', 'urn:uuid:bob')).toBe(false);
+  expect(recordIsAbout(row, 'ann', 'urn:uuid:ann')).toBe(true);
+  expect(recordIsAbout(row, 'bob', 'urn:uuid:bob')).toBe(false);
 };
 
 describe('route page events name the vault owner (#1825)', () => {

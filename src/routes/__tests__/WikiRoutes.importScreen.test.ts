@@ -184,7 +184,7 @@ describe('POST /import (#2021)', () => {
     expect(job.mock.calls[0][1]).toMatchObject({ username: 'molly', origin: 'request' });
 
     await jobs.whenIdle();
-    await vi.waitFor(() => expect(importManager.getImportRun(res.body.runId, USERS.molly as never)?.state).toBe('done'));
+    await vi.waitFor(() => expect(importManager.getImportRun(res.body.runId, USERS.molly)?.state).toBe('done'));
     const run = importManager.getImportRun(res.body.runId, USERS.molly);
     expect(run?.scope).toBe(boundScope('core.pages', 'molly'));
     expect(run?.files[0].status).toBe('imported');
@@ -197,7 +197,7 @@ describe('POST /import (#2021)', () => {
     const res = await request(app).post('/import').set('x-user', 'molly').field('receiver', 'core.pages').attach('files', MD, 'Garden.md');
     expect(res.status).toBe(503);
     expect(res.body.error).toMatch(/try again shortly/i);
-    expect(importManager.importRunsFor(USERS.molly as never)).toEqual([]);
+    expect(importManager.importRunsFor(USERS.molly)).toEqual([]);
   });
 
   test('a receiver the user may not use is refused, and nothing is queued', async () => {
@@ -270,9 +270,9 @@ describe('POST /import: the name of what a single upload becomes (#2130)', () =>
     expect(res.status).toBe(202);
     expect(enqueue.mock.calls[0][0].source).toMatchObject({ files: [{ name: 'export_1.md', givenName: 'Vegetable garden' }] });
     await jobs.whenIdle();
-    await vi.waitFor(() => expect(importManager.getImportRun(res.body.runId, USERS.molly as never)?.state).toBe('done'));
+    await vi.waitFor(() => expect(importManager.getImportRun(res.body.runId, USERS.molly)?.state).toBe('done'));
     expect(saved).toEqual(['Vegetable garden']);
-    expect(importManager.getImportRun(res.body.runId, USERS.molly as never)?.files[0]).toMatchObject({ name: 'export_1.md', givenName: 'Vegetable garden' });
+    expect(importManager.getImportRun(res.body.runId, USERS.molly)?.files[0]).toMatchObject({ name: 'export_1.md', givenName: 'Vegetable garden' });
   });
 
   test('an invalid name is a 400 with why, and nothing is queued', async () => {
@@ -451,7 +451,7 @@ describe('GET /import/runs/:runId (#2021)', () => {
     const mine = await request(app).post('/import').set('x-user', 'molly').field('receiver', 'core.pages').attach('files', MD, 'Mine.md');
     await request(app).post('/import').set('x-user', 'bob').field('receiver', 'core.pages').attach('files', Buffer.from('# Bob\n'), 'Bobs.md');
     await jobs.whenIdle();
-    await vi.waitFor(() => expect(importManager.getImportRun(mine.body.runId, USERS.molly as never)?.state).toBe('done'));
+    await vi.waitFor(() => expect(importManager.getImportRun(mine.body.runId, USERS.molly)?.state).toBe('done'));
     const res = await request(app).get('/import').set('x-user', 'molly');
     expect(res.body.data.recent.map((r: { name: string; status: string }) => [r.name, r.status])).toEqual([['Mine.md', 'imported']]);
     expect(res.body.data.recentUnavailable).toBe(false);
@@ -530,7 +530,7 @@ describe('POST /import: an original kept in an encrypted store (#2034)', () => {
     expect(keeps).toEqual([{ username: 'molly', handle: 'molly-sid' }]);
 
     await jobs.whenIdle();
-    await vi.waitFor(() => expect(importManager.getImportRun(res.body.runId, USERS.molly as never)?.state).toBe('done'));
+    await vi.waitFor(() => expect(importManager.getImportRun(res.body.runId, USERS.molly)?.state).toBe('done'));
     expect(importManager.getImportRun(res.body.runId, USERS.molly)?.files[0]).toMatchObject({ status: 'imported', original: { ref: 'original-1' } });
     expect(keeps).toHaveLength(1);
   });

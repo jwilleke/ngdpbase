@@ -145,42 +145,42 @@ describe('filterAccessiblePages agrees with canUserAccessPage (#1219)', () => {
 
   test('the fixtures exercise every tier — a pinned expectation, not just agreement', async () => {
     // Agreement alone would pass if both sides were broken the same way.
-    expect(await acl.filterAccessiblePages(anonymous as never, 'view', candidates())).toEqual(['Public', 'Locked', 'Trip']);
-    expect(await acl.filterAccessiblePages(bob as never, 'view', candidates())).toEqual(['Public', 'AccessList', 'Locked', 'Trip']);
-    expect(await acl.filterAccessiblePages(editor as never, 'view', candidates())).toEqual(['Public', 'EditorsOnly', 'Locked', 'Trip']);
-    expect(await acl.filterAccessiblePages(alice as never, 'view', candidates())).toEqual(['Public', 'EditorsOnly', 'Diary', 'Locked', 'Trip', 'SecretTrip']);
+    expect(await acl.filterAccessiblePages(anonymous, 'view', candidates())).toEqual(['Public', 'Locked', 'Trip']);
+    expect(await acl.filterAccessiblePages(bob, 'view', candidates())).toEqual(['Public', 'AccessList', 'Locked', 'Trip']);
+    expect(await acl.filterAccessiblePages(editor, 'view', candidates())).toEqual(['Public', 'EditorsOnly', 'Locked', 'Trip']);
+    expect(await acl.filterAccessiblePages(alice, 'view', candidates())).toEqual(['Public', 'EditorsOnly', 'Diary', 'Locked', 'Trip', 'SecretTrip']);
     // An audience or access list is a resource attribute and beats global
     // policy for everyone — an admin is not in `['editor']` either. The
     // An admin does NOT see other people's private pages. Not by policy only:
     // a sealed page's key is wrapped by its owner's password and recovery
     // words and nothing else, so there is no key an admin could hold. Diary
     // and SecretTrip are alice's, and are absent.
-    expect(await acl.filterAccessiblePages(admin as never, 'view', candidates())).toEqual(['Public', 'AdminPolicy', 'Locked', 'Trip']);
-    expect(await acl.filterAccessiblePages(viaShare as never, 'view', candidates())).toEqual(['Trip']);
+    expect(await acl.filterAccessiblePages(admin, 'view', candidates())).toEqual(['Public', 'AdminPolicy', 'Locked', 'Trip']);
+    expect(await acl.filterAccessiblePages(viaShare, 'view', candidates())).toEqual(['Trip']);
   });
 
   test('author-lock is an edit constraint the filter applies like the decider', async () => {
-    expect(await acl.filterAccessiblePages(editor as never, 'edit', candidates())).not.toContain('Locked');
-    expect(await acl.filterAccessiblePages(alice as never, 'edit', candidates())).toContain('Locked');
+    expect(await acl.filterAccessiblePages(editor, 'edit', candidates())).not.toContain('Locked');
+    expect(await acl.filterAccessiblePages(alice, 'edit', candidates())).toContain('Locked');
   });
 
   test('the author-lock override in a listing is admin-system, not the admin role (#1431 7b)', async () => {
     // Holding a role named admin is not enough on its own …
     overrideGrants = {};
-    expect(await acl.filterAccessiblePages(admin as never, 'edit', candidates())).not.toContain('Locked');
+    expect(await acl.filterAccessiblePages(admin, 'edit', candidates())).not.toContain('Locked');
     // … being granted admin-system is, whatever the role is called.
     overrideGrants = { root: ['admin-system'] };
-    expect(await acl.filterAccessiblePages(admin as never, 'edit', candidates())).toContain('Locked');
+    expect(await acl.filterAccessiblePages(admin, 'edit', candidates())).toContain('Locked');
     overrideGrants = {};
   });
 
   test('a token without the scope lists nothing', async () => {
-    expect(await acl.filterAccessiblePages(viaReadToken as never, 'edit', candidates())).toEqual([]);
+    expect(await acl.filterAccessiblePages(viaReadToken, 'edit', candidates())).toEqual([]);
   });
 
   test('a share whose issuer lost the permission lists nothing', async () => {
     issuerHolds = [];
-    expect(await acl.filterAccessiblePages(viaShare as never, 'view', candidates())).toEqual([]);
+    expect(await acl.filterAccessiblePages(viaShare, 'view', candidates())).toEqual([]);
   });
 
   test('a candidate with no metadata is not listed — conservative on security', async () => {

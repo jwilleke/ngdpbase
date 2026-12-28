@@ -87,25 +87,25 @@ describe('the level a job stores is the granting session\'s, whatever object car
   const jobContext = (aal?: number) => ({ username: 'quinn', origin: 'request', requestedAt: '2026-01-01T00:00:00Z', ...(aal ? { aal } : {}) });
 
   test('an AAL2 session through ApiContext stores 2, not 1', () => {
-    expect(jobContextFromRequest(apiContext(session(2)) as never).aal).toBe(2);
-    expect(jobContextFromRequest(apiContext(session(3, { aalCap: 2 })) as never).aal).toBe(2);
+    expect(jobContextFromRequest(apiContext(session(2))).aal).toBe(2);
+    expect(jobContextFromRequest(apiContext(session(3, { aalCap: 2 }))).aal).toBe(2);
   });
 
   test('a WikiContext stores its session\'s level', () => {
-    expect(jobContextFromRequest(wikiContext(session(2)) as never).aal).toBe(2);
-    expect(jobContextFromRequest(wikiContext(session(1)) as never).aal).toBe(1);
+    expect(jobContextFromRequest(wikiContext(session(2))).aal).toBe(2);
+    expect(jobContextFromRequest(wikiContext(session(1))).aal).toBe(1);
   });
 
   test('a JobContext handed back in keeps its level, and a forged one is not believed on a request', () => {
-    expect(jobContextFromRequest(jobContext(2) as never).aal).toBe(2);
-    expect(jobContextFromRequest(jobContext() as never).aal).toBeUndefined();
-    expect(jobContextFromRequest(jobContext(7) as never).aal).toBeUndefined();
+    expect(jobContextFromRequest(jobContext(2)).aal).toBe(2);
+    expect(jobContextFromRequest(jobContext()).aal).toBeUndefined();
+    expect(jobContextFromRequest(jobContext(7)).aal).toBeUndefined();
   });
 
   test('a token or share behind the wrapper still gives the token\'s level, or none', () => {
-    expect(jobContextFromRequest(apiContext(session(1, { viaToken: { id: 't', name: 'n', scopes: [], aal: 2 } })) as never).aal).toBe(2);
-    expect(jobContextFromRequest(wikiContext(session(3, { viaShare: { id: 's' } })) as never).aal).toBeUndefined();
-    expect(jobContextFromRequest(apiContext(session(3, { viaToken: { id: 't', name: 'n', scopes: [] } })) as never).aal).toBeUndefined();
+    expect(jobContextFromRequest(apiContext(session(1, { viaToken: { id: 't', name: 'n', scopes: [], aal: 2 } }))).aal).toBe(2);
+    expect(jobContextFromRequest(wikiContext(session(3, { viaShare: { id: 's' } }))).aal).toBeUndefined();
+    expect(jobContextFromRequest(apiContext(session(3, { viaToken: { id: 't', name: 'n', scopes: [] } }))).aal).toBeUndefined();
   });
 });
 

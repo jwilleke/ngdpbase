@@ -2036,7 +2036,7 @@ class AddonsManager extends BaseManager {
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     if (!configManager) return [];
     const getProperty = (key: string, def: unknown): unknown => configManager.getProperty(key, def);
-    const kinds = storeKindIds((configManager.getAllProperties?.() ?? {}) as Record<string, unknown>)
+    const kinds = storeKindIds((configManager.getAllProperties?.() ?? {}))
       .filter(id => storeKindFromConfig(getProperty, id)?.owner === addonName);
     if (kinds.length === 0) return [];
 

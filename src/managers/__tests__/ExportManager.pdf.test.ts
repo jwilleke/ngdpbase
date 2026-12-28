@@ -71,7 +71,7 @@ describe('ExportManager.htmlToPdf (#1974)', () => {
 
   test('a context is required, and so is HTML', async () => {
     const h = harness();
-    await expect(h.manager.htmlToPdf(undefined as never, HTML)).rejects.toThrow(/context is required/);
+    await expect(h.manager.htmlToPdf(undefined, HTML)).rejects.toThrow(/context is required/);
     await expect(h.manager.htmlToPdf(TEST_ACTOR, '')).rejects.toThrow(/html/);
   });
 

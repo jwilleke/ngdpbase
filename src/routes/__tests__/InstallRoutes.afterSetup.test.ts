@@ -37,7 +37,7 @@ describe('POST /install after setup (#3169)', () => {
     };
     const updateUser = vi.fn();
     const engine = { getManager: (name: string) => ({ ConfigurationManager: configManager, UserManager: { updateUser } } as Record<string, unknown>)[name] ?? null };
-    const layer = (new InstallRoutes(engine as never).getRouter() as unknown as {
+    const layer = (new InstallRoutes(engine).getRouter() as unknown as {
       stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: Handler }> } }>;
     }).stack.find((l) => l.route?.path === '/' && l.route.methods.post);
     const before = await fs.readFile(customConfigPath(), 'utf8');

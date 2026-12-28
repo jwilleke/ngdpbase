@@ -27,12 +27,12 @@ describe('the two paths that were passed under the wrong key', () => {
 
   test('notifications: ngdpbase.notifications.dir', async () => {
     const engine = { getManager: () => null };
-    expect(await keyPassed(() => new NotificationManager(engine as never))).toBe('ngdpbase.notifications.dir');
+    expect(await keyPassed(() => new NotificationManager(engine))).toBe('ngdpbase.notifications.dir');
   });
 
   test('exports: ngdpbase.directories.exports', async () => {
     const engine = { getManager: () => null };
-    expect(await keyPassed(() => new ExportManager(engine as never))).toBe('ngdpbase.directories.exports');
+    expect(await keyPassed(() => new ExportManager(engine))).toBe('ngdpbase.directories.exports');
   });
 });
 

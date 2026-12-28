@@ -433,7 +433,7 @@ describe('RequestManager (#2072)', () => {
       }
 
       const fresh = await rm.fileRequest(anonymous, input());
-      await expect(rm.transitionStatus(user('dana'), fresh.id, 'bogus' as unknown as import('../RequestManager').RequestStatus)).rejects.toBeInstanceOf(ReviewInputError);
+      await expect(rm.transitionStatus(user('dana'), fresh.id, 'bogus')).rejects.toBeInstanceOf(ReviewInputError);
     });
 
     test('escalate sets the escalated flag and appends InformAction without replacing status', async () => {
@@ -467,7 +467,7 @@ describe('RequestManager (#2072)', () => {
       expect(t.actionType).toBe('TransferAction');
       await expect(rm.addNote(user('dana'), filed.id, '   ')).rejects.toBeInstanceOf(ReviewInputError);
       const badAction: unknown = 'CreateAction';
-      await expect(rm.addNote(user('dana'), filed.id, 'hi', badAction as 'CommentAction')).rejects.toBeInstanceOf(ReviewInputError);
+      await expect(rm.addNote(user('dana'), filed.id, 'hi', badAction)).rejects.toBeInstanceOf(ReviewInputError);
 
       const loaded = await rm.get(user('dana'), filed.id);
       expect(loaded?.history?.map((h) => h.actionType)).toEqual(['CreateAction', 'CommentAction', 'AssignAction', 'TransferAction']);
