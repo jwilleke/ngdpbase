@@ -8,7 +8,8 @@
  * the dashboard (`/admin`), `/profile`, `/my/vaults`, and each of their
  * encrypted vaults' own pages (its door, `/stores/<vault>`, and its pages,
  * `/vaults/<them>/<vault>/…`). The header shows it, naming the vaults the
- * words protect, with a link to confirm (`/consent?scope=recovery-words`).
+ * words protect, with a link to confirm (`/consent?scope=recovery-words`) and
+ * one to make a new set while signed in (`/my/vaults/recovery-words`, #1925).
  *
  * Warn, never force: unlike the consent gate it holds nothing — every request
  * goes on whatever happens here, and an error shows no banner this time. Only
@@ -86,7 +87,7 @@ function ownPageRead(req: Request): Subject | null {
 const pathOf = (req: Request): string => (req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path);
 
 /** What the banner says and where it leads, or null: nothing to remind this request of. */
-export async function recoveryWordsNoticeFor(engine: EngineLike, req: Request): Promise<ConsentNotice | null> {
+export async function recoveryWordsNoticeFor(engine: EngineLike, req: Request): Promise<(ConsentNotice & { newWordsLink: string }) | null> {
   const subject = ownPageRead(req);
   if (!subject) return null;
   const path = pathOf(req);
@@ -100,7 +101,9 @@ export async function recoveryWordsNoticeFor(engine: EngineLike, req: Request): 
   const returnTo = reauthReturnTo(req, 'page');
   return {
     message: recoveryWordsMessage(state.vaults),
-    link: `${CONSENT_PATH}?scope=${RECOVERY_WORDS_CONSENT_SCOPE}&returnTo=${encodeURIComponent(returnTo)}`
+    link: `${CONSENT_PATH}?scope=${RECOVERY_WORDS_CONSENT_SCOPE}&returnTo=${encodeURIComponent(returnTo)}`,
+    // #1925: beside "I have saved them", the way to a new set while signed in.
+    newWordsLink: '/my/vaults/recovery-words'
   };
 }
 

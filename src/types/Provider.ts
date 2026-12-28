@@ -2,6 +2,7 @@ import type { StoreFileIO } from '../utils/privateStoreFiles.js';
 import type { UserCatalogPage } from '../utils/privateStoreCatalogs.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
 import type { ActorContext } from '../context/ActorContext.js';
+import type { FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
 import type { FileVersionEntry } from './Version.js';
 /**
  * Provider type definitions for ngdpbase
@@ -288,6 +289,22 @@ export interface PageProvider extends BaseProvider {
    * theirs. Optional capability, like the catalog adoption above.
    */
   listPrivateStorePages?(ctx: ActorContext, owner?: string): Promise<PrivateStorePageRef[]>;
+
+  /**
+   * Store a file as a front-matter record plus `{uuid}.bin` on the page path
+   * (#3273), when `ngdpbase.files.storage` is `records`; refused otherwise.
+   * Optional capability: a provider without it keeps files in the old pool.
+   */
+  saveFileRecord?(input: FileRecordInput, ctx: ActorContext): Promise<{ uuid: string; name: string }>;
+
+  /** A file's front matter and bytes, or null when the place has no such record (#3273). */
+  getFileRecord?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null>;
+
+  /**
+   * Every page and file in a place, each with its `kind` and `encodingFormat`
+   * (#3273). The page lists (`getAllPages` and the rest) stay pages only.
+   */
+  getAllRecords?(ctx: ActorContext, place?: FileRecordInput['place']): Promise<RecordListEntry[]>;
 
   /**
    * The pages {@link listPrivateStorePages} lists, each read for its

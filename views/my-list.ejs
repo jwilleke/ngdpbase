@@ -4,12 +4,18 @@
   <div class="row">
     <div class="col-12">
       <div class="card mt-4">
-        <div class="card-header d-flex align-items-center justify-content-between">
+        <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
           <h4 class="mb-0">
             <i class="fas <%= icon %>"></i> <%= title %>
             <span class="badge bg-secondary ms-2"><%= typeof itemCount === 'number' ? itemCount : items.length %></span>
           </h4>
-          <div class="d-flex gap-2">
+          <div class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+            <%# #1925: one key protects every encrypted vault, so one link makes a new set of recovery words for all.
+                Not repeated when the recovery words banner above already links to it. %>
+            <% if (listKind === 'vaults' && items && items.some(function(v) { return v.state === 'sealed'; })
+                   && !(typeof recoveryWordsNotice !== 'undefined' && recoveryWordsNotice && recoveryWordsNotice.newWordsLink)) { %>
+              <a class="btn btn-sm btn-link text-nowrap ps-0" data-new-recovery-words href="/my/vaults/recovery-words"><i class="fas fa-key"></i> Make new recovery words</a>
+            <% } %>
             <% if (typeof listAction !== 'undefined' && listAction && typeof shareEnabled !== 'undefined' && shareEnabled) { %>
               <a href="<%= listAction.href %>" class="btn btn-sm btn-outline-primary">
                 <i class="fas <%= listAction.icon %>"></i> <%= listAction.label %>

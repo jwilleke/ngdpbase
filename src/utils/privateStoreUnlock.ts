@@ -33,7 +33,8 @@ import {
   unwrapKekWithPasskey,
   unwrapKekWithPassword,
   wrapKekForPasskey,
-  type UserKeyEnvelope
+  type UserKeyEnvelope,
+  type WrappedBlob
 } from './privateStoreCrypto.js';
 import { readStoreMeta, readVaultSealState, refuseUnsealedVault } from './privateStoreMeta.js';
 import { dropPendingWords } from './privateStoreDoor.js';
@@ -511,6 +512,56 @@ export async function hasUserKeys(pagesDirectory: string, username: string): Pro
 export async function recoveryWordsIdOf(pagesDirectory: string, username: string): Promise<string | null> {
   const envelope = await readUserKeyEnvelope(pagesDirectory, username);
   return envelope ? recoveryWordsId(envelope) : null;
+}
+
+/** The user's key envelope as it is on disk now, or null: no keys. Ciphertext only; it opens nothing without the password or the words. */
+export async function userKeyEnvelopeOf(pagesDirectory: string, username: string): Promise<UserKeyEnvelope | null> {
+  return readUserKeyEnvelope(pagesDirectory, username);
+}
+
+/**
+ * The set of recovery words a person was replacing is no longer the one on
+ * disk (#1925): another tab made a new set, or the keys were made again. Or
+ * the key file is gone. Nothing was written.
+ */
+export class RecoveryWordsChangedError extends Error {
+  constructor() {
+    super('The recovery words changed while the new ones were waiting, so nothing was saved. Your current words still work: make a new set to try again.');
+    this.name = 'RecoveryWordsChangedError';
+  }
+}
+
+/**
+ * Replace only the recovery wrap of `username`'s key file (#1925), for a new
+ * set of words typed back. The envelope is read again inside the file's lock,
+ * so a password change or a passkey added or removed since the words were made
+ * is kept: nothing but `recoveryWrap` is taken from the caller. Refused with
+ * {@link RecoveryWordsChangedError}, writing nothing, when the set on disk is
+ * no longer `expectedWordsId` (two tabs racing, or the keys made again).
+ *
+ * `beforeWrite` runs under the lock with the old and new set ids, after those
+ * checks and before the write; when it throws (a refused audit record) nothing
+ * is written. Returns the new set's id (`recoveryWordsId`).
+ */
+export async function replaceRecoveryWrap(args: {
+  pagesDirectory: string;
+  username: string;
+  expectedWordsId: string;
+  recoveryWrap: WrappedBlob;
+  beforeWrite?: (change: { oldWordsId: string; newWordsId: string }) => Promise<void>;
+}): Promise<string> {
+  const file = privateUserKeysPath(args.pagesDirectory, args.username);
+  return underEnvelopeLock(file, async () => {
+    const current = await readUserKeyEnvelope(args.pagesDirectory, args.username);
+    if (!current) throw new RecoveryWordsChangedError();
+    const oldWordsId = recoveryWordsId(current);
+    if (oldWordsId !== args.expectedWordsId) throw new RecoveryWordsChangedError();
+    const next: UserKeyEnvelope = { ...current, recoveryWrap: args.recoveryWrap };
+    const newWordsId = recoveryWordsId(next);
+    await args.beforeWrite?.({ oldWordsId, newWordsId });
+    await writeUserKeyEnvelope(file, next);
+    return newWordsId;
+  });
 }
 
 /**
