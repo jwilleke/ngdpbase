@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1640__: a policy can carry `"enabled": false` to switch it off without deleting it. It is skipped by the evaluator, the role summary and the policy displays, and the configuration save refuses a non-boolean value. The Admin → Policies screen that sets it is a later change.
 
+- __#1854 (#3240)__: a file of the exact name beats a page that matches it only loosely; `[Missing.pdf]` and the Image and ATTACH plugins show one "File not found" marker instead of a Create page link or their own wording; `GET /files/public/:name` and `GET /files/vault/:owner/:vault/:name` serve a file by place and name, with the same headers as `/attachments/:id`.
+
 - Future enhancements
 
 ## [5.66.0] - 2026-12-27
