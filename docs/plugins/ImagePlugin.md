@@ -195,7 +195,7 @@ The resolved URL follows the `/media/file/:id` route; access control is enforced
 | Error | Cause | Output |
 | ------- | ------- | -------- |
 | Missing src | src not provided | Error message span |
-| Unknown file name | `src` is a bare name (not an `http(s)://` URL or a `/` path) and no uploaded file has it | Error span: `Image not found: NAME. Use the name of an uploaded file.` |
+| Unknown file name | `src` is a bare name (not an `http(s)://` URL or a `/` path) and no uploaded file has it | The not-found marker a bracket link and `[{ATTACH}]` show too (#1854): `<span class="error file-not-found">File not found: NAME. Use the name of an uploaded file.</span>` |
 | Invalid path | `src` is an `http(s)://` URL or a `/` path that does not exist | Browser handles 404 |
 
 ## CSS Classes

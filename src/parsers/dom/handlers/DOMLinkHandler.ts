@@ -28,7 +28,8 @@ import { interWikiCaseSensitive } from '../../interWikiLookup.js';
 import logger from '../../../utils/logger.js';
 import PageNameMatcher from '../../../utils/PageNameMatcher.js';
 import { headingSlug } from '../../../utils/SectionUtils.js';
-import { looksLikeFileName, resolvePublicFileNames } from '../../publicFileNames.js';
+import { allowedUploadTypes, looksLikeFileName, namesUploadType, resolvePublicFileNames } from '../../publicFileNames.js';
+import { FILE_NOT_FOUND_CLASS, fileNotFoundText } from '../../../utils/fileNotFound.js';
 import { formatPrivatePageName, parsePrivateLinkTarget, parsePrivatePageName } from '../../../utils/privateStorePath.js';
 import { pageUrl } from '../../../utils/pageUrl.js';
 import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../../../utils/username.js';
@@ -267,14 +268,24 @@ class DOMLinkHandler {
   }
 
   /**
+   * Whether a page or a former title holds exactly this name (#1854): only
+   * then does it beat a file of the same name. A page found only by the
+   * looser match (another case, a plural) loses to a file of the exact name
+   * (Jim, 2026-10-29).
+   */
+  private pageHoldsExactly(pageName: string): boolean {
+    return this.pageNames.has(pageName) || this.isFormerTitle(pageName);
+  }
+
+  /**
    * The id of the public file a link to no page names (#3231), or undefined.
-   * Called only for a link no page or former title answers, and only for a
+   * Called only for a link no page or former title holds exactly, and only for a
    * name with an extension. The lookup is the one LinkParserHandler uses
    * (`publicFileNames.ts`), made once per render and kept on the render's
    * context, so both entry points and every link share it; the render's cache
    * dependencies pick up the file and attachment topics when it runs.
    */
-  private async fileIdFor(pageName: string, context: RenderContext): Promise<string | undefined> {
+  private async fileIdFor(pageName: string, context: RenderContext): Promise<string | null | undefined> {
     const name = pageName.trim();
     if (!looksLikeFileName(name)) return undefined;
     let files: Promise<Map<string, string> | null>;
@@ -284,7 +295,28 @@ class DOMLinkHandler {
     } else {
       files = resolvePublicFileNames(this.engine, context);
     }
-    return (await files)?.get(name.normalize('NFC'));
+    const found = await files;
+    if (!found) return undefined;
+    const id = found.get(name.normalize('NFC')) ?? null;
+    logger.debug(id ? '🔗 link by file name: linked' : '🔗 link by file name: not found');
+    return id;
+  }
+
+  /**
+   * Whether a link no page answers and no file was found for names a file
+   * (#1854): only then is it the not-found marker; any other name stays a red
+   * page link. `fileId` null means the files were asked and had none.
+   */
+  private isMissingFile(pageName: string, fileId: string | null | undefined): boolean {
+    return fileId === null && namesUploadType(pageName, allowedUploadTypes(this.engine));
+  }
+
+  /** The not-found marker (`utils/fileNotFound.ts`) as a node. */
+  private fileNotFoundNode(wikiDocument: WikiDocument, pageName: string, attributes: Record<string, string> = {}): LinkedomElement {
+    const node = wikiDocument.createElement('span', attributes);
+    node.setAttribute('class', FILE_NOT_FOUND_CLASS);
+    node.textContent = fileNotFoundText(pageName.trim());
+    return node;
   }
 
   /** Draw `node` as a link to the public file `fileId`. */
@@ -485,7 +517,12 @@ class DOMLinkHandler {
         const linkType = this.linkParser.determineLinkType(linkObj);
 
         // Process link based on type
-        await this.processLinkByType(linkElement, linkInfo, linkType, context);
+        const missingFile = await this.processLinkByType(linkElement, linkInfo, linkType, context);
+        if (missingFile !== null) {
+          linkElement.replaceWith(this.fileNotFoundNode(wikiDocument, missingFile));
+          processedCount++;
+          continue;
+        }
 
         // Apply author attributes from the third link segment
         // ([Text|Target|class='…' …]) AFTER type processing so the custom
@@ -529,13 +566,13 @@ class DOMLinkHandler {
    * @param linkInfo - Link information
    * @param linkType - Link type
    * @param context - Rendering context
+   * @returns The file name, when the link names a file that is not found (#1854); else null
    */
-  async processLinkByType(linkElement: LinkedomElement, linkInfo: LinkInfo, linkType: LinkType, context: RenderContext): Promise<void> {
+  async processLinkByType(linkElement: LinkedomElement, linkInfo: LinkInfo, linkType: LinkType, context: RenderContext): Promise<string | null> {
     switch (linkType) {
     case 'internal':
       this.processInternalLink(linkElement, linkInfo, context);
-      await this.linkFileWhenNoPage(linkElement, linkInfo, context);
-      break;
+      return this.linkFileWhenNoPage(linkElement, linkInfo, context);
     case 'external':
       this.processExternalLink(linkElement, linkInfo, context);
       break;
@@ -550,22 +587,30 @@ class DOMLinkHandler {
       break;
     default:
       this.processInternalLink(linkElement, linkInfo, context);
-      await this.linkFileWhenNoPage(linkElement, linkInfo, context);
+      return this.linkFileWhenNoPage(linkElement, linkInfo, context);
     }
+    return null;
   }
 
   /**
-   * A link `processInternalLink` drew red names no page and no former title;
-   * when it names a public file instead, draw it as a link to the file (#3231).
-   * A page of the same name has already won by the time the link is red.
+   * A link `processInternalLink` drew to no page, or to a page that only
+   * loosely matches; when it names a public file instead, draw it as a link to
+   * the file (#3231). A page or former title of the exact name wins (#1854).
+   * Returns the name when it is a red link to a file that is not found, for
+   * the caller to show the marker instead; else null.
    */
-  private async linkFileWhenNoPage(linkElement: LinkedomElement, linkInfo: LinkInfo, context: RenderContext): Promise<void> {
-    if (!String(linkElement.className ?? '').split(/\s+/).includes('redlink')) return;
+  private async linkFileWhenNoPage(linkElement: LinkedomElement, linkInfo: LinkInfo, context: RenderContext): Promise<string | null> {
     const rawTarget = linkInfo.target || linkInfo.text;
     const hashIdx = rawTarget.indexOf('#');
     const pageName = hashIdx === -1 ? rawTarget : rawTarget.slice(0, hashIdx);
+    if (this.pageHoldsExactly(pageName)) return null;
     const fileId = await this.fileIdFor(pageName, context);
-    if (fileId) this.setFileLink(linkElement, fileId, pageName);
+    if (fileId) {
+      this.setFileLink(linkElement, fileId, pageName);
+      return null;
+    }
+    const red = String(linkElement.className ?? '').split(/\s+/).includes('redlink');
+    return red && this.isMissingFile(pageName, fileId) ? pageName : null;
   }
 
   /**
@@ -862,11 +907,15 @@ class DOMLinkHandler {
       const exists = matchedPage !== null || this.isFormerTitle(pageName);
       const targetPage = matchedPage || pageName;
 
-      // No page by this name: a public file by this name, when there is one (#3231).
-      const fileId = exists ? undefined : await this.fileIdFor(pageName, context);
+      // No page of exactly this name: a public file by this name, when there is one (#3231, #1854).
+      const fileId = this.pageHoldsExactly(pageName) ? undefined : await this.fileIdFor(pageName, context);
       if (fileId) {
         this.setFileLink(node, fileId, pageName);
         break;
+      }
+      // No page and no file, and the name is a file's: the not-found marker, never a Create page link (#1854).
+      if (!exists && this.isMissingFile(pageName, fileId)) {
+        return this.fileNotFoundNode(wikiDocument, pageName, { 'data-jspwiki-id': element.id.toString() });
       }
 
       // Set href (append fragment if present)

@@ -103,16 +103,14 @@ describe('AttachPlugin', () => {
   });
 
   describe('attachment not found', () => {
-    it('resolveAttachmentSrc returns null → attachment-missing span', async () => {
+    it('resolveAttachmentSrc returns null → the file-not-found marker', async () => {
       const context = makeContext(null);
       const result = await AttachPlugin.execute(context, { src: 'missing.jpg' });
 
-      expect(result).toContain('class="attachment-missing"');
-      expect(result).toContain('missing.jpg');
-      expect(result).not.toContain('<img');
+      expect(result).toBe('<span class="error file-not-found">File not found: missing.jpg. Use the name of an uploaded file.</span>');
     });
 
-    it('no AttachmentManager → attachment-missing span', async () => {
+    it('no AttachmentManager → the file-not-found marker', async () => {
       const context = {
         pageName: 'TestPage',
         linkGraph: {},
@@ -122,7 +120,8 @@ describe('AttachPlugin', () => {
       };
       const result = await AttachPlugin.execute(context, { src: 'photo.jpg' });
 
-      expect(result).toContain('class="attachment-missing"');
+      expect(result).toContain('class="error file-not-found"');
+      expect(result).toContain('File not found: photo.jpg.');
     });
   });
 
