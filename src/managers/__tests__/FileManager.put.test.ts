@@ -44,6 +44,7 @@ import {
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
 import { coreVetting } from '../../test-support/filesDoor';
+import logger from '../../utils/logger';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 
@@ -71,6 +72,7 @@ describe('FileManager writes (#2148)', () => {
   /** Extra site policies, merged over the shipped ones (a site's own config). */
   let sitePolicies: unknown[];
   const keys: Record<string, Buffer> = {};
+  let theAttachments: AttachmentManager;
 
   async function build() {
     const config: Record<string, unknown> = {
@@ -114,6 +116,7 @@ describe('FileManager writes (#2148)', () => {
     await provider.initialize();
     (attachments as unknown as { attachmentProvider: unknown }).attachmentProvider = provider;
     managers.AttachmentManager = attachments;
+    theAttachments = attachments;
     files = new FileManager(engine);
     managers.FileManager = files;
   }
@@ -440,6 +443,115 @@ describe('FileManager writes (#2148)', () => {
       expect(await files.placeForKey(reader(), 'folder:executive')).toBeNull();
       expect(await files.placeForKey(editor(), 'vault:../rose')).toBeNull();
       expect(await files.placeForKey(editor(), '')).toBeNull();
+    });
+  });
+
+  describe('#3246: a name is held once in a place', () => {
+    const named = (name: string, content: string) => {
+      const bytes = Buffer.from(content);
+      return { bytes, info: { originalName: name, mimeType: 'text/plain', size: bytes.length } };
+    };
+    const taken = (place: string) => new RegExp(`already in ${place}\\.? .*[Rr]ename or delete`);
+
+    test('(a) a second public Policy.pdf with other bytes is refused, naming the place, and nothing more is stored', async () => {
+      await files.put(editor(), PUBLIC, named('Policy.txt', 'first'));
+      const before = await poolFiles();
+      const err = await files.put(editor(), PUBLIC, named('Policy.txt', 'second')).catch((e: unknown) => e as Error);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).name).toBe('FileNameTaken');
+      expect((err as Error).message).toMatch(taken('the public place'));
+      expect(await poolFiles()).toEqual(before);
+      expect(uploadRecords()).toHaveLength(1);
+    });
+
+    test('a refusal is logged by place only, never the file name', async () => {
+      const warn = vi.spyOn(logger, 'warn');
+      await files.put(editor(), PUBLIC, named('Secret-Plan.txt', 'first'));
+      await files.put(editor(), PUBLIC, named('Secret-Plan.txt', 'second')).catch(() => undefined);
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('File name taken'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('the public place');
+      expect(lines[0]).not.toContain('Secret-Plan');
+      warn.mockRestore();
+    });
+
+    test('(b) policy.txt is refused against Policy.txt, and the message does not give the held spelling', async () => {
+      await files.put(editor(), PUBLIC, named('Policy.txt', 'first'));
+      const err = await files.put(editor(), PUBLIC, named('policy.txt', 'second')).catch((e: unknown) => e as Error);
+      expect((err as Error).name).toBe('FileNameTaken');
+      expect((err as Error).message).not.toContain('Policy.txt');
+      expect(await poolFiles()).toHaveLength(1);
+    });
+
+    test('(b) a name that differs only in Unicode form is refused too', async () => {
+      await files.put(editor(), PUBLIC, named('Café.txt', 'first'));
+      const err = await files.put(editor(), PUBLIC, named('Café.txt', 'second')).catch((e: unknown) => e as Error);
+      expect((err as Error).name).toBe('FileNameTaken');
+    });
+
+    test('(b) a vault and a shared folder refuse their own repeats, in their own words', async () => {
+      await plainVault('ed', 'default');
+      await files.put(editor(), vault('ed'), named('Policy.txt', 'first'));
+      const inVault = await files.put(editor(), vault('ed'), named('Policy.txt', 'second')).catch((e: unknown) => e as Error);
+      expect((inVault as Error).name).toBe('FileNameTaken');
+      expect((inVault as Error).message).toContain('your vault');
+      expect(await storeFiles('ed', 'default')).toHaveLength(1);
+
+      await files.put(admin(), folder('default'), named('Minutes.txt', 'first'));
+      const inFolder = await files.put(admin(), folder('default'), named('Minutes.txt', 'second')).catch((e: unknown) => e as Error);
+      expect((inFolder as Error).name).toBe('FileNameTaken');
+      expect(await storeFiles(SHARED_FOLDER_OWNER, 'default')).toHaveLength(1);
+    });
+
+    test('(c) the same name in two vaults, and in a vault and the public place, is accepted', async () => {
+      await plainVault('ed', 'default');
+      await plainVault('ed', 'phr');
+      await files.put(editor(), PUBLIC, named('Policy.txt', 'public'));
+      await files.put(editor(), vault('ed'), named('Policy.txt', 'in default'));
+      await files.put(editor(), vault('ed', 'phr'), named('Policy.txt', 'in phr'));
+      await files.put(admin(), folder('default'), named('Policy.txt', 'in folder'));
+      expect(await poolFiles()).toHaveLength(1);
+      expect(await storeFiles('ed', 'default')).toHaveLength(1);
+      expect(await storeFiles('ed', 'phr')).toHaveLength(1);
+    });
+
+    test('(d) the same bytes under the same name are not refused: the existing record comes back', async () => {
+      const first = await files.put(editor(), PUBLIC, named('Policy.txt', 'same'));
+      const again = await files.put(editor(), PUBLIC, named('Policy.txt', 'same'));
+      expect(again.identifier).toBe(first.identifier);
+      expect(await poolFiles()).toHaveLength(1);
+      await plainVault('ed', 'default');
+      const inVault = await files.put(editor(), vault('ed'), named('Policy.txt', 'same'));
+      expect((await files.put(editor(), vault('ed'), named('Policy.txt', 'same'))).identifier).toBe(inVault.identifier);
+    });
+
+    test('(e) two files of one name already in the store still come back newest first, and other names still upload', async () => {
+      const provider = (theAttachments as unknown as { attachmentProvider: { storeAttachment: (b: Buffer, i: object, m: object, u: { username: string }) => Promise<unknown> } }).attachmentProvider;
+      const seed = (content: string) => provider.storeAttachment(Buffer.from(content), { originalName: 'Policy.txt', mimeType: 'text/plain', size: content.length }, {}, { username: 'ed' });
+      await seed('older');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await seed('newer');
+      const found = await files.findByName('Policy.txt', editor(), PUBLIC);
+      expect(found).toHaveLength(2);
+      expect(new Date(found[0].dateCreated as string).getTime()).toBeGreaterThan(new Date(found[1].dateCreated as string).getTime());
+      await expect(files.put(editor(), PUBLIC, named('Other.txt', 'x'))).resolves.toBeDefined();
+      await expect(files.put(editor(), PUBLIC, named('Policy.txt', 'third'))).rejects.toMatchObject({ name: 'FileNameTaken' });
+    });
+
+    test('(g) an uploader with asset-upload and no asset-read is still refused on a duplicate public name', async () => {
+      sitePolicies = [{
+        id: 'site-dropbox-uploads', effect: 'allow', priority: 61,
+        subjects: [{ type: 'role', value: 'dropbox' }], resources: [{ type: 'page', pattern: '*' }], actions: ['asset-upload']
+      }];
+      await build();
+      const dropbox = who('drew', ['dropbox']);
+      expect(await files.list(dropbox, { place: PUBLIC })).toEqual([]);
+      await files.put(editor(), PUBLIC, named('Policy.txt', 'first'));
+      const err = await files.put(dropbox, PUBLIC, named('Policy.txt', 'second')).catch((e: unknown) => e as Error);
+      expect((err as Error).name).toBe('FileNameTaken');
+      expect((err as Error).message).toMatch(taken('the public place'));
+      expect((err as Error).message).not.toMatch(/by ed|uploaded|\d{4}-\d{2}/);
+      expect(await poolFiles()).toHaveLength(1);
     });
   });
 });

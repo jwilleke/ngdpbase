@@ -55,6 +55,7 @@ function makeManager(pagesDir: string, identities: unknown = null) {
       stored.push(args);
       return Promise.resolve(true);
     },
+    listFilesInStore: () => Promise.resolve([]),
     storeFileInStore: (...args: unknown[]) => {
       storeStored.push(args);
       return Promise.resolve({
