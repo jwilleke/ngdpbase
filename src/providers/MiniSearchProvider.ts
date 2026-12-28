@@ -27,6 +27,7 @@ import MiniSearch from 'minisearch';
 import { searchQueryToMiniSearch } from './searchQueryToMiniSearch.js';
 import { mayActInPrivateContainer } from '../utils/privateStoreAccess.js';
 import { parsePrivatePageName } from '../utils/privateStorePath.js';
+import { fileUuidOfSearchKey } from '../utils/fileRecords.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import logger from '../utils/logger.js';
 import fs from 'fs-extra';
@@ -205,6 +206,8 @@ interface PageManager {
   // index must not contain a sealed page, which resolves only through its
   // owner's session.
   getPage(pageName: string, ctx: unknown): Promise<WikiPage | null>;
+  /** #3275: the public file records, as `files/{uuid}` and page data, that share this index. */
+  listSharedFileSearchData?(): Promise<Array<{ name: string; content: string; metadata: Record<string, unknown> }>>;
 }
 
 /**
@@ -609,6 +612,10 @@ class MiniSearchProvider extends BaseSearchProvider {
         // store's search index and nowhere else.
         if (MiniSearchProvider.isPrivateDocument(pageName, document)) continue;
         documents[pageName] = document;
+      }
+      // #3275: the public file records share the index with the pages.
+      for (const file of (await pageManager.listSharedFileSearchData?.()) ?? []) {
+        documents[file.name] = this.buildDocumentFromPageData(file.name, { content: file.content, metadata: file.metadata });
       }
 
       this.documents = documents;
@@ -1019,16 +1026,18 @@ class MiniSearchProvider extends BaseSearchProvider {
 
     const suggestions = new Set<string>();
     const partialLower = partial.toLowerCase();
+    // #3275: no reader is asked here, so a file's name and text (a PDF's, read from the file) are left out.
+    const offered = Object.entries(this.documents).filter(([name]) => fileUuidOfSearchKey(name) === null);
 
     // Get page name suggestions
-    Object.keys(this.documents).forEach(pageName => {
+    offered.forEach(([pageName]) => {
       if (pageName.toLowerCase().includes(partialLower)) {
         suggestions.add(pageName);
       }
     });
 
     // Get content-based suggestions (extract common words)
-    Object.values(this.documents).forEach(doc => {
+    offered.forEach(([, doc]) => {
       const words = doc.content.toLowerCase().match(/\b\w{3,}\b/g) || [];
       words.forEach(word => {
         if (word.startsWith(partialLower) && suggestions.size < 10) {

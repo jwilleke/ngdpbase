@@ -55,6 +55,49 @@ const text = (value: unknown): string | undefined => {
   return typeof value === 'string' ? value : undefined;
 };
 
+/**
+ * A public file's name in the shared search index (#3275): `files/{uuid}`. A
+ * page is keyed by its name, so a file is keyed by its uuid under a prefix of
+ * its own, and the search door walks a name of this shape as a file record,
+ * never as a page.
+ */
+export const FILE_SEARCH_PREFIX = 'files/';
+
+export function fileSearchKey(uuid: string): string {
+  return `${FILE_SEARCH_PREFIX}${uuid}`;
+}
+
+/** The uuid a `files/{uuid}` search name stands for, or null when the name is not one. */
+export function fileUuidOfSearchKey(name: string): string | null {
+  if (!name.startsWith(FILE_SEARCH_PREFIX)) return null;
+  const uuid = name.slice(FILE_SEARCH_PREFIX.length);
+  return isUuid(uuid) ? uuid : null;
+}
+
+/**
+ * What the search index holds of a file, as page data (`content` plus
+ * front matter), so a file document is built by the same code as a page's:
+ * its name as the title, its description and keywords, and, for a PDF only,
+ * the text ICE vetting kept on the record (`bodyText`). A photo, video or zip
+ * is found by name, description and keywords only (jwilleke, 2026-12-28).
+ */
+export function fileSearchData(metadata: Record<string, unknown>): { content: string; metadata: Record<string, unknown> } {
+  const isPdf = /^application\/pdf(\s*;.*)?$/i.test(text(metadata.encodingFormat)?.trim() ?? '');
+  const content = [text(metadata.description), isPdf ? text(metadata.bodyText) : undefined].filter(Boolean).join('\n\n');
+  const keywords = Array.isArray(metadata.keywords) ? metadata.keywords.filter((k): k is string => typeof k === 'string') : [];
+  return {
+    content,
+    metadata: {
+      title: text(metadata.title),
+      uuid: text(metadata.uuid),
+      'user-keywords': keywords,
+      'system-category': text(metadata['system-category']),
+      lastModified: text(metadata.lastModified),
+      created: text(metadata.created)
+    }
+  };
+}
+
 /** Write a record and its bytes into `dir`. The bytes land first, so a record never points at bytes that are not there. */
 export async function writeFileRecord(
   dir: string,
