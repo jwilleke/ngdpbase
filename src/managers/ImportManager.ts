@@ -301,7 +301,9 @@ export type UrlImportRefusal =
   /** The address answered with something that is not a web page, such as an image. */
   | 'not-a-page'
   /** The site answered 5xx, 410 or 429: it is down, gone or too busy; nothing wrong with the address. */
-  | 'site-unavailable';
+  | 'site-unavailable'
+  /** The host name does not resolve, or the host refused the connection: nothing answered at all. */
+  | 'site-unreachable';
 
 /**
  * An import from a web address that failed for a reason the person can act
@@ -2837,6 +2839,13 @@ class ImportManager extends BaseManager {
         'Accept': 'text/html,application/xhtml+xml'
       },
       timeoutMs
+    }).catch((err: unknown) => {
+      // An egress refusal has its own code and is not one of these, so it keeps the general sentence.
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'ECONNREFUSED') {
+        throw new UrlImportRefused('site-unreachable', `Failed to fetch URL: ${String(code)}`);
+      }
+      throw err;
     });
 
     if (response.status < 200 || response.status >= 300) {
