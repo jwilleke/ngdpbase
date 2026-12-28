@@ -141,5 +141,12 @@ describe('LinkParserHandler: a link names a file (#1854)', () => {
       const { handler } = await setup([], () => [secret], ACCEPTS);
       expect(await handler.process('[Tax.pdf]', ctxFor('alice'))).toContain('File not found: Tax.pdf.');
     });
+
+    test('a failed file read leaves the link as the page parser drew it, not the marker', async () => {
+      const { handler } = await setup([], () => { throw new Error('disk unavailable'); }, ACCEPTS);
+      const html = await handler.process('[Annual Report.pdf]', ctxFor(null));
+      expect(html).toContain('href="/edit/Annual%20Report.pdf"');
+      expect(html).not.toContain('file-not-found');
+    });
   });
 });

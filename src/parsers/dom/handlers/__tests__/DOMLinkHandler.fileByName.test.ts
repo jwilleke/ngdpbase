@@ -220,6 +220,18 @@ describe('DOMLinkHandler links a file by name (#3231)', () => {
       expect(member.outerHTML).toBe(absent);
     });
 
+    test('a failed file read leaves the link as the page parser drew it, not the marker', async () => {
+      const { engine, fileManager } = makeEngine(['Home'], [], [], ACCEPTS);
+      fileManager.list.mockRejectedValue(new Error('disk unavailable'));
+      const handler = new DOMLinkHandler(engine);
+      await handler.initialize();
+      vi.mocked(logger.warn).mockClear();
+      const html = await node(handler, 'Annual Report.pdf');
+      expect(html).toContain('redlink');
+      expect(html).not.toContain('file-not-found');
+      expect(logger.warn).toHaveBeenCalledWith('File names not resolved: disk unavailable');
+    });
+
     test('the marker text is escaped', async () => {
       const { handler } = await init([], [], [], ACCEPTS);
       expect(await node(handler, '<b>x.pdf')).toContain('File not found: &lt;b&gt;x.pdf.');
