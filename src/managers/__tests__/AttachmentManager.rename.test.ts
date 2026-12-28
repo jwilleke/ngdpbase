@@ -273,7 +273,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('an anonymous request is refused', async () => {
       const id = await upload('notes.txt', 'one');
-      expect(await manager.mayEditAttachment({ username: 'anonymous', isAuthenticated: false, roles: ['anonymous'] } as unknown as ActorContext, id)).toBe(false);
+      expect(await manager.mayEditAttachment({ username: 'anonymous', isAuthenticated: false, roles: ['anonymous'] }, id)).toBe(false);
     });
   });
 

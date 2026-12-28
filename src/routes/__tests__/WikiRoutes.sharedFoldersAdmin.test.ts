@@ -253,7 +253,7 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     const res = newRes();
     await routes.adminSharedFolderAccess(req({ read: ['editor', 'reader'], file: 'editor' }, { folder: 'finance' }), res);
     expect(res.redirect).toHaveBeenCalledWith(expect.stringMatching(/^\/admin\/shared-folders\?success=/));
-    expect(await folders.folderAccess(ann as never, 'finance')).toMatchObject({ read: ['editor', 'reader'], file: ['editor'] });
+    expect(await folders.folderAccess(ann, 'finance')).toMatchObject({ read: ['editor', 'reader'], file: ['editor'] });
     expect(audited).toHaveLength(1);
     expect(audited[0]).toMatchObject({
       eventType: 'shared-folder-access-change',
@@ -288,7 +288,7 @@ describe('the Shared folders screen under /admin (#2126)', () => {
     audited.length = 0;
     const res = newRes();
     await routes.adminSharedFolderAccess(req({}, { folder: 'finance' }), res);
-    expect(await folders.folderAccess(ann as never, 'finance')).toMatchObject({ read: [], file: [] });
+    expect(await folders.folderAccess(ann, 'finance')).toMatchObject({ read: [], file: [] });
     expect(custom).not.toHaveProperty('ngdpbase.access.policies');
     expect(audited).toHaveLength(1);
     expect(audited[0]).toMatchObject({ eventType: 'shared-folder-access-change', metadata: expect.objectContaining({ after: { read: [], file: [] } }) });

@@ -159,8 +159,8 @@ describe('page audience addon:<slug> (#1964)', () => {
   const sorted = (xs: Iterable<string>): string[] => [...xs].sort();
 
   test('only phr is a per-person add-on that can match (the fixture is as described)', async () => {
-    expect(await pip.subjectEnabledAddons(pat as never)).toEqual(['phr']);
-    expect(await pip.subjectEnabledAddons(olly as never)).toEqual([]);
+    expect(await pip.subjectEnabledAddons(pat)).toEqual(['phr']);
+    expect(await pip.subjectEnabledAddons(olly)).toEqual([]);
   });
 
   test.each(EXPECTED)('%s: the page view opens exactly the expected pages', async (_label, subject, expected) => {
@@ -180,7 +180,7 @@ describe('page audience addon:<slug> (#1964)', () => {
   });
 
   test.each(EXPECTED)('%s: the page list shows exactly the expected pages', async (_label, subject, expected) => {
-    expect(sorted(await pageManager.listPagesFor(subject as never, 'view'))).toEqual(expected);
+    expect(sorted(await pageManager.listPagesFor(subject, 'view'))).toEqual(expected);
   });
 
   test.each(EXPECTED)('%s: search finds exactly the expected pages', async (_label, subject, expected) => {
@@ -190,22 +190,22 @@ describe('page audience addon:<slug> (#1964)', () => {
 
   test('turning the add-on off hides the page again; on shows it', async () => {
     users.pat.preferences['phr.enabled'] = false;
-    expect(await pip.canUserAccessPage(pat as never, 'Health Notes', 'view')).toBe(false);
-    expect(await pageManager.listPagesFor(pat as never)).not.toContain('Health Notes');
+    expect(await pip.canUserAccessPage(pat, 'Health Notes', 'view')).toBe(false);
+    expect(await pageManager.listPagesFor(pat)).not.toContain('Health Notes');
     users.olly.preferences['phr.enabled'] = true;
-    expect(await pip.canUserAccessPage(olly as never, 'Health Notes', 'view')).toBe(true);
-    expect(await pageManager.listPagesFor(olly as never)).toContain('Health Notes');
+    expect(await pip.canUserAccessPage(olly, 'Health Notes', 'view')).toBe(true);
+    expect(await pageManager.listPagesFor(olly)).toContain('Health Notes');
   });
 
   test('an anonymous subject never matches, even carrying the name of someone with it on', async () => {
     const posing = { username: 'pat', roles: ['anonymous'], isAuthenticated: false };
-    expect(await pip.canUserAccessPage(posing as never, 'Health Notes', 'view')).toBe(false);
-    expect(await pageManager.listPagesFor(posing as never)).toEqual(['Open Page']);
+    expect(await pip.canUserAccessPage(posing, 'Health Notes', 'view')).toBe(false);
+    expect(await pageManager.listPagesFor(posing)).toEqual(['Open Page']);
   });
 
   test('a role or username spelled addon:phr does not match the entry', async () => {
     const spoof = { username: 'addon:phr', roles: ['reader', 'addon:phr'], isAuthenticated: true };
-    expect(await pip.canUserAccessPage(spoof as never, 'Health Notes', 'view')).toBe(false);
+    expect(await pip.canUserAccessPage(spoof, 'Health Notes', 'view')).toBe(false);
   });
 
   test('a list or search resolves the subject\'s add-ons once, not once per page', async () => {
@@ -253,8 +253,8 @@ describe('page audience addon:<slug> (#1964)', () => {
       getManager: (n: string) => (n === 'AddonsManager' ? null : (pip as unknown as { engine: { getManager(n: string): unknown } }).engine.getManager(n))
     });
     await bare.initialize();
-    expect(await bare.canUserAccessPage(pat as never, 'Health Notes', 'view')).toBe(false);
-    expect(await bare.canUserAccessPage(root as never, 'Health Or Admin', 'view')).toBe(true);
+    expect(await bare.canUserAccessPage(pat, 'Health Notes', 'view')).toBe(false);
+    expect(await bare.canUserAccessPage(root, 'Health Or Admin', 'view')).toBe(true);
   });
   describe('an audience covers every action; admins are the exception (operator, 2026-10-23); access: is not read (#2255)', () => {
     // An editor holds page-edit, page-delete and page-rename by policy, so
@@ -277,7 +277,7 @@ describe('page audience addon:<slug> (#1964)', () => {
     test.each([['Treasury'], ['Health Notes']])('%s: someone outside the audience is refused view, edit, delete and rename', async (title) => {
       for (const action of ['view', 'edit', 'delete', 'rename']) {
         expect(await decide(ed, title, action), action).toBe(false);
-        expect(await pip.canUserAccessPage(ed as never, title, action), action).toBe(false);
+        expect(await pip.canUserAccessPage(ed, title, action), action).toBe(false);
       }
     });
 
@@ -295,12 +295,12 @@ describe('page audience addon:<slug> (#1964)', () => {
     test('access: view is no longer read (#2255): it binds nobody', async () => {
       expect(await decide(root, 'Editors Only', 'view')).toBe(true);
       expect(await decide(ed, 'Editors Only', 'view')).toBe(true);
-      expect(await pageManager.listPagesFor(root as never, 'view')).toContain('Editors Only');
+      expect(await pageManager.listPagesFor(root, 'view')).toContain('Editors Only');
     });
 
     test('lists and search include audience pages for an administrator, and not for others', async () => {
-      expect(await pageManager.listPagesFor(root as never, 'view')).toEqual(expect.arrayContaining(['Treasury', 'Health Notes']));
-      expect(await pageManager.listPagesFor(ed as never, 'view')).not.toContain('Treasury');
+      expect(await pageManager.listPagesFor(root, 'view')).toEqual(expect.arrayContaining(['Treasury', 'Health Notes']));
+      expect(await pageManager.listPagesFor(ed, 'view')).not.toContain('Treasury');
       const found = (await searchManager.searchWithContext({ userContext: root }, 'notes')).map((h) => h.name);
       expect(found).toEqual(expect.arrayContaining(['Treasury', 'Health Notes']));
       const edFound = (await searchManager.searchWithContext({ userContext: ed }, 'notes')).map((h) => h.name);
@@ -336,11 +336,11 @@ describe('page audience addon:<slug> (#1964)', () => {
       });
 
       test.each([['Treasury'], ['Health Notes']])('%s: save, rename, delete and the raw file are refused to someone outside the audience', async (title) => {
-        await expect(pageManager.savePage(title, 'new body', { ...corpus[title] }, ed as never, { skipValidation: true })).rejects.toBeInstanceOf(PageAudienceRefusedError);
-        await expect(pageManager.savePage(`${title} Renamed`, 'body', { ...corpus[title], title: `${title} Renamed` }, ed as never, { skipValidation: true, moveFrom: title })).rejects.toBeInstanceOf(PageAudienceRefusedError);
-        await expect(pageManager.deletePage(title, ed as never)).rejects.toBeInstanceOf(PageAudienceRefusedError);
-        await expect(pageManager.getRawPageContent(title, ed as never)).rejects.toBeInstanceOf(PageAudienceRefusedError);
-        await expect(pageManager.saveRawPageWithAdminOverride(title, `---\ntitle: ${title}\n---\nx`, ed as never)).rejects.toBeInstanceOf(PageAudienceRefusedError);
+        await expect(pageManager.savePage(title, 'new body', { ...corpus[title] }, ed, { skipValidation: true })).rejects.toBeInstanceOf(PageAudienceRefusedError);
+        await expect(pageManager.savePage(`${title} Renamed`, 'body', { ...corpus[title], title: `${title} Renamed` }, ed, { skipValidation: true, moveFrom: title })).rejects.toBeInstanceOf(PageAudienceRefusedError);
+        await expect(pageManager.deletePage(title, ed)).rejects.toBeInstanceOf(PageAudienceRefusedError);
+        await expect(pageManager.getRawPageContent(title, ed)).rejects.toBeInstanceOf(PageAudienceRefusedError);
+        await expect(pageManager.saveRawPageWithAdminOverride(title, `---\ntitle: ${title}\n---\nx`, ed)).rejects.toBeInstanceOf(PageAudienceRefusedError);
         expect(written).toEqual([]);
         expect(deleted).toEqual([]);
       });
@@ -348,8 +348,8 @@ describe('page audience addon:<slug> (#1964)', () => {
       test.each([['Treasury'], ['Health Notes']])('%s: an administrator outside the audience gets through the door', async (title) => {
         await pageManager.savePage(title, 'new body', { ...corpus[title] }, root, { skipValidation: true, skipConflictCheck: true });
         expect(written).toEqual([title]);
-        expect(await pageManager.getRawPageContent(title, root as never)).toEqual({ filePath: `/pages/${title}.md`, content: 'raw' });
-        expect(await pageManager.deletePage(title, root as never)).toBe(true);
+        expect(await pageManager.getRawPageContent(title, root)).toEqual({ filePath: `/pages/${title}.md`, content: 'raw' });
+        expect(await pageManager.deletePage(title, root)).toBe(true);
         expect(deleted).toEqual([title]);
       });
 

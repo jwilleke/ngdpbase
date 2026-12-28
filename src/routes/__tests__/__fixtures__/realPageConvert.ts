@@ -18,6 +18,6 @@ export function withRealPageConvert<T extends Record<string, unknown>>(pageManag
   return Object.assign(pageManager, {
     convertPageToNcm: vi.fn((raw: string) => real.convertPageToNcm(raw)),
     completeNcmConversion: vi.fn((...args: Parameters<PageManager['completeNcmConversion']>) =>
-      new PageManager((engine ?? { getManager: () => null }) as never).completeNcmConversion(...args))
+      new PageManager((engine ?? { getManager: () => null })).completeNcmConversion(...args))
   });
 }

@@ -57,11 +57,11 @@ describe('recordSystemAction (#1197)', () => {
     expect(pendingBootActions().map((p) => p.event.resource)).toEqual(['First', 'Second']);
 
     const events: Array<Record<string, unknown>> = [];
-    expect(await drainBootActions(sinkWith(events) as never)).toBe(2);
+    expect(await drainBootActions(sinkWith(events))).toBe(2);
     expect(events.map((e) => e.resource)).toEqual(['First', 'Second']);
     expect(events[0]).toMatchObject({ user: 'svc-ngdpbase', metadata: { origin: 'boot' } });
     expect(pendingBootActions()).toHaveLength(0);
-    expect(await drainBootActions(sinkWith(events) as never)).toBe(0);   // nothing recorded twice
+    expect(await drainBootActions(sinkWith(events))).toBe(0);   // nothing recorded twice
   });
 
   test('the event\'s own metadata wins over the attribution on a key collision', async () => {

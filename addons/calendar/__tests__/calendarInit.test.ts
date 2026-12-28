@@ -53,7 +53,7 @@ describe('[{Calendar}] output (#1733)', () => {
   test('has no inline script body and exactly one calendar-init.js tag', () => {
     const scripts = [...new JSDOM(`<body>${render()}</body>`).window.document.querySelectorAll('script')];
     expect(scripts.filter(t => !t.hasAttribute('src'))).toEqual([]);
-    expect(scripts.filter(t => /calendar-init\.js$/.test(t.getAttribute('src') ?? ''))).toHaveLength(1);
+    expect(scripts.filter(t => /calendar-init\.js$/i.test(t.getAttribute('src') ?? ''))).toHaveLength(1);
   });
 
   test('puts each parameter in its data attribute', () => {

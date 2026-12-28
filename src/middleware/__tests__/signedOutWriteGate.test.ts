@@ -179,7 +179,7 @@ describe('add-ons declare their own routes, and nothing else', () => {
     ['a read method', { method: 'GET', path: '/api/forms/x', reason: 'x' }],
     ['no reason', { method: 'POST', path: '/api/forms/x', reason: ' ' }]
   ])('refuses %s', (_name, route) => {
-    expect(() => declareAddonSignedOutWrite('forms', route as never)).toThrow(/forms/);
+    expect(() => declareAddonSignedOutWrite('forms', route)).toThrow(/forms/);
     expect(signedOutWriteRoutes().filter((r) => r.owner === 'forms')).toEqual([]);
   });
   test.each(['admin', 'page', 'tokens', 'Admin'])('refuses an add-on whose slug is core\'s own prefix: %s', (slug) => {

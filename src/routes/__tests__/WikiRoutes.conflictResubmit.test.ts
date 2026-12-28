@@ -86,6 +86,6 @@ describe('#1061 — nothing unrenderable reaches the template', () => {
     ['undefined body', undefined],
     ['empty body', {}]
   ])('%s yields no fields rather than throwing', (_label, body) => {
-    expect(build(body as never)).toEqual([]);
+    expect(build(body)).toEqual([]);
   });
 });

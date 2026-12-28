@@ -67,7 +67,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
       PageManager: { getPageMetadata: (id: string) => Promise.resolve(pages[id] ?? null) },
       UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
       AuthManager: { channelAddress: (id: string) => rows.find((r) => r.id === id) ?? null },
-      PolicyDecisionPoint: { permits: (s: Subj, a: string) => Promise.resolve(a === 'profile-manage' && (isJobContext(s as never) || s.isAuthenticated) && holdsProfileManage.has(s.username)) },
+      PolicyDecisionPoint: { permits: (s: Subj, a: string) => Promise.resolve(a === 'profile-manage' && (isJobContext(s) || s.isAuthenticated) && holdsProfileManage.has(s.username)) },
       AddonsManager: { isPerPerson: (slug: string) => perPerson.has(slug) },
       AuditManager: {
         logAuditEvent: (e: Record<string, unknown>) => {
@@ -118,7 +118,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
       ['a proxy acting for the person', { viaProxy: { grantId: 'g1', actor: 'jim' } }],
       ['an administrator acting for the person', { roles: ['admin'], viaProxy: { grantId: 'g2', actor: 'admin' } }]
     ])('accepting through %s is refused, and nothing is recorded', async (_label, over) => {
-      await expect(cm.accept(person('ann', over as Partial<Subj>), scope, seen, 'profile', ROW)).rejects.toBeInstanceOf(ConsentRefusedError);
+      await expect(cm.accept(person('ann', over), scope, seen, 'profile', ROW)).rejects.toBeInstanceOf(ConsentRefusedError);
       expect(audited).toEqual([]);
       expect(lines('ann')).toEqual([]);
       // The person, signed in themselves, may.
@@ -170,7 +170,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
     ])('withdrawing through %s is refused, and the consent stands', async (_label, over) => {
       await cm.accept(person('ann'), scope, seen, 'profile', ROW);
       audited.length = 0;
-      await expect(cm.withdrawOwn(person('ann', over as Partial<Subj>), scope, ROW, 'profile')).rejects.toBeInstanceOf(ConsentRefusedError);
+      await expect(cm.withdrawOwn(person('ann', over), scope, ROW, 'profile')).rejects.toBeInstanceOf(ConsentRefusedError);
       expect(audited).toEqual([]);
       expect(await cm.pendingFor('ann', scope, ROW)).toEqual([]);
     });
@@ -260,7 +260,7 @@ describe('ConsentManager channel scopes (#2662)', () => {
     });
 
     test.each(['core', 'channel-notice', 'recovery-words'])('the %s scope is refused: only sign-in links are backfilled', async (scope) => {
-      await expect(cm.recordEnrolmentConsent(boot(), 'ann', scope as never, ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
+      await expect(cm.recordEnrolmentConsent(boot(), 'ann', scope, ROW, 'second-factor-enrol')).rejects.toBeInstanceOf(ConsentRefusedError);
       expect(lines('ann')).toEqual([]);
     });
 

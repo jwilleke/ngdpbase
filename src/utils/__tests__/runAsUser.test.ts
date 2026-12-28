@@ -32,7 +32,7 @@ describe('#1693 PUID/PGID are required', () => {
     [{ PUID: '0', PGID: '1000' }, /PUID=0 is root/],
     [{ PUID: '1000', PGID: '0' }, /PGID=0 is root/]
   ])('%j refuses', (env, message) => {
-    expect(() => becomeRunAsUser(env as NodeJS.ProcessEnv, dir, undefined, ids(1000, 1000))).toThrow(message);
+    expect(() => becomeRunAsUser(env, dir, undefined, ids(1000, 1000))).toThrow(message);
   });
 
   test('the refusal says what to set, and names the standard default', () => {

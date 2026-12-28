@@ -13,7 +13,7 @@ describe('page events carry the page owner', () => {
     it(`page-${op} by an admin is about the vault owner`, () => {
       const event = buildPageMutationAuditEvent({ op, username: 'admin', ipAddress: '1.2.3.4', pageName: 'vaults/ann/default/Diary', uuid: 'u1', ...OWNER, ...(op === 'rename' ? { fromPageName: 'vaults/ann/default/Old' } : {}) });
       expect(event.metadata).toMatchObject(OWNER);
-      expect(recordIsAbout(event as unknown as Record<string, unknown>, 'ann', 'urn:uuid:ann')).toBe(true);
+      expect(recordIsAbout(event as unknown, 'ann', 'urn:uuid:ann')).toBe(true);
     });
   }
 
@@ -26,7 +26,7 @@ describe('page events carry the page owner', () => {
   it('page-read of a vault page by a share or an admin is about the vault owner', () => {
     const event = buildPageViewAuditEvent({ username: 'clinician', ipAddress: undefined, pageName: 'vaults/ann/default/Labs', uuid: 'u2', ...OWNER });
     expect(event.metadata).toMatchObject(OWNER);
-    expect(recordIsAbout(event as unknown as Record<string, unknown>, 'ann', 'urn:uuid:ann')).toBe(true);
+    expect(recordIsAbout(event as unknown, 'ann', 'urn:uuid:ann')).toBe(true);
   });
 });
 
@@ -36,7 +36,7 @@ describe('asset events carry the vault owner', () => {
       const event = buildAttachmentAuditEvent({ op, username: 'ann', ipAddress: undefined, attachmentId: 'a1', filename: 'lab.pdf', inStore: { owner: 'urn:uuid:ann', ownerUser: 'ann', store: 'health' } });
       expect(event.metadata).toMatchObject({ ...OWNER, store: 'health' });
       expect(event.metadata).not.toHaveProperty('sealed');
-      expect(recordIsAbout(event as unknown as Record<string, unknown>, 'ann', 'urn:uuid:ann')).toBe(true);
+      expect(recordIsAbout(event as unknown, 'ann', 'urn:uuid:ann')).toBe(true);
     });
   }
 

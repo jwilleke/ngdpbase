@@ -465,7 +465,7 @@ describe('#1667 ApiContext carries the request address', () => {
   });
 
   test('undefined when the subject has none', () => {
-    expect(ApiContext.from(makeReq(), mockEngine as never).ipAddress).toBeUndefined();
+    expect(ApiContext.from(makeReq(), mockEngine).ipAddress).toBeUndefined();
   });
 
   test('a job started from a forwarded ApiContext records the address', async () => {

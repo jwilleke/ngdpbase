@@ -74,7 +74,7 @@ beforeEach(async () => {
   app.use(sessionStub());
   app.use(express.json());
   // The configuration register() was given is empty: the live one decides.
-  app.use('/api/calendar', reservationRoutes(engine as never, {}, host()));
+  app.use('/api/calendar', reservationRoutes(engine, {}, host()));
 });
 
 afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }); });

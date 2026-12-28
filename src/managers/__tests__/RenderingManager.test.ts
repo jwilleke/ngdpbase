@@ -711,7 +711,7 @@ describe('RenderingManager', () => {
     });
 
     test('throws when context has no renderMarkdown function', async () => {
-      await expect(renderingManager.textToHTML({} as unknown as import('../../WikiContext').default, 'content')).rejects.toThrow('valid WikiContext');
+      await expect(renderingManager.textToHTML({}, 'content')).rejects.toThrow('valid WikiContext');
     });
 
     test('delegates to context.renderMarkdown and returns HTML', async () => {
