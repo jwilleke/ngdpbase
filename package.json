@@ -129,7 +129,7 @@
     "better-sqlite3-multiple-ciphers": "^13.2.0",
     "body-parser": "^2.3.0",
     "cookie-parser": "^1.4.7",
-    "diff": "^9.0.0",
+    "diff": "^10.0.1",
     "diff2html": "^3.8.24",
     "dotenv": "^18.0.10",
     "ejs": "^7.0.2",
