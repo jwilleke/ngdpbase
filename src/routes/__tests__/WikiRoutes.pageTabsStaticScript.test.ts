@@ -45,9 +45,9 @@ const build = (pageName: string, persist = true): Promise<string> =>
     buildPageTabsHtml(t: string, ctx: unknown, r: unknown, c: unknown): Promise<string>;
   }).buildPageTabsHtml(TEMPLATE, { pageName, pageMetadata: {}, userContext: { username: 'reader', isAuthenticated: true, roles: [] } }, renderingManager, configManager(persist));
 
-/** Every `<script ...>` opening tag with the text up to its `</script>`. */
-const scripts = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)]
-  .map(m => ({ attrs: m[1], body: m[2] }));
+/** Every `<script>` the browser would find in the markup: its `src` and its text. */
+const scripts = (html: string) => [...new JSDOM(`<!doctype html><body>${html}</body>`).window.document.querySelectorAll('script')]
+  .map(el => ({ src: el.getAttribute('src'), body: el.textContent ?? '' }));
 
 /** What Bootstrap's data-api does on a click of a tab button, enough for these tests. */
 function bootstrapTabs(dom: JSDOM): void {
@@ -80,7 +80,7 @@ async function openPage(html: string, storage: Record<string, string> = {}) {
   Object.entries(storage).forEach(([k, v]) => dom.window.localStorage.setItem(k, v));
   Object.defineProperty(document, 'readyState', { configurable: true, get: () => 'loading' });
   // One run per `<script src="/js/tabs-persist.js">` tag, as the browser would fetch it.
-  scripts(html).filter(s => /src="\/js\/tabs-persist\.js"/.test(s.attrs)).forEach(() => dom.window.eval(SCRIPT));
+  scripts(html).filter(s => s.src === '/js/tabs-persist.js').forEach(() => dom.window.eval(SCRIPT));
   bootstrapTabs(dom);
   delete (document as { readyState?: string }).readyState;
   document.dispatchEvent(new dom.window.Event('DOMContentLoaded', { bubbles: true }));
@@ -96,7 +96,7 @@ describe('Template:PageTabs loads the static tab file (#3267)', () => {
     const html = await build('My Page');
     const found = scripts(html);
     expect(found).toHaveLength(1);
-    expect(found[0].attrs).toMatch(/\bsrc="\/js\/tabs-persist\.js"/);
+    expect(found[0].src).toBe('/js/tabs-persist.js');
     expect(found[0].body.trim()).toBe('');
     expect(html).toContain('data-tab-uid="my-page"');
     expect(html).toContain('data-tab-storage-key="ngdp-tab-my-page"');
