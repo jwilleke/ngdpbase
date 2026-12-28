@@ -1,4 +1,6 @@
 import { expect } from '@playwright/test';
+import fs from 'fs';
+import path from 'path';
 
 /**
  * Common test helpers for E2E tests
@@ -322,8 +324,19 @@ const E2E_PASSKEY_LABEL = 'e2e-virtual';
  * input's value, not the cell text, since passkeys can be renamed (#1591).
  * Returns how many were removed, and the status and Location of each removal
  * the server did not make (a stale sign-in is sent to step-up first).
+ *
+ * #3268: with `tolerateStepUp`, a removal answered 302 to the `/auth/reauth`
+ * path is counted in `skipped`, not `refused`. Only a later setup in the run
+ * (`setup-fresh-*`) sets it: its fresh password sign-in cannot step up, and the
+ * first setup, which has nothing stale to remove on a clean instance, must
+ * still fail on a refusal so leftovers never pile up unseen. Any other status,
+ * or a 302 to another path, is refused as before.
  */
-async function removeE2EPasskeys(request: import('@playwright/test').APIRequestContext, origin: string): Promise<{ removed: number; refused: string[] }> {
+async function removeE2EPasskeys(
+  request: import('@playwright/test').APIRequestContext,
+  origin: string,
+  opts: { tolerateStepUp?: boolean } = {}
+): Promise<{ removed: number; refused: string[]; skipped: number }> {
   const html = await (await request.get(`${origin}/profile`)).text();
   const csrfToken = (html.match(/<meta name="csrf-token" content="([^"]+)"/) ?? [])[1];
   if (!csrfToken) throw new Error('[helpers] removeE2EPasskeys: could not obtain a CSRF token from /profile');
@@ -332,6 +345,7 @@ async function removeE2EPasskeys(request: import('@playwright/test').APIRequestC
     .map((row) => (row.match(/action="\/profile\/credentials\/([^"]+)\/remove"/) ?? [])[1])
     .filter((id): id is string => Boolean(id));
   let removed = 0;
+  let skipped = 0;
   const refused: string[] = [];
   for (const id of ids) {
     const res = await request.post(`${origin}/profile/credentials/${id}/remove`, {
@@ -341,9 +355,19 @@ async function removeE2EPasskeys(request: import('@playwright/test').APIRequestC
     });
     const location = res.headers()['location'] ?? '';
     if (location.startsWith('/profile?success=')) removed++;
+    else if (opts.tolerateStepUp && res.status() === 302 && locationPath(location, origin) === '/auth/reauth') skipped++;
     else refused.push(`${res.status()} ${location || '(no Location)'}`);
   }
-  return { removed, refused };
+  return { removed, refused, skipped };
+}
+
+/** The path of a redirect's Location (relative or absolute), or undefined when it is not a URL. */
+function locationPath(location: string, origin: string): string | undefined {
+  try {
+    return new URL(location, origin).pathname;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -411,7 +435,56 @@ async function createPrivatePage(page: import('@playwright/test').Page, title: s
   return name;
 }
 
+/** The throwaway virtual credential of the run's passkey, kept for the later setups (#3268). Gitignored (`tests/e2e/.gitignore`). */
+const PASSKEY_CARRY_FILE = './tests/e2e/.auth/passkey.json';
+
+/** The part of a CDP session the passkey carry-over uses. */
+interface CdpSender { send: (method: string, params: Record<string, unknown>) => Promise<unknown> }
+
+/**
+ * #3268: save what a virtual authenticator holds, so a later setup can sign in
+ * with the run's passkey. Its private key lives only in that authenticator, and
+ * a later password sign-in cannot enrol another passkey (step-up gated). Call it
+ * after each passkey sign-in: the signature counter has moved. Returns how many
+ * credentials were saved; none writes no file.
+ */
+async function saveCarriedPasskeys(cdp: CdpSender, authenticatorId: string, file: string = PASSKEY_CARRY_FILE): Promise<number> {
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId }) as { credentials: unknown[] };
+  if (credentials.length === 0) return 0;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(credentials), { mode: 0o600 });
+  return credentials.length;
+}
+
+/**
+ * #3268: add the saved credentials to a virtual authenticator. Returns how many
+ * were added; 0 when no file was saved (a run whose first setup did not enrol).
+ */
+async function loadCarriedPasskeys(cdp: CdpSender, authenticatorId: string, file: string = PASSKEY_CARRY_FILE): Promise<number> {
+  if (!fs.existsSync(file)) return 0;
+  let credentials: unknown;
+  try {
+    credentials = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    credentials = undefined;
+  }
+  if (!Array.isArray(credentials)) {
+    throw new Error(`[helpers] ${file} is not a list of saved passkey credentials (a leftover of another run?). Delete it and run the E2E suite again from the first setup.`);
+  }
+  for (const credential of credentials) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return credentials.length;
+}
+
+/** #3268: delete the saved credentials; quiet when there are none. */
+function dropCarriedPasskeys(file: string = PASSKEY_CARRY_FILE): void {
+  fs.rmSync(file, { force: true });
+}
+
 export {
+  PASSKEY_CARRY_FILE,
+  saveCarriedPasskeys,
+  loadCarriedPasskeys,
+  dropCarriedPasskeys,
   openProfileCards,
   openStatusCards,
   TEST_PAGE_PREFIX,
