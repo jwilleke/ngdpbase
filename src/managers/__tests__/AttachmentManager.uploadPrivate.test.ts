@@ -90,6 +90,7 @@ function makeManager(opts: {
       return Promise.resolve({ identifier: 'att-priv-1', name: FILE.originalName });
     },
     // #1400/#1460: a private store keeps its own files, encrypted or not.
+    listFilesInStore: () => Promise.resolve([]),
     storeFileInStore: (...args: unknown[]) => {
       (opts.storeStored ?? []).push(args);
       return Promise.resolve({
