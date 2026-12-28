@@ -6,7 +6,7 @@
 #   preflight                 read-only checks on all six sites
 #   backup-fairways-block    print the sudo block Jim runs to tar The Fairways data/
 #   backup-fairways-check    check that a fresh, complete backup exists (read-only)
-#   update <site> [--apply]   core update of one site to the tag
+#   update <site> [--apply] [--skip-backup]   core update of one site to the tag
 #   addons-pull [--apply]     pull the add-ons checkout to main, build association (run before update fairways)
 #   verify                    version, user, health of all six sites
 # Without --apply, a mutating command prints what it would do and changes nothing.
@@ -98,13 +98,19 @@ cmd_backup_fairways_check() { # read-only: is there a fresh, complete backup?
   echo "backup ok. Rollback: stop the site, sudo tar -xzf $f -C $GH/fairways-base, start the site."
 }
 
-cmd_update() { # <site> <apply>
-  local key="$1" apply="$2" app dir port old_sha old_ver new_ver
+cmd_update() { # <site> <apply> <skip-backup>
+  local key="$1" apply="$2" skip_backup="$3" app dir port old_sha old_ver new_ver
   app=$(site_field "$key" 2); dir=$(site_field "$key" 3); port=$(site_field "$key" 4)
   [ -n "$dir" ] || die "unknown site $key (fairways accounting jimstest encrypted yourphr addons)"
   [ -z "$(git -C "$dir" status --porcelain)" ] || die "$key: working tree is dirty"
   [ "$(git -C "$dir" symbolic-ref -q --short HEAD)" = master ] || die "$key: not on master; resolve by hand"
-  [ "$key" != fairways ] || [ -s /tmp/fairways-backup-path.txt ] || die "fairways: run backup-fairways-check first (after the sudo backup block)"
+  if [ "$key" = fairways ]; then
+    if [ "$skip_backup" = 1 ]; then
+      echo "WARNING: SKIPPING BACKUP. --skip-backup was given: fairways data/ has no verified backup, and a failed update cannot be restored from one." >&2
+    else
+      [ -s /tmp/fairways-backup-path.txt ] || die "fairways: run backup-fairways-check first (after the sudo backup block), or pass --skip-backup to update without a backup"
+    fi
+  fi
   old_sha=$(git -C "$dir" rev-parse --short HEAD); old_ver=$(version_of "$dir")
   echo "$key: $old_ver ($old_sha) -> $VERSION. Steps: fetch tags; merge --ff-only $TAG into master; ./server.sh update master (install, build, restart, wait for readiness)."
   if [ -e "$dir/data/.env" ] && [ ! -r "$dir/data/.env" ]; then
@@ -135,7 +141,7 @@ cmd_update() { # <site> <apply>
 }
 
 cmd_addons_pull() { # <apply>: run BEFORE update fairways, so Fairways restarts once
-  local apply="$1" dir="$ADDONS_CHECKOUT" a=addons/association
+  local apply="$1" dir="$ADDONS_CHECKOUT" a=addons/association cfg=addons/association/config/default-config.json
   [ -z "$(git -C "$dir" status --porcelain)" ] || die "add-ons checkout is dirty"
   echo "would: fetch main from $ADDONS_REPO_URL by https (the checkout's origin is ssh and fails here), ff-only merge,"
   echo "       require HEAD to contain $ADDONS_MIN_SHA, then npm install + npm run build in $a. No restart: update fairways restarts the site."
@@ -146,7 +152,8 @@ cmd_addons_pull() { # <apply>: run BEFORE update fairways, so Fairways restarts 
   git merge --ff-only FETCH_HEAD || die "ff merge refused, nothing changed"
   git merge-base --is-ancestor "$ADDONS_MIN_SHA" HEAD || die "HEAD does not contain $ADDONS_MIN_SHA"
   ( cd "$a" && npm install && git checkout -q -- package-lock.json 2>/dev/null; npm run build ) || die "association build failed; nothing restarted. Rollback: git -C $dir checkout <old sha>, rebuild"
-  grep -rq association-event-post "$a" --include='*.js' --exclude-dir=node_modules || die "built add-on lacks association-event-post"
+  [ -f "$cfg" ] || die "$cfg is missing; the add-ons checkout is not the expected add-on. Nothing was restarted. Read git status and git log in $dir."
+  node -e 'const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(Object.prototype.hasOwnProperty.call(d["ngdpbase.permissions.definitions"] || {}, "association-event-post") ? 0 : 1)' "$cfg" || die "$cfg lacks association-event-post, or is not valid JSON. Nothing was restarted. Check the file at $(git rev-parse --short HEAD) in $dir."
   [ -z "$(git status --porcelain)" ] || die "checkout is dirty after the build; read git status"
   echo "add-ons at $(git rev-parse --short HEAD), association built with association-event-post."
 }
@@ -160,14 +167,17 @@ cmd_verify() {
   done
 }
 
-CMD="${1:-}"; ARG2="${2:-}"; APPLY=0
-for a in "$@"; do [ "$a" = "--apply" ] && APPLY=1; done
+CMD="${1:-}"; ARG2="${2:-}"; APPLY=0; SKIP_BACKUP=0
+for a in "$@"; do
+  [ "$a" = "--apply" ] && APPLY=1
+  [ "$a" = "--skip-backup" ] && SKIP_BACKUP=1
+done
 case "$CMD" in
   preflight) cmd_preflight ;;
   backup-fairways-block) cmd_backup_fairways_block ;;
   backup-fairways-check) cmd_backup_fairways_check ;;
-  update) cmd_update "$ARG2" "$APPLY" ;;
+  update) cmd_update "$ARG2" "$APPLY" "$SKIP_BACKUP" ;;
   addons-pull) cmd_addons_pull "$APPLY" ;;
   verify) cmd_verify ;;
-  *) sed -n 2,14p "$0" 2>/dev/null || echo "usage: preflight | backup-fairways-block | backup-fairways-check | update <site> | addons-pull | verify [--apply]"; exit 2 ;;
+  *) sed -n 2,14p "$0" 2>/dev/null || echo "usage: preflight | backup-fairways-block | backup-fairways-check | update <site> [--skip-backup] | addons-pull | verify [--apply]"; exit 2 ;;
 esac
