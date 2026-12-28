@@ -308,9 +308,30 @@ describe('GET /diff/:page renders Compare Versions (#2319)', () => {
   });
 
   test('L3: a rewrite too large to diff by line shows a note with both sizes', async () => {
-    const mk = (tag: string) => Array.from({ length: 6000 }, (_, i) => `${tag}${i * 7919 % 6007}`).join('\n');
-    const oldText = mk('a');
-    const newText = mk('b');
+    // jsdiff 10 drops lines that appear on only one side before it diffs, so two
+    // texts with no line in common finish at once. Both texts here hold the same
+    // distinct lines in two different orders: nothing is dropped, and the diff
+    // needs far longer than the 2000 ms limit (over 50 s on a dev machine with
+    // jsdiff 9 and 10), so the timeout is what ends it. The orders come from a
+    // seeded generator, so every run diffs the same text.
+    const LINES = 20000;
+    const seeded = (seed: number) => () => {
+      seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const shuffled = (seed: number) => {
+      const next = seeded(seed);
+      const lines = Array.from({ length: LINES }, (_, i) => `line ${i}`);
+      for (let i = lines.length - 1; i > 0; i--) {
+        const j = Math.floor(next() * (i + 1));
+        [lines[i], lines[j]] = [lines[j], lines[i]];
+      }
+      return lines.join('\n');
+    };
+    const oldText = shuffled(1);
+    const newText = shuffled(2);
     const out = (routes as unknown as { lineDiffForDisplay(d: Array<[number, string]>): { tooLarge?: { oldBytes: number; newBytes: number } } })
       .lineDiffForDisplay([[-1, oldText], [1, newText]]);
     expect(out.tooLarge).toEqual({ oldBytes: oldText.length, newBytes: newText.length });

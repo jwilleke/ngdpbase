@@ -699,6 +699,9 @@ export interface AttachmentMetadata {
   /** Description */
   description?: string;
 
+  /** When the record last changed (ISO 8601): the stamp a rename's review token is bound to (#2558). */
+  dateModified?: string;
+
   /**
    * True when the store already held these bytes and stored nothing new
    * (#2130): the record returned is the existing one, under its own name.

@@ -126,6 +126,7 @@
   "POST /api/tokens/:id/extend",
   "POST /api/user/display-theme",
   "POST /api/user/pinned-pages",
+  "POST /attachments/api/:attachmentId/rename",
   "POST /auth/choose-account",
   "POST /auth/magic-link",
   "POST /auth/magic-link/verify",
