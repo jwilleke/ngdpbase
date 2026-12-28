@@ -289,6 +289,8 @@ import { privateStoreLockedFor } from '../utils/privateStoreLock.js';
 import { LoginThrottle } from '../utils/LoginThrottle.js';
 import { resolveMaintenanceState, MAINTENANCE_ENABLED_KEY, ADMIN_SWITCH_REASON } from '../utils/maintenanceState.js';
 import { resolvePosture, POSTURE_KEY } from '../utils/securityPosture.js';
+import { describeRerun, planRerun } from '../services/InstallService.js';
+import { currentBackupKey } from '../utils/backupKey.js';
 import { untrustedFileHeaders, vaultFileDisposition } from '../utils/securityHeaders.js';
 import { featureNameFor } from '../utils/featureNames.js';
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
@@ -452,6 +454,8 @@ interface IConfigManager {
   setProperty(key: string, value: unknown, ctx: ActorContext): Promise<void> | void;
   getCustomProperty(key: string): unknown;
   getCustomProperties(): unknown;
+  /** Read the config files again, after a write whose in-memory form is only the site's own layer (#3169). */
+  reload?(): Promise<void>;
   /** Whether base-url was set explicitly rather than defaulted (#1190). */
   isBaseUrlExplicit?(): boolean;
   getDefaultProperties(): unknown;
@@ -15854,10 +15858,19 @@ ${panes}
 
       const commonData = await this.getCommonTemplateData(req);
 
+      // #3169: the answers of a refused re-run come back once, so the admin does not type them again.
+      const rerunSession = req.session as { setupDecisionAnswers?: Record<string, unknown> };
+      const setupAnswers = rerunSession.setupDecisionAnswers ?? {};
+      delete rerunSession.setupDecisionAnswers;
+
       const templateData = {
         ...commonData,
         title: 'Configuration Management',
         configProblems,
+        // #3169: the setup decisions again, with what is in force. Reported only: whether the backup key is set, never its value.
+        setupDecisions: (await wikiContext.holdsPermission('config-manage')) ? describeRerun(configManager) : null, // #1635: an affordance, as the posture's gate
+        setupAnswers,
+        backupKeySet: currentBackupKey() !== '',
         // #2317: passkeys are on in the setting but the site's address cannot support them.
         passkeysCannotWork: this.engine.getManager<AuthManager>('AuthManager')?.passkeysCannotWork?.() ?? false,
         passkeyWording: { cannotWork: PASSKEYS_CANNOT_WORK, addressInServerSettings: PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, button: PASSKEYS_OFF_BUTTON, hint: PASSKEYS_OFF_HINT, setting: PASSKEY_SETTING },
@@ -15970,6 +15983,56 @@ ${panes}
     } catch (err: unknown) {
       logger.error('Error updating the security posture', { error: getErrorMessage(err) });
       return back('error=' + encodeURIComponent('Failed to update the security posture.'));
+    }
+  }
+
+  /**
+   * Re-run the setup decisions from the admin screen (#3169).
+   *
+   * The same decision table the install form reads, written through
+   * setProperty() so each change is audited (#1150). A blank or missing
+   * answer means "leave as it is", never a reset to the default. An answer is
+   * compared once resolved, so one that changes nothing writes nothing. Any
+   * answer that does not resolve refuses the whole POST before a key is
+   * written, and the submitted values come back on the screen.
+   */
+  async adminRerunDecisions(req: Request, res: Response) {
+    const back = (params: string) => res.redirect(`/admin/configuration?${params}#setup-decisions`);
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+
+      // Same two steps as adminPostureIngredient: freshEnough only answers the step-up prompt and refuses nothing else.
+      if (!(await this.freshEnough(wikiContext, 'config-manage', req, res, 'page'))) return; // #1525, #1635: the prompt, not this handler's refusal
+      if (
+        !currentUser?.isAuthenticated ||
+        !(await wikiContext.hasPermission('config-manage'))
+      ) {
+        return res.status(403).send('Access denied');
+      }
+
+      const configManager = this.engine.getManager('ConfigurationManager');
+      const answers = (req.body as { decision?: Record<string, unknown> }).decision;
+      let changes;
+      try {
+        changes = planRerun(answers, configManager);
+      } catch (err: unknown) {
+        (req.session as { setupDecisionAnswers?: unknown }).setupDecisionAnswers = answers ?? {};
+        return back('error=' + encodeURIComponent(`${getErrorMessage(err)}. Nothing was changed.`));
+      }
+      if (changes.length === 0) {
+        return back('success=' + encodeURIComponent('Nothing changed: every answer matches what is already set, or was left as it is.'));
+      }
+
+      for (const change of changes) {
+        await configManager.setProperty(change.key, change.value, currentUser);
+      }
+      // A category change is stored as the site's own layer only; reading the files again restores the shipped categories under it.
+      if (changes.some((c) => c.key === 'ngdpbase.system-category')) await configManager.reload?.();
+      return back('success=' + encodeURIComponent(`Saved ${changes.length} setting${changes.length === 1 ? '' : 's'}: ${changes.map((c) => c.key).join(', ')}.`));
+    } catch (err: unknown) {
+      logger.error('Error re-running the setup decisions', { error: getErrorMessage(err) });
+      return back('error=' + encodeURIComponent('Failed to save the setup decisions. Some may have been saved: check the audit log, then try again.'));
     }
   }
 
@@ -21095,6 +21158,10 @@ ${panes}
     );
     app.post('/admin/configuration/posture', (req: Request, res: Response) =>
       void this.adminPostureIngredient(req, res)
+    );
+    // #3169: the setup decisions again; config-manage after the step-up prompt, as the posture route.
+    app.post('/admin/configuration/decisions', (req: Request, res: Response) =>
+      void this.adminRerunDecisions(req, res)
     );
     app.post('/admin/configuration/reset', (req: Request, res: Response) =>
       this.adminResetConfiguration(req, res)

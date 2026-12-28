@@ -120,3 +120,56 @@ describe('install form decision steps (#3169)', () => {
     expect(back.filter(([, value]) => value !== '')).toEqual([]);
   });
 });
+
+describe('install form after a refused submit and its kinds of site (#3169)', () => {
+  test('the answers that were submitted are pre-selected again', async () => {
+    const doc = (await page({
+      formData: { decisions: { passwordMinLength: '12', selfRegistration: 'off', adminSecondFactor: 'now', encrypt: { general: 'on' } } }
+    })).window.document;
+    expect((doc.querySelector('[name="decision[passwordMinLength]"]') as HTMLInputElement).value).toBe('12');
+    expect((doc.querySelector('[name="decision[selfRegistration]"]') as HTMLSelectElement).value).toBe('off');
+    expect((doc.querySelector('[name="decision[adminSecondFactor]"]') as HTMLSelectElement).value).toBe('now');
+    expect((doc.querySelector('[name="decision[encrypt][general]"]') as HTMLSelectElement).value).toBe('on');
+    expect((doc.querySelector('[name="decision[encrypt][journal]"]') as HTMLSelectElement).value).toBe('');
+  });
+
+  test('a submitted answer is escaped, never markup', async () => {
+    const doc = (await page({ formData: { decisions: { passwordMinLength: '"><img src=x onerror=alert(1)>' } } })).window.document;
+    expect(doc.querySelector('img[src="x"]')).toBeNull();
+  });
+
+  test('the kinds of site come from the list the page is given, not from a copy in the view', async () => {
+    const steps = describeDecisions(CATEGORIES).map((s) => ({ ...s, suggested: { ...s.suggested, club: '9' } }));
+    const doc = (await page({ siteKinds: [{ id: 'club', label: 'A club' }], decisions: steps })).window.document;
+    expect(doc.querySelector('#siteKind option[value="club"]')).not.toBeNull();
+    expect((doc.querySelector('[name="decision[passwordMinLength]"]') as HTMLInputElement).getAttribute('data-suggest-club')).toBe('9');
+    // 'notes' is not in this list, so no input carries its suggestion.
+    expect(doc.querySelector('[data-suggest-notes]')).toBeNull();
+  });
+
+  test('the password field\'s minimum length follows the chosen minimum, never below 8', async () => {
+    const dom = await page({}, true);
+    const doc = dom.window.document;
+    const password = doc.getElementById('adminPassword') as HTMLInputElement;
+    const minimum = doc.querySelector('[name="decision[passwordMinLength]"]') as HTMLInputElement;
+    expect(password.minLength).toBe(8);
+    minimum.value = '14';
+    minimum.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(password.minLength).toBe(14);
+    minimum.value = '6';
+    minimum.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(password.minLength).toBe(8);
+    minimum.value = '';
+    minimum.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    expect(password.minLength).toBe(8);
+  });
+
+  test('choosing a kind of site moves the password minimum with the suggested minimum', async () => {
+    const dom = await page({}, true);
+    const doc = dom.window.document;
+    const kind = doc.getElementById('siteKind') as HTMLSelectElement;
+    kind.value = 'personal';
+    kind.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    expect((doc.getElementById('adminPassword') as HTMLInputElement).minLength).toBe(12);
+  });
+});

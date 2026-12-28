@@ -124,6 +124,11 @@
         </details>
     <% } %>
 
+    <%# #3169: the setup decisions again. Shown only to someone who holds config-manage, as the posture is kept from a read-only admin. %>
+    <% if (typeof setupDecisions !== 'undefined' && setupDecisions) { %>
+        <%- include('_setup-decisions', { steps: setupDecisions, answers: setupAnswers || {}, backupKeySet: !!backupKeySet, csrfToken: csrfToken, lockedUnless: lockedUnless }) %>
+    <% } %>
+
     <div class="row">
         <div class="col-12">
             <div class="d-flex justify-content-between align-items-center mb-4">

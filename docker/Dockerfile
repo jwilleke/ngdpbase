@@ -31,6 +31,14 @@ RUN sh scripts/npm-ci-retry.sh
 # Copy source files
 COPY . .
 
+# Build info for [{$commit}] and [{$builddate}] on SystemInfo (#3117). The builder
+# is Alpine without git, so scripts/write-build-info.mjs reads these instead.
+# Declared here, inside the stage, because an ARG before the first FROM does
+# not reach RUN. Both are optional: unset, the commit reads "unknown" and the
+# date is the day of the build.
+ARG GIT_COMMIT
+ARG BUILD_DATE
+
 # Build TypeScript to JavaScript
 RUN npm run build
 
