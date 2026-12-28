@@ -9,8 +9,8 @@
  *
  * Run: npx tsx scripts/measure-file-link-cost.ts
  */
-import DOMLinkHandler from '../src/parsers/dom/handlers/DOMLinkHandler';
-import WikiDocument from '../src/parsers/dom/WikiDocument';
+import DOMLinkHandler from '../src/parsers/dom/handlers/DOMLinkHandler.js';
+import WikiDocument from '../src/parsers/dom/WikiDocument.js';
 
 const NAMES = 50;
 const RECORDS = 5000;
@@ -23,8 +23,7 @@ const names = Array.from({ length: NAMES }, (_, i) => (i % 2 === 0 ? `File ${i *
 
 function engineWith(withFiles: boolean, calls: { list: number }) {
   const managers: Record<string, unknown> = {
-    PageManager: { getAllPages: async () => pages, getFormerTitleLinkNames: async () => [] },
-    ConfigurationManager: { getProperty: (_k: string, dv: unknown) => dv }
+    PageManager: { getAllPages: async () => pages, getFormerTitleLinkNames: async () => [] }
   };
   if (withFiles) {
     managers.FileManager = { list: async () => { calls.list++; return records; } };

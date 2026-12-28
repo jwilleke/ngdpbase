@@ -50,6 +50,7 @@
     "src/**/*.js",
     "src/plugins/**/*.ts",
     "scripts/migrate-br-to-ncm.ts",
+    "scripts/measure-file-link-cost.ts",
     "scripts/reset-admin-password.ts",
     "scripts/sweep-test-pages.ts",
     "scripts/seed-e2e-test-data.ts",
