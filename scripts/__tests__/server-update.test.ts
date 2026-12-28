@@ -602,6 +602,156 @@ describe('./server.sh update (#2208)', () => {
   });
 });
 
+// Root passes every `-w` check, so a read-only path proves nothing as uid 0.
+const itNotRoot = process.getuid?.() === 0 ? it.skip : it;
+
+describe('./server.sh update refuses paths the caller cannot write, before touching the tree (#3291)', () => {
+  /** Makes a path read-only, runs the test, and always puts the mode back so afterEach can delete it. */
+  function withReadOnly(target: string, mode: number, run: () => void): void {
+    const before = fs.statSync(target).mode & 0o7777;
+    fs.chmodSync(target, mode);
+    try {
+      run();
+    } finally {
+      fs.chmodSync(target, before);
+    }
+  }
+
+  /** Adds tracked files to the instance (pulled from origin) so a test can make one unwritable. */
+  function track(files: Record<string, string>): void {
+    for (const [rel, body] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(seed, rel)), { recursive: true });
+      fs.writeFileSync(path.join(seed, rel), body);
+    }
+    publish('1.0.1');
+    git(instance, 'pull', '-q', '--ff-only');
+  }
+
+  itNotRoot('refuses a tracked directory the caller cannot write, names it, and changes nothing', () => {
+    track({ 'public/js/map.js': 'a' });
+    const oldSha = git(instance, 'rev-parse', 'HEAD');
+    publish('1.1.0');
+
+    withReadOnly(path.join(instance, 'public/js'), 0o555, () => {
+      const r = update();
+
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain('public/js');
+      expect(r.out).toContain('chmod');
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+      expect(npmCalls()).toEqual([]);
+    });
+  }, 60000);
+
+  itNotRoot('names a directory whose path has a space in it', () => {
+    track({ 'my dir/note.txt': 'a' });
+    const oldSha = git(instance, 'rev-parse', 'HEAD');
+    publish('1.1.0');
+
+    withReadOnly(path.join(instance, 'my dir'), 0o555, () => {
+      const r = update();
+
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain('my dir');
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+    });
+  }, 60000);
+
+  itNotRoot('refuses a directory it can write but not search', () => {
+    track({ 'public/js/map.js': 'a' });
+    const oldSha = git(instance, 'rev-parse', 'HEAD');
+    publish('1.1.0');
+
+    withReadOnly(path.join(instance, 'public/js'), 0o666, () => {
+      const r = update();
+
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain('public/js');
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+    });
+  }, 60000);
+
+  itNotRoot.each([
+    ['the root package-lock.json', 'package-lock.json'],
+    ['the root package.json', 'package.json'],
+    ['an addon package-lock.json', 'addons/forms/package-lock.json'],
+    ['an addon package.json', 'addons/forms/package.json']
+  ])('refuses %s that is read-only inside a writable directory', (_label, rel) => {
+    track({ 'package-lock.json': '{}\n', 'addons/forms/package.json': '{}\n', 'addons/forms/package-lock.json': '{}\n' });
+    const oldSha = git(instance, 'rev-parse', 'HEAD');
+    publish('1.1.0');
+
+    withReadOnly(path.join(instance, rel), 0o444, () => {
+      const r = update();
+
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain(rel);
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+      expect(npmCalls()).toEqual([]);
+    });
+  }, 60000);
+
+  itNotRoot('refuses an existing dist/ the caller cannot write', () => {
+    fs.mkdirSync(path.join(instance, 'dist'));
+    const oldSha = git(instance, 'rev-parse', 'HEAD');
+    publish('1.1.0');
+
+    withReadOnly(path.join(instance, 'dist'), 0o555, () => {
+      const r = update();
+
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain('dist');
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+    });
+  }, 60000);
+
+  itNotRoot('refuses an existing node_modules/ the caller cannot write', () => {
+    fs.mkdirSync(path.join(instance, 'node_modules'));
+    const oldSha = git(instance, 'rev-parse', 'HEAD');
+    publish('1.1.0');
+
+    withReadOnly(path.join(instance, 'node_modules'), 0o555, () => {
+      const r = update();
+
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain('node_modules');
+      expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+    });
+  }, 60000);
+
+  itNotRoot('names at most 10 paths and counts the rest', () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 12; i++) files[`d${String(i).padStart(2, '0')}/f.txt`] = 'a';
+    track(files);
+    publish('1.1.0');
+    const dirs = Object.keys(files).map((f) => path.join(instance, path.dirname(f)));
+    const before = dirs.map((d) => fs.statSync(d).mode & 0o7777);
+    dirs.forEach((d) => fs.chmodSync(d, 0o555));
+    try {
+      const r = update();
+
+      expect(r.status, r.out).toBe(1);
+      expect((r.out.match(/\bd\d\d\b/g) ?? []).length).toBe(10);
+      expect(r.out).toContain('and 2 more');
+    } finally {
+      dirs.forEach((d, i) => fs.chmodSync(d, before[i]));
+    }
+  }, 60000);
+
+  it('passes when every tracked path is writable, and updates', () => {
+    track({ 'public/js/map.js': 'a', 'my dir/note.txt': 'a', 'package-lock.json': '{}\n', 'addons/forms/package-lock.json': '{}\n' });
+    fs.mkdirSync(path.join(instance, 'dist'));
+    fs.mkdirSync(path.join(instance, 'node_modules'));
+    const newSha = publish('1.1.0');
+
+    const r = update();
+
+    expect(r.status, r.out).toBe(0);
+    expect(git(instance, 'rev-parse', 'HEAD')).toBe(newSha);
+    expect(npmCalls()).toEqual(['install', 'run build']);
+  }, 60000);
+});
+
 describe('./server.sh update takes a lock per site (#2694)', () => {
   it('refuses a second update of the same site, names the first, and runs once the first ends', async () => {
     const hold = path.join(tmp, 'hold');

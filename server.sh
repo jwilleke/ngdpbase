@@ -595,6 +595,67 @@ case "${1:-}" in
       exit 1
     fi
 
+    # Writable-tree preflight (#3291). The checkout, the rollback and the build
+    # rewrite files in place as the caller. A path the caller cannot write
+    # stops them half way (git "unable to unlink ... Permission denied", npm
+    # EACCES on a lockfile) and leaves dist/ built from another commit than the
+    # checkout. So refuse here, before anything changes. `[ -w ]` and `[ -x ]`
+    # honour ACLs, and root passes every check, which is correct: root can write.
+    _preflight_writable() {
+      local nl='
+'
+      local seen="$nl" bad="" nbad=0 f d p
+      _pf_flag() {
+        # $1 path relative to the checkout, $2 what is missing
+        case "$bad" in *"$nl$1$nl"*) return 0 ;; esac
+        bad="$bad$1$nl"
+        nbad=$((nbad + 1))
+        if [ "$nbad" -le 10 ]; then
+          local mode owner group
+          read -r mode _ owner group _ < <(ls -ld -- "$1" 2>/dev/null) || true
+          PF_LINES="${PF_LINES:-}     $1  (${owner:-?}:${group:-?} ${mode:-?}, $2)$nl"
+        fi
+      }
+      PF_LINES=""
+      # Every directory holding a tracked path: git unlinks and creates there.
+      while IFS= read -r -d '' f; do
+        case "$f" in */*) d="${f%/*}" ;; *) d="." ;; esac
+        case "$seen" in *"$nl$d$nl"*) continue ;; esac
+        seen="$seen$d$nl"
+        if [ ! -w "$d" ] || [ ! -x "$d" ]; then
+          _pf_flag "$d" "directory needs write and search"
+        fi
+      done < <(git ls-files -z)
+      # Files npm rewrites in place, even inside a writable directory.
+      while IFS= read -r -d '' f; do
+        case "$f" in
+          package.json | package-lock.json | addons/*/package.json | addons/*/package-lock.json)
+            case "${f#addons/}" in */*/*) continue ;; esac
+            [ -w "$f" ] || _pf_flag "$f" "file needs write"
+            ;;
+        esac
+      done < <(git ls-files -z)
+      # What the build writes: dist/ (its parent when absent) and each node_modules/.
+      if [ -d dist ]; then
+        { [ -w dist ] && [ -x dist ]; } || _pf_flag "dist" "directory needs write and search"
+      else
+        { [ -w . ] && [ -x . ]; } || _pf_flag "." "directory needs write and search (dist/ is created here)"
+      fi
+      for p in node_modules addons/*/node_modules packages/*/node_modules; do
+        [ -d "$p" ] || continue
+        { [ -w "$p" ] && [ -x "$p" ]; } || _pf_flag "$p" "directory needs write and search"
+      done
+      if [ "$nbad" -gt 0 ]; then
+        echo "❌ Refusing to update: $SCRIPT_DIR has $nbad path(s) this account ($(id -un)) cannot write. Nothing was changed."
+        printf '%s' "$PF_LINES"
+        [ "$nbad" -gt 10 ] && echo "     ...and $((nbad - 10)) more"
+        echo "   Fix: the owner of each path, or an account with sudo, runs: chmod g+rwX <path> (add g+s on a directory), then run ./server.sh update again."
+        return 1
+      fi
+      return 0
+    }
+    _preflight_writable || exit 1
+
     # The update needs no git hook, and a stale one aborts it: a checkout whose
     # core.hooksPath points at husky's `.husky/_` folder without its `h` file
     # makes post-checkout fail, and git then exits non-zero for a checkout that
