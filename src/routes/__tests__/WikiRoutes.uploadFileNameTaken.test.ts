@@ -24,7 +24,7 @@ describe('POST /files/upload when the name is taken (#3246)', () => {
   test('answers 409 with { success: false, error: message }', async () => {
     const routes = routesWith(vi.fn().mockRejectedValue(new FileNameTaken(SAYS)));
     const r = res();
-    await routes.uploadFile(req() as never, r as never);
+    await routes.uploadFile(req(), r);
     expect(r.status).toHaveBeenCalledWith(409);
     expect(r.json).toHaveBeenCalledWith({ success: false, error: SAYS });
   });

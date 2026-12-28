@@ -44,6 +44,7 @@ import {
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
 import { coreVetting } from '../../test-support/filesDoor';
+import logger from '../../utils/logger';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 
@@ -463,6 +464,17 @@ describe('FileManager writes (#2148)', () => {
       expect(uploadRecords()).toHaveLength(1);
     });
 
+    test('a refusal is logged by place only, never the file name', async () => {
+      const warn = vi.spyOn(logger, 'warn');
+      await files.put(editor(), PUBLIC, named('Secret-Plan.txt', 'first'));
+      await files.put(editor(), PUBLIC, named('Secret-Plan.txt', 'second')).catch(() => undefined);
+      const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('File name taken'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('the public place');
+      expect(lines[0]).not.toContain('Secret-Plan');
+      warn.mockRestore();
+    });
+
     test('(b) policy.txt is refused against Policy.txt, and the message does not give the held spelling', async () => {
       await files.put(editor(), PUBLIC, named('Policy.txt', 'first'));
       const err = await files.put(editor(), PUBLIC, named('policy.txt', 'second')).catch((e: unknown) => e as Error);
@@ -538,7 +550,7 @@ describe('FileManager writes (#2148)', () => {
       const err = await files.put(dropbox, PUBLIC, named('Policy.txt', 'second')).catch((e: unknown) => e as Error);
       expect((err as Error).name).toBe('FileNameTaken');
       expect((err as Error).message).toMatch(taken('the public place'));
-      expect((err as Error).message).not.toMatch(/first|by ed|f\d+/);
+      expect((err as Error).message).not.toMatch(/by ed|uploaded|\d{4}-\d{2}/);
       expect(await poolFiles()).toHaveLength(1);
     });
   });

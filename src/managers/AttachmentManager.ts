@@ -1190,6 +1190,26 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
+   * The names and content fingerprints of the files `place` holds (#3246), for
+   * the write door's duplicate-name check. It lists the one place the caller
+   * may put into whether or not the caller may read it (`asset-read`,
+   * `shared-folder-read`), so a write-only uploader is checked like anyone
+   * else; the answer never leaves FileManager. A vault or folder is opened
+   * through `ctx` as the write itself is, and throws as that does.
+   */
+  async heldFilesIn(ctx: ActorContext, place: FilePlace): Promise<Array<{ name: string; fingerprint: string }>> {
+    if (!this.attachmentProvider) return [];
+    if (place.kind === 'public') {
+      // The pool names a file by the hash of its bytes.
+      return (await this.sharedPoolAssetRecords()).map((r) => ({ name: r.filename, fingerprint: r.id }));
+    }
+    const location = place.kind === 'shared-folder'
+      ? await this.vaultLocation(ctx, SHARED_FOLDER_OWNER, place.folder)
+      : await this.vaultLocation(ctx, place.owner, place.vault);
+    return (await this.attachmentProvider.listFilesInStore(location)).map((e) => ({ name: e.name, fingerprint: e.fingerprint }));
+  }
+
+  /**
    * Attach an existing attachment to a page
    *
    * @param {string} attachmentId - Attachment identifier

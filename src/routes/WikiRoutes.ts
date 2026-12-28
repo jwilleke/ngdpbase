@@ -261,6 +261,7 @@ import type { RecentImport } from '../ice/types.js';
 import { isZip } from '../ice/fileHandling.js';
 import { relativePathProblem } from '../ice/givenName.js';
 import { IceVetRefused } from '../ice/vet.js';
+import { FileNameTaken } from '../utils/sameFileName.js';
 import FileManager from '../managers/FileManager.js';
 import type { FilePlace } from '../types/File.js';
 import { IceExportBusy, IceExportNeedsFreshSignIn, IceExportRefused, ImportUploadRefused, UrlImportRefused, type UrlImportRefusal } from '../managers/ImportManager.js';
@@ -6515,6 +6516,7 @@ ${panes}
       });
     } catch (err: unknown) {
       if (err instanceof IceVetRefused) return res.status(422).json({ success: false, error: err.message });
+      if (err instanceof FileNameTaken) return res.status(409).json({ success: false, error: err.message });
       const message = getErrorMessage(err) || 'Error uploading file';
       if (message.startsWith('Permission denied')) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
       logger.error('Error uploading a file:', err);
