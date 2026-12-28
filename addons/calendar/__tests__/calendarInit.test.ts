@@ -15,7 +15,7 @@ const SCRIPT = fs.readFileSync(path.join(__dirname, '../public/js/calendar-init.
 
 const context = { engine: { getManager: () => ({}) } } as never;
 const render = (params: Record<string, unknown> = {}): string =>
-  CalendarPlugin.execute(context, params as never);
+  CalendarPlugin.execute(context, params);
 
 type Options = Record<string, unknown> & {
   events: { url: string; method: string; failure: () => void };
@@ -145,13 +145,13 @@ describe('calendar-init.js (#1733)', () => {
     const { calendars, modal } = openPage(render({ modal: 'true', calendarId: 'events' }));
     const { dateClick } = calendars[0].options;
     expect(typeof dateClick).toBe('function');
-    (dateClick as (i: unknown) => void)({ dateStr: '2026-12-30' });
+    (dateClick)({ dateStr: '2026-12-30' });
     expect(modal.openCreate).toHaveBeenCalledWith('2026-12-30', 'events');
   });
 
   test('with modal, dateClick does nothing while calendarModal is not loaded', () => {
     const { calendars } = openPage(render({ modal: 'true' }), { calendarModal: false });
-    expect(() => (calendars[0].options.dateClick as (i: unknown) => void)({ dateStr: 'd' })).not.toThrow();
+    expect(() => (calendars[0].options.dateClick)({ dateStr: 'd' })).not.toThrow();
   });
 
   test('without modal, there is no dateClick', () => {
