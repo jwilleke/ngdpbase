@@ -41,6 +41,7 @@
 import PageNameMatcher from '../utils/PageNameMatcher.js';
 import logger from '../utils/logger.js';
 import { headingSlug } from '../utils/SectionUtils.js';
+import { fileNotFoundHtml } from '../utils/fileNotFound.js';
 import { findInterWikiSite } from './interWikiLookup.js';
 
 /**
@@ -293,6 +294,12 @@ export interface ParserContext {
    * of the same name wins.
    */
   files?: ReadonlyMap<string, string>;
+  /**
+   * Whether a link target names a file (#1854): set with `files`. A name it
+   * accepts that neither a page nor `files` answers shows the not-found
+   * marker instead of a red link.
+   */
+  namesFile?: (name: string) => boolean;
   /** Additional context data */
   [key: string]: unknown;
 }
@@ -730,6 +737,7 @@ export class LinkParser {
       const fileAttributes = this.buildAttributeString(link.attributes, { class: 'wikilink-file' });
       return `<a href="/attachments/${encodeURIComponent(fileId)}"${fileAttributes}>${this.escapeHtml(displayText)}</a>`;
     }
+    if (!exists && context?.files && context.namesFile?.(pageName)) return fileNotFoundHtml(pageName.trim());
 
     const base = exists
       ? `/view/${encodeURIComponent(targetPage)}`
