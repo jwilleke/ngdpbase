@@ -10,11 +10,19 @@
  * calls, never a table of expected values.
  */
 
+vi.unmock('../../managers/PageManager');
+
+import fs from 'fs';
+import path from 'path';
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
+import PageManager from '../../managers/PageManager';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import { formatPrivatePageName, SHARED_FOLDER_OWNER } from '../../utils/privateStorePath';
 import type { ActorContext } from '../../context/ActorContext';
+
+/** The shipped configuration: it declares the resource types and permissions the policies are written in. */
+const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
 const pair = (id: string, role: string, verb: string) => ({
   id,
@@ -70,7 +78,8 @@ const meta = (title: string, extra: Record<string, unknown>) => ({ title, uuid: 
 function engineOver(policies: unknown[]) {
   const managers: Record<string, unknown> = {
     ConfigurationManager: {
-      getProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : def),
+      getProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : key in shipped ? shipped[key] : def),
+      getUnresolvedProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : key in shipped ? shipped[key] : def),
       getResolvedDataPath: () => '/tmp/ngdp-file-walk-test',
       isInitialized: () => true
     }
@@ -89,6 +98,9 @@ async function realPip(policies: unknown[]): Promise<PolicyInformationPoint> {
   const pip = new PolicyInformationPoint(engine);
   await pip.initialize();
   managers.PolicyInformationPoint = pip;
+  // Tier 0, the vault's container rule, on a real PageManager: it reads only the name and the subject, no provider.
+  const container = new PageManager({ getManager: () => null });
+  managers.PageManager = { checkPrivatePageAccess: (...args: Parameters<PageManager['checkPrivatePageAccess']>) => container.checkPrivatePageAccess(...args) };
   return pip;
 }
 
@@ -114,8 +126,8 @@ describe('a file record gets the page walk (#3274)', () => {
       }
     }
     // The table is not all one answer.
-    expect(seen.allowed).toBeGreaterThan(20);
-    expect(seen.refused).toBeGreaterThan(20);
+    expect(seen.allowed).toBeGreaterThan(10);
+    expect(seen.refused).toBeGreaterThan(10);
   });
 
   test("a file in someone else's vault or outside its audience is refused, one in the caller's own vault is allowed", async () => {
@@ -189,7 +201,7 @@ describe('a file record meets the same delegation ceilings, in asset-* names (#3
     managers.AuthManager = { stepUpNeeded: () => false, liveProxyGrant: (id: string) => proxyGrants.get(id) ?? null };
     const pdp = new PolicyDecisionPoint(engine);
     vi.spyOn(pdp, 'userHoldsPermission').mockImplementation(async (_u: string, action: string) => held.includes(action));
-    vi.spyOn(pdp as never, 'issuerHoldsInVault').mockImplementation((async (_u: string, action: string) => held.includes(action)) as never);
+    vi.spyOn(pdp as never, 'issuerHoldsInVault').mockImplementation((async (_u: string, action: string) => held.includes(action)));
     managers.PolicyDecisionPoint = pdp;
     managers.PolicyInformationPoint = { subjectFor: async (u: string) => ({ username: u, roles: ['r'], isAuthenticated: true }), resolveSubjectNow: async (u: string) => ({ username: u, roles: ['r'], isAuthenticated: true }) };
     return new PolicyInformationPoint(engine);

@@ -46,3 +46,37 @@ export function permissionForPageAction(action: string): string {
   const key = action.trim().toLowerCase();
   return (PAGE_ACTION_ALIASES as Record<string, string>)[key] ?? key;
 }
+
+/** The permission a file record is asked, for each page permission (#3274). */
+const ASSET_FOR_PAGE: Readonly<Record<string, string>> = {
+  'page-read': 'asset-read',
+  'page-edit': 'asset-edit',
+  'page-delete': 'asset-delete'
+};
+
+/**
+ * The permission a FILE record is asked for `action` (#3274): the same page
+ * walk, asked `asset-read`, `asset-edit` or `asset-delete` where a page is
+ * asked `page-read`, `page-edit` or `page-delete`. Any other action (a
+ * registry name such as `asset-upload`, a rename) is what
+ * {@link permissionForPageAction} says.
+ *
+ * Only a door calls this, from what it knows the record is. A page's own
+ * front matter never reaches it: a page author who wrote
+ * `encodingFormat: application/pdf` would otherwise change the permission the
+ * page is asked.
+ */
+export function permissionForFileAction(action: string): string {
+  const page = permissionForPageAction(action);
+  return ASSET_FOR_PAGE[page] ?? page;
+}
+
+/** True for a markdown record, which is a page: it takes `page-*`. Anything else is a file. */
+export function isMarkdownType(encodingFormat: unknown): boolean {
+  return typeof encodingFormat === 'string' && /^text\/markdown(\s*;.*)?$/i.test(encodingFormat.trim());
+}
+
+/** What a record is walked as: `file` unless it is markdown (#3274). */
+export function recordKindOf(encodingFormat: unknown): 'page' | 'file' {
+  return isMarkdownType(encodingFormat) ? 'page' : 'file';
+}
