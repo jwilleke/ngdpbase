@@ -873,9 +873,9 @@ An optional comparison could be added later as a __log-only__ check, with no bea
 
 __Issues:__ A rejection rather than a unit of work. No issue.
 
-### What `ngdpbase.security.profile` does today
+### What `ngdpbase.security.profile` did before it was removed
 
-Established from the code, because the decision above depends on it. The key ships as `"baseline"` (`app-default-config.json:334`) and has two documented values, `baseline` and `hardened`. It gates no mechanism. It has two live consumers:
+Historical: [#1144](https://github.com/jwilleke/ngdpbase/issues/1144) removed the key (landed 2026-09-01, [D7](#d7--ngdpbasesecurityprofile-is-removed)), and it has no consumers left. This is what the code did before that, recorded because the decision above depended on it. The key ships as `"baseline"` (`app-default-config.json:334`) and has two documented values, `baseline` and `hardened`. It gates no mechanism. It has two live consumers:
 
 1. __It defaults `ngdpbase.audit.on-failure`__ — `AuditManager.ts:364-370`. The explicit key wins; the profile supplies `refuse-boot` on `hardened` and `continue` otherwise.
 2. __It decides whether a contradictory egress configuration is fatal__ — `egressPolicy.ts:49` reads it, `app.ts:299-310` acts on it. When the allowed and denied CIDR lists contradict each other, the conflicts are logged either way; on any profile other than `baseline` the instance then refuses to boot, and on `baseline` it drops the offending entries and continues. This consumer arrived with [#1133](https://github.com/jwilleke/ngdpbase/issues/1133), not [#1118](https://github.com/jwilleke/ngdpbase/issues/1118), and it tests `!== 'baseline'` rather than `=== 'hardened'`.
