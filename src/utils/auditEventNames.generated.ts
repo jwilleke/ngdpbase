@@ -25,6 +25,8 @@ export const AUDIT_EVENT = {
   ASSET_EDIT: 'asset-edit',
   /** Attachment read; not recorded, read volume */
   ASSET_READ: 'asset-read',
+  /** File renamed; recorded before the name changes, and again with the outcome */
+  ASSET_RENAME: 'asset-rename',
   /** File uploaded */
   ASSET_UPLOAD: 'asset-upload',
   /** Hash chain restarted, with the reason; the marker is the action and cannot half-complete */

@@ -475,6 +475,7 @@ audited.
 | `asset-read` | Attachment read; not recorded, read volume | continue | no |
 | `asset-upload` | File uploaded | continue | yes |
 | `asset-delete` | File deleted; destruction | refuse | yes |
+| `asset-rename` | File renamed; recorded before the name changes, and again with the outcome | refuse | yes |
 | `share-create` | Share link created; mints an anonymous-access credential, the same shape as token-mint | refuse | yes |
 | `share-extend` | Share link's lifetime extended by its issuer, by up to 24 hours (#1388) | refuse | yes |
 | `share-revoke` | Share link revoked; pairs with token-revoke | refuse | yes |

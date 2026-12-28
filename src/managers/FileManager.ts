@@ -32,7 +32,7 @@ import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../utils/username.js';
 import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
 import { auditOwnerOf } from '../utils/auditOwner.js';
-import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type AuditEventSink } from '../utils/auditEvents.js';
+import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type RenameNote, type AuditEventSink } from '../utils/auditEvents.js';
 import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
@@ -442,20 +442,22 @@ class FileManager extends BaseManager {
   }
 
   /**
-   * Record a file stored or deleted (#2149: moved here from AttachmentManager,
+   * Record a file stored, deleted or renamed (#2149: moved here from AttachmentManager,
    * which stores and records nothing itself). An upload is `continue`: a
-   * failed record is logged, never fatal. A delete is critical: it rethrows,
+   * failed record is logged, never fatal. A delete or a rename is critical: it rethrows,
    * tagged `AUDIT_WRITE_FAILED`, so the delete does not happen unrecorded and
-   * a caller can tell an unwritable record from a failed delete.
+   * a caller can tell an unwritable record from a failed delete. A rename's
+   * second record, the outcome (#2558), is declared the same way; its caller
+   * catches that one, since the rename it describes has already happened.
    *
    * A sealed store's file is recorded by id and store only (#2048), its
    * owner by identity @id with the username beside it (#2041).
    * AttachmentManager's delete door calls this until deleting is FileManager's.
    */
   async recordFileEvent(
-    op: 'upload' | 'delete',
+    op: 'upload' | 'delete' | 'rename',
     context: ActorContext,
-    detail: AttachmentDetail,
+    detail: AttachmentDetail & { rename?: RenameNote },
     wikiContext?: { request?: { ip?: string } | null }
   ): Promise<void> {
     // Lazily resolved: absent during early boot, which recordAuditEvent treats as a configuration state, not a failure.
@@ -490,10 +492,11 @@ class FileManager extends BaseManager {
       // context (P1). Without it a token-driven upload records as its owner
       // with no sign a token was involved.
       viaToken: context.viaToken,
-      viaProxy: context.viaProxy
+      viaProxy: context.viaProxy,
+      ...(detail.rename ? { rename: detail.rename } : {})
     });
 
-    if (op === 'delete') {
+    if (op !== 'upload') {
       try {
         await recordAuditEvent(sink, event);
       } catch (err) {

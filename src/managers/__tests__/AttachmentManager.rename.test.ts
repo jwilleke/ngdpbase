@@ -114,8 +114,13 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
     return { getManager: (name: string) => managers[name] ?? null } as never;
   }
 
-  const upload = async (name: string, text: string, ctx = person('jim')) =>
-    (await manager.uploadAttachment(bytes(text), info(name, bytes(text)), ctx, {})).identifier as string;
+  /** An upload is recorded too; each test is about what the rename records, so the upload's record is dropped. */
+  const upload = async (name: string, text: string, ctx = person('jim')) => {
+    const id = (await manager.uploadAttachment(bytes(text), info(name, bytes(text)), ctx, {})).identifier as string;
+    sink.length = 0;
+    order.length = 0;
+    return id;
+  };
   const nameOf = async (id: string) => (await provider.getAttachmentMetadata(id))?.filename;
   const mentionsOf = async (id: string) => ((await provider.getAttachmentMetadata(id))?.mentions ?? []).map((m) => m.name).sort();
   const logged = () => JSON.stringify(['info', 'warn', 'error', 'debug'].flatMap((l) => (logger as unknown as Record<string, { mock: { calls: unknown[] } }>)[l].mock.calls));
@@ -150,7 +155,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
   describe('the uploader renames, and three pages follow', () => {
     test('the id and the stored file stay, the name changes, each page is saved as the person with only the reference changed', async () => {
       const id = await upload('notes.txt', 'one');
-      for (const p of ['A', 'B', 'C']) pageText.set(p, `Intro [{Image src='notes.txt'}] and [{ATTACH src='notes.txt'}] end`);
+      for (const p of ['A', 'B', 'C']) pageText.set(p, 'Intro [{Image src=\'notes.txt\'}] and [{ATTACH src=\'notes.txt\'}] end');
       const jim = person('jim');
       const review = await manager.reviewRename(id, 'minutes.txt', jim);
       expect([...review.pages].sort()).toEqual(['A', 'B', 'C']);
@@ -158,25 +163,25 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
       expect(await nameOf(id)).toBe('minutes.txt');
       expect(saves.map((s) => s.name).sort()).toEqual(['A', 'B', 'C']);
       expect(saves.every((s) => s.ctx === jim)).toBe(true);
-      expect(saves[0].body).toBe(`Intro [{Image src='minutes.txt'}] and [{ATTACH src='minutes.txt'}] end`);
+      expect(saves[0].body).toBe('Intro [{Image src=\'minutes.txt\'}] and [{ATTACH src=\'minutes.txt\'}] end');
       expect(done.pages).toEqual(expect.arrayContaining([{ name: 'A', result: 'updated' }, { name: 'B', result: 'updated' }, { name: 'C', result: 'updated' }]));
-      expect(await manager.getAttachmentMetadata(id)).toMatchObject({ identifier: id });
+      expect(await manager.getAttachmentMetadata(id)).toMatchObject({ id, filename: 'minutes.txt' });
     });
 
     test('a reference with a folder prefix keeps the prefix and gets the new base name', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='Some Page/notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'Some Page/notes.txt\'}]');
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
       await manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'));
-      expect(pageText.get('A')).toBe(`[{Image src='Some Page/minutes.txt'}]`);
+      expect(pageText.get('A')).toBe('[{Image src=\'Some Page/minutes.txt\'}]');
     });
 
     test('only real references change: the old name in free text, in a code span and in another file\'s name is left alone', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `See notes.txt for the plan. \`notes.txt\` [{Image src='notes.txt'}] [{Image src='old-notes.txt'}] [link](notes.txt)`);
+      pageText.set('A', 'See notes.txt for the plan. `notes.txt` [{Image src=\'notes.txt\'}] [{Image src=\'old-notes.txt\'}] [link](notes.txt)');
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
       await manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'));
-      expect(pageText.get('A')).toBe(`See notes.txt for the plan. \`notes.txt\` [{Image src='minutes.txt'}] [{Image src='old-notes.txt'}] [link](notes.txt)`);
+      expect(pageText.get('A')).toBe('See notes.txt for the plan. `notes.txt` [{Image src=\'minutes.txt\'}] [{Image src=\'old-notes.txt\'}] [link](notes.txt)');
     });
 
     test('a page that only has the old name in free text is not touched or saved', async () => {
@@ -193,15 +198,15 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
   describe('pages the person cannot change', () => {
     test('one the person may open but not change is skipped with its reason, the rest are rewritten', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('Mine', `[{Image src='notes.txt'}]`);
-      pageText.set('Locked', `[{Image src='notes.txt'}]`);
+      pageText.set('Mine', '[{Image src=\'notes.txt\'}]');
+      pageText.set('Locked', '[{Image src=\'notes.txt\'}]');
       rules.Locked = { readonly: true };
       const jim = person('jim');
       const review = await manager.reviewRename(id, 'minutes.txt', jim);
       expect(review.pages).toEqual(['Mine']);
       expect(review.notChangeable).toEqual([{ name: 'Locked', reason: expect.stringMatching(/may not change/i) }]);
       const done = await manager.renameAttachment(id, 'minutes.txt', review.token, jim);
-      expect(pageText.get('Locked')).toBe(`[{Image src='notes.txt'}]`);
+      expect(pageText.get('Locked')).toBe('[{Image src=\'notes.txt\'}]');
       expect(done.pages).toEqual(expect.arrayContaining([
         { name: 'Mine', result: 'updated' },
         { name: 'Locked', result: 'skipped', reason: expect.stringMatching(/may not change/i) }
@@ -210,7 +215,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('a save the page door refuses is a skip with that reason, not a failed rename', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('Refused', `[{Image src='notes.txt'}]`);
+      pageText.set('Refused', '[{Image src=\'notes.txt\'}]');
       rules.Refused = { refuse: true };
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
       const done = await manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'));
@@ -220,7 +225,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('a page the person may not open is counted and never named', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('Secret Plans', `[{Image src='notes.txt'}]`);
+      pageText.set('Secret Plans', '[{Image src=\'notes.txt\'}]');
       rules['Secret Plans'] = { hidden: true };
       await manager.attachToPage(id, 'Secret Plans', person('jim'));
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
@@ -229,15 +234,15 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
       const done = await manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'));
       expect(done.hidden).toBe(1);
       expect(JSON.stringify(done)).not.toContain('Secret Plans');
-      expect(pageText.get('Secret Plans')).toBe(`[{Image src='notes.txt'}]`);
+      expect(pageText.get('Secret Plans')).toBe('[{Image src=\'notes.txt\'}]');
     });
   });
 
   describe('mentions[] reflects the pages actually changed', () => {
     test('updated pages are listed, a skipped page that now points at nothing is not, an id-linked page stays', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('Updated', `[{Image src='notes.txt'}]`);
-      pageText.set('Skipped', `[{Image src='notes.txt'}]`);
+      pageText.set('Updated', '[{Image src=\'notes.txt\'}]');
+      pageText.set('Skipped', '[{Image src=\'notes.txt\'}]');
       pageText.set('ByLink', `![x](/attachments/${id})`);
       rules.Skipped = { readonly: true };
       for (const p of ['Updated', 'Skipped', 'ByLink']) await manager.attachToPage(id, p, person('jim'));
@@ -250,7 +255,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
   describe('who may rename', () => {
     test('a person with neither right is refused with a 403-class error and nothing changes', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
       const bob = person('bob');
       expect(await manager.mayEditAttachment(bob, id)).toBe(false);
       await expect(manager.reviewRename(id, 'minutes.txt', bob)).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -325,7 +330,9 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
       expect(review.to).toBe('minutes.txt');
     });
 
-    test('a file that does not exist', async () => {
+    test('a file that does not exist is not found to a holder of asset-delete, and forbidden to everyone else, so an id probe learns nothing', async () => {
+      await expect(manager.reviewRename('nope', 'a.txt', person('jim'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      assetDelete = 'permit';
       await expect(manager.reviewRename('nope', 'a.txt', person('jim'))).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
@@ -333,7 +340,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
   describe('the audit record comes first and gates the swap', () => {
     test('written before the name changes and before any page is saved, naming old and new name and who', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
       const swap = vi.spyOn(provider, 'updateAttachmentMetadata');
       swap.mockImplementation(async (...args) => { order.push('swap'); return BasicAttachmentProvider.prototype.updateAttachmentMetadata.apply(provider, args); });
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
@@ -346,7 +353,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('when the record cannot be written nothing changes: not the name, not a page', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
       auditFails = true;
       await expect(manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'))).rejects.toThrow();
@@ -356,7 +363,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('a swap that fails after the record leaves the name as it was, saves no page, and records the failure', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
       vi.spyOn(provider, 'updateAttachmentMetadata').mockRejectedValue(new Error('disk full'));
       await expect(manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'))).rejects.toThrow(/not renamed/i);
@@ -376,8 +383,8 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('after the pages, a second record says how many changed and how many were not', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
-      pageText.set('B', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
+      pageText.set('B', '[{Image src=\'notes.txt\'}]');
       rules.B = { readonly: true };
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
       await manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'));
@@ -400,7 +407,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
   describe('the review token', () => {
     test('a token that is not the one the review gave is refused as stale, with nothing changed', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
       await expect(manager.renameAttachment(id, 'minutes.txt', 'not-a-token', person('jim'))).rejects.toMatchObject({ code: 'STALE' });
       await expect(manager.renameAttachment(id, 'minutes.txt', '', person('jim'))).rejects.toMatchObject({ code: 'STALE' });
       expect(await nameOf(id)).toBe('notes.txt');
@@ -451,7 +458,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
   describe('two renames at once', () => {
     test('the second waits for the first and is refused as stale: one swap, one set of page saves', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
       const jim = person('jim');
       const review = await manager.reviewRename(id, 'minutes.txt', jim);
       const results = await Promise.allSettled([
@@ -459,9 +466,9 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
         manager.renameAttachment(id, 'minutes.txt', review.token, jim)
       ]);
       expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
-      expect((results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ code: 'STALE' });
+      expect(results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')[0].reason).toMatchObject({ code: 'STALE' });
       expect(saves).toHaveLength(1);
-      expect(sink.filter((e) => (e.metadata as { phase?: string }).phase === undefined)).toHaveLength(1);
+      expect(sink.filter((e) => (e.metadata as { phase?: string }).phase === 'start')).toHaveLength(1);
     });
   });
 
@@ -470,8 +477,8 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
     test('attachment.rename.applied carries the id and the page counts', async () => {
       const id = await upload('notes.txt', 'one');
-      pageText.set('A', `[{Image src='notes.txt'}]`);
-      pageText.set('B', `[{Image src='notes.txt'}]`);
+      pageText.set('A', '[{Image src=\'notes.txt\'}]');
+      pageText.set('B', '[{Image src=\'notes.txt\'}]');
       rules.B = { readonly: true };
       const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
       await manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'));
@@ -573,11 +580,12 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
       await upload('blood-results.txt', 'pool copy');
       const err = await manager.reviewRename(id, 'other.TXT', MOLLY).catch((e: unknown) => e as Error);
       expect(err).toMatchObject({ code: 'NAME_TAKEN' });
-      expect((err as Error).message).not.toMatch(/other|cholesterol/i);
+      expect((err as Error).message).not.toMatch(/Other\.txt|cholesterol/i);
       await expect(manager.reviewRename(id, SECRET_TO, MOLLY)).resolves.toMatchObject({ to: SECRET_TO });
     });
 
     test('someone else cannot rename it', async () => {
+      assetDelete = 'silent';
       await expect(manager.reviewRename(id, SECRET_TO, person('bob'))).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
 

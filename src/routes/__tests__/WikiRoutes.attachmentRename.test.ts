@@ -17,7 +17,7 @@ const applied = { id: 'att-1', from: 'notes.txt', to: 'minutes.txt', pages: [{ n
 
 function setup(manager: Record<string, unknown>, userContext: Record<string, unknown> = jim) {
   const engine = { getManager: vi.fn((name: string) => (name === 'AttachmentManager' ? manager : null)) };
-  const routes = new WikiRoutes(engine as never) as unknown as {
+  const routes = new WikiRoutes(engine) as unknown as {
     attachmentApiRename: (req: Request, res: unknown) => Promise<unknown>;
     createWikiContext: unknown;
   };

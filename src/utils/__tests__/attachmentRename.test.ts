@@ -44,43 +44,43 @@ describe('rewriteAttachmentRefs', () => {
 
   test('rewrites exactly the references extractLocalAttachmentRefs finds, and nothing else', () => {
     const content = [
-      `[{Image src='a.png'}]`,
-      `[{ATTACH src='a.png' caption='a.png'}]`,
-      `[{Image caption='a.png' src='a.png' width='100'}]`,
-      `[{image src='a.png'}]`,
-      `[{Image src="a.png"}]`,
-      `[{Image src='media://a.png'}]`,
-      `[{Image src='/a.png'}]`,
-      `[{Other src='a.png'}]`,
-      `a.png and [a.png](a.png) and \`a.png\``
+      '[{Image src=\'a.png\'}]',
+      '[{ATTACH src=\'a.png\' caption=\'a.png\'}]',
+      '[{Image caption=\'a.png\' src=\'a.png\' width=\'100\'}]',
+      '[{image src=\'a.png\'}]',
+      '[{Image src="a.png"}]',
+      '[{Image src=\'media://a.png\'}]',
+      '[{Image src=\'/a.png\'}]',
+      '[{Other src=\'a.png\'}]',
+      'a.png and [a.png](a.png) and `a.png`'
     ].join('\n');
     const out = rewriteAttachmentRefs(content, 'a.png', 'b.png', refs(content));
     expect(out).toBe([
-      `[{Image src='b.png'}]`,
-      `[{ATTACH src='b.png' caption='a.png'}]`,
-      `[{Image caption='a.png' src='b.png' width='100'}]`,
-      `[{image src='b.png'}]`,
-      `[{Image src="a.png"}]`,
-      `[{Image src='media://a.png'}]`,
-      `[{Image src='/a.png'}]`,
-      `[{Other src='a.png'}]`,
-      `a.png and [a.png](a.png) and \`a.png\``
+      '[{Image src=\'b.png\'}]',
+      '[{ATTACH src=\'b.png\' caption=\'a.png\'}]',
+      '[{Image caption=\'a.png\' src=\'b.png\' width=\'100\'}]',
+      '[{image src=\'b.png\'}]',
+      '[{Image src="a.png"}]',
+      '[{Image src=\'media://a.png\'}]',
+      '[{Image src=\'/a.png\'}]',
+      '[{Other src=\'a.png\'}]',
+      'a.png and [a.png](a.png) and `a.png`'
     ].join('\n'));
   });
 
   test('keeps a folder prefix and gives the new base name', () => {
-    const content = `[{Image src='Some Page/a.png'}] [{Image src='a.png'}]`;
-    expect(rewriteAttachmentRefs(content, 'a.png', 'b.png', refs(content))).toBe(`[{Image src='Some Page/b.png'}] [{Image src='b.png'}]`);
+    const content = '[{Image src=\'Some Page/a.png\'}] [{Image src=\'a.png\'}]';
+    expect(rewriteAttachmentRefs(content, 'a.png', 'b.png', refs(content))).toBe('[{Image src=\'Some Page/b.png\'}] [{Image src=\'b.png\'}]');
   });
 
   test('only the references in the given set are rewritten', () => {
-    const content = `[{Image src='a.png'}] [{Image src='other/a.png'}]`;
-    expect(rewriteAttachmentRefs(content, 'a.png', 'b.png', new Set(['other/a.png']))).toBe(`[{Image src='a.png'}] [{Image src='other/b.png'}]`);
+    const content = '[{Image src=\'a.png\'}] [{Image src=\'other/a.png\'}]';
+    expect(rewriteAttachmentRefs(content, 'a.png', 'b.png', new Set(['other/a.png']))).toBe('[{Image src=\'a.png\'}] [{Image src=\'other/b.png\'}]');
   });
 
   test('a replacement text with dollar signs is written as it is', () => {
-    const content = `[{Image src='a.png'}]`;
-    expect(rewriteAttachmentRefs(content, 'a.png', "b$&$1.png", refs(content))).toBe(`[{Image src='b$&$1.png'}]`);
+    const content = '[{Image src=\'a.png\'}]';
+    expect(rewriteAttachmentRefs(content, 'a.png', 'b$&$1.png', refs(content))).toBe('[{Image src=\'b$&$1.png\'}]');
   });
 
   test('content with no reference comes back as the same text', () => {
