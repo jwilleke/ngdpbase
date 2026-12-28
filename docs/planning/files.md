@@ -2,7 +2,7 @@
 
 One file layer: every file the site keeps, pages included, owned by one manager, coming in and going out through one doorway, and seen in one browser. Epic [#1851](https://github.com/jwilleke/ngdpbase/issues/1851) (its [decision log](https://github.com/jwilleke/ngdpbase/issues/1851#issuecomment-6236003946) holds the earlier review); upload work [#2135](https://github.com/jwilleke/ngdpbase/issues/2135); import and export [ICE, #1979](https://github.com/jwilleke/ngdpbase/issues/1979) ([ice-planing.md](ice-planing.md)). Terms follow [docs/GLOSSARY.md](../GLOSSARY.md).
 
-Status: updated 2026-12-28 ([#3277](https://github.com/jwilleke/ngdpbase/issues/3277)). The plan below is pending jwilleke's confirmation of four answers (listed under "The direction of 2026-12-28"). Steps 1 to 3 of the 2026-10-30 build order are built. Step 4 is replaced by the seven slices under "To do".
+Status: updated 2026-12-28 ([#3277](https://github.com/jwilleke/ngdpbase/issues/3277)). jwilleke confirmed the four answers listed under "The direction of 2026-12-28" on 2026-12-28 ([#1859](https://github.com/jwilleke/ngdpbase/issues/1859#issuecomment-8145560687)). Steps 1 to 3 of the 2026-10-30 build order are built. Step 4 is replaced by the seven slices under "To do".
 
 ## Goal
 
@@ -10,12 +10,12 @@ Whatever the type (a page, an image, a video, a PDF), a file is handled like a p
 
 ## The direction of 2026-12-28
 
-jwilleke, 2026-12-28: regardless of pages, media, PDFs or any file type, files are handled like pages. A file is kept, listed, searched and shown to people as a page is, with no rules of its own and no separate store. Four answers are pending jwilleke's confirmation; the review on #1859 reports them as given, and nothing below treats them as decided:
+jwilleke, 2026-12-28: regardless of pages, media, PDFs or any file type, files are handled like pages. A file is kept, listed, searched and shown to people as a page is, with no rules of its own and no separate store. jwilleke confirmed the four answers below on 2026-12-28 ([#1859](https://github.com/jwilleke/ngdpbase/issues/1859#issuecomment-8145560687)):
 
-1. One list and one search over pages and files; the usual page lists (Recent changes, All pages, counts) stay markdown-only. Pending confirmation.
-2. Replacing a file keeps no old binary copies; the history keeps who changed it, when, and the checksum. Pending confirmation.
-3. The 386 pool files on jimstest whose uploader is "Unknown" get the owner `jwilleke`. Pending confirmation.
-4. Files with no text (photos, video, zip) are found by name, description and keywords; PDFs by their text. Other text extractors come later, one type at a time, only if needed. Pending confirmation.
+1. One list and one search over pages and files; the usual page lists (Recent changes, All pages, counts) stay markdown-only.
+2. Replacing a file keeps no old binary copies; the history keeps who changed it, when, and the checksum.
+3. The 386 pool files on jimstest whose uploader is "Unknown" get the owner `jwilleke`.
+4. Files with no text (photos, video, zip) are found by name, description and keywords; PDFs by their text. Other text extractors come later, one type at a time, only if needed.
 
 ## Decisions that hold
 
@@ -70,6 +70,8 @@ The earlier text is overtaken in these places.
 ## To do
 
 The design, in short: a file is a front-matter record with a uuid, written by the page provider in the place's folder, with its bytes next to it as `{uuid}.bin`. It is never deduplicated. The same index, search and permission walk run on it; the action name is `asset-*` for a non-markdown record and `page-*` for markdown. Page lists return markdown only by default. `/attachments/{hash}` keeps working through a `legacyId` on each record. A switch, `ngdpbase.files.storage` (`legacy` default, `records`), makes the change reversible. Each slice is its own pull request, with its tests written first and seen failing.
+
+Steps 1 to 4 ([#3273](https://github.com/jwilleke/ngdpbase/issues/3273) to [#3276](https://github.com/jwilleke/ngdpbase/issues/3276)) are approved to start.
 
 Slices 1 to 4 are sub-issues of [#1851](https://github.com/jwilleke/ngdpbase/issues/1851), each blocked by the one before. [#1859](https://github.com/jwilleke/ngdpbase/issues/1859) keeps slices 5 to 7 and is blocked by slice 4.
 
