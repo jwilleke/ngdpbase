@@ -721,8 +721,11 @@ export class LinkParser {
     const exists = matchedPage !== null || this.formerTitles.has(pageName.trim().toLowerCase());
     const targetPage = matchedPage || pageName;
 
-    // #1854: no page by this name, so a file by this name, when the reader may read one.
-    const fileId = exists ? undefined : context?.files?.get(pageName.trim().normalize('NFC'));
+    // #1854: no page or former title of exactly this name, so a file by this
+    // name, when the reader may read one. A page found only by the looser
+    // match loses to a file of the exact name (Jim, 2026-10-29).
+    const exactPage = this.pageNames.has(pageName) || this.formerTitles.has(pageName.trim().toLowerCase());
+    const fileId = exactPage ? undefined : context?.files?.get(pageName.trim().normalize('NFC'));
     if (fileId) {
       const fileAttributes = this.buildAttributeString(link.attributes, { class: 'wikilink-file' });
       return `<a href="/attachments/${encodeURIComponent(fileId)}"${fileAttributes}>${this.escapeHtml(displayText)}</a>`;
