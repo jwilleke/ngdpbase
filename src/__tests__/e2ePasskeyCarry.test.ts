@@ -78,7 +78,7 @@ describe('carrying the run passkey between E2E setups (#3268)', () => {
   test('a file that is not a list of credentials fails, naming the file and what to do', async () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, '{"oops":true}');
-    await expect(loadCarriedPasskeys(fakeCdp().cdp, 'auth-2', file)).rejects.toThrow(/passkey\.json.*delete it/);
+    await expect(loadCarriedPasskeys(fakeCdp().cdp, 'auth-2', file)).rejects.toThrow(/passkey\.json.*delete it/i);
   });
 
   test('drop removes the file, and is quiet when there is none', () => {
