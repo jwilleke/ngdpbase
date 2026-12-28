@@ -4,7 +4,7 @@
 #   ssh cwillecke@192.168.68.111 'bash -s -- <command> [site] [--apply]' < update-sites.sh
 # Commands:
 #   preflight                 read-only checks on all six sites
-#   backup-fairways-block    print the sudo block Jim runs to tar The Fairways data/
+#   backup-fairways-block    print the sudo block jwilleke runs to tar The Fairways data/
 #   backup-fairways-check    check that a fresh, complete backup exists (read-only)
 #   update <site> [--apply] [--skip-backup]   core update of one site to the tag
 #   addons-pull [--apply]     pull the add-ons checkout to main, build association (run before update fairways)
@@ -75,7 +75,7 @@ cmd_preflight() {
   echo "preflight done: read the output; any dirty tree, DETACHED head, or health not 200 stops the run."
 }
 
-cmd_backup_fairways_block() { # prints the block Jim pastes in Terminal on the Mac; cwillecke has no sudo and cannot read data/users or data/consent
+cmd_backup_fairways_block() { # prints the block jwilleke pastes in Terminal on the Mac; cwillecke has no sudo and cannot read data/users or data/consent
   cat <<BLOCK
 # Run as a user with sudo, on the Mac. The Fairways keeps running; the copy is a tar of data/.
 STAMP=\$(date +%Y%m%d-%H%M%S)
