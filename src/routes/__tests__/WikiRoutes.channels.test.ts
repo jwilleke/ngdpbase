@@ -8,6 +8,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import request from 'supertest';
 import WikiRoutes from '../WikiRoutes';
+import { ChannelRefused } from '../../managers/ChannelManager';
 import { csrfMiddleware } from '../../middleware/csrf';
 import { TEST_CSRF_TOKEN } from '../../middleware/__tests__/__fixtures__/csrfTestHelpers';
 
@@ -247,14 +248,14 @@ describe('/profile/channels routes (#2663)', () => {
     });
 
     test('a row that is off for sign-in links gets an error redirect (#2704)', async () => {
-      channels.setSignInChannel.mockRejectedValue(new Error('Turn sign-in links on for that address first'));
+      channels.setSignInChannel.mockRejectedValue(new ChannelRefused('Turn sign-in links on for that address first'));
       const res = await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-off' }).expect(302);
       expect(decodeURIComponent(res.headers.location)).toContain('error=Turn sign-in links on for that address first');
       expect(res.headers.location).not.toContain('success=');
     });
 
     test('a refusal tells its reason', async () => {
-      channels.setSignInChannel.mockRejectedValue(new Error('That is not one of your addresses'));
+      channels.setSignInChannel.mockRejectedValue(new ChannelRefused('That is not one of your addresses'));
       const res = await prefer({ _csrf: TEST_CSRF_TOKEN, which: 'row-x' }).expect(302);
       expect(decodeURIComponent(res.headers.location)).toContain('error=That is not one of your addresses');
     });
@@ -281,7 +282,7 @@ describe('/profile/channels routes (#2663)', () => {
     });
 
     test('a refusal tells its reason and says nothing was saved', async () => {
-      channels.setDelivery.mockRejectedValue(new Error('Add a postal address first, to have documents sent by postal mail'));
+      channels.setDelivery.mockRejectedValue(new ChannelRefused('Add a postal address first, to have documents sent by postal mail'));
       const res = await deliver({ _csrf: TEST_CSRF_TOKEN, method: 'mail' }).expect(302);
       expect(decodeURIComponent(res.headers.location)).toContain('error=Add a postal address first, to have documents sent by postal mail');
       expect(res.headers.location).not.toContain('success=');
@@ -309,7 +310,7 @@ describe('/profile/channels routes (#2663)', () => {
     });
 
     test('a refusal tells its reason on that person\'s edit page', async () => {
-      channels.setDelivery.mockRejectedValue(new Error('Add a postal address first, to have documents sent by postal mail'));
+      channels.setDelivery.mockRejectedValue(new ChannelRefused('Add a postal address first, to have documents sent by postal mail'));
       const res = await adminDeliver('adm', 'molly', { _csrf: TEST_CSRF_TOKEN, method: 'mail' }).expect(302);
       expect(decodeURIComponent(res.headers.location)).toMatch(/^\/admin\/users\/molly\/edit\?error=Add a postal address first.*#delivery$/);
     });

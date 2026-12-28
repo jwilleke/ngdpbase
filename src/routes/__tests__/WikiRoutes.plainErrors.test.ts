@@ -25,6 +25,8 @@ import { buildTestApp } from './__fixtures__/buildTestApp';
 import { csrfTestHeaders } from '../../middleware/__tests__/__fixtures__/csrfTestHelpers';
 import logger from '../../utils/logger';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
+import { ChannelRefused } from '../../managers/ChannelManager';
+import { VaultFileInUseError } from '../../managers/AttachmentManager';
 
 const NODE_ERROR_TEXT = /ENOENT|EACCES|ECONNREFUSED|no such file|permission denied|connect ECONN/i;
 const STACK_LINE = /\n?\s{2,}at\s/;
@@ -322,7 +324,11 @@ describe('an admin refusal written for the person is still shown, and is not a s
     ['apiJobEnqueue', { params: { jobId: 'nope' } }, () => new JobActionError("'nope' is not a job this site knows", 404), 404],
     ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageContentValidationError('Home', [{ message: 'The title is missing' }] as never), 400],
     ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageRuleRefusedError(SHARED_CATEGORY_REFUSAL), 400],
-    ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageRuleRefusedError("You may not add, edit or delete pages in shared folder 'executive'"), 400]
+    ['adminSaveRaw', { params: { page: 'Home' }, body: { rawContent: 'x' } }, () => new PageRuleRefusedError("You may not add, edit or delete pages in shared folder 'executive'"), 400],
+    ['channelSetPreferred', { body: { which: 'a1' } }, () => new ChannelRefused('Turn sign-in links on for that address first'), 200],
+    ['channelSetDelivery', { body: { method: 'email' } }, () => new ChannelRefused('Add an email address first, to have documents sent by email'), 200],
+    ['adminSetDelivery', { params: { username: 'bob' }, body: { method: 'mail' } }, () => new ChannelRefused('Add a postal address first, to have documents sent by postal mail'), 200],
+    ['deleteAttachment', { method: 'DELETE', params: { attachmentId: 'a1' } }, () => new VaultFileInUseError('phr'), 409]
   ];
 
   test.each(SHOWN)('%s shows the refusal as written', async (handler, extra, make, status) => {
@@ -479,7 +485,12 @@ describe('a refusal made on purpose leaves one line in the server log (#2494)', 
     ['title taken', 'apiRenamePage', { params: { page: 'Home' }, body: { newTitle: 'Away' } }, () => new PageTitleConflictError('Existing', 'id-1', 'Away')],
     ['URL preview', 'adminImportUrlPreview', { body: { url: 'nope' } }, () => new UrlImportRefused('invalid-address', 'x')],
     ['URL import', 'adminImportUrlExecute', { body: { url: 'nope' } }, () => new UrlImportRefused('not-found', 'x')],
-    ['passkey', 'passkeyRegisterOptions', { method: 'GET' }, () => new PasskeyRefused('Passkeys are not available on this site')]
+    ['passkey', 'passkeyRegisterOptions', { method: 'GET' }, () => new PasskeyRefused('Passkeys are not available on this site')],
+    ['sign-in address', 'channelSetPreferred', { body: { which: 'a1' } }, () => new ChannelRefused('That is not one of your addresses')],
+    ['delivery', 'channelSetDelivery', { body: { method: 'email' } }, () => new ChannelRefused('Add an email address first, to have documents sent by email')],
+    ['delivery for another person', 'adminSetDelivery', { params: { username: 'bob' }, body: { method: 'mail' } }, () => new ChannelRefused('There is no such person')],
+    ['attachment an add-on holds', 'deleteAttachment', { method: 'DELETE', params: { attachmentId: 'a1' } }, () => new VaultFileInUseError('phr')],
+    ['unreachable host', 'adminImportUrlPreview', { body: { url: 'https://nosuch.example.org/' } }, () => new UrlImportRefused('site-unreachable', 'x')]
   ])('%s', async (_what, handler, extra, make) => {
     const routes = makeRoutes(make);
 

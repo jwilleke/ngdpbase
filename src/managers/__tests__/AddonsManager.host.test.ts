@@ -13,7 +13,7 @@ import fs from 'fs-extra';
 const SLOT = '__addonHostTest';
 
 const HOST_KEYS = [
-  'ApiContext', 'ApiError', 'sendApiError',
+  'ApiContext', 'ApiError', 'sendApiError', 'plainRouteError',
   'recordAuditEvent', 'addonAuditEventName', 'actorOf',
   'jobContextFromRequest', 'jobContextFromSystem', 'systemContext',
   'logger', 'guardedFetch', 'setEnabledForPerson',

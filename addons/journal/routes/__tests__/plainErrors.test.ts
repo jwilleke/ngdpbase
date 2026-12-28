@@ -6,11 +6,9 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import publicRoutes from '../public.js';
-import editorRoutes from '../editor.js';
-import { ApiError, sendApiError } from '../../../../src/context/ApiContext';
-import { plainRouteError } from '../../../../src/utils/plainRouteError';
-import logger from '../../../../src/utils/logger';
+import { ApiError, sendApiError } from '../../../../dist/src/context/ApiContext.js';
+import { plainRouteError } from '../../../../dist/src/utils/plainRouteError.js';
+import logger from '../../../../dist/src/utils/logger.js';
 
 const NODE_ERROR_TEXT = /ENOENT|EACCES|no such file|\/data\//i;
 const STACK_LINE = /\s{2,}at\s/;
@@ -19,6 +17,13 @@ const failure = () => Object.assign(
   new Error("ENOENT: no such file or directory, open '/data/users/users.json'"),
   { code: 'ENOENT' }
 );
+
+type Routes = (engine: never, config: Record<string, unknown>, host: never) => express.Router;
+
+// Not static imports: those would put the route files in the root test project, whose looser settings change their lint.
+const routeFile = (name: string): string => `../${name}.js`;
+const { default: editorRoutes } = await import(routeFile('editor')) as { default: Routes };
+const { default: publicRoutes } = await import(routeFile('public')) as { default: Routes };
 
 function makeApp(): express.Express {
   const engine = { createRouter: () => express.Router(), getManager: () => undefined };

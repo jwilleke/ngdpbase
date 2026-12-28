@@ -81,6 +81,7 @@ import type ShareManager from '../managers/ShareManager.js';
 import type ConsentManager from '../managers/ConsentManager.js';
 import { ConsentChangedError, ConsentRefusedError } from '../managers/ConsentManager.js';
 import type ChannelManager from '../managers/ChannelManager.js';
+import { ChannelRefused } from '../managers/ChannelManager.js';
 import type { ChannelSection, VerificationOutcome } from '../managers/ChannelManager.js';
 import type { DeliveryMethod } from '../types/Person.js';
 import { CONSENT_PATH, CORE_CONSENT_SCOPE, RECOVERY_WORDS_CONSENT_SCOPE, REMEMBER_BROWSER_CONSENT_SCOPE, SHARED_FOLDERS_WORDS_CONSENT_SCOPE, type ConsentDocument, type ConsentSeen } from '../types/Consent.js';
@@ -228,7 +229,7 @@ import type AddonsManager from '../managers/AddonsManager.js';
 import type AssetManager from '../managers/AssetManager.js';
 import type AssetService from '../managers/AssetService.js';
 import type AttachmentManager from '../managers/AttachmentManager.js';
-import { AUDIT_WRITE_FAILED, VAULT_FILE_IN_USE } from '../managers/AttachmentManager.js';
+import { AUDIT_WRITE_FAILED, VaultFileInUseError } from '../managers/AttachmentManager.js';
 import type AuthManager from '../managers/AuthManager.js';
 import type { AuthenticateResult, AuthAttempt, ReauthMode, TrustedNetworkEnrolment } from '../managers/AuthManager.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
@@ -7019,8 +7020,9 @@ ${panes}
         return this.refuse(this.createWikiContext(req), req, res, 'json', 'asset-delete');
       }
       // #2838: an add-on still holds this file; its message says which and what to do.
-      if ((err as { code?: string })?.code === VAULT_FILE_IN_USE) {
-        return res.status(409).json({ success: false, error: getErrorMessage(err) });
+      if (err instanceof VaultFileInUseError) {
+        refusedOnPurpose(req, 'attachment delete (an add-on still uses the file)');
+        return res.status(409).json({ success: false, error: err.message });
       }
       return res.status(500).json({
         success: false,
@@ -8571,11 +8573,14 @@ ${panes}
     const which = (req.body as { which?: unknown }).which;
     const channels = this.engine.getManager<ChannelManager>('ChannelManager');
     try {
-      if (!channels) throw new Error('That channel is not available on this site right now.');
+      if (!channels) throw new ChannelRefused('That channel is not available on this site right now.');
       await channels.setSignInChannel(wikiContext.userContext, typeof which === 'string' ? which : '');
       res.redirect(`/profile?success=${encodeURIComponent('Saved. That address is preferred for sign-in links.')}#how-we-reach-you`);
     } catch (err) {
-      res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
+      // #2494: ChannelManager's refusal is written for the person; any other failure is not shown.
+      if (err instanceof ChannelRefused) refusedOnPurpose(req, 'sign-in address choice');
+      const message = err instanceof ChannelRefused ? err.message : plainRouteError(req, err, 'Your sign-in address could not be saved. Try again in a moment.');
+      res.redirect(`/profile?error=${encodeURIComponent(message)}#how-we-reach-you`);
     }
   }
 
@@ -8590,11 +8595,13 @@ ${panes}
     const methods = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter((m): m is string => typeof m === 'string');
     const channels = this.engine.getManager<ChannelManager>('ChannelManager');
     try {
-      if (!channels) throw new Error('That choice is not available on this site right now.');
+      if (!channels) throw new ChannelRefused('That choice is not available on this site right now.');
       await channels.setDelivery(wikiContext.userContext, wikiContext.userContext.username, methods as DeliveryMethod[]);
       res.redirect(`/profile?success=${encodeURIComponent('Saved. That is how documents are delivered to you.')}#how-we-reach-you`);
     } catch (err) {
-      res.redirect(`/profile?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#how-we-reach-you`);
+      if (err instanceof ChannelRefused) refusedOnPurpose(req, 'delivery choice');
+      const message = err instanceof ChannelRefused ? err.message : plainRouteError(req, err, 'How documents are delivered to you could not be saved. Try again in a moment.');
+      res.redirect(`/profile?error=${encodeURIComponent(message)}#how-we-reach-you`);
     }
   }
 
@@ -8611,11 +8618,13 @@ ${panes}
     const methods = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter((m): m is string => typeof m === 'string');
     const channels = this.engine.getManager<ChannelManager>('ChannelManager');
     try {
-      if (!channels) throw new Error('That choice is not available on this site right now.');
+      if (!channels) throw new ChannelRefused('That choice is not available on this site right now.');
       await channels.setDelivery(wikiContext.userContext, username, methods as DeliveryMethod[]);
       res.redirect(`${back}?success=${encodeURIComponent(`Saved. That is how documents are delivered to ${username}.`)}#delivery`);
     } catch (err) {
-      res.redirect(`${back}?error=${encodeURIComponent(err instanceof Error ? err.message : 'This cannot be changed now.')}#delivery`);
+      if (err instanceof ChannelRefused) refusedOnPurpose(req, 'delivery choice for another person');
+      const message = err instanceof ChannelRefused ? err.message : plainRouteError(req, err, `How documents are delivered to ${username} could not be saved. Try again in a moment.`);
+      res.redirect(`${back}?error=${encodeURIComponent(message)}#delivery`);
     }
   }
 
@@ -19455,7 +19464,8 @@ ${panes}
       'not-web-address': { status: 400, message: 'Only web addresses that start with http:// or https:// can be imported.' },
       'not-found': { status: 422, message: 'That page was not found, or the site does not let us read it. Check the address and try again.' },
       'not-a-page': { status: 422, message: 'That address is not a web page (it may be an image or a file). Use the address of a page.' },
-      'site-unavailable': { status: 502, message: "That site isn't answering right now; try again later." }
+      'site-unavailable': { status: 502, message: "That site isn't answering right now; try again later." },
+      'site-unreachable': { status: 502, message: 'That site could not be reached. Check the address, or try again later.' }
     };
     return answers[err.reason];
   }
