@@ -161,7 +161,7 @@
     "mmdb-lib": "^3.0.5",
     "multer": "^2.4.0",
     "node-cache": "^5.1.2",
-    "nodemailer": "^10.6.6",
+    "nodemailer": "^11.1.0",
     "otpauth": "^9.6.0",
     "pako": "^3.0.3",
     "pdf-lib": "1.17.1",
