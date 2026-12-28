@@ -1,3 +1,7 @@
+vi.unmock('../../managers/PageManager');
+vi.unmock('../../providers/VersioningFileProvider');
+vi.unmock('../../providers/FileSystemProvider');
+
 /**
  * Adopt-UUID must carry a page's version history with it — issue #1107.
  *
@@ -17,6 +21,9 @@ import os from 'os';
 import path from 'path';
 import { promises as fs } from 'fs';
 import WikiRoutes from '../WikiRoutes';
+import PageManager from '../../managers/PageManager';
+import VersioningFileProvider from '../../providers/VersioningFileProvider';
+import { withWriteDoorAllowing } from '../../__tests__/__fixtures__/pageWriteDoor';
 import { keyedProvider } from './__fixtures__/keyedProvider';
 
 const LIVE_UUID = '043c26b8-2161-4d7a-bac6-7b60edb6afc2';
@@ -72,31 +79,67 @@ async function writeVersionTree(pagesDir: string, uuid: string, pageName: string
   return dir;
 }
 
-function makeRoutes(dirs: { requiredDir: string; pagesDir: string }) {
+/**
+ * #1464: the route adopts through the page door, so the mock's PageManager is
+ * the real one on the real versioning provider, over the same temp folders.
+ */
+async function makeRoutes(dirs: { root?: string; requiredDir: string; pagesDir: string }) {
   const renamePageInIndex = vi.fn().mockResolvedValue(undefined);
+  const root = path.dirname(dirs.pagesDir);
+  const props: Record<string, unknown> = {
+    'ngdpbase.page.enabled': true,
+    'ngdpbase.page.provider.filesystem.storagedir': dirs.pagesDir,
+    'ngdpbase.page.provider.filesystem.requiredpagesdir': dirs.requiredDir,
+    'ngdpbase.page.provider.filesystem.encoding': 'utf-8',
+    'ngdpbase.page.provider.versioning.indexfile': path.join(root, 'data', 'page-index.json'),
+    'ngdpbase.page.provider.versioning.maxversions': 50,
+    'ngdpbase.page.provider.versioning.checkpointinterval': 10
+  };
+  const config = {
+    getProperty: vi.fn((k: string, d: unknown) => (props[k] !== undefined ? props[k] : d)),
+    getResolvedDataPath: vi.fn((k: string, d: unknown) => (props[k] !== undefined ? props[k] : d)),
+    getInstanceDataFolder: () => root
+  };
+  const providerEngine = {
+    getManager: withWriteDoorAllowing((name: string) => (name === 'ConfigurationManager' ? config : name === 'IdentityManager' ? { usernameOf: async () => 'someone' } : null))
+  };
+  const provider = new VersioningFileProvider(providerEngine);
+  await provider.initialize();
+  const realRename = provider.renamePageInIndex.bind(provider);
+  provider.renamePageInIndex = async (o: string, n: string) => {
+    await renamePageInIndex(o, n);
+    await realRename(o, n);
+  };
+  const managers: Record<string, unknown> = {
+    ConfigurationManager: config,
+    IdentityManager: { usernameOf: async () => 'someone' },
+    RenderingManager: { getReferringPages: () => [], removePageFromLinkGraph: () => {}, addPageToCache: () => {}, updatePageInLinkGraph: () => {} },
+    SearchManager: { rebuildIndex: vi.fn().mockResolvedValue(undefined), updatePageInIndex: async () => {}, removePageFromIndex: async () => {} },
+    AttachmentManager: { syncPageMentions: async () => {} },
+    AssetManager: { syncPageAssets: async () => {} },
+    CacheManager: { isInitialized: () => true, bump: async () => 'v2' },
+    ValidationManager: { getCategoryStored: () => null, checkConflicts: async () => ({ hasConflict: false }), sanitizeMetadata: (m: unknown) => m },
+    AuditManager: { logAuditEvent: async () => 'id' },
+    PolicyDecisionPoint: { permits: vi.fn().mockResolvedValue(true) }
+  };
+  const pmEngine = { getManager: withWriteDoorAllowing((name: string) => managers[name] ?? null) };
+  const pageManager = new PageManager(pmEngine);
+  pageManager.__setProviderForTest(provider);
   const engine = {
     getManager: vi.fn((name: string) => {
-      // #1431 step 14: decisions are the PDP's.
-      if (name === 'PolicyDecisionPoint') return { permits: vi.fn().mockResolvedValue(true) };
-      if (name === 'ConfigurationManager') {
-        return {
-          getProperty: vi.fn((key: string, def: unknown) =>
-            key === 'ngdpbase.page.provider.filesystem.requiredpagesdir' ? dirs.requiredDir : def
-          ),
-          getResolvedDataPath: vi.fn(() => dirs.pagesDir)
-        };
-      }
+      if (name === 'PolicyDecisionPoint') return managers.PolicyDecisionPoint;
+      if (name === 'ConfigurationManager') return config;
       if (name === 'PageManager') {
         return {
           refreshPageList: vi.fn().mockResolvedValue(undefined),
           invalidatePageCache: vi.fn(),
-          // #1406: the route asks for the required-pages source up front; adopt never syncs.
           requiredPagesSource: () => ({ id: 'required-pages', label: 'required-pages', dir: dirs.requiredDir, stampKey: 'required-source-hash' }),
           syncShippedPages: vi.fn().mockResolvedValue({ synced: [], protected: [], missing: [], failed: [] }),
-          getCurrentPageProvider: keyedProvider({ renamePageInIndex })
+          getCurrentPageProvider: keyedProvider({ renamePageInIndex }),
+          adoptUuid: pageManager.adoptUuid.bind(pageManager)
         };
       }
-      if (name === 'SearchManager') return { rebuildIndex: vi.fn().mockResolvedValue(undefined) };
+      if (name === 'SearchManager') return managers.SearchManager;
       return null;
     })
   };
@@ -127,7 +170,7 @@ describe('#1107 adopt-UUID carries version history', () => {
   });
 
   const adopt = async () => {
-    const { routes, renamePageInIndex } = makeRoutes(dirs);
+    const { routes, renamePageInIndex } = await makeRoutes(dirs);
     const res = createMockRes();
     await routes.adminSyncRequiredPages(
       createMockReq({ adoptUuid: [{ sourceUuid: SOURCE_UUID, liveUuid: LIVE_UUID }] }),
@@ -208,7 +251,7 @@ describe('#1836 a sync id that is not one path segment is refused before anythin
     ['pushToSource traversing', { pushToSource: ['../pages/vaults/molly/phr/x'] }],
     ['reconcile traversing', { reconcile: [{ sourceUuid: '..', liveUuid: LIVE_UUID }] }]
   ])('%s: 400, and no vault file appears', async (_label, body) => {
-    const { routes } = makeRoutes(dirs);
+    const { routes } = await makeRoutes(dirs);
     const res = createMockRes();
     await routes.adminSyncRequiredPages(createMockReq(body), res);
 

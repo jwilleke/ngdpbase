@@ -427,6 +427,14 @@ export interface PageProvider extends BaseProvider {
   restoreDeletedPage?(uuid: string): Promise<{ ok: true; title: string } | { ok: false; reason: string; detail?: string }>;
 
   /**
+   * Re-identify a public page (#1464): give the page stored under `fromUuid`
+   * the uuid `toUuid`, keeping its title, slug, content and version history.
+   * Optional: a provider that cannot move a page and its history has none, and
+   * the door reports that. Called only by `PageManager.adoptUuid`.
+   */
+  reidentifyPage?(fromUuid: string, toUuid: string): Promise<ReidentifyPageResult>;
+
+  /**
    * Where a trashed page would come back to, and its frontmatter, so the
    * write door can decide the restore before it happens (#1815, security
    * review L5): its title, or its vault name when it was deleted from a
@@ -1061,4 +1069,19 @@ export interface AuditProvider extends BaseProvider {
    * @returns Number of events deleted
    */
   cleanupOldEvents(olderThanDays: number): Promise<number>;
+}
+
+/** What a provider's `reidentifyPage` did (#1464). */
+export interface ReidentifyPageResult {
+  status: 'adopted' | 'missing' | 'refused';
+  reason?: string;
+  /** The page's title, unchanged by the adoption. */
+  title?: string | null;
+  /** The body, without frontmatter. */
+  content?: string;
+  /** The frontmatter as written under the new uuid. */
+  metadata?: Record<string, unknown>;
+  /** False when the source was a stale required-pages copy, not a live page. */
+  fromLivePage?: boolean;
+  historyMoved?: boolean;
 }

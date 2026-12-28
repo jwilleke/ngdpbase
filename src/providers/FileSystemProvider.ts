@@ -47,7 +47,7 @@ import { parsePageFrontmatter, namesAsText } from '../utils/pageFrontmatter.js';
 import PageNameMatcher from '../utils/PageNameMatcher.js';
 import { isUuid } from '../types/guards.js';
 import { WikiPage, PageFrontmatter, PageInfo, PageSaveOptions, PageListOptions } from '../types/index.js';
-import type { RecentChangesOptions, RecentChangeEntry } from '../types/Provider.js';
+import type { RecentChangesOptions, RecentChangeEntry, ReidentifyPageResult } from '../types/Provider.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
 import type ValidationManager from '../managers/ValidationManager.js';
 import { installCompletePath } from '../utils/configFiles.js';
@@ -2653,6 +2653,137 @@ class FileSystemProvider extends BasePageProvider {
       logger.error('[FileSystemProvider] Restore failed:', error);
       throw error;
     }
+  }
+
+  /**
+   * Re-identify a public page (#1464): give the page stored as `{fromUuid}.md`
+   * the uuid `toUuid`, keeping its title, slug, content and version history.
+   *
+   * The one primitive the page door lacked: `savePage` derives a page's uuid
+   * rather than taking one, and a delete keeps the history with the old uuid.
+   * Called only by `PageManager.adoptUuid`, which does the index, audit and
+   * shared-index work around it.
+   *
+   * Same steps, in the same order, as the required-pages sync's adopt loop did
+   * itself before #1464:
+   * 1. read `pages/{fromUuid}.md`, or else a stale `required-pages/{fromUuid}.md` copy
+   * 2. write `pages/{toUuid}.md` with `uuid` rewritten to `toUuid`
+   * 3. move `versions/{fromUuid}` to `versions/{toUuid}` and rewrite `manifest.json.pageId`
+   * 4. remove the old page file and any stale required-pages copy
+   *
+   * Refused, with nothing written, when a different live page file or a
+   * history tree already exists at the target uuid.
+   *
+   * A retry after a partial failure is resumed: if `{toUuid}.md` already
+   * exists and its title and slug match the source, the earlier run wrote the
+   * target and stopped before removing the old file. The remaining steps run.
+   * If that target history is already in place and the source history is gone,
+   * only the old file is removed. If both history trees are still present, the
+   * retry is refused so neither tree is overwritten.
+   */
+  async reidentifyPage(fromUuid: string, toUuid: string): Promise<ReidentifyPageResult> {
+    if (!this.pagesDirectory || !this.requiredPagesDirectory) {
+      throw new Error('FileSystemProvider not initialized - directories not set');
+    }
+    if (!isSafePathSegment(fromUuid) || !isSafePathSegment(toUuid)) {
+      return { status: 'refused', reason: 'a page id is not valid' };
+    }
+    const pagesDir = this.pagesDirectory;
+    const oldDataPath = path.join(pagesDir, `${fromUuid}.md`);
+    const oldRequiredPath = path.join(this.requiredPagesDirectory, `${fromUuid}.md`);
+    const canonicalPath = path.join(pagesDir, `${toUuid}.md`);
+
+    let oldPath: string | null = null;
+    let removeOldData = false;
+    if (await fs.pathExists(oldDataPath)) {
+      oldPath = oldDataPath;
+      removeOldData = true;
+    } else if (await fs.pathExists(oldRequiredPath)) {
+      oldPath = oldRequiredPath;
+    }
+    if (!oldPath) {
+      return { status: 'missing', reason: `no page file for ${fromUuid}` };
+    }
+    const liveContent: string = await fs.readFile(oldPath, 'utf8');
+    const parsed = matter(liveContent, {}) as { data: Record<string, unknown>; content: string };
+
+    const oldVersionsDir = path.join(pagesDir, 'versions', fromUuid);
+    const newVersionsDir = path.join(pagesDir, 'versions', toUuid);
+    let resume = false;
+    if (fromUuid !== toUuid && await fs.pathExists(canonicalPath)) {
+      const targetContent: string = await fs.readFile(canonicalPath, 'utf8');
+      const targetParsed = matter(targetContent, {}) as { data: Record<string, unknown>; content: string };
+      const samePage =
+        targetParsed.data.title === parsed.data.title &&
+        targetParsed.data.slug === parsed.data.slug;
+      if (!samePage) {
+        return { status: 'refused', reason: `a page file already exists at ${toUuid}` };
+      }
+      resume = true;
+    }
+    if (fromUuid !== toUuid && await fs.pathExists(newVersionsDir)) {
+      const sourceHistoryStillThere = await fs.pathExists(oldVersionsDir);
+      if (!resume || sourceHistoryStillThere) {
+        return { status: 'refused', reason: `a history tree already exists at ${toUuid}` };
+      }
+    }
+
+    if (!resume) {
+      parsed.data.uuid = toUuid;
+      const updatedContent: string = matter.stringify(parsed.content, parsed.data);
+      await fs.ensureDir(pagesDir);
+      await writeFileAtomic(canonicalPath, updatedContent, 'utf8');
+    } else {
+      parsed.data.uuid = toUuid;
+    }
+
+    let historyMoved = false;
+    if (fromUuid !== toUuid) {
+      // #1107: version history is stored per uuid, so it travels with the page.
+      // Moved before the old file is removed, so a failure leaves the page recoverable.
+      if (await fs.pathExists(oldVersionsDir)) {
+        if (await fs.pathExists(newVersionsDir)) {
+          logger.warn(
+            `[FileSystemProvider] refused version-history move ${fromUuid} → ${toUuid} ` +
+            '— a version tree already exists at the destination; both left in place'
+          );
+        } else {
+          await fs.move(oldVersionsDir, newVersionsDir);
+          const manifestPath = path.join(newVersionsDir, 'manifest.json');
+          try {
+            const manifest = await fs.readJson(manifestPath) as Record<string, unknown>;
+            manifest.pageId = toUuid;
+            await writeFileAtomic(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
+          } catch (err) {
+            logger.warn(
+              `[FileSystemProvider] moved version history for ${toUuid} but could not rewrite its manifest pageId:`,
+              err
+            );
+          }
+          historyMoved = true;
+          logger.info(`[FileSystemProvider] moved version history ${fromUuid} → ${toUuid}`);
+        }
+      }
+
+      if (removeOldData) {
+        await fs.remove(oldDataPath);
+        logger.info(`[FileSystemProvider] removed superseded page file ${fromUuid} (adopted as ${toUuid})`);
+      }
+      if (await fs.pathExists(oldRequiredPath)) {
+        await fs.remove(oldRequiredPath);
+        logger.info(`Adopt UUID: removed stale required-pages copy ${fromUuid}`);
+      }
+    }
+
+    const title = typeof parsed.data.title === 'string' ? parsed.data.title : null;
+    return {
+      status: 'adopted',
+      title,
+      content: parsed.content,
+      metadata: parsed.data,
+      fromLivePage: removeOldData,
+      historyMoved
+    };
   }
 }
 
