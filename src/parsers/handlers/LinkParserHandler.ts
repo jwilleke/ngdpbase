@@ -2,7 +2,7 @@ import BaseSyntaxHandler, { InitializationContext, ParseContext } from './BaseSy
 import { LinkParser, type InterWikiSiteConfig, type ParserStats } from '../LinkParser.js';
 import logger from '../../utils/logger.js';
 import { interWikiCaseSensitive } from '../interWikiLookup.js';
-import { looksLikeFileName, resolvePublicFileNames } from '../publicFileNames.js';
+import { allowedUploadTypes, looksLikeFileName, namesUploadType, resolvePublicFileNames } from '../publicFileNames.js';
 
 /** A bracket link's target: `[name]`, `[text|name]`. */
 const BRACKET_TARGET = /\[(?:[^[\]|]*\|)?([^[\]|]+)\]/g;
@@ -267,7 +267,7 @@ class LinkParserHandler extends BaseSyntaxHandler {
       const processedContent = this.linkParser.parseLinks(content, {
         pageName: context.wikiContext?.pageName || 'unknown',
         engine: this.engine,
-        ...(files ? { files } : {})
+        ...(files ? { files, namesFile: (name: string) => namesUploadType(name, allowedUploadTypes(this.engine)) } : {})
       });
 
       // Update statistics

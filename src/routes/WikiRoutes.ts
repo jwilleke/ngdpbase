@@ -263,6 +263,7 @@ import { isZip } from '../ice/fileHandling.js';
 import { relativePathProblem } from '../ice/givenName.js';
 import { IceVetRefused } from '../ice/vet.js';
 import FileManager from '../managers/FileManager.js';
+import type { FilePlace } from '../types/File.js';
 import { IceExportBusy, IceExportNeedsFreshSignIn, IceExportRefused, ImportUploadRefused, UrlImportRefused, type UrlImportRefusal } from '../managers/ImportManager.js';
 import { IceExportFailed, PAGES_EXPORT_SOURCE } from '../ice/runExport.js';
 import { SEARCH_EXPORT_SOURCE, searchExportParams, searchExportRef } from '../ice/searchExportSource.js';
@@ -6802,8 +6803,43 @@ ${panes}
    * Serve attachment file
    */
   async serveAttachment(req: Request, res: Response) {
+    return this.sendAttachment(req, res, String(req.params.attachmentId));
+  }
+
+  /**
+   * GET /files/public/:name and /files/vault/:owner/:vault/:name (#1854): a
+   * file by its place and its URL-encoded name. FileManager answers the name
+   * only for a reader it lets read the file (`findByName`, the read rule `get`
+   * applies); the bytes then go out as /attachments/:id sends them, headers
+   * included. A name it does not answer, missing or not readable, gets one
+   * 404, so the route says nothing about which names exist. Logs carry the
+   * place and the id, never the name.
+   */
+  async serveFileByName(req: Request, res: Response) {
+    const place: FilePlace = req.params.owner === undefined
+      ? { kind: 'public' }
+      : { kind: 'vault', owner: String(req.params.owner), vault: String(req.params.vault) };
+    const where = place.kind === 'vault' ? `vault:${place.owner}/${place.vault}` : 'public';
     try {
-      const { attachmentId } = req.params;
+      const files = this.engine.getManager<FileManager>('FileManager');
+      const wikiContext = this.createWikiContext(req);
+      const found = files ? await files.findByName(String(req.params.name ?? ''), wikiContext.userContext, place) : [];
+      const id = found[0]?.id;
+      if (!id) {
+        logger.info(`📎 file by name: not found place=${where}`);
+        return res.status(404).send('File not found');
+      }
+      logger.info(`📎 file by name: served place=${where} id=${id}`);
+      return this.sendAttachment(req, res, id);
+    } catch (err: unknown) {
+      logger.error(`Error serving a file by name in ${where}:`, err);
+      return res.status(500).send('Error serving attachment');
+    }
+  }
+
+  /** The bytes of the file `attachmentId`, for whoever may read it: /attachments/:id and a file by name. */
+  private async sendAttachment(req: Request, res: Response, attachmentId: string) {
+    try {
       const attachmentManager = this.engine.getManager('AttachmentManager');
 
       const wikiContext = this.createWikiContext(req);
@@ -6898,10 +6934,8 @@ ${panes}
         : rawMime;
       res.setHeader('Content-Type', contentType);
       for (const [name, value] of Object.entries(untrustedFileHeaders(contentType))) res.setHeader(name, value);
-      res.setHeader(
-        'Content-Disposition',
-        `inline; filename="${fileName}"`
-      );
+      // A vault file's name cleaning, so a quote in a name cannot end the header's filename.
+      for (const [name, value] of Object.entries(vaultFileDisposition(fileName, false))) res.setHeader(name, value);
       res.setHeader('Content-Length', typeof metadata.contentSize === 'number' ? String(metadata.contentSize) : '');
 
       // Send buffer
@@ -21287,6 +21321,8 @@ ${panes}
     // #2149: the Upload file dialog — FileManager's places, and its one upload door.
     app.get('/files', (req: Request, res: Response) => void this.filesPage(req, res));
     app.get('/files/places', (req: Request, res: Response) => void this.uploadFilePlaces(req, res));
+    app.get('/files/public/:name', (req: Request, res: Response) => void this.serveFileByName(req, res));
+    app.get('/files/vault/:owner/:vault/:name', (req: Request, res: Response) => void this.serveFileByName(req, res));
     app.post('/files/upload', (req: Request, res: Response) => {
       // #2359: sign-in is asked before multer reads the body, so a signed-out caller's file is never buffered.
       const uploadContext = this.createWikiContext(req);
