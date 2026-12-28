@@ -34,7 +34,7 @@ const RECORD_TEXT = [
   'x-custom: kept',
   '---',
   '',
-  'body the scripts would rewrite',
+  'body the scripts would rewrite<br>[{ATTACH src=\'Lease.pdf\'}]',
   ''
 ].join('\n');
 const PAGE_TEXT = ['---', 'title: Home', 'uuid: 5b8a3f1e-1c2d-4e6f-8a9b-0c1d2e3f4a5b', 'category: general', '---', '', 'Hello', ''].join('\n');
@@ -50,7 +50,9 @@ const SCRIPTS: Array<{ name: string; args: (pages: string, required: string, tmp
   { name: 'migrate-vocabulary-slice1', args: (p, r) => ['--data', p, '--required', r] },
   { name: 'repair-jspwiki-frontmatter', args: (p, r) => ['--data', p, '--required', r] },
   { name: 'backfill-page-author', args: (p, _r, t) => ['--data', p, '--author', 'molly', '--report', path.join(t, 'report.md')] },
-  { name: 'check-duplicate-pages', args: (p) => ['--pages-dir', p] }
+  { name: 'check-duplicate-pages', args: (p) => ['--pages-dir', p] },
+  { name: 'migrate-br-to-ncm', args: (p) => [p, '--apply'] },
+  { name: 'reconcile-attachment-mentions', args: (p, _r, t) => ['--pages', p, '--metadata', path.join(t, 'attachments', 'attachment-metadata.json')] }
 ];
 
 describe('operator scripts skip file records and their bytes (#3273)', () => {
@@ -67,6 +69,7 @@ describe('operator scripts skip file records and their bytes (#3273)', () => {
     pages = path.join(tmp, 'pages');
     required = path.join(tmp, 'required-pages');
     await fs.ensureDir(required);
+    await fs.outputFile(path.join(tmp, 'attachments', 'attachment-metadata.json'), '[]');
     await fs.outputFile(path.join(pages, '5b8a3f1e-1c2d-4e6f-8a9b-0c1d2e3f4a5b.md'), PAGE_TEXT);
     recordPath = path.join(pages, RECORD);
     binPath = path.join(pages, `${UUID}.bin`);

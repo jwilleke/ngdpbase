@@ -218,6 +218,26 @@ describe('file records on the page path (#3273)', () => {
       expect((await fs.readdir(pagesDir)).filter(f => f.endsWith('.bin'))).toEqual([`${saved.uuid}.bin`]);
       expect(await legacy.getAllPages()).toEqual([]);
     });
+
+    test('the old attachments pool is byte-for-byte unchanged by records, and by flipping the switch either way', async () => {
+      const pool = path.join(testDir, 'attachments');
+      await fs.outputFile(path.join(pool, 'attachment-metadata.json'), '{"abc":{"name":"old.pdf"}}');
+      await fs.outputFile(path.join(pool, 'abc.pdf'), BYTES);
+      const snapshot = async (): Promise<Record<string, string>> => {
+        const out: Record<string, string> = {};
+        for (const f of await filesUnder(pool)) out[path.relative(pool, f)] = sha(await fs.readFile(f));
+        return out;
+      };
+      const before = await snapshot();
+
+      await save(await newProvider(), 'Lease.pdf');
+      storageMode = 'legacy';
+      await expect(save(await newProvider(), 'Other.pdf')).rejects.toThrow();
+      storageMode = 'records';
+      await save(await newProvider(), 'Lease.pdf');
+
+      expect(await snapshot()).toEqual(before);
+    });
   });
 
   describe('a sealed vault', () => {
@@ -310,6 +330,41 @@ describe('file records on the page path (#3273)', () => {
       const entry = backup.privateFiles?.find(f => f.relativePath === `vaults/molly/${STORE}/${saved.uuid}.bin`);
       expect(entry).toBeDefined();
       expect(isSealedBytes(Buffer.from(entry!.base64, 'base64'))).toBe(true);
+    });
+
+    test('restore a sealed vault\'s record and .bin: still sealed on disk, readable once unlocked', async () => {
+      const created = await createUserKeys('pw', { kdf: TEST_PRIVATE_STORE_KDF });
+      const record = createEncryptedStore(created.kek);
+      await fs.ensureDir(path.dirname(privateUserKeysPath(pagesDir, 'molly')));
+      await fs.writeJson(privateUserKeysPath(pagesDir, 'molly'), created.envelope);
+      await fs.ensureDir(path.dirname(storeMetaPath(pagesDir, 'molly', STORE)));
+      await fs.writeJson(storeMetaPath(pagesDir, 'molly', STORE), record);
+      unlockPrivateStores('sid', 'molly', created.kek);
+      setUnlockedDek('sid', STORE, unwrapDek(created.kek, record));
+
+      const p = await newProvider();
+      const place = { owner: 'molly', store: STORE };
+      const saved = await p.saveFileRecord({ name: 'Diary Scan.pdf', bytes: BYTES, encodingFormat: 'application/pdf', place }, MOLLY);
+      const backup = await p.backup();
+
+      const fresh = await fs.mkdtemp(path.join(os.tmpdir(), 'vfp-file-records-restore-'));
+      try {
+        const saveDirs = { pagesDir, requiredDir, indexPath, testDir };
+        pagesDir = path.join(fresh, 'pages');
+        requiredDir = path.join(fresh, 'required-pages');
+        indexPath = path.join(fresh, 'data', 'page-index.json');
+        testDir = fresh;
+        const target = await newProvider();
+        await target.restore(backup);
+        const bin = await fs.readFile(path.join(pagesDir, 'vaults', 'molly', STORE, `${saved.uuid}.bin`));
+        expect(isSealedBytes(bin)).toBe(true);
+        expect(bin.toString('latin1')).not.toContain('SECRET-PDF-BODY');
+        const back = await target.getFileRecord(saved.uuid, MOLLY, place);
+        expect(Buffer.compare(back!.bytes, BYTES)).toBe(0);
+        ({ pagesDir, requiredDir, indexPath, testDir } = saveDirs);
+      } finally {
+        await fs.remove(fresh);
+      }
     });
   });
 });
