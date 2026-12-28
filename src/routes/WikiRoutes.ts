@@ -171,6 +171,7 @@ import {
   unlockPrivateStoresWithPasskey,
   unlockPrivateStoresWithPassword
 } from '../utils/privateStoreUnlock.js';
+import { dropNewRecoveryWords, hasNewRecoveryWordsWaiting, prepareNewRecoveryWords, saveNewRecoveryWords } from '../utils/privateStoreNewWords.js';
 import { endSession } from '../utils/sessionEnd.js';
 import {
   commitStoreCopy,
@@ -178,6 +179,7 @@ import {
   confirmWords,
   hasPendingWords,
   holdWordsForConfirmation,
+  pendingNewRecoveryWordsOf,
   pendingWordsOf,
   sealStoreInPlace,
   storeCopyExists,
@@ -854,6 +856,21 @@ export const passkeyClientErrorRateLimiter = new SimpleRateLimiter({ max: 10, wi
  * tests can call `.reset()`.
  */
 export const storeSealRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
+/**
+ * Per-owner limiter for `POST /my/vaults/recovery-words` (#1925). Each start
+ * checks the password and runs the key derivation, so a signed-in owner may
+ * not start new words without limit. 5 in 15 minutes is well past anyone
+ * making new words for themselves. Exported so tests can call `.reset()`.
+ */
+export const newWordsStartRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
+
+/**
+ * Per-owner limiter for `POST /my/vaults/recovery-words/confirm` (#1925): one
+ * finish, plus the retries a miss allows, fits well inside 5 in 15 minutes.
+ * Exported so tests can call `.reset()`.
+ */
+export const newWordsFinishRateLimiter = new SimpleRateLimiter({ max: 5, windowMs: 15 * 60 * 1000 });
 
 /**
  * Per-administrator limiter for the three recovery actions (#1698): end
@@ -12035,11 +12052,12 @@ ${panes}
    * (`recoveryWordsSaved`):
    *
    * - the store door, when the user's keys are first made (`how: 'store-door'`);
-   * - HOOK for #1925: the screen that makes a new set of words while signed in
-   *   is to show `_recovery-words-consent.ejs` beside the new words, refuse to
-   *   finish without `recoveryWordsSaved(...) === 'ok'`, and then call this with
-   *   the new envelope's `recoveryWordsId` and `how: 'new-words'`. The new id
-   *   is what makes the reminder come back for the new set.
+   * - the screen that makes a new set of words while signed in (#1925,
+   *   `myRecoveryWordsConfirm`): it shows `_recovery-words-consent.ejs` beside
+   *   the words, refuses to finish without `recoveryWordsSaved(...) === 'ok'`,
+   *   and then calls this with the new set's `recoveryWordsId` and
+   *   `how: 'new-words'`. The new id is what makes the reminder come back for
+   *   the new set.
    *
    * - the shared folders' words on Admin → Backup (#2124): `how: 'setup'`,
    *   in the scope `shared-folders-recovery-words`.
@@ -12112,7 +12130,7 @@ ${panes}
         return await this.renderStoreDoor(req, res, kind, {
           step: 'words',
           words: outcome.mnemonic.split(' '),
-          notice: 'Those words did not match, so they have been discarded. Here is a new set — write these down instead.'
+          notice: 'Those words did not match, so they have been discarded. Here is a new set: write these down instead.'
         });
       }
       const { kek, envelope } = outcome;
@@ -12156,6 +12174,216 @@ ${panes}
       return await this.sendRecoveryWords(req, res, how, 'store', waiting);
     } catch (err) {
       logger.error('[store-door] could not send the recovery words:', getErrorMessage(err));
+      return this.renderError(req, res, 500, 'Error', 'The recovery words could not be downloaded or printed. Write them down from the page instead.');
+    }
+  }
+
+  /**
+   * Everything a "new recovery words" request needs (#1925), or `null` when it
+   * has been answered. Owner only: never a proxy, an agent token or a share,
+   * which act for the owner but must not choose the way back into their vault.
+   * Then a password sign-in (the key lives in that session's key bag) and the
+   * `account-security` permission, which carries the fresh-sign-in step-up.
+   * Asked on every step, so a stale sign-in on the confirm step is stopped
+   * before anything is written.
+   */
+  private async newWordsRequest(req: Request, res: Response): Promise<{ username: string; handle: string; pagesDirectory: string } | null> {
+    const subject = req.userContext as (typeof req.userContext & { viaProxy?: unknown; viaToken?: unknown; viaShare?: unknown }) | undefined;
+    if (!subject?.username || subject.viaProxy || subject.viaToken || subject.viaShare) {
+      await this.renderError(req, res, 403, 'Access Denied', 'Only the owner of a vault, signed in as themselves, can make new recovery words for it.');
+      return null;
+    }
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'account-security', req, res, 'page'))) return null;
+    const handle = typeof subject.privateStoreHandle === 'string' ? subject.privateStoreHandle : '';
+    if (!handle) {
+      await this.renderError(req, res, 403, 'Password sign-in needed',
+        'New recovery words are made from a session signed in with your password. Sign out, sign in with your password, and try again.');
+      return null;
+    }
+    const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+    return { username: subject.username, handle, pagesDirectory };
+  }
+
+  /** A wait for people: seconds up to 90, whole minutes (rounded up) above that. */
+  private static waitText(seconds: number): string {
+    if (seconds <= 90) return `${seconds} second${seconds === 1 ? '' : 's'}`;
+    const minutes = Math.ceil(seconds / 60);
+    return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  }
+
+  private async renderNewWords(req: Request, res: Response, view: Record<string, unknown>): Promise<void> {
+    const commonData = await this.getCommonTemplateData(req);
+    // The words appear on one response only; nothing may keep a copy of it.
+    res.set('Cache-Control', 'no-store');
+    res.render('my-recovery-words', { ...commonData, title: 'New recovery words', wordCount: mnemonicWordCount, ...view });
+  }
+
+  /** GET /my/vaults/recovery-words (#1925): what this does, and the password to start it. */
+  async myRecoveryWordsPage(req: Request, res: Response) {
+    try {
+      const who = await this.newWordsRequest(req, res);
+      if (!who) return;
+      if (!(await userKeysExist({ pagesDirectory: who.pagesDirectory, username: who.username, layout: privateStoreLayoutFromConfig((k, d) => this.engine.getManager('ConfigurationManager').getProperty(k, d)) }))) {
+        return await this.renderNewWords(req, res, { step: 'no-keys' });
+      }
+      return await this.renderNewWords(req, res, { step: 'password' });
+    } catch (err) {
+      logger.error('[new-words] could not show the page:', getErrorMessage(err));
+      return this.renderError(req, res, 500, 'Error', 'The page could not be shown.');
+    }
+  }
+
+  /**
+   * POST /my/vaults/recovery-words (#1925): check the password, make a new set
+   * and show it. Nothing is written: the old words keep working until the new
+   * ones are typed back.
+   */
+  async myRecoveryWordsPrepare(req: Request, res: Response) {
+    try {
+      const who = await this.newWordsRequest(req, res);
+      if (!who) return;
+      const limit = newWordsStartRateLimiter.consume(who.username);
+      if (!limit.allowed) {
+        const seconds = Math.ceil(limit.retryAfterMs / 1000);
+        res.set('Retry-After', String(seconds));
+        res.status(429);
+        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterText: WikiRoutes.waitText(seconds), what: 'make new recovery words' });
+      }
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (!(await this.verifyPasswordAgain(req, who.username, password))) {
+        return await this.renderNewWords(req, res, { step: 'password', error: 'That password is not correct. Nothing was changed.' });
+      }
+      const made = await prepareNewRecoveryWords({
+        pagesDirectory: who.pagesDirectory,
+        username: who.username,
+        handle: who.handle,
+        password,
+        attempts: confirmAttempts((key, def) => this.engine.getManager('ConfigurationManager').getProperty(key, def))
+      });
+      if (made.status === 'no-keys') return await this.renderNewWords(req, res, { step: 'no-keys' });
+      if (made.status === 'wrong-password') {
+        // The sign-in password is right but does not open the vault key: an account whose key was
+        // never wrapped with it (for example a passkey-only one). Out of scope here; say so plainly.
+        return await this.renderNewWords(req, res, { step: 'password',
+          error: 'This password does not open your vault key, so new recovery words cannot be made here. Nothing was changed.' });
+      }
+      return await this.renderNewWords(req, res, { step: 'words', words: made.words });
+    } catch (err) {
+      logger.error('[new-words] could not make new words:', getErrorMessage(err));
+      return this.renderError(req, res, 500, 'Error', 'New recovery words could not be made. Nothing was changed.');
+    }
+  }
+
+  /** GET /my/vaults/recovery-words/confirm (#1925): type the words back. Never shows them. */
+  async myRecoveryWordsConfirmPage(req: Request, res: Response) {
+    try {
+      const who = await this.newWordsRequest(req, res);
+      if (!who) return;
+      if (!hasNewRecoveryWordsWaiting(who.handle, who.username)) return res.redirect('/my/vaults/recovery-words');
+      return await this.renderNewWords(req, res, { step: 'confirm', recoveryWordsDocument: await this.recoveryWordsDocument() });
+    } catch (err) {
+      logger.error('[new-words] could not show the confirmation:', getErrorMessage(err));
+      return this.renderError(req, res, 500, 'Error', 'The confirmation could not be shown.');
+    }
+  }
+
+  /**
+   * POST /my/vaults/recovery-words/confirm (#1925): the last gate. The tick
+   * (#1928) and all 12 words; a match records the change, then replaces only
+   * the recovery wrap on the key file as it is by then (`saveNewRecoveryWords`).
+   * A miss shows a NEW set; the old words keep working until a match.
+   */
+  async myRecoveryWordsConfirm(req: Request, res: Response) {
+    try {
+      const who = await this.newWordsRequest(req, res);
+      if (!who) return;
+      const limit = newWordsFinishRateLimiter.consume(who.username);
+      if (!limit.allowed) {
+        const seconds = Math.ceil(limit.retryAfterMs / 1000);
+        res.set('Retry-After', String(seconds));
+        res.status(429);
+        return await this.renderNewWords(req, res, { step: 'too-many', retryAfterText: WikiRoutes.waitText(seconds), what: 'finish new recovery words' });
+      }
+      if (!hasNewRecoveryWordsWaiting(who.handle, who.username)) return res.redirect('/my/vaults/recovery-words');
+      const document = await this.recoveryWordsDocument();
+      const saved = WikiRoutes.recoveryWordsSaved(req.body ?? {}, document);
+      if (saved !== 'ok') {
+        return await this.renderNewWords(req, res, {
+          step: 'confirm',
+          recoveryWordsDocument: document,
+          error: saved === 'unticked'
+            ? 'Tick "I\'ve saved my recovery words and understand they are the only way back" to finish. Nothing has been changed yet.'
+            : 'The wording about your recovery words changed while you were reading. Read it again, then type your words and tick the box. Nothing has been changed yet.'
+        });
+      }
+      const outcome = await saveNewRecoveryWords({
+        pagesDirectory: who.pagesDirectory,
+        username: who.username,
+        handle: who.handle,
+        entered: WikiRoutes.typedRecoveryWords(req.body ?? {}),
+        // Recorded before the write (on-failure: refuse): a record that cannot be written changes nothing.
+        audit: async ({ oldWordsId, newWordsId }) => {
+          const actor = actorOf(req.userContext);
+          await recordAuditEvent(this.auditSink(), {
+            eventType: AUDIT_EVENT.VAULT_RECOVERY_WORDS_REPLACE,
+            ...actor,
+            ipAddress: req.ip,
+            action: 'vault-recovery-words-replace',
+            result: 'success',
+            severity: 'high',
+            resource: `vault-key:${who.username}`,
+            resourceType: 'vault-key',
+            metadata: { ...actor.metadata, oldWordsId, newWordsId }
+          });
+        }
+      });
+      if (outcome.status === 'none') return res.redirect('/my/vaults/recovery-words');
+      if (outcome.status === 'exhausted') return await this.renderNewWords(req, res, { step: 'exhausted' });
+      if (outcome.status === 'changed') return await this.renderNewWords(req, res, { step: 'changed' });
+      if (outcome.status === 'retry') {
+        return await this.renderNewWords(req, res, {
+          step: 'words',
+          words: outcome.words,
+          notice: 'Those words did not match, so they have been discarded. Here is a new set: write these down instead. Your old words still work.'
+        });
+      }
+      // The banner asks again for the new set: the confirmation is bound to its id (#1928).
+      await this.recordRecoveryWordsSaved(req, outcome.wordsId, document, 'new-words');
+      return await this.renderNewWords(req, res, { step: 'done' });
+    } catch (err) {
+      logger.error('[new-words] could not replace the recovery words:', getErrorMessage(err));
+      return this.renderError(req, res, 500, 'Error', 'Your recovery words could not be replaced. Nothing was changed, and your old words still work.');
+    }
+  }
+
+  /** POST /my/vaults/recovery-words/cancel (#1925): forget the words waiting. The old words keep working. */
+  async myRecoveryWordsCancel(req: Request, res: Response) {
+    try {
+      const handle = typeof req.userContext?.privateStoreHandle === 'string' ? req.userContext.privateStoreHandle : '';
+      if (handle) dropNewRecoveryWords(handle);
+      return res.redirect('/my/vaults');
+    } catch (err) {
+      logger.error('[new-words] could not cancel:', getErrorMessage(err));
+      return this.renderError(req, res, 500, 'Error', 'The new recovery words could not be forgotten. Close the page.');
+    }
+  }
+
+  /**
+   * POST /my/vaults/recovery-words/download and /print (#1925, #2144): the new
+   * words while they wait, as a file or a print view. Recorded first
+   * (`recovery-words-export`, never the words); with none waiting, back to the start.
+   */
+  async myRecoveryWordsExport(req: Request, res: Response, how: RecoveryWordsExport) {
+    try {
+      const who = await this.newWordsRequest(req, res);
+      if (!who) return;
+      const waiting = pendingNewRecoveryWordsOf(who.handle, who.username);
+      if (!waiting) return res.redirect('/my/vaults/recovery-words');
+      await recordRecoveryWordsExport(this.auditSink(), req.userContext, { set: 'store', store: 'all-vaults', wordsId: recoveryWordsId({ recoveryWrap: waiting.recoveryWrap }), how });
+      return await this.sendRecoveryWords(req, res, how, 'store', waiting);
+    } catch (err) {
+      logger.error('[new-words] could not send the recovery words:', getErrorMessage(err));
       return this.renderError(req, res, 500, 'Error', 'The recovery words could not be downloaded or printed. Write them down from the page instead.');
     }
   }
@@ -21111,6 +21339,14 @@ ${panes}
     app.post('/stores/:kind/seal', (req: Request, res: Response) => this.storeDoorSeal(req, res));
     app.post('/stores/:kind/words/download', (req: Request, res: Response) => this.storeDoorWordsExport(req, res, 'download'));
     app.post('/stores/:kind/words/print', (req: Request, res: Response) => this.storeDoorWordsExport(req, res, 'print'));
+    // #1925: new recovery words for the signed-in owner's own vault key.
+    app.get('/my/vaults/recovery-words', (req: Request, res: Response) => this.myRecoveryWordsPage(req, res));
+    app.post('/my/vaults/recovery-words', (req: Request, res: Response) => this.myRecoveryWordsPrepare(req, res));
+    app.get('/my/vaults/recovery-words/confirm', (req: Request, res: Response) => this.myRecoveryWordsConfirmPage(req, res));
+    app.post('/my/vaults/recovery-words/confirm', (req: Request, res: Response) => this.myRecoveryWordsConfirm(req, res));
+    app.post('/my/vaults/recovery-words/cancel', (req: Request, res: Response) => this.myRecoveryWordsCancel(req, res));
+    app.post('/my/vaults/recovery-words/download', (req: Request, res: Response) => this.myRecoveryWordsExport(req, res, 'download'));
+    app.post('/my/vaults/recovery-words/print', (req: Request, res: Response) => this.myRecoveryWordsExport(req, res, 'print'));
     app.get('/my/journal', (req: Request, res: Response) => this.myJournalPage(req, res));
     app.get('/my/links', (req: Request, res: Response) => this.myLinksPage(req, res));
     // #1004 — captures made by the #881 bookmarklet; 404s when capture is off

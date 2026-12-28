@@ -2339,6 +2339,13 @@
         "on-failure": "refuse"
       }
     },
+    "vault-recovery-words-replace": {
+      "description": "A signed-in person, with their password and a fresh sign-in, replaced the recovery words of their own vault key with a new set they typed back (#1925): who, the new set and the set it replaced (ids, never the words). The old words stop opening the key; the key and every vault's data key are unchanged. Recorded before the new recovery wrap is written, which cannot proceed without it",
+      "grantable": false,
+      "audit": {
+        "on-failure": "refuse"
+      }
+    },
     "recovery-words-export": {
       "description": "Recovery words still waiting to be confirmed were downloaded as a file or opened to print (#2144): who, which words (the shared folders' or a user's vault key), the set's id and how, never the words. Recorded before the words are sent, which cannot proceed without it",
       "grantable": false,
