@@ -395,7 +395,8 @@ const STORE_FILE_PERMISSION: Record<StoreFileAction, string> = { view: 'asset-re
 /** `code` of the error {@link AttachmentManager.deleteAttachment} throws for a file an add-on still holds (#2838). */
 export const VAULT_FILE_IN_USE = 'VAULT_FILE_IN_USE';
 
-class VaultFileInUseError extends Error {
+/** A file an add-on still holds, so it was not deleted (#2838). `message` is written for the person: it names the add-on and what to do. */
+export class VaultFileInUseError extends Error {
   readonly code = VAULT_FILE_IN_USE;
   constructor(addon: string) {
     super(`This file is still used by the ${addon} add-on, so it was not deleted. Remove it there first, then try again.`);
