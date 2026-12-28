@@ -70,6 +70,9 @@ export function policyFingerprint(policy: Policy): string {
 
 const PAGE_WRITES = ['page-edit', 'page-delete', 'page-rename'] as const;
 
+/** The file write each page write is paired with in the category policies (#3274); a rename has none. */
+const ASSET_PAIRED_WITH: Readonly<Record<string, string>> = { 'page-edit': 'asset-edit', 'page-delete': 'asset-delete' };
+
 /** The one action a grant to everyone may hold without a review line (#2261, #2283). */
 const READ_ONLY_ACTION = 'page-read';
 
@@ -351,7 +354,8 @@ function narrowing(policies: unknown, narrowed: readonly NarrowedWrite[], keep: 
         if (!seen.from.includes(policy.id)) seen.from.push(policy.id);
         applied.set(key, seen);
       }
-      const left = actions.filter((a) => !dropped.some((n) => n.action === a));
+      // #3274: a file write is paired with its page write, so a site that took the page write away took the file write too.
+      const left = actions.filter((a) => !dropped.some((n) => n.action === a || ASSET_PAIRED_WITH[n.action] === a));
       if (left.length > 0) {
         let id = `${policy.id}-${subject.value}`;
         for (let n = 2; used.has(id); n++) id = `${policy.id}-${subject.value}-${n}`;
