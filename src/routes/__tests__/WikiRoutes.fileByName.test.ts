@@ -126,6 +126,16 @@ describe('a file served by place and name (#1854)', () => {
     expect(drop(byName.headers)).toEqual(drop(byId.headers));
   });
 
+  test('a public file whose name has a quote gets the cleaned name in Content-Disposition, as a vault file does', async () => {
+    stored.push(file('q1', 'say "hi".txt', 'text/plain'));
+    const app = appFor();
+    const byName = await request(app).get('/files/public/say%20%22hi%22.txt');
+    const byId = await request(app).get('/attachments/q1');
+    expect(byName.status).toBe(200);
+    expect(byName.headers['content-disposition']).toBe('inline; filename="say _hi_.txt"');
+    expect(byId.headers['content-disposition']).toBe('inline; filename="say _hi_.txt"');
+  });
+
   test('logs a file served and a name not found by place, never the name', async () => {
     const app = appFor();
     await request(app).get('/files/public/Annual%20Report.pdf');
