@@ -106,14 +106,14 @@ describe('PageManager.readPage — the page-read door (#1622)', () => {
 
   test('a page that does not exist is not-found; one with no metadata is no-metadata — both refusals', async () => {
     const { pm } = makeManager();
-    expect(await pm.readPage('Nowhere', reader as never)).toEqual({ ok: false, refusal: 'not-found' });
-    expect(await pm.readPage('Damaged', reader as never)).toEqual({ ok: false, refusal: 'no-metadata' });
+    expect(await pm.readPage('Nowhere', reader)).toEqual({ ok: false, refusal: 'not-found' });
+    expect(await pm.readPage('Damaged', reader)).toEqual({ ok: false, refusal: 'no-metadata' });
   });
 
   test('a slug or uuid is decided on the page it resolves to, and that same page is read', async () => {
     const { pm, provider } = makeManager();
-    expect(await pm.readPage('members-only', anonymous as never)).toEqual({ ok: false, refusal: 'denied' });
-    expect(await pm.readPage('u-members', anonymous as never)).toEqual({ ok: false, refusal: 'denied' });
+    expect(await pm.readPage('members-only', anonymous)).toEqual({ ok: false, refusal: 'denied' });
+    expect(await pm.readPage('u-members', anonymous)).toEqual({ ok: false, refusal: 'denied' });
     const read = await pm.readPage('members-only', reader);
     expect(read.ok && read.name).toBe('MembersOnly');
     // Read by the resolved uuid, so the read cannot land on another page.
@@ -129,13 +129,13 @@ describe('PageManager.readPage — the page-read door (#1622)', () => {
 
   test('without a PolicyInformationPoint nothing is readable — never the page by accident', async () => {
     const { pm, provider } = makeManager({ withPip: false });
-    expect(await pm.readPage('Public', reader as never)).toEqual({ ok: false, refusal: 'denied' });
+    expect(await pm.readPage('Public', reader)).toEqual({ ok: false, refusal: 'denied' });
     expect(provider.getPage).not.toHaveBeenCalled();
   });
 
   test('a read with no context is a caller bug, and throws', async () => {
     const { pm } = makeManager();
-    await expect(pm.readPage('Public', undefined as never)).rejects.toThrow(/ActorContext/);
+    await expect(pm.readPage('Public', undefined)).rejects.toThrow(/ActorContext/);
   });
 
   test('scalar keywords reach the decision as a list, and the provider\'s copy is untouched', async () => {
@@ -199,6 +199,6 @@ describe('PageManager version reads — the same door (#1622)', () => {
   test('a provider that keeps no history: the decision is made, then the read throws', async () => {
     const { pm, provider } = makeManager();
     delete (provider as Partial<typeof provider>).getVersionHistory;
-    await expect(pm.readVersionHistory('Public', reader as never)).rejects.toThrow(/no version history/);
+    await expect(pm.readVersionHistory('Public', reader)).rejects.toThrow(/no version history/);
   });
 });

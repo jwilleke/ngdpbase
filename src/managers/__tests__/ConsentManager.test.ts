@@ -49,7 +49,7 @@ describe('ConsentManager (#1603)', () => {
       PageManager: { getPageMetadata: (id: string) => Promise.resolve(pages[id] ?? null) },
       UserManager: { getUser: (u: string) => Promise.resolve(users[u]) },
       // The PDP takes the caller's context, a job's included, and converts it itself (#2022).
-      PolicyDecisionPoint: { permits: (s: Subj, a: string) => Promise.resolve(a === 'profile-manage' && (isJobContext(s as never) || s.isAuthenticated) && holdsProfileManage.has(s.username)) },
+      PolicyDecisionPoint: { permits: (s: Subj, a: string) => Promise.resolve(a === 'profile-manage' && (isJobContext(s) || s.isAuthenticated) && holdsProfileManage.has(s.username)) },
       AddonsManager: { isPerPerson: (slug: string) => perPerson.has(slug) },
       AuditManager: {
         logAuditEvent: (e: Record<string, unknown>) => {
@@ -197,7 +197,7 @@ describe('ConsentManager (#1603)', () => {
       ['a share link', { viaShare: { id: 's1' } }],
       ['an anonymous visitor', { isAuthenticated: false }]
     ])('%s is refused, and nothing is recorded', async (_label, over) => {
-      await expect(cm.accept(person('ann', over as Partial<Subj>), 'core', seenOf(await cm.pendingFor('ann')), 'sign-in'))
+      await expect(cm.accept(person('ann', over), 'core', seenOf(await cm.pendingFor('ann')), 'sign-in'))
         .rejects.toBeInstanceOf(ConsentRefusedError);
       expect(audited).toHaveLength(0);
       expect(await cm.pendingFor('ann')).toHaveLength(2);

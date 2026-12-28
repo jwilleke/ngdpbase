@@ -129,7 +129,7 @@ describe('#1158 — a refuse-on-failure event is durable before the action compl
     const records = await onDisk();
     expect(records.map((r) => r.eventType)).toEqual(['page-edit', 'page-rename', 'token-mint']);
     expect(records.map((r) => r.seq)).toEqual([1, 2, 3]);
-    expect(verifyChain(records as never).ok).toBe(true);
+    expect(verifyChain(records).ok).toBe(true);
 
     await p.close();
   });
@@ -190,7 +190,7 @@ describe('#1158 — a refuse-on-failure event is durable before the action compl
     await fs.remove(dir);
     await fs.writeFile(dir, 'not a directory');
 
-    await expect(p.logAuditEvent(event('token-mint') as never)).rejects.toThrow();
+    await expect(p.logAuditEvent(event('token-mint'))).rejects.toThrow();
   });
 
   test('the critical write is forced to the device, not just to the page cache', async () => {

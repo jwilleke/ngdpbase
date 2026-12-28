@@ -207,7 +207,7 @@ describe('POST /auth/passkey/authenticate/prf unlocks the vault after a passkey 
     expect(authManager.authenticate).toHaveBeenCalledWith('passkey', { webauthn: { response: { id: CRED }, expectedChallenge: 'chal-u' } }, expect.anything());
     expect(out.json).toHaveBeenCalledWith({ ok: true });
     expect(typeof s.privateStoreHandle).toBe('string');
-    expect(Buffer.compare(getUnlockedKek(s.privateStoreHandle as string), kek)).toBe(0);
+    expect(Buffer.compare(getUnlockedKek(s.privateStoreHandle), kek)).toBe(0);
     expect(s.passkeyUnlockPending).toBeUndefined();
     expect(s.isAuthenticated).toBe(true);
   });
@@ -229,7 +229,7 @@ describe('POST /auth/passkey/authenticate/prf unlocks the vault after a passkey 
     const s = signedIn();
     await r.passkeyAuthenticatePrf(req(s, { response: { id: CRED }, prfOutput: prfOutput.toString('base64url') }), res());
     endSessionKeys(s.privateStoreHandle);
-    expect(getUnlockedKek(s.privateStoreHandle as string)).toBeUndefined();
+    expect(getUnlockedKek(s.privateStoreHandle)).toBeUndefined();
   });
 
   test('an assertion that does not verify: refused before any unwrap, the vault stays locked, still signed in', async () => {

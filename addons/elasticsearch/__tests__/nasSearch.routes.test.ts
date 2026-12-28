@@ -49,7 +49,7 @@ function app(entries: Raw[], p: unknown = provider) {
   const a = express();
   a.use(sessionStub());
   const engine = { createRouter: () => express.Router() };
-  a.use('/addons/elasticsearch/api/nas-search', nasSearchRoutes(engine as never, () => p as never, parseNasMounts(entries).mounts, host()));
+  a.use('/addons/elasticsearch/api/nas-search', nasSearchRoutes(engine, () => p as never, parseNasMounts(entries).mounts, host()));
   return a;
 }
 const URL = '/addons/elasticsearch/api/nas-search';

@@ -788,7 +788,7 @@ describe('ShareManager', () => {
     test('a link\'s token never reaches a log line or an audit record (yourphr#462)', async () => {
       const lines: string[] = [];
       const capture = (...args: unknown[]) => { lines.push(args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ')); };
-      const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture as never));
+      const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture));
       try {
         const vaultLink = await sm.issueVaultShare(vault(), 24, JIM, { label: 'x' });
         const keywordLink = await sm.issue({ kind: 'keyword', keyword: 'trip' }, '24h', ISSUER('alice'));

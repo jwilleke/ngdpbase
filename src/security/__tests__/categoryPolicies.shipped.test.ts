@@ -143,10 +143,10 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
   });
 
   test('a page write asked with no page holds when some category grants it (token scopes, affordances)', async () => {
-    expect(await pdp.permits(editor as never, 'page-edit')).toBe(true);
-    expect(await pdp.permits(user('carl', ['contributor']) as never, 'page-edit')).toBe(true);
-    expect(await pdp.permits(user('carl', ['contributor']) as never, 'page-delete')).toBe(false);
-    for (const action of ['page-edit', 'page-delete', 'page-rename']) expect(await pdp.permits(editor as never, action)).toBe(true);
+    expect(await pdp.permits(editor, 'page-edit')).toBe(true);
+    expect(await pdp.permits(user('carl', ['contributor']), 'page-edit')).toBe(true);
+    expect(await pdp.permits(user('carl', ['contributor']), 'page-delete')).toBe(false);
+    for (const action of ['page-edit', 'page-delete', 'page-rename']) expect(await pdp.permits(editor, action)).toBe(true);
   });
 
   test('#2268: the shared category and disabled categories do not count, so a reader holds no page write as a capability', async () => {
@@ -154,17 +154,17 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
     // that is a write in a folder, asked with the folder, never "on some
     // category". The user-keyword routes door on exactly this question.
     const reader = user('rita', ['reader', 'vault-owner']);
-    for (const action of ['page-edit', 'page-delete', 'page-rename']) expect(await pdp.permits(reader as never, action)).toBe(false);
+    for (const action of ['page-edit', 'page-delete', 'page-rename']) expect(await pdp.permits(reader, action)).toBe(false);
     // A grant on a disabled category does not count either.
     config['ngdpbase.access.policies'] = [
       ...(shipped['ngdpbase.access.policies'] as Policy[]),
       { id: 'reader-capture', effect: 'allow', subjects: [{ type: 'role', value: 'reader' }], resources: [{ type: 'system-category', pattern: 'capture' }], actions: ['page-edit'] } as Policy
     ];
     await evaluator.initialize();
-    expect(await pdp.permits(reader as never, 'page-edit')).toBe(false);
+    expect(await pdp.permits(reader, 'page-edit')).toBe(false);
     // Asked about a page in a shared folder, the shared category's grant still applies.
     const folderPage = { type: 'page', id: formatPrivatePageName(SHARED_FOLDER_OWNER, 'team', 'Notes') };
-    expect((await pdp.decide(reader as never, { action: 'page-edit', resource: folderPage, pageMetadata: meta('general') })).permit).toBe(true);
+    expect((await pdp.decide(reader, { action: 'page-edit', resource: folderPage, pageMetadata: meta('general') })).permit).toBe(true);
   });
 
   describe('a proxy actor inside the grantor\'s vault (#2267)', () => {
@@ -217,13 +217,13 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
   });
 
   test('page-categorize is shipped to admin only', async () => {
-    expect(await pdp.permits(admin as never, 'page-categorize')).toBe(true);
-    expect(await pdp.permits(editor as never, 'page-categorize')).toBe(false);
+    expect(await pdp.permits(admin, 'page-categorize')).toBe(true);
+    expect(await pdp.permits(editor, 'page-categorize')).toBe(false);
   });
 
   test('a page in a shared folder is in the shared category, whatever its frontmatter says', async () => {
     const page = formatPrivatePageName(SHARED_FOLDER_OWNER, 'default', 'Notes');
-    expect(pip.pageAttributesFrom(page, meta('general') as never).attributes['system-category']).toBe('shared');
+    expect(pip.pageAttributesFrom(page, meta('general')).attributes['system-category']).toBe('shared');
   });
 
   describe('an administrator in another person\'s vault (ngdpbase.vaults.admin-access)', () => {
@@ -242,8 +242,8 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
       await may(admin, 'view', meta('general', 'alice'), DIARY);
       const [entry] = audit.filter((e) => e.eventType === 'vault-admin-access');
       expect(entry).toMatchObject({ user: 'ada', metadata: { owner: 'urn:uuid:alice', ownerUser: 'alice', vault: 'default' } });
-      expect(recordIsAbout(entry as never, 'alice', 'urn:uuid:alice')).toBe(true);
-      expect(recordIsAbout(entry as never, 'bob', 'urn:uuid:bob')).toBe(false);
+      expect(recordIsAbout(entry, 'alice', 'urn:uuid:alice')).toBe(true);
+      expect(recordIsAbout(entry, 'bob', 'urn:uuid:bob')).toBe(false);
     });
 
     test('an encrypted vault is not entered, whatever the key says', async () => {

@@ -127,8 +127,8 @@ describe('the single path: POST /save by a password-only editor (#2288)', () => 
 describe('the list path (#2288)', () => {
   test('the compiled evaluator carries the unmet allow for the page the list leaves out, and the list agrees with the door', async () => {
     const candidates = [{ title: 'TestPage', metadata: meta }];
-    expect(await pip.filterAccessiblePages(signedIn(1) as never, 'edit', candidates)).toEqual([]);
-    expect(await pip.filterAccessiblePages(signedIn(2) as never, 'edit', candidates)).toEqual(['TestPage']);
+    expect(await pip.filterAccessiblePages(signedIn(1), 'edit', candidates)).toEqual([]);
+    expect(await pip.filterAccessiblePages(signedIn(2), 'edit', candidates)).toEqual(['TestPage']);
     const evaluator = (pip as unknown as { policyEvaluator: PolicyEvaluator }).policyEvaluator;
     const decide = evaluator.compile(signedIn(1), 'page-edit');
     const listed = await decide('TestPage', { 'system-category': 'general' }, (n) => (n === 'subject:aal' ? 1 : undefined));

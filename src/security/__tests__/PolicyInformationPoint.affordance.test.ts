@@ -95,7 +95,7 @@ describe('PolicyInformationPoint page affordance vs door (#1668)', () => {
   });
 
   test('a private-container refusal records the address too — one place builds the record', async () => {
-    expect(pip.canAccessPrivateContainer(anonymous as never, 'jim', 'attachment:abc', 'view')).toBe(false);
+    expect(pip.canAccessPrivateContainer(anonymous, 'jim', 'attachment:abc', 'view')).toBe(false);
     await settle();
     expect(records[0]).toMatchObject({ eventType: 'authorization-deny', reason: 'private_deny', ipAddress: IP });
   });
