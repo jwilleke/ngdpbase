@@ -136,19 +136,20 @@ describe('comments-crud.js (#1733)', () => {
     submit(dom, '  hello  ');
     await tick();
     expect(calls[0]).toMatchObject({ url: '/api/comments/abc-123?page=Plain%20Page', method: 'POST', via: 'csrfFetch' });
-    expect(JSON.parse(calls[0].body as string)).toEqual({ content: 'hello' });
+    expect(JSON.parse(calls[0].body)).toEqual({ content: 'hello' });
     expect(calls[1]).toMatchObject({ url: '/api/comments/abc-123/html?page=Plain%20Page', method: 'GET', via: 'fetch' });
   });
 
   test('a vault page\'s name goes in the ?page= query of every request, decoded to the name (#1839)', async () => {
     const name = 'vaults/molly/phr/Lab </script> "Results"';
     const { dom, calls } = openPage(await render(name, 'abc-123', [comment()]));
+    (dom.window.document.querySelector('.comment-delete-btn') as HTMLElement).click();
+    await tick();
+    await tick();
     submit(dom, 'hello');
     await tick();
     await tick();
-    (dom.window.document.querySelector('.comment-delete-btn') as HTMLElement).click();
-    await tick();
-    expect(calls.length).toBeGreaterThanOrEqual(3);
+    expect(calls).toHaveLength(4);
     for (const c of calls) {
       expect(c.url).toContain('?page=' + encodeURIComponent(name));
       expect(new URL(c.url, 'http://localhost').searchParams.get('page')).toBe(name);
