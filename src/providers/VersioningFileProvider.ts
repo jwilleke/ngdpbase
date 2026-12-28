@@ -31,7 +31,8 @@ import type {
   StoreDeletedEntry,
   StoreFileLocation,
   StorePageEntry,
-  StoreRestoreResult
+  StoreRestoreResult,
+  ReidentifyPageResult
 } from '../types/Provider.js';
 import { decideFrontmatterAccess } from '../utils/frontmatterAccess.js';
 import { ANONYMOUS_SUBJECT } from '../managers/UserManager.js';
@@ -2002,6 +2003,22 @@ class VersioningFileProvider extends FileSystemProvider {
    * Updates the index entry key and uuid field, then persists the index.
    * No-op if oldUuid is not in the index.
    */
+  /**
+   * Re-identify a page and its history (#1464), then re-point its page-index
+   * entry from the old uuid to the new one. Called only by `PageManager.adoptUuid`.
+   */
+  async reidentifyPage(fromUuid: string, toUuid: string): Promise<ReidentifyPageResult> {
+    const result = await super.reidentifyPage(fromUuid, toUuid);
+    if (result.status === 'adopted' && fromUuid !== toUuid) {
+      try {
+        await this.renamePageInIndex(fromUuid, toUuid);
+      } catch (err) {
+        logger.warn(`Adopt UUID: failed to update page index for ${fromUuid} → ${toUuid}:`, err);
+      }
+    }
+    return result;
+  }
+
   public async renamePageInIndex(oldUuid: string, newUuid: string): Promise<void> {
     if (!this.pageIndex) return;
     const entry = this.pageIndex.pages[oldUuid];

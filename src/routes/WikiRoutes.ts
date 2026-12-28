@@ -549,6 +549,8 @@ interface IPageManager {
 
   /** #1105: former title -> current title, consulted only after live resolution fails. */
   resolveFormerTitle?(formerTitle: string): Promise<string | null>;
+  /** #1464: re-identify a page — the required-pages sync's adopt-UUID step goes through here. */
+  adoptUuid: PageManagerClass['adoptUuid'];
   /** #1462 slice 3: one delete door, with the context mandatory and positional. */
   deletePage: PageManagerClass['deletePage'];
   /** #2008: delete the pages carrying `test-artifact`, and nothing else. */
@@ -17790,97 +17792,21 @@ ${panes}
       // Falls back to required-pages/{liveUuid}.md if not found in data/pages/ (stale copy).
       // Also always removes stale required-pages/{liveUuid}.md copies when found.
       const adoptedUuids: Array<{ sourceUuid: string; liveUuid: string }> = [];
-      // page-door-ignore: KNOWN, tracked by #1464. Adopting re-identifies a
-      // page — a new uuid, the same title, slug and history — which the door
-      // cannot express: the provider derives a page's uuid rather than taking
-      // one, and no door moves a history tree. The file writes below stay
-      // until that door exists.
+      // #1464: adopting re-identifies a page — a new uuid, the same title, slug
+      // and history. That goes through the page door, PageManager.adoptUuid,
+      // which owns the page-file write, the history move, the page-index
+      // rename, the shared-index reconcile and the audit record. The route
+      // writes no page file itself.
+      const adoptPageManager = this.engine.getManager('PageManager');
       for (const { sourceUuid, liveUuid } of adoptItems) {
-        const oldDataPath = path.join(pagesDirResolved, `${liveUuid}.md`);
-        const oldRequiredPath = path.join(requiredDirResolved, `${liveUuid}.md`);
-        const canonicalPath = path.join(pagesDirResolved, `${sourceUuid}.md`);
-
-        let oldPath: string | null = null;
-        let removeOldData = false;
-        if (await fse.pathExists(oldDataPath)) {
-          oldPath = oldDataPath;
-          removeOldData = true;
-        } else if (await fse.pathExists(oldRequiredPath)) {
-          // Live file is a stale copy in required-pages/ — write canonical to data/pages/
-          // and remove the stale required-pages copy to prevent it loading on restart.
-          oldPath = oldRequiredPath;
-        }
-
-        if (oldPath) {
-          const liveContent: string = await fse.readFile(oldPath, 'utf8');
-          const parsed = matter(liveContent, {}) as { data: Record<string, unknown>; content: string };
-          // Update the UUID in frontmatter to the canonical source UUID
-          parsed.data.uuid = sourceUuid;
-          const updatedContent: string = matter.stringify(parsed.content, parsed.data);
-          await fse.ensureDir(pagesDirResolved);
-          // page-door-ignore: #1464 — part of adopting a uuid.
-          await fse.writeFile(canonicalPath, updatedContent, 'utf8');
-          if (liveUuid !== sourceUuid) {
-            // #1107: version history is stored per-UUID, so it must travel with
-            // the page. Without this the tree kept the OLD uuid while the page
-            // answered to the new one — and renamePageInIndex below copies the
-            // index entry wholesale, carrying `currentVersion` and `hasVersions`
-            // across to describe a tree that was not there. The index asserted
-            // history nobody could read.
-            //
-            // Moved BEFORE the old file is removed, so a failure here leaves the
-            // page recoverable rather than half-adopted.
-            const oldVersionsDir = path.join(pagesDirResolved, 'versions', liveUuid);
-            const newVersionsDir = path.join(pagesDirResolved, 'versions', sourceUuid);
-            if (await fse.pathExists(oldVersionsDir)) {
-              if (await fse.pathExists(newVersionsDir)) {
-                // Two histories cannot be interleaved without inventing an order
-                // for edits that never shared one. Refuse and report, as orphan
-                // removal does when its precondition fails.
-                logger.warn(
-                  `[adminSyncRequiredPages] refused version-history move ${liveUuid} → ${sourceUuid} ` +
-                  '— a version tree already exists at the destination; both left in place'
-                );
-              } else {
-                // page-door-ignore: #1464 — part of adopting a uuid.
-                await fse.move(oldVersionsDir, newVersionsDir);
-                const manifestPath = path.join(newVersionsDir, 'manifest.json');
-                try {
-                  const manifest = await fse.readJson(manifestPath) as Record<string, unknown>;
-                  manifest.pageId = sourceUuid;
-                  // page-door-ignore: #1464 — part of adopting a uuid.
-                  await fse.writeJson(manifestPath, manifest, { spaces: 2 });
-                } catch (err) {
-                  // The tree moved; a manifest we could not rewrite still points
-                  // at the old id. Say so rather than failing the adopt.
-                  logger.warn(
-                    `[adminSyncRequiredPages] moved version history for ${sourceUuid} but could not rewrite its manifest pageId:`,
-                    err
-                  );
-                }
-                logger.info(`[adminSyncRequiredPages] moved version history ${liveUuid} → ${sourceUuid}`);
-              }
-            }
-
-            // Remove old NAS file if it existed there
-            if (removeOldData) {
-              // page-door-ignore: #1464 — part of adopting a uuid.
-              await fse.remove(oldDataPath);
-              // #1107: this step destroys data and used to be silent, while the
-              // cosmetic required-pages cleanup below was logged.
-              logger.info(`[adminSyncRequiredPages] removed superseded page file ${liveUuid} (adopted as ${sourceUuid})`);
-            }
-            // Always clean up stale required-pages copy (may exist alongside a NAS copy)
-            if (await fse.pathExists(oldRequiredPath)) {
-              // page-door-ignore: #1464 — part of adopting a uuid.
-              await fse.remove(oldRequiredPath);
-              logger.info(`Adopt UUID: removed stale required-pages copy ${liveUuid}`);
-            }
-          }
+        const outcome = await adoptPageManager.adoptUuid(liveUuid, sourceUuid, currentUser);
+        if (outcome.status === 'adopted') {
           adoptedUuids.push({ sourceUuid, liveUuid });
           synced.push(sourceUuid);
+        } else if (outcome.status === 'missing') {
+          logger.warn('Adopt UUID: live file not found for liveUuid=' + liveUuid + ', skipping');
         } else {
-          logger.warn(`Adopt UUID: live file not found for liveUuid=${liveUuid}, skipping`);
+          logger.warn('[adminSyncRequiredPages] refused adopt ' + liveUuid + ' -> ' + sourceUuid + ' - ' + (outcome.reason ?? 'refused'));
         }
       }
 
@@ -17935,8 +17861,8 @@ ${panes}
 
       // #1040: evict every page this sync touched.
       //
-      // The sync and reconcile writes above go through PageManager (#1376); the
-      // adopt path still writes files directly, and removed orphans are gone.
+      // The sync, reconcile and adopt writes above go through PageManager
+      // (#1376, #1464), and removed orphans are gone.
       // Before #1376 every write went straight to disk, and nothing invalidated
       // the caches: the endpoint returned "N pages synced" while every reader
       // kept getting the pre-sync render until the next restart. Evicting every
@@ -17961,18 +17887,6 @@ ${panes}
         }
       }
 
-      // Update page-index.json for each adopted UUID so next restart uses fast init.
-      // Access VersioningFileProvider directly via the provider property.
-      if (adoptedUuids.length > 0) {
-        const provider = pageManager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY) as { renamePageInIndex?: (o: string, n: string) => Promise<void> } | null;
-        if (provider?.renamePageInIndex) {
-          for (const { sourceUuid, liveUuid } of adoptedUuids) {
-            await provider.renamePageInIndex(liveUuid, sourceUuid).catch((err: unknown) => {
-              logger.warn(`Adopt UUID: failed to update page index for ${liveUuid} → ${sourceUuid}:`, err);
-            });
-          }
-        }
-      }
       // Rebuild search index in the background — avoid blocking the response on a 14K-page corpus
       const searchManager = this.engine.getManager('SearchManager');
       searchManager.rebuildIndex(`Required pages sync by ${currentUser.username}`).catch((err: unknown) => {
