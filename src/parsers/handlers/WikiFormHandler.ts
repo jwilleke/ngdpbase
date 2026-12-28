@@ -279,7 +279,7 @@ class WikiFormHandler extends BaseSyntaxHandler {
       }
     });
 
-    return `<form id="${formId}" name="${name}" action="${action}" method="${method}" class="${cssClass}">
+    return `<form id="${formId}" name="${name}" action="${action}" method="${method}" class="${cssClass}" data-wiki-form>
   <input type="hidden" name="_formId" value="${formId}">
   <input type="hidden" name="_csrf" value="${csrfToken}">
   <input type="hidden" name="_pageName" value="${context.wikiContext?.pageName}">`;
@@ -474,26 +474,13 @@ class WikiFormHandler extends BaseSyntaxHandler {
    */
   private handleFormClose(params: Record<string, string | boolean | number | undefined>): string {
     // Add client-side validation script if enabled
-    const includeValidation = params.validation !== 'false';
+    // The parameter parser turns 'false' into a boolean, so a string compare alone never matched.
+    const includeValidation = params.validation !== 'false' && params.validation !== false;
 
     let closeHtml = '';
 
     if (includeValidation) {
-      closeHtml += `
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-  const forms = document.querySelectorAll('.wiki-form');
-  forms.forEach(form => {
-    form.addEventListener('submit', function(e) {
-      if (!form.checkValidity()) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      form.classList.add('was-validated');
-    });
-  });
-});
-</script>`;
+      closeHtml += '<script src="/js/wiki-form-validate.js"></script>';
     }
 
     closeHtml += '</form>';
