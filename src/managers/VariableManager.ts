@@ -1,6 +1,8 @@
 import BaseManager from './BaseManager.js';
 import logger from '../utils/logger.js';
 import LocaleUtils from '../utils/LocaleUtils.js';
+import fs from 'fs';
+import path from 'path';
 import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from './ConfigurationManager.js';
@@ -107,6 +109,28 @@ class VariableManager extends BaseManager {
   }
 
   /**
+   * Reads dist/build-info.json (relative to the working directory, where the
+   * Docker image and `npm start` both run). Never throws: any problem gives
+   * `unknown` for both fields so SystemInfo still renders.
+   */
+  private readBuildInfo(): { commit: string; builddate: string } {
+    const file = path.join(process.cwd(), 'dist', 'build-info.json');
+    const field = (value: unknown): string => (typeof value === 'string' && value.trim() !== '' ? value.trim() : 'unknown');
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { commit?: unknown; builddate?: unknown };
+      const info = { commit: field(raw.commit), builddate: field(raw.builddate) };
+      logger.info('[VAR] build info loaded', info);
+      return info;
+    } catch (err) {
+      logger.warn('[VAR] build info unavailable; [{$commit}] and [{$builddate}] will read "unknown". Run `npm run build` to write dist/build-info.json.', {
+        file,
+        error: err instanceof Error ? err.message : String(err)
+      });
+      return { commit: 'unknown', builddate: 'unknown' };
+    }
+  }
+
+  /**
    * Registers the default set of JSPWiki-compatible variables.
    */
   private registerCoreVariables(): void {
@@ -122,6 +146,11 @@ class VariableManager extends BaseManager {
     this.registerVariable('version', (_context) => {
       return configManager?.getProperty('ngdpbase.version', '1.0.0') as string ?? '1.0.0';
     });
+    // Build info: dist/build-info.json, written after tsc by scripts/write-build-info.mjs (#3117).
+    // Read once here; a missing or unreadable file reads as `unknown`.
+    const buildInfo = this.readBuildInfo();
+    this.registerVariable('commit', (_context) => buildInfo.commit);
+    this.registerVariable('builddate', (_context) => buildInfo.builddate);
     this.registerVariable('baseurl', (_context) => {
       return configManager?.getProperty('ngdpbase.application.base-url', 'http://localhost:3000') as string ?? 'http://localhost:3000';
     });
