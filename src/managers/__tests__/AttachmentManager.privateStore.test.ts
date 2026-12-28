@@ -56,6 +56,7 @@ function makeManager(pagesDir: string, stored: unknown[]) {
       stored.push(args);
       return Promise.resolve({ identifier: 'att-1', name: FILE.originalName });
     },
+    listFilesInStore: () => Promise.resolve([]),
     storeFileInStore: (...args: unknown[]) => {
       stored.push(['in-store', ...args]);
       return Promise.resolve({
