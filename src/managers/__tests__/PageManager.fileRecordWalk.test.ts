@@ -15,7 +15,7 @@ vi.unmock('../FileSystemProvider');
 
 import fs from 'fs-extra';
 import path from 'path';
-import { recordSite, type RecordSite } from '../../test-support/recordSite';
+import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/recordSite';
 import type PageManager from '../PageManager';
 import type VersioningFileProvider from '../../providers/VersioningFileProvider';
 import type { ActorContext } from '../../context/ActorContext';
@@ -80,7 +80,7 @@ describe('PageManager file records are walked like pages (#3274)', () => {
     expect(await pm.getFileRecord(saved.uuid, ANON)).toBeNull();
   });
 
-  test("getAllRecords omits what the caller may not read, files and pages alike", async () => {
+  test('getAllRecords omits what the caller may not read, files and pages alike', async () => {
     await saveFile('Lease.pdf', { audience: ['molly'], 'system-category': 'general' });
     await saveFile('Menu.pdf', { 'system-category': 'general' });
     await provider.savePage('Secret plan', 'text', { title: 'Secret plan', audience: ['molly'], 'system-category': 'general' }, ADMIN);

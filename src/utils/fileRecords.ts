@@ -46,6 +46,8 @@ export interface RecordListEntry {
   encodingFormat: string;
   kind: 'page' | 'file';
   lastModified?: string;
+  /** The record's front matter, for the permission walk (#3274). A list is filtered by it before it leaves PageManager. */
+  metadata?: Record<string, unknown>;
 }
 
 const text = (value: unknown): string | undefined => {
@@ -85,6 +87,12 @@ async function readRecordMetadata(dir: string, io: StoreFileIO, encoding: Buffer
   return parsePageFrontmatter(await io.readText(file, encoding)).data;
 }
 
+/** A record's front matter alone, or null when there is no such record (#3274): what a decision reads. */
+export async function readFileRecordMetadata(dir: string, io: StoreFileIO, encoding: BufferEncoding, uuid: string): Promise<Record<string, unknown> | null> {
+  if (!isUuid(uuid)) return null;
+  return readRecordMetadata(dir, io, encoding, uuid);
+}
+
 /** A record's front matter and bytes, or null when there is no such record. */
 export async function readFileRecord(
   dir: string,
@@ -118,7 +126,8 @@ export async function listFileRecords(dir: string, io: StoreFileIO, encoding: Bu
       title: text(data.title) ?? uuid,
       encodingFormat: text(data.encodingFormat) ?? 'application/octet-stream',
       kind: 'file',
-      lastModified: text(data.lastModified)
+      lastModified: text(data.lastModified),
+      metadata: data
     });
   }
   return out;

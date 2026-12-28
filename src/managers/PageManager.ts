@@ -23,6 +23,7 @@ import type { VersionContent, VersionDiff, VersionHistoryEntry } from '../types/
 import type BasePageProvider from '../providers/BasePageProvider.js';
 import type { FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
+import { recordKindOf } from '../security/pageActions.js';
 import type { PermissionSubject } from './UserManager.js';
 import type {
   CatalogSource,
@@ -1854,26 +1855,121 @@ class PageManager extends BaseManager implements CatalogSource {
     this.#provider = provider;
   }
 
-  // ── Files as records on the page path (#3273) ─────────────────────────────
+  // ── Files as records on the page path (#3273, #3274) ───────────────────────
   //
-  // Step 1 only hands the call to the page provider, behind
-  // `ngdpbase.files.storage`. Who may save, read or list a file, and the audit
-  // record, come with #3274; nothing calls these yet.
+  // A file record is walked as a page is (#3274): `canUserAccessPage`, the same
+  // tiers, asked `asset-read`, `asset-edit` and `asset-delete` where a page is
+  // asked `page-*` (a markdown record is a page and is asked `page-*`). One
+  // door per read, so a route or FileManager call can never reach bytes the
+  // walk refused. The caller's own vault is the only place a record can be
+  // read from a vault: anyone else's, and a shared folder, are not stored
+  // (`FileSystemProvider.fileRecordTarget`), so they answer as an absent file.
 
-  /** Store a file as a record plus bytes. Throws unless `ngdpbase.files.storage` is `records`. */
+  /** Store a file as a record plus bytes. Throws unless `ngdpbase.files.storage` is `records`. Who may save one comes with slice 3 (#3275). */
   async saveFileRecord(input: FileRecordInput, ctx: ActorContext): Promise<{ uuid: string; name: string }> {
     if (!this.#provider?.saveFileRecord) throw new Error('The page provider cannot store file records');
     return this.#provider.saveFileRecord(input, ctx);
   }
 
-  /** A file's front matter and bytes, or null when the place has no such record. */
-  async getFileRecord(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null> {
-    return this.#provider?.getFileRecord?.(uuid, ctx, place) ?? null;
+  /**
+   * A record's front matter and where it is. With a `place`, only the caller's own vault is
+   * looked in, and another person's answers absent without a read. Without one: the public
+   * space, or, when `search` is set, the caller's own vaults too (a rename or edit by id).
+   */
+  private async locateFileRecord(
+    uuid: string,
+    ctx: ActorContext,
+    place: FileRecordInput['place'],
+    search: boolean
+  ): Promise<{ metadata: Record<string, unknown>; place?: FileRecordInput['place'] } | null> {
+    if (!ctx) throw new Error('PageManager: a file record read requires an ActorContext');
+    const provider = this.#provider;
+    if (!provider?.getFileRecordMetadata) return null;
+    if (place && place.owner !== ctx.username) return null;
+    if (!place && search && provider.findFileRecord) return provider.findFileRecord(uuid, ctx);
+    const metadata = await provider.getFileRecordMetadata(uuid, ctx, place);
+    return metadata ? { metadata, place } : null;
   }
 
-  /** Every page and file in a place; `getAllPages` and the other page lists stay pages only. */
+  /**
+   * The page walk for one record: `canUserAccessPage` (or the quiet affordance when `record` is
+   * false), as a file unless the record is markdown. No PolicyInformationPoint, or a record with no
+   * title, is a refusal.
+   */
+  private async decideFileRecord(
+    metadata: Record<string, unknown>,
+    place: FileRecordInput['place'],
+    verb: 'view' | 'edit' | 'delete',
+    ctx: ActorContext,
+    record: boolean
+  ): Promise<boolean> {
+    const title = typeof metadata.title === 'string' ? metadata.title : '';
+    if (!title) return false;
+    const pip = this.engine.getManager<PolicyInformationPoint>('PolicyInformationPoint');
+    if (!pip) {
+      logger.warn('[PageManager] file record decision: PolicyInformationPoint unavailable, refusing');
+      return false;
+    }
+    const name = place ? formatPrivatePageName(place.owner, place.store, title) : title;
+    const decided = metadataForDecision(metadata as unknown as PageFrontmatter);
+    const subject = ctx as unknown as Parameters<PolicyInformationPoint['canUserAccessPage']>[0];
+    const kind = recordKindOf(metadata.encodingFormat);
+    return record
+      ? pip.canUserAccessPage(subject, name, verb, decided, kind)
+      : pip.pageAffordanceFor(subject, name, verb, decided, kind);
+  }
+
+  /**
+   * May `ctx` read, edit or delete the file record `uuid`? The one walk the page door runs,
+   * for the rename and edit check and the buttons. In `place`, or, with none, the public space
+   * and then the caller's own vaults. An absent record, a locked vault and a record whose
+   * front matter cannot be read answer false. `record` false asks as an affordance: no audit record.
+   */
+  async mayActOnFileRecord(
+    uuid: string,
+    verb: 'view' | 'edit' | 'delete',
+    ctx: ActorContext,
+    place?: FileRecordInput['place'],
+    record = true
+  ): Promise<boolean> {
+    try {
+      const found = await this.locateFileRecord(uuid, ctx, place, !place);
+      return found ? await this.decideFileRecord(found.metadata, found.place, verb, ctx, record) : false;
+    } catch (err) {
+      logger.debug('[PageManager] file record decision refused: the record could not be read', { error: err instanceof Error ? err.message : String(err) });
+      return false;
+    }
+  }
+
+  /** Whether the caller's places hold a record with this id, whoever may act on it. For a caller that must tell a record's id from a legacy file's, and tells the person nothing. */
+  async hasFileRecord(uuid: string, ctx: ActorContext): Promise<boolean> {
+    try {
+      return (await this.locateFileRecord(uuid, ctx, undefined, true)) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A file's front matter and bytes, or null when the place has no such record or the caller may not read it. */
+  async getFileRecord(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null> {
+    if (!this.#provider?.getFileRecord) return null;
+    const found = await this.locateFileRecord(uuid, ctx, place, false);
+    if (!found || !(await this.decideFileRecord(found.metadata, place, 'view', ctx, true))) return null;
+    return this.#provider.getFileRecord(uuid, ctx, place);
+  }
+
+  /** Every page and file in a place the caller may read; `getAllPages` and the other page lists stay pages only. */
   async getAllRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<RecordListEntry[]> {
-    return this.#provider?.getAllRecords?.(ctx, place) ?? [];
+    if (!ctx) throw new Error('PageManager: a file record listing requires an ActorContext');
+    if (place && place.owner !== ctx.username) return [];
+    const all = (await this.#provider?.getAllRecords?.(ctx, place)) ?? [];
+    const readable: RecordListEntry[] = [];
+    for (const entry of all) {
+      if (entry.metadata && await this.decideFileRecord({ title: entry.title, ...entry.metadata, encodingFormat: entry.encodingFormat }, place, 'view', ctx, false)) {
+        readable.push(entry);
+      }
+    }
+    return readable;
   }
 
   getPageUUID(identifier: string, ctx: ActorContext): string | null {

@@ -8,14 +8,15 @@
  * tests do, and calls `close()` after each test.
  */
 import fs from 'fs-extra';
+import { readFileSync } from 'fs';
 import os from 'os';
 import path from 'path';
-import PageManager from '../managers/PageManager.js';
-import PolicyEvaluator from '../managers/PolicyEvaluator.js';
-import PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
-import PolicyInformationPoint from '../security/PolicyInformationPoint.js';
-import VersioningFileProvider from '../providers/VersioningFileProvider.js';
-import { withWriteDoorAllowing } from '../__tests__/__fixtures__/pageWriteDoor.js';
+import PageManager from '../../managers/PageManager.js';
+import PolicyEvaluator from '../../managers/PolicyEvaluator.js';
+import PolicyDecisionPoint from '../../security/PolicyDecisionPoint.js';
+import PolicyInformationPoint from '../../security/PolicyInformationPoint.js';
+import VersioningFileProvider from '../../providers/VersioningFileProvider.js';
+import { withWriteDoorAllowing } from './pageWriteDoor.js';
 
 export interface RecordSite {
   pm: PageManager;
@@ -32,7 +33,10 @@ export interface RecordSite {
 export async function recordSite(policies: unknown[]): Promise<RecordSite> {
   const testDir = path.join(os.tmpdir(), `record-site-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   await fs.ensureDir(testDir);
+  // The shipped configuration declares the resource types and permissions policies are written in.
+  const shipped = JSON.parse(readFileSync(path.join(process.cwd(), 'config', 'app-default-config.json'), 'utf8')) as Record<string, unknown>;
   const props: Record<string, unknown> = {
+    ...shipped,
     'ngdpbase.files.storage': 'records',
     'ngdpbase.access.policies': policies,
     'ngdpbase.page.enabled': true,
