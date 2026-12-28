@@ -737,7 +737,7 @@ export class LinkParser {
       const fileAttributes = this.buildAttributeString(link.attributes, { class: 'wikilink-file' });
       return `<a href="/attachments/${encodeURIComponent(fileId)}"${fileAttributes}>${this.escapeHtml(displayText)}</a>`;
     }
-    if (!exists && context?.files && context.namesFile?.(pageName)) return fileNotFoundHtml(pageName.trim());
+    if (!exists && context?.files && context.namesFile?.(pageName)) return fileNotFoundHtml(pageName.trim(), (text) => this.escapeHtml(text));
 
     const base = exists
       ? `/view/${encodeURIComponent(targetPage)}`

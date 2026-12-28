@@ -96,7 +96,7 @@ const ImagePlugin: SimplePlugin = {
       // is not an attachment name, so it passes through unchanged (#2920).
       const isUrlOrPath = /^https?:\/\//i.test(rawSrc) || rawSrc.startsWith('/');
       if (!resolved && !isUrlOrPath) {
-        return fileNotFoundHtml(rawSrc);
+        return fileNotFoundHtml(rawSrc, context.formatters.escapeHtml);
       }
       const src = resolved?.url ?? rawSrc;
 

@@ -130,7 +130,7 @@ const AttachPlugin: SimplePlugin = {
         : null;
 
       if (!resolved) {
-        return fileNotFoundHtml(filename);
+        return fileNotFoundHtml(filename, escapeHtml);
       }
 
       const target = opts.target ? String(opts.target) : null;
