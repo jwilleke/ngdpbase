@@ -42,7 +42,7 @@ describe('header.ejs Files wording (#1858)', () => {
     const can = (perm: string): boolean => perm === 'page-create';
     const html = await renderHeader({ currentUser: EDITOR, can, canCreatePage: true, pageName: 'Main' });
     const doc = new JSDOM(html).window.document;
-    const browse = Array.from(doc.querySelectorAll('a')).filter(a => (a.getAttribute('onclick') ?? '').includes('openBrowseFiles'));
+    const browse = Array.from(doc.querySelectorAll('a')).filter(a => a.getAttribute('data-action') === 'openBrowseFiles');
     expect(browse.length).toBeGreaterThanOrEqual(1);
     for (const a of browse) expect(text(a)).toBe('Browse files');
     expect(html).not.toContain('Browse Assets');

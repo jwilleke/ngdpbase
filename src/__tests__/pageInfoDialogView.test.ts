@@ -10,10 +10,13 @@
 import ejs from 'ejs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import fs from 'fs';
 import { JSDOM, VirtualConsole } from 'jsdom';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VIEWS = path.join(__dirname, '../../views');
+// The menu items run through the delegated listener the header loads as a file (#1704).
+const HEADER_ACTIONS = fs.readFileSync(path.join(__dirname, '../../public/js/header-actions.js'), 'utf8');
 
 const COMMON = {
   pageName: '', csrfToken: 'csrf-value', jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => `/view/${n}`,
@@ -111,7 +114,7 @@ describe('#2304 the page info dialog', () => {
 
   test('opening Page Information does not navigate to #', async () => {
     const { html } = await load(LOCATION);
-    expect(html).toMatch(/<a class="dropdown-item" href="#" onclick="showPageInfo\(\); return false;">/);
+    expect(html).toMatch(/<a class="dropdown-item" href="#" data-action="showPageInfo" data-prevent-default>/);
   });
 
   // #2307 — History and Source in the same menu must not navigate to `#` either.
@@ -127,7 +130,8 @@ describe('#2304 the page info dialog', () => {
     const win = window as unknown as MenuWindow;
     let called = 0;
     win[fn] = () => { called++; };
-    const item = win.document.querySelector(`a.dropdown-item[onclick^="${fn}("]`);
+    window.eval(HEADER_ACTIONS);
+    const item = win.document.querySelector(`a.dropdown-item[data-action="${fn}"]`);
     expect(item).not.toBeNull();
     const click = new win.MouseEvent('click', { bubbles: true, cancelable: true });
     item.dispatchEvent(click);
