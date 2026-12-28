@@ -94,13 +94,13 @@ async function savePage(request: APIRequestContext, title: string, content: stri
   await markTestArtifact(request, title);
 }
 
-/** Attaches the recipe's sample photos to `title`, as an administrator does; returns their attachment ids. */
-async function attachPhotos(request: APIRequestContext, title: string): Promise<string[]> {
+/** Uploads the recipe's sample photos to the public place, as an administrator does; returns their attachment ids. */
+async function attachPhotos(request: APIRequestContext): Promise<string[]> {
   const ids: string[] = [];
   for (const name of PHOTOS) {
-    const up = await request.post(`/attachments/upload/${encodeURIComponent(title)}`, {
+    const up = await request.post('/files/upload', {
       headers: { 'X-CSRF-Token': await csrfFrom(request) },
-      multipart: { file: { name, mimeType: 'image/png', buffer: fs.readFileSync(path.join(PHOTO_DIR, name)) } }
+      multipart: { place: 'public', file: { name, mimeType: 'image/png', buffer: fs.readFileSync(path.join(PHOTO_DIR, name)) } }
     });
     expect(up.ok(), `uploading ${name} answered ${up.status()}`).toBe(true);
     ids.push(((await up.json()) as { attachmentId: string }).attachmentId);
@@ -152,7 +152,7 @@ test.describe('The Fairways Home recipe (#2570)', () => {
     const request = context.request;
     await waitForServerReady(await context.newPage());
     await savePage(request, TITLES.visitors, built.visitors);
-    photoIds = await attachPhotos(request, TITLES.visitors);
+    photoIds = await attachPhotos(request);
     await savePage(request, TITLES.residents, built.residents, ['owner', 'occupant']);
     await savePage(request, TITLES.home, built.home);
     for (const a of Object.values(ACCOUNTS)) {

@@ -605,18 +605,17 @@ describe('an upload that can not be read shows a plain message (#2494)', () => {
     expect(errorLog).toHaveBeenCalledTimes(1);
   });
 
-  test('the attachment upload says to try again, and logs the parser error once', async () => {
+  test('the file upload says the file could not be read when the body is cut off', async () => {
     const app = buildTestApp({ withCsrf: true, userContext: admin });
     new WikiRoutes({ getManager: vi.fn(() => null), logger }).registerRoutes(app);
 
     const response = await request(app)
-      .post('/attachments/upload/Home')
+      .post('/files/upload')
       .set(csrfTestHeaders())
       .set('Content-Type', 'multipart/form-data; boundary=xx')
       .send('--xx\r\nContent-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\nhalf a file');
 
     expect(response.status).toBe(400);
-    expect(response.body).toEqual({ success: false, error: 'The file could not be uploaded. Try again in a moment.' });
-    expect(errorLog).toHaveBeenCalledTimes(1);
+    expect(response.body).toEqual({ success: false, error: 'The file could not be read' });
   });
 });

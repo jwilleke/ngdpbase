@@ -1,0 +1,37 @@
+<%
+  /* One setup decision's input (#3169), drawn from the same INSTALL_DECISIONS table by the install form
+     (mode 'install': a skip, and the kind of site's suggestions) and by Admin > Configuration (mode 'rerun':
+     leave as it is, with what is in force). Every value reaches the page escaped.
+     A blank answer is the first option in both: nothing is written for it. */
+  var rerun = mode === 'rerun';
+  var kinds = locals.siteKinds || [];
+  var said = function (value) { return typeof value === 'string' ? value : ''; };
+  var blankLabel = function (now) {
+    return rerun ? 'Leave as it is' + (now ? ' (now: ' + now + ')' : '') : 'Skip (keep the default: ' + step.defaultLabel + ')';
+  };
+%>
+<% if (step.control === 'number') { %>
+  <input type="number" class="form-control" id="decision-<%= step.id %>" name="decision[<%= step.id %>]"
+         min="6" max="128" placeholder="<%= rerun ? 'Leave as it is (now: ' + step.current + ')' : 'Skip' %>"
+         value="<%= said(answers[step.id]) %>"
+         data-decision-input<% if (!rerun) { kinds.forEach(function (kind) { if (step.suggested[kind.id] !== undefined) { %> data-suggest-<%= kind.id %>="<%= step.suggested[kind.id] %>"<% } }); } %>>
+<% } else if (step.control === 'choice') { %>
+  <select class="form-select" id="decision-<%= step.id %>" name="decision[<%= step.id %>]" data-decision-input<% if (!rerun) { kinds.forEach(function (kind) { if (step.suggested[kind.id] !== undefined) { %> data-suggest-<%= kind.id %>="<%= step.suggested[kind.id] %>"<% } }); } %>>
+    <option value=""<%- said(answers[step.id]) === '' ? ' selected' : '' %>><%= blankLabel(step.current) %></option>
+    <% step.choices.forEach(function (choice) { %><option value="<%= choice[0] %>"<%- said(answers[step.id]) === choice[0] ? ' selected' : '' %>><%= choice[1] %></option><% }); %>
+  </select>
+<% } else if (step.control === 'perCategory') { %>
+  <% if (step.categories.length === 0) { %>
+    <div class="help-text">This site has no category with a private store.</div>
+  <% } %>
+  <% step.categories.forEach(function (category) {
+       var chosen = said((answers[step.id] && typeof answers[step.id] === 'object') ? answers[step.id][category] : ''); %>
+  <div class="input-group mb-1">
+    <span class="input-group-text"><%= category %></span>
+    <select class="form-select" name="decision[<%= step.id %>][<%= category %>]" aria-label="<%= step.title %>: <%= category %>" data-decision-input<% if (!rerun) { kinds.forEach(function (kind) { if (step.suggested[kind.id] !== undefined) { %> data-suggest-<%= kind.id %>="<%= step.suggested[kind.id] %>"<% } }); } %>>
+      <option value=""<%- chosen === '' ? ' selected' : '' %>><%= blankLabel(rerun ? step.categoryCurrent[category] : '') %></option>
+      <% step.choices.forEach(function (choice) { %><option value="<%= choice[0] %>"<%- chosen === choice[0] ? ' selected' : '' %>><%= choice[1] %></option><% }); %>
+    </select>
+  </div>
+  <% }); %>
+<% } %>
