@@ -2706,6 +2706,8 @@ class WikiRoutes {
       // Pass the request object to get all common data
       const commonData = await this.getCommonTemplateData(req);
 
+      // Express 5 reports a failed render through req.next(err), not a throw, so the callback
+      // sends the same plain sentence as the catch below.
       return res.status(status).render('error', {
         ...commonData,
         title: title,
@@ -2713,6 +2715,13 @@ class WikiRoutes {
         ...extra,
         error: { status: status },
         originalUrl: req.originalUrl || '/'
+      }, (renderErr: Error | null, html: string) => {
+        if (!renderErr) {
+          res.send(html);
+          return;
+        }
+        logger.error('Error rendering error page:', renderErr);
+        if (!res.headersSent) res.status(status).send(`${title}: ${message}`);
       });
     } catch (err: unknown) {
       logger.error('Error rendering error page:', err);
