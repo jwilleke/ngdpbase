@@ -96,7 +96,7 @@ describe('PageManager.listOwnVaults (#2245)', () => {
   });
 
   test('someone with no username, or no vaults, gets nothing', async () => {
-    expect(await pages.listOwnVaults({ roles: [], isAuthenticated: false } as unknown as ActorContext)).toEqual([]);
+    expect(await pages.listOwnVaults({ roles: [], isAuthenticated: false })).toEqual([]);
     expect(await pages.listOwnVaults(actor('bob'))).toEqual([]);
   });
 });

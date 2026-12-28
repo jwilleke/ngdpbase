@@ -286,7 +286,7 @@ describe('the add-on ships no mounts', () => {
 
   test('the per-share key and its permissions are gone', () => {
     expect(defaults).not.toHaveProperty('ngdpbase.addons.elasticsearch.nas-search-shares');
-    expect(Object.keys((defaults['ngdpbase.permissions.definitions'] as Record<string, unknown> | undefined) ?? {})).toEqual([]);
+    expect(Object.keys((defaults['ngdpbase.permissions.definitions']) ?? {})).toEqual([]);
     expect(JSON.stringify(defaults['ngdpbase.access.policies'] ?? [])).not.toContain('nas-search');
   });
 });

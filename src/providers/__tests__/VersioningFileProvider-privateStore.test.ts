@@ -210,7 +210,7 @@ describe('private store default/ (#1383)', () => {
   test('a private page saved under its bare title never has that title in a log line', async () => {
     const lines: string[] = [];
     const capture = (...args: unknown[]) => { lines.push(redactPrivateNames(args.map(String).join(' '))); };
-    const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture as never));
+    const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture));
     try {
       const provider = await newProvider();
       await provider.savePage('Secret Diary Title', 'v1', { uuid: UUID, private: true, author: 'molly' }, MOLLY);
@@ -226,7 +226,7 @@ describe('private store default/ (#1383)', () => {
   test('a private page\'s versioning log lines name it by its uuid, never its title', async () => {
     const lines: string[] = [];
     const capture = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
-    const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture as never));
+    const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture));
     const name = formatPrivatePageName('molly', DEFAULT_PRIVATE_STORE, 'Secret Diary Title');
     try {
       const provider = await newProvider();
@@ -252,7 +252,7 @@ describe('private store default/ (#1383)', () => {
     const logsOf = async (run: () => Promise<unknown>): Promise<string[]> => {
       const lines: string[] = [];
       const capture = (...args: unknown[]) => { lines.push(args.map(String).join(' ')); };
-      const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture as never));
+      const spies = (['info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(logger, level).mockImplementation(capture));
       try {
         await run();
       } finally {

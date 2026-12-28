@@ -227,8 +227,8 @@ describe('store door routes (#1414)', () => {
     // The record never carries the words.
     expect(JSON.stringify(audit.logAuditEvent.mock.calls)).not.toContain(words[0] + ' ' + words[1]);
     // This session can now read and write the new store.
-    expect(kekFor(subject as never)).toBeDefined();
-    expect(dekFor(subject as never, 'molly', 'vault')).toBeDefined();
+    expect(kekFor(subject)).toBeDefined();
+    expect(dekFor(subject, 'molly', 'vault')).toBeDefined();
   });
 
   describe('Download and Print while the words wait (#2144)', () => {

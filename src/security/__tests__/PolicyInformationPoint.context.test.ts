@@ -118,7 +118,7 @@ describe('the PIP\'s page questions take a JobContext and convert it themselves 
 
   test.each(jobs)('%s: audienceAdmits', async (_label, job) => {
     for (const page of Object.keys(PAGES)) {
-      expect(await pip.audienceAdmits(job, PAGES[page] as never), page).toBe(await pip.audienceAdmits(toPermissionSubject(job), PAGES[page] as never));
+      expect(await pip.audienceAdmits(job, PAGES[page]), page).toBe(await pip.audienceAdmits(toPermissionSubject(job), PAGES[page]));
     }
   });
 
@@ -165,7 +165,7 @@ describe('the PIP\'s page questions take a JobContext and convert it themselves 
   test('pinned answers for jim\'s job: his live roles decide, not a role carried in the context', async () => {
     const job = jobs[0][1];
     // Tier 1: the audience names a role jim holds now.
-    expect(await pip.audienceAdmits(job, PAGES.EditorsOnly as never)).toBe(true);
+    expect(await pip.audienceAdmits(job, PAGES.EditorsOnly)).toBe(true);
     // Tier 0: his own private page, and not mom's container.
     expect(await pip.canUserAccessPage(job, 'JimsDiary', 'view')).toBe(true);
     expect(pip.canAccessPrivateContainer(job, 'mom', 'attachment:a', 'view')).toBe(false);

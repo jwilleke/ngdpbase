@@ -66,7 +66,7 @@ describe('PageManager.readablePrivateTitles (#1457)', () => {
   test('it refuses to run without a context', async () => {
     const manager = managerWith({ readablePrivateStores: vi.fn(async () => new Map()) });
 
-    await expect(manager.readablePrivateTitles('molly', undefined as unknown as ActorContext))
+    await expect(manager.readablePrivateTitles('molly', undefined))
       .rejects.toThrow('requires an ActorContext');
   });
 });

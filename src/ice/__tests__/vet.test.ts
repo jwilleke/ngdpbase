@@ -226,7 +226,7 @@ describe('ImportManager.vetFile (#2149)', () => {
     const im = await engineWith({});
     const vetted = await im.vetFile(upload('a.svg', '<svg onload="x()"/>'), CTX);
     expect(vetted.removed.map((r) => r.kind)).toEqual(['svg-handler']);
-    await expect(im.vetFile(upload('a.svg', '<svg/>'), null as unknown as ActorContext)).rejects.toThrow(/requires an ActorContext/);
+    await expect(im.vetFile(upload('a.svg', '<svg/>'), null)).rejects.toThrow(/requires an ActorContext/);
   });
 
   test('a shim switched off in configuration cleans nothing (D6)', async () => {

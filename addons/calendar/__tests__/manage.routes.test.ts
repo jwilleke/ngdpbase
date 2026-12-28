@@ -135,8 +135,8 @@ beforeEach(async () => {
   app.use(sessionStub());
   app.use(express.json());
   addonHost = host();
-  app.use('/api/calendar', apiRoutes(engine as never, CONFIG, addonHost));
-  app.use('/api/calendar', reservationRoutes(engine as never, CONFIG, addonHost));
+  app.use('/api/calendar', apiRoutes(engine, CONFIG, addonHost));
+  app.use('/api/calendar', reservationRoutes(engine, CONFIG, addonHost));
 });
 
 afterEach(async () => { await fsp.rm(dir, { recursive: true, force: true }); });

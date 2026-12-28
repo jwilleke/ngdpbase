@@ -25,8 +25,8 @@ describe('single-page export names the vault owner (#1825)', () => {
     const { source, events } = build();
     await source.recordExport('vaults/ann/default/Diary', ADMIN, outcome(['vaults/ann/default/Diary']));
     expect(events[0]).toMatchObject({ eventType: 'page-export', user: 'ada', metadata: { owner: 'urn:uuid:ann', ownerUser: 'ann' } });
-    expect(recordIsAbout(events[0] as never, 'ann', 'urn:uuid:ann')).toBe(true);
-    expect(recordIsAbout(events[0] as never, 'bob', 'urn:uuid:bob')).toBe(false);
+    expect(recordIsAbout(events[0], 'ann', 'urn:uuid:ann')).toBe(true);
+    expect(recordIsAbout(events[0], 'bob', 'urn:uuid:bob')).toBe(false);
   });
 
   test('a public page names no owner', async () => {

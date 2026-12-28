@@ -156,7 +156,7 @@ describe('a refused private or vault page names its owner on the row (#3173)', (
     });
     await build({ noContainerRule: true });
     const ctx = { pageName: 'Journal', userContext: verifyb, pageMetadata: meta({ title: 'Journal', private: true, author: 'verifya' }) };
-    expect(await pip.checkPagePermissionWithContext(ctx as never, 'view')).toBe(false);
+    expect(await pip.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     await settle(provider, 1);
     const rows = await listFor('verifya', 'normal', IDS.verifya);
     expect(rows).toHaveLength(1);
