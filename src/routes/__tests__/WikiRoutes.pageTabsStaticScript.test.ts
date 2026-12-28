@@ -46,7 +46,7 @@ const build = (pageName: string, persist = true): Promise<string> =>
   }).buildPageTabsHtml(TEMPLATE, { pageName, pageMetadata: {}, userContext: { username: 'reader', isAuthenticated: true, roles: [] } }, renderingManager, configManager(persist));
 
 /** Every `<script ...>` opening tag with the text up to its `</script>`. */
-const scripts = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+const scripts = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script[^>]*>/gi)]
   .map(m => ({ attrs: m[1], body: m[2] }));
 
 /** What Bootstrap's data-api does on a click of a tab button, enough for these tests. */
