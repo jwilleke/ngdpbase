@@ -9,7 +9,12 @@ const STORAGE_STATE = './tests/e2e/.auth/user.json';
  * This setup runs before the main tests to authenticate and save session state.
  * The saved state is reused by authenticated tests to avoid logging in repeatedly.
  */
-setup('authenticate', async ({ page }) => {
+setup('authenticate', async ({ page }, testInfo) => {
+  // #3268: the `setup-fresh-*` projects sign in again after the first setup enrolled
+  // the run's passkey; removing it is step-up gated and their fresh password
+  // sign-in is refused. Only they tolerate that. The first setup still throws.
+  const laterSignIn = testInfo.project.name.startsWith('setup-fresh-');
+
   // Wait for server to finish initializing (may show maintenance page during engine startup)
   await waitForServerReady(page);
 
@@ -49,7 +54,7 @@ setup('authenticate', async ({ page }) => {
   try {
     // #448: admin requires AAL2, so a password session acts without admin.
     // Upgrade it with a passkey from a virtual authenticator, then save that.
-    await upgradeToPasskeySession(page, adminUser);
+    await upgradeToPasskeySession(page, adminUser, { tolerateStepUp: laterSignIn });
 
     // Whatever the passkey step did, the session saved for every spec must act
     // as admin: the admin dashboard answers 200 only to admin-read.
@@ -64,7 +69,7 @@ setup('authenticate', async ({ page }) => {
     // #3210: a setup that fails after enrolling must not leave the passkey
     // behind. The session here signed in with it a moment ago, so removing it
     // is not step-up refused; the teardown cannot do it, with no saved session.
-    await removeLeftoverE2EPasskeys(page).catch((cleanupErr) =>
+    await removeLeftoverE2EPasskeys(page, { tolerateStepUp: laterSignIn }).catch((cleanupErr) =>
       console.warn(`[auth.setup] could not remove the '${E2E_PASSKEY_LABEL}' passkey after a failed setup: ${cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)}`));
     throw err;
   }
@@ -129,9 +134,10 @@ async function assertSignedIn(page: Page, adminUser: string, step: string): Prom
  * that could not, left behind. Every run enrolling one more would pass
  * WebAuthn's 64-entry excludeCredentials limit, and enrolment would fail.
  */
-async function removeLeftoverE2EPasskeys(page: Page): Promise<void> {
-  const { removed, refused } = await removeE2EPasskeys(page.request, await instanceOrigin(page));
+async function removeLeftoverE2EPasskeys(page: Page, opts: { tolerateStepUp?: boolean } = {}): Promise<void> {
+  const { removed, refused, skipped } = await removeE2EPasskeys(page.request, await instanceOrigin(page), opts);
   if (removed > 0) console.log(`[auth.setup] Removed ${removed} '${E2E_PASSKEY_LABEL}' passkey(s) left by an earlier setup.`);
+  if (skipped > 0) console.warn(`[auth.setup] Skipped ${skipped} '${E2E_PASSKEY_LABEL}' passkey(s): removal is step-up gated (302 /auth/reauth) and this later sign-in is fresh. global-teardown.ts removes the run's passkey (#3268).`);
   if (refused.length > 0) throw new Error(`[auth.setup] could not remove a leftover '${E2E_PASSKEY_LABEL}' passkey: ${refused.join('; ')}`);
 }
 
@@ -153,7 +159,7 @@ async function removeLeftoverE2EPasskeys(page: Page): Promise<void> {
  * page has no enrol control. Once the step signs out it must sign back in: a
  * passkey sign-in that did not take fails the setup (#1895).
  */
-async function upgradeToPasskeySession(page: Page, adminUser: string): Promise<void> {
+async function upgradeToPasskeySession(page: Page, adminUser: string, opts: { tolerateStepUp?: boolean } = {}): Promise<void> {
   await page.goto('/profile');
   await openProfileCards(page); // #2248
   await assertSignedIn(page, adminUser, 'password sign-in (before the passkey upgrade)');
@@ -163,7 +169,7 @@ async function upgradeToPasskeySession(page: Page, adminUser: string): Promise<v
     return;
   }
 
-  await removeLeftoverE2EPasskeys(page);
+  await removeLeftoverE2EPasskeys(page, opts);
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');

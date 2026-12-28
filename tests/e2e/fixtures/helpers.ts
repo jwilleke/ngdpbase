@@ -322,8 +322,19 @@ const E2E_PASSKEY_LABEL = 'e2e-virtual';
  * input's value, not the cell text, since passkeys can be renamed (#1591).
  * Returns how many were removed, and the status and Location of each removal
  * the server did not make (a stale sign-in is sent to step-up first).
+ *
+ * #3268: with `tolerateStepUp`, a removal answered 302 to the `/auth/reauth`
+ * path is counted in `skipped`, not `refused`. Only a later setup in the run
+ * (`setup-fresh-*`) sets it: its fresh password sign-in cannot step up, and the
+ * first setup, which has nothing stale to remove on a clean instance, must
+ * still fail on a refusal so leftovers never pile up unseen. Any other status,
+ * or a 302 to another path, is refused as before.
  */
-async function removeE2EPasskeys(request: import('@playwright/test').APIRequestContext, origin: string): Promise<{ removed: number; refused: string[] }> {
+async function removeE2EPasskeys(
+  request: import('@playwright/test').APIRequestContext,
+  origin: string,
+  opts: { tolerateStepUp?: boolean } = {}
+): Promise<{ removed: number; refused: string[]; skipped: number }> {
   const html = await (await request.get(`${origin}/profile`)).text();
   const csrfToken = (html.match(/<meta name="csrf-token" content="([^"]+)"/) ?? [])[1];
   if (!csrfToken) throw new Error('[helpers] removeE2EPasskeys: could not obtain a CSRF token from /profile');
@@ -332,6 +343,7 @@ async function removeE2EPasskeys(request: import('@playwright/test').APIRequestC
     .map((row) => (row.match(/action="\/profile\/credentials\/([^"]+)\/remove"/) ?? [])[1])
     .filter((id): id is string => Boolean(id));
   let removed = 0;
+  let skipped = 0;
   const refused: string[] = [];
   for (const id of ids) {
     const res = await request.post(`${origin}/profile/credentials/${id}/remove`, {
@@ -341,9 +353,19 @@ async function removeE2EPasskeys(request: import('@playwright/test').APIRequestC
     });
     const location = res.headers()['location'] ?? '';
     if (location.startsWith('/profile?success=')) removed++;
+    else if (opts.tolerateStepUp && res.status() === 302 && locationPath(location, origin) === '/auth/reauth') skipped++;
     else refused.push(`${res.status()} ${location || '(no Location)'}`);
   }
-  return { removed, refused };
+  return { removed, refused, skipped };
+}
+
+/** The path of a redirect's Location (relative or absolute), or undefined when it is not a URL. */
+function locationPath(location: string, origin: string): string | undefined {
+  try {
+    return new URL(location, origin).pathname;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
