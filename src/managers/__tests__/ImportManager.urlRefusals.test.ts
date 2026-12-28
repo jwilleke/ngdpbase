@@ -67,7 +67,28 @@ describe('ImportManager.importFromUrl refusals (#2494)', () => {
     await manager.shutdown();
   });
 
-  test('any other failure is not one of the five: the route gives it the general sentence', async () => {
+  test.each(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED'])('a host that fails with %s is site-unreachable', async (code) => {
+    guardedFetch.mockRejectedValueOnce(Object.assign(new Error(`getaddrinfo ${code} nosuch.example.org`), { code }));
+    const manager = await makeManager();
+
+    const error = await manager.importFromUrl('https://nosuch.example.org/a', { actorContext: IMPORTER, dryRun: true }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UrlImportRefused);
+    expect(error).toMatchObject({ reason: 'site-unreachable' });
+    await manager.shutdown();
+  });
+
+  test('an address the egress policy refuses is not site-unreachable', async () => {
+    guardedFetch.mockRejectedValueOnce(Object.assign(new Error('refused: 10.0.0.1'), { code: 'ESSRFBLOCKED' }));
+    const manager = await makeManager();
+
+    const error = await manager.importFromUrl('https://example.org/a', { actorContext: IMPORTER, dryRun: true }).catch((e: unknown) => e);
+
+    expect(error).not.toBeInstanceOf(UrlImportRefused);
+    await manager.shutdown();
+  });
+
+  test('any other failure is not one of the six: the route gives it the general sentence', async () => {
     guardedFetch.mockRejectedValueOnce(new Error('connect ECONNREFUSED 10.0.0.1:443'));
     const manager = await makeManager();
 
