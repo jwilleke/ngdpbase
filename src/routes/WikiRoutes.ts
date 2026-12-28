@@ -228,7 +228,7 @@ import type AddonsManager from '../managers/AddonsManager.js';
 import type AssetManager from '../managers/AssetManager.js';
 import type AssetService from '../managers/AssetService.js';
 import type AttachmentManager from '../managers/AttachmentManager.js';
-import { AUDIT_WRITE_FAILED, VAULT_FILE_IN_USE } from '../managers/AttachmentManager.js';
+import { AUDIT_WRITE_FAILED, AttachmentRenameError, VAULT_FILE_IN_USE } from '../managers/AttachmentManager.js';
 import type AuthManager from '../managers/AuthManager.js';
 import type { AuthenticateResult, AuthAttempt, ReauthMode, TrustedNetworkEnrolment } from '../managers/AuthManager.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
@@ -18436,7 +18436,7 @@ ${panes}
   });
 
   /**
-   * What the picker needs to offer Delete on a local file row (#2534).
+   * What the picker needs to offer Delete, and Edit (#2558), on a local file row (#2534).
    *
    * `canDelete` is AttachmentManager's own answer, the one the delete door
    * gives, asked with the request's context; it records nothing and decides
@@ -18450,7 +18450,10 @@ ${panes}
 
   private async annotateFileDeletes(rows: Array<Record<string, unknown>>, wikiContext: WikiContext): Promise<void> {
     const ctx = wikiContext.userContext;
-    const attachments = this.engine.getManager('AttachmentManager') as { mayDeleteAttachment?: (c: unknown, id: string) => Promise<boolean> } | null;
+    const attachments = this.engine.getManager('AttachmentManager') as {
+      mayDeleteAttachment?: (c: unknown, id: string) => Promise<boolean>;
+      mayEditAttachment?: (c: unknown, id: string) => Promise<boolean>;
+    } | null;
     const pages = this.engine.getManager('PageManager') as { filterPagesFor?: (c: unknown, names: readonly string[], action: string) => Promise<string[]> } | null;
     for (const row of rows) {
       if (row.providerId !== 'local' || typeof row.id !== 'string') continue;
@@ -18461,6 +18464,14 @@ ${panes}
         logger.warn(`[AssetSearch] Delete check failed for a file row: ${err instanceof Error ? err.message : String(err)}`);
       }
       row.canDelete = canDelete;
+      // #2558: the Edit button, from the manager's own answer for rename; asked apart from Delete, which it may differ from.
+      let canEdit = false;
+      try {
+        canEdit = Boolean(ctx && typeof attachments?.mayEditAttachment === 'function' && await attachments.mayEditAttachment(ctx, row.id));
+      } catch (err) {
+        logger.warn(`[AssetSearch] Edit check failed for a file row: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      row.canEdit = canEdit;
       if (!canDelete) continue;
       const mentioned = Array.isArray(row.mentions) ? row.mentions.filter((n): n is string => typeof n === 'string') : [];
       let visible: string[] = [];
@@ -21496,6 +21507,9 @@ ${panes}
     // BasicAttachmentProvider.updateMetadata.
     app.patch('/attachments/api/:attachmentId', (req: Request, res: Response) =>
       void this.attachmentApiMetadataUpdate(req, res));
+    // #2558: rename a local file and rewrite the pages that name it; `apply` false reviews, true applies.
+    app.post('/attachments/api/:attachmentId/rename', (req: Request, res: Response) =>
+      void this.attachmentApiRename(req, res));
     app.get('/media/api/year/:year', (req: Request, res: Response) => void this.mediaApiYear(req, res));
     app.get('/media/file/:id', (req: Request, res: Response) => void this.mediaFile(req, res));
     app.get('/media/thumb/:id', (req: Request, res: Response) => void this.mediaThumb(req, res));
@@ -24575,6 +24589,68 @@ ${description}
       }
       logger.error('[attachments] Error updating attachment metadata:', err);
       return res.status(500).json({ error: 'Metadata update failed', detail: message });
+    }
+  }
+
+  /**
+   * POST /attachments/api/:attachmentId/rename — rename a local file and fix
+   * the pages that name it (#2558, slice 1 of #2536).
+   *
+   * Body `{ name, apply, token }`. With `apply` false (the default) it reviews:
+   * the pages that will change, the ones the person may not change, a count of
+   * the ones they may not open, and a token. With `apply` true and that token
+   * it renames. The permission, the name rules and the token are
+   * AttachmentManager's; this route carries the person's own context in and
+   * gives each refusal its status: 403 nothing changed, 404, 400 for a name
+   * that cannot be used, 409 for a name taken or a review gone stale (never a
+   * 500), 503 when the audit record could not be written. Every message says
+   * what to do next.
+   */
+  async attachmentApiRename(req: Request, res: Response) {
+    const attachmentManager = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    if (!attachmentManager) {
+      return res.status(503).json({ success: false, error: 'Attachments are not enabled on this site. Ask an administrator to turn them on.' });
+    }
+    const wikiContext = this.createWikiContext(req);
+    const userContext = wikiContext.userContext;
+    const id = req.params.attachmentId;
+    const body = (req.body ?? {}) as { name?: unknown; apply?: unknown; token?: unknown };
+    const apply = body.apply === true || body.apply === 'true' || body.apply === 1 || body.apply === '1';
+    if (!userContext || this.isSignedOut(wikiContext)) {
+      refusedOnPurpose(req, 'file rename refused: not signed in');
+      return this.refuse(wikiContext, req, res, 'json', 'asset-delete');
+    }
+    if (typeof body.name !== 'string' || body.name.trim() === '') {
+      return res.status(400).json({ success: false, error: 'Enter the new name for the file, then try again.' });
+    }
+    if (apply && (typeof body.token !== 'string' || body.token === '')) {
+      return res.status(400).json({ success: false, error: 'Review the change first, then confirm it with the token the review gave.' });
+    }
+    logger.info(`[attachments] attachment.rename.requested id=${id} apply=${apply}`);
+    try {
+      if (!apply) {
+        const review = await attachmentManager.reviewRename(id, body.name, userContext);
+        return res.json({ success: true, applied: false, ...review });
+      }
+      const result = await attachmentManager.renameAttachment(id, body.name, body.token as string, userContext, wikiContext);
+      return res.json({ success: true, applied: true, ...result });
+    } catch (err: unknown) {
+      if (err instanceof AttachmentRenameError) {
+        const status = { FORBIDDEN: 403, NOT_FOUND: 404, BAD_NAME: 400, EXTENSION: 400, UNCHANGED: 400, NAME_TAKEN: 409, STALE: 409, NOT_RENAMED: 500 }[err.code];
+        if (status < 500) refusedOnPurpose(req, `file rename refused: ${err.code}`);
+        return res.status(status).json({ success: false, error: err.message, code: err.code });
+      }
+      if ((err as { code?: string })?.code === AUDIT_WRITE_FAILED) {
+        logger.error(`[attachments] Refusing to rename ${id}: its audit record could not be written`, err);
+        return res.status(503).json({
+          success: false,
+          error: 'The file was not renamed: the audit record could not be written. Try again in a moment, and tell an administrator if it keeps failing.'
+        });
+      }
+      return res.status(500).json({
+        success: false,
+        error: plainRouteError(req, err, 'The file could not be renamed. Try again in a moment.')
+      });
     }
   }
 

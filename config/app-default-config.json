@@ -1975,6 +1975,14 @@
         "description": "File deleted; destruction"
       }
     },
+    "asset-rename": {
+      "description": "A file renamed in place and the pages that name it rewritten (#2558): who, the old and new name, and the pages planned; never a name for a file in an encrypted vault. Not a permission anyone is granted: the uploader or a holder of asset-delete may rename",
+      "grantable": false,
+      "audit": {
+        "on-failure": "refuse",
+        "description": "File renamed; recorded before the name changes, and again with the outcome"
+      }
+    },
     "share-create": {
       "description": "Create share links — hand out anonymous read access to content you may read — and see your own (#1224, #1638)",
       "label": "Create share links and see your own",

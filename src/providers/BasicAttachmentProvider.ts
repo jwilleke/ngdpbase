@@ -1555,6 +1555,7 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
       uploadedBy: schemaMetadata.author?.name || UNKNOWN_UPLOADER,
       filePath: schemaMetadata.storageLocation,
       description: schemaMetadata.description,
+      dateModified: schemaMetadata.dateModified,
       isPrivate: schemaMetadata.isPrivate,
       creator: schemaMetadata.creator,
       mentions: schemaMetadata.mentions
