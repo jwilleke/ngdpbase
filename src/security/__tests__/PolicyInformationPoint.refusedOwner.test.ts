@@ -102,6 +102,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await provider?.close();
   // Scoped to this test's own temp dir, never a live data tree.
   await fs.remove(dir);
@@ -142,6 +143,12 @@ describe('a refused private or vault page names its owner on the row (#3173)', (
   });
 
   test('a private page not under a vault name takes the creator as its owner', async () => {
+    // The first event reads the audit log from disk before its row is queued; a slow disk must not make the read come back empty.
+    const real = (FileAuditProvider.prototype as any).loadChainHead;
+    vi.spyOn(FileAuditProvider.prototype as any, 'loadChainHead').mockImplementation(async function (this: unknown) {
+      await new Promise((r) => setTimeout(r, 200));
+      return real.call(this);
+    });
     await build({ noContainerRule: true });
     const ctx = { pageName: 'Journal', userContext: verifyb, pageMetadata: meta({ title: 'Journal', private: true, author: 'verifya' }) };
     expect(await pip.checkPagePermissionWithContext(ctx as never, 'view')).toBe(false);
