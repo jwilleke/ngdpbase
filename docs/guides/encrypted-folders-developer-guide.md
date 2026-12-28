@@ -120,7 +120,7 @@ How to check, without reading a secret:
 
 ## Known gaps and agreed direction
 
-Each gap below belongs to [jwilleke/ngdpbase#3064](https://github.com/jwilleke/ngdpbase/issues/3064), "Encrypt existing vault files, and let a site encrypt the journal vault".
+The gaps below were tracked by [jwilleke/ngdpbase#3064](https://github.com/jwilleke/ngdpbase/issues/3064), "Encrypt existing vault files, and let a site encrypt the journal vault", which is now closed. What is still missing is listed first.
 
 ### Still missing as of 2026-12-26
 
@@ -138,14 +138,14 @@ Each gap below belongs to [jwilleke/ngdpbase#3064](https://github.com/jwilleke/n
 
 ### Agreed direction (Jim, 2026-12-26)
 
-Jim approved this direction for #3064. Part of it shipped in PR #3094; the rest is not built yet.
+Jim approved this direction for #3064. Part of it shipped in PR #3094, and the page-view badge (#3098) and the admin shared-folder encrypt (#3100) shipped after it; the Encryption Summary is not built yet.
 
 - __Encryption Summary.__ Not built yet. A read-only page that shows what is in force now, in the style of the Security Policy Summary on `/admin/roles`. It sits on `/admin/roles` beside that summary, or on a sibling page linked from `/admin/roles`, `/admin/shared-folders` and `/admin/backup`.
   - __Personal vaults, by page kind:__ the kind, its policy (Encrypted or Not encrypted, noting when an add-on fixes it), and its actual state on disk (OK, or a clear warning when a vault is unopened, mismatched, or still holds unencrypted files).
   - __Shared folders:__ one status line for the site key and the organisation recovery words (Ready, Needs setup or Degraded), then each folder with its encryption (Encrypted), who can read it and who can add pages.
 - __The same summary for users.__ Not built yet. `/my/vaults` shows the same plain-English summary and status for each of the user's own vaults.
-- __The same badges everywhere.__ Partly built. `/my/vaults` and `/admin/stores` use three badges: __Encrypted__, __Not encrypted__, and __Needs attention__ (PR #3094). `/shared`, `/shared/<name>` and `/admin/shared-folders` still show only Encrypted or Not encrypted. The page view and Page Information do not show encryption status yet ([#3098](https://github.com/jwilleke/ngdpbase/issues/3098)).
-- __Encrypt existing files, by whoever holds the key.__ Partly built. For a vault, the owner can encrypt it from its door with the button on `/my/vaults`, because only the user holds their vault key (PR #3094). For a shared folder, the offer to __an admin__, who uses the organisation key, is not built yet.
+- __The same badges everywhere.__ Partly built. `/my/vaults` and `/admin/stores` use three badges: __Encrypted__, __Not encrypted__, and __Needs attention__ (PR #3094). `/admin/shared-folders` shows Needs attention too when a folder holds files that are not encrypted ([#3100](https://github.com/jwilleke/ngdpbase/issues/3100)); `/shared` and `/shared/<name>` still show only Encrypted or Not encrypted. The page view and Page Information show the encryption status ([#3098](https://github.com/jwilleke/ngdpbase/issues/3098), PR #3112).
+- __Encrypt existing files, by whoever holds the key.__ Built. For a vault, the owner can encrypt it from its door with the button on `/my/vaults`, because only the user holds their vault key (PR #3094). For a shared folder, __an admin__, who uses the organisation key, can encrypt the files that are not encrypted with the button on `/admin/shared-folders` ([#3100](https://github.com/jwilleke/ngdpbase/issues/3100)).
 
 ## Code map
 
