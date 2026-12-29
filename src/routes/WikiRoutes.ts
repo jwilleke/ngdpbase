@@ -296,7 +296,7 @@ import { resolveMaintenanceState, MAINTENANCE_ENABLED_KEY, ADMIN_SWITCH_REASON }
 import { resolvePosture, POSTURE_KEY } from '../utils/securityPosture.js';
 import { describeRerun, planRerun } from '../services/InstallService.js';
 import { currentBackupKey } from '../utils/backupKey.js';
-import { untrustedFileHeaders, vaultFileDisposition } from '../utils/securityHeaders.js';
+import { playableContentType, untrustedFileHeaders, vaultFileDisposition } from '../utils/securityHeaders.js';
 import { featureNameFor } from '../utils/featureNames.js';
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 
@@ -6863,15 +6863,12 @@ ${panes}
 
       const wikiContext = this.createWikiContext(req);
 
-      // #1460: a file in one of the requester's own private stores, encrypted
-      // or not. Found only through the context whose container it is in;
-      // AttachmentManager asks the PIP. Anyone else — an admin included — and a
-      // locked store find nothing here and get the 404 a missing file gets.
-      // Nothing serves a plain store's readable bytes on the strength of the
-      // file existing: this is the only way in, and it is the container rule.
-      // #1539: asked first, and it asks asset-read IN the vault (vault-owner) —
-      // a site-wide asset-read grant neither lets an owner in nor keeps them out.
-      const own = await attachmentManager.getPrivateStoreAttachment(attachmentId, wikiContext.userContext);
+      // #1460, #1539, #3334: AttachmentManager is the one read decision, for
+      // this file and for its thumbnail.
+      const access = await attachmentManager.mayReadAttachment(attachmentId, wikiContext.userContext, 'details');
+      const own = access === 'store'
+        ? await attachmentManager.getPrivateStoreAttachment(attachmentId, wikiContext.userContext)
+        : null;
       if (own) {
         const ownName = String(own.metadata.name ?? 'attachment');
         const ownType = String(own.metadata.encodingFormat ?? 'application/octet-stream');
@@ -6884,36 +6881,23 @@ ${panes}
         return res.send(own.buffer);
       }
 
-      // #1059: asset-read gates every other file's bytes. Anonymous holds it in
-      // the default catalogue, so out of the box nothing changes — the gate
-      // exists so revoking asset-read from a role actually revokes something.
-      if (!(await wikiContext.hasPermission('asset-read'))) {
+      if (access === 'store') return res.status(404).send('Attachment not found');
+
+      if (access === 'asset-read-denied') {
         return res.status(403).render('error', {
           code: 403,
           message: 'You do not have permission to access attachments',
           currentUser: req.userContext
         });
       }
-
-      // 🔒 PRIVACY: a private file lives in its owner's private container
-      // (docs/private-stores.md, Access). It is served to the owner, or
-      // a delegate of the owner — never by role, and not to whoever may view a
-      // page that links it. The decision and its record are PolicyInformationPoint's.
-      const meta = await attachmentManager.getAttachmentMetadata(attachmentId);
-      if (meta?.isPrivate) {
-        const policyInformationPoint = this.engine.getManager('PolicyInformationPoint');
-        const owner = typeof meta.creator === 'string' ? meta.creator : '';
-        const allowed = policyInformationPoint
-          ? policyInformationPoint.canAccessPrivateContainer(wikiContext.userContext, owner, `attachment:${attachmentId}`, 'view')
-          : false;
-        if (!allowed) {
-          return res.status(403).render('error', {
-            code: 403,
-            message: 'You do not have permission to access this attachment',
-            currentUser: req.userContext
-          });
-        }
+      if (access !== 'public' && access !== 'private' && access !== 'missing') {
+        return res.status(403).render('error', {
+          code: 403,
+          message: 'You do not have permission to access this attachment',
+          currentUser: req.userContext
+        });
       }
+      if (access === 'private') res.setHeader('Cache-Control', 'private, no-store');
 
       // Slice 6b of #760 (#766) — content-negotiation. When `Accept:
       // application/ld+json`, return the DigitalDocument CreativeWork shape
@@ -6938,19 +6922,8 @@ ${panes}
       const { buffer, metadata } = result;
 
       // Set headers
-      //
-      // #719: Chrome (and most non-Safari browsers) won't decode
-      // `video/quicktime` and falls back to download. The vast majority of
-      // .mov files from phones/cameras are H.264/AAC inside a QuickTime
-      // container — relabeling them as `video/mp4` lets Chrome play them
-      // inline. Bitstream is identical; only the MIME differs. Files that
-      // are genuinely incompatible (ProRes, etc.) will show a player error
-      // rather than download — same end state but a less surprising path.
       const fileName = String(metadata.name ?? 'attachment');
-      const rawMime = String(metadata.encodingFormat ?? 'application/octet-stream');
-      const contentType = (rawMime === 'video/quicktime' || /\.mov$/i.test(fileName))
-        ? 'video/mp4'
-        : rawMime;
+      const contentType = playableContentType(String(metadata.encodingFormat ?? 'application/octet-stream'), fileName);
       res.setHeader('Content-Type', contentType);
       for (const [name, value] of Object.entries(untrustedFileHeaders(contentType))) res.setHeader(name, value);
       // A vault file's name cleaning, so a quote in a name cannot end the header's filename.
@@ -6979,13 +6952,12 @@ ${panes}
         return res.status(503).send('Attachment manager not available');
       }
 
-      // #1059: same asset-read gate as serveAttachment — a thumbnail is the
-      // attachment's bytes at a smaller size, not a separate surface. #1539: a
-      // file in the requester's own vault is asked in the vault (the manager's
-      // door); every other file, site-wide.
+      // #1059, #3334: a thumbnail is the attachment's bytes at a smaller size,
+      // not a separate surface. The same decision as serveAttachment.
       const wikiContext = this.createWikiContext(req);
-      const ownFile = await attachmentManager.isOwnPrivateStoreFile(attachmentId, wikiContext.userContext);
-      if (!ownFile && !(await wikiContext.hasPermission('asset-read'))) {
+      const access = await attachmentManager.mayReadAttachment(String(attachmentId), wikiContext.userContext, 'details');
+      if (access !== 'store' && access !== 'public' && access !== 'private' && access !== 'missing') {
+        res.set('Cache-Control', 'private, no-store');
         return res.status(403).send('Forbidden');
       }
       // #1460: the manager merges the requester's own private stores, and a
@@ -6996,7 +6968,7 @@ ${panes}
       }
       res.set('Content-Type', 'image/jpeg');
       // A private file's thumbnail must not be cached by a shared proxy.
-      res.set('Cache-Control', ownFile ? 'private, no-store' : 'public, max-age=86400');
+      res.set('Cache-Control', access === 'public' ? 'public, max-age=86400' : 'private, no-store');
       return res.send(buffer);
     } catch (err: unknown) {
       logger.error('[attachments] Error generating thumbnail:', err);
@@ -24993,14 +24965,7 @@ ${description}
    */
   private async streamMediaItemFile(req: Request, res: Response, filePath: string, itemMimeType: string | undefined, itemId: string) {
     const rawMime: string = itemMimeType || 'application/octet-stream';
-    // #719: relabel video/quicktime (.mov) → video/mp4 so Chrome plays it
-    // inline. Same rationale as serveAttachment — the bitstream of most
-    // consumer .mov is H.264/AAC, which Chrome can decode; it just won't
-    // try when the MIME says video/quicktime. Genuinely incompatible
-    // files will show a player error rather than auto-download.
-    const mimeType: string = (rawMime === 'video/quicktime' || /\.mov$/i.test(filePath))
-      ? 'video/mp4'
-      : rawMime;
+    const mimeType: string = playableContentType(rawMime, filePath);
 
     // On-the-fly transcode for HEIC/RAW formats that browsers can't decode natively
     const TRANSCODE_MIMES = new Set([

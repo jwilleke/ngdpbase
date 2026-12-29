@@ -403,6 +403,9 @@ export class VaultFileInUseError extends Error {
   }
 }
 
+/** Where a readable attachment is, or why it is not readable (#3334). */
+export type AttachmentReadAccess = 'store' | 'public' | 'private' | 'missing' | 'asset-read-denied' | 'private-denied';
+
 class AttachmentManager extends BaseManager implements CatalogSource {
   /** CatalogSource identifier (Slice 5 of #755 / #759). */
   readonly sourceId = 'attachments';
@@ -1322,17 +1325,30 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * May `ctx` read this file, by the rules `GET /attachments/:id` serves it
-   * under: a file in the requester's own store, else `asset-read`, and a
-   * private file only to its owner or their delegate (PIP). No bytes are read.
+   * May `ctx` read this file, by the rules `GET /attachments/:id` and
+   * `GET /attachments/thumb/:id` serve it under: a file in a store the
+   * requester may open, else `asset-read`, and a private file only to its
+   * owner or their delegate (PIP). No bytes are read. With `'details'`, the
+   * serving routes also learn where the file is and why it was refused.
    */
-  async mayReadAttachment(attachmentId: string, ctx: ActorContext): Promise<boolean> {
-    if (await this.isOwnPrivateStoreFile(attachmentId, ctx)) return true;
-    if (!(await this.checkPermission('asset-read', ctx))) return false;
+  mayReadAttachment(attachmentId: string, ctx: ActorContext): Promise<boolean>;
+  mayReadAttachment(attachmentId: string, ctx: ActorContext, detail: 'details'): Promise<AttachmentReadAccess>;
+  async mayReadAttachment(attachmentId: string, ctx: ActorContext, detail?: 'details'): Promise<boolean | AttachmentReadAccess> {
+    const access = await this.attachmentReadAccess(attachmentId, ctx);
+    if (detail === 'details') return access;
+    return access === 'store' || access === 'public' || access === 'private';
+  }
+
+  private async attachmentReadAccess(attachmentId: string, ctx: ActorContext): Promise<AttachmentReadAccess> {
+    if (await this.isOwnPrivateStoreFile(attachmentId, ctx)) return 'store';
+    if (!(await this.checkPermission('asset-read', ctx))) return 'asset-read-denied';
     const meta = await this.getAttachmentMetadata(attachmentId);
-    if (!meta) return false;
-    if (!meta.isPrivate) return true;
-    return this.mayReach(ctx, typeof meta.creator === 'string' ? meta.creator : '', `attachment:${attachmentId}`, 'view');
+    if (!meta) return 'missing';
+    if (!meta.isPrivate) return 'public';
+    // A private file in the shared pool always goes to the PIP. The
+    // shared-folder exception applies only to files found in that folder above.
+    const owner = typeof meta.creator === 'string' ? meta.creator : '';
+    return this.mayReachContainer(ctx, owner, `attachment:${attachmentId}`, 'view') ? 'private' : 'private-denied';
   }
 
   /** A file's original bytes and metadata, when {@link mayReadAttachment} lets `ctx` read it; else null. */
@@ -1444,6 +1460,10 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     // #2125: a shared folder is listed only when the PDP permitted reading it
     // (`sharedFolderStores`); the capability is asked after (`mayInVault`).
     if (isSharedFolderOwner(owner)) return true;
+    return this.mayReachContainer(ctx, owner, resource, action);
+  }
+
+  private mayReachContainer(ctx: ActorContext, owner: string, resource: string, action: string): boolean {
     const pip = this.engine.getManager<{
       canAccessPrivateContainer(subject: unknown, owner: string, resource: string, action: string): boolean;
         }>('PolicyInformationPoint');
