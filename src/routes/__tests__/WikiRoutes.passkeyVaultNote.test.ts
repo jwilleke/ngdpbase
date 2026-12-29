@@ -196,12 +196,17 @@ describe('each passkey shows the id prefix the enrolment and sign-in logs use (#
 describe('the page tells the person what the new passkey holds, in a polite status region (#3340)', () => {
   const region = (doc: Document) => doc.querySelector('[data-passkey-enrol-status]');
 
-  test.each(['stored', 'pending', 'unsupported', 'vault-locked', 'failed'])('state %s: its message sits in a role=status, aria-live=polite region', async (state) => {
+  test.each(['added', 'stored', 'pending', 'unsupported', 'vault-locked', 'failed'])('state %s: its message sits in a role=status, aria-live=polite region', async (state) => {
     const { doc } = await profile({ passkeyAdded: state });
     const el = region(doc)!;
     expect(el.getAttribute('role')).toBe('status');
     expect(el.getAttribute('aria-live')).toBe('polite');
-    expect((el.textContent ?? '').trim().length).toBeGreaterThan(20);
+    expect((el.textContent ?? '').trim().length).toBeGreaterThan(10);
+  });
+
+  test('state added (no vault on this account): the page says Passkey added. and nothing about a vault', async () => {
+    const { doc } = await profile({ passkeyAdded: 'added' });
+    expect((region(doc)!.textContent ?? '').trim()).toBe('Passkey added.');
   });
 
   test('no state: the region is there and empty, so a later message is announced', async () => {

@@ -297,13 +297,27 @@ describe('enrolment says which of three states the new passkey is in, and logs o
     expect(logged()).not.toContain(bad);
   });
 
-  test('verify with the vault locked at enrolment (no PRF asked): one line says no vault copy was made', async () => {
+  test('verify with a vault that is locked (no PRF asked): says vault-locked, and one line says no vault copy was made', async () => {
+    const { handle } = await jim(false);
     const { r } = routes();
-    const q = req('h', { passkeyChallenge: { value: 'r1', purpose: 'register', expires: Date.now() + 60_000 } }, { response: { id: CRED }, label: 'Phone' });
-    await r.passkeyRegisterVerify(q, res());
+    const q = req(handle, { passkeyChallenge: { value: 'r1', purpose: 'register', expires: Date.now() + 60_000 } }, { response: { id: CRED }, label: 'Phone' });
+    const out = res();
+    await r.passkeyRegisterVerify(q, out);
+    expect(out.json).toHaveBeenCalledWith({ ok: true, id: 'row-1', state: 'vault-locked' });
     expect(enrolLines()).toHaveLength(1);
     expect(enrolLines()[0]).toContain(`${CRED.slice(0, 8)}...`);
-    expect(enrolLines()[0]).toContain('vaultUnlocked=false prfEnabled=false outputReturned=false copyStored=false');
+    expect(enrolLines()[0]).toContain('hasVault=true vaultUnlocked=false prfEnabled=false outputReturned=false copyStored=false');
+  });
+
+  test('verify for an account with no keys at all (no vault): says plainly added, never vault-locked, and the line says hasVault=false', async () => {
+    const { r } = routes();
+    const q = req('h', { passkeyChallenge: { value: 'r1', purpose: 'register', expires: Date.now() + 60_000 } }, { response: { id: CRED }, label: 'Phone' });
+    const out = res();
+    await r.passkeyRegisterVerify(q, out);
+    expect(out.json).toHaveBeenCalledWith({ ok: true, id: 'row-1', state: 'added' });
+    expect(enrolLines()).toHaveLength(1);
+    expect(enrolLines()[0]).toContain('hasVault=false vaultUnlocked=false prfEnabled=false outputReturned=false copyStored=false');
+    expect(logged()).not.toMatch(/vault was locked/i);
   });
 
   test('verify with PRF asked logs nothing yet: the one line comes when the browser reports', async () => {

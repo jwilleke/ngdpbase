@@ -12,14 +12,18 @@ describe('passkeyIdLabel (#3340)', () => {
 });
 
 describe('passkeyEnrolmentNotice (#3340)', () => {
-  test.each(['stored', 'pending', 'unsupported', 'vault-locked', 'failed'])('%s has a message the page can show', (state) => {
+  test.each(['added', 'stored', 'pending', 'unsupported', 'vault-locked', 'failed'])('%s has a message the page can show', (state) => {
     const notice = passkeyEnrolmentNotice(state);
     expect(notice?.state).toBe(state);
-    expect(notice?.text.length).toBeGreaterThan(20);
+    expect(notice?.text.length).toBeGreaterThan(10);
   });
 
   test('a copy that is only pending is never reported as unable to unlock the vault', () => {
     expect(passkeyEnrolmentNotice('pending')?.text).not.toMatch(/cannot unlock|will not unlock|does not unlock/i);
+  });
+
+  test('a site or account with no vault is told only that the passkey was added, with no word about a vault', () => {
+    expect(passkeyEnrolmentNotice('added')?.text).toBe('Passkey added.');
   });
 
   test('a locked vault says how to get a copy', () => {
