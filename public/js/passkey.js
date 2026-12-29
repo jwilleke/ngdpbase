@@ -82,7 +82,7 @@
   // (#3340): the output when there is one, else only whether PRF was on. The output
   // is zeroed whatever the answer. Resolves to the state the server named, or
   // 'failed' when it refused: the passkey stays enrolled either way.
-  var STATES = ['stored', 'pending', 'unsupported', 'vault-locked', 'failed'];
+  var STATES = ['added', 'stored', 'pending', 'unsupported', 'vault-locked', 'failed'];
   function sendVaultCopy(cred, options) {
     var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
     var enabled = Boolean(ext.prf && (ext.prf.enabled || prfFirst(ext)));
@@ -290,6 +290,15 @@
     }
   }
 
+  // #3340: the notice for a passkey just added is in the page already. Taking it out and putting it
+  // back after a moment makes the polite status region announce it, which a message present at load does not.
+  var enrolStatus = document.querySelector('[data-passkey-enrol-status]');
+  if (enrolStatus && enrolStatus.textContent.trim()) {
+    var enrolSaid = enrolStatus.textContent;
+    enrolStatus.textContent = '';
+    setTimeout(function () { enrolStatus.textContent = enrolSaid; }, 250);
+  }
+
   // Enrol: any button with data-passkey-enrol (profile)
   document.querySelectorAll('[data-passkey-enrol]').forEach(function (button) {
     button.classList.remove('d-none');
@@ -317,7 +326,11 @@
         })
         .then(function (cred) {
           return postJSON('/auth/passkey/register/verify', { response: credentialJSON(cred), label: labelEl ? labelEl.value : '' })
-            .then(function () { return asked.extensions && asked.extensions.prf ? sendVaultCopy(cred, asked) : 'vault-locked'; });
+            .then(function (verified) {
+              if (asked.extensions && asked.extensions.prf) return sendVaultCopy(cred, asked);
+              // PRF was not asked: the server says whether that is a locked vault or no vault at all (#3340).
+              return verified && STATES.indexOf(verified.state) >= 0 ? verified.state : 'added';
+            });
         })
         .then(function (state) { window.location.href = addedUrl(state); })
         .catch(function (err) {

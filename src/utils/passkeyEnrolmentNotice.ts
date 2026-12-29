@@ -13,6 +13,7 @@ export function passkeyIdLabel(credentialId: string): string {
 
 /** The outcome of adding a passkey, as the browser's redirect names it. */
 const NOTICES = {
+  added: 'Passkey added.',
   stored: 'Passkey added. It also holds a copy of your vault key, so it unlocks your vault when you sign in with it.',
   pending: 'Passkey added. It supports unlocking your vault but gave no answer when asked, so no copy was saved yet. Remove it and add it again, and approve the second prompt your device shows.',
   unsupported: 'Passkey added. It signs you in, but this passkey does not support unlocking your vault. Sign in with your password or another passkey to open your vault.',

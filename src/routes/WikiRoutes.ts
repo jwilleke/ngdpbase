@@ -161,6 +161,7 @@ import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCo
 import {
   kekFor,
   endSessionKeys,
+  hasUserKeys,
   holdsOwnUnlockedKey,
   passkeyPrfSaltOf,
   passkeysThatCanUnlock,
@@ -7584,8 +7585,13 @@ ${panes}
       if (challenge.prfSalt) {
         req.session.passkeyPrfPending = { credentialId: stored.credentialId, prfSalt: challenge.prfSalt, expires: Date.now() + 5 * 60_000 };
       } else {
-        // #3340: the vault was locked, so PRF was not asked: this is the enrolment's one line.
-        this.logPasskeyEnrolment(user.username, stored.credentialId, { vaultUnlocked: false, prfEnabled: false, outputReturned: false, copyStored: false });
+        // #3340: PRF was not asked, either because the vault is locked or because this account has no vault at all;
+        // only the server knows which, so it names the state. This is the enrolment's one line.
+        const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+        const hasVault = await hasUserKeys(pagesDirectory, user.username);
+        this.logPasskeyEnrolment(user.username, stored.credentialId, { hasVault, vaultUnlocked: false, prfEnabled: false, outputReturned: false, copyStored: false });
+        res.json({ ok: true, id: stored.id, state: hasVault ? 'vault-locked' : 'added' });
+        return;
       }
       res.json({ ok: true, id: stored.id });
     } catch (err) {
@@ -7620,11 +7626,11 @@ ${panes}
     // #3340: the browser reports a passkey that gave no output, with whether it said PRF was on, so the person is told which of three states it is in.
     const prfEnabled = (body as { prfEnabled?: unknown }).prfEnabled;
     if (body.prfOutput === undefined && typeof prfEnabled === 'boolean') {
-      this.logPasskeyEnrolment(username, credentialId, { vaultUnlocked, prfEnabled, outputReturned: false, copyStored: false });
+      this.logPasskeyEnrolment(username, credentialId, { hasVault: true, vaultUnlocked, prfEnabled, outputReturned: false, copyStored: false });
       res.json({ ok: true, state: prfEnabled ? 'pending' : 'unsupported' });
       return;
     }
-    const reported = { vaultUnlocked, prfEnabled: prfEnabled !== false, outputReturned: body.prfOutput !== undefined && body.prfOutput !== '' };
+    const reported = { hasVault: true, vaultUnlocked, prfEnabled: prfEnabled !== false, outputReturned: body.prfOutput !== undefined && body.prfOutput !== '' };
     if (!prfOutput) {
       this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: false });
       res.status(400).json({ error: 'The passkey did not give a usable answer, so it cannot unlock your vault. It still signs you in.' });
@@ -7647,11 +7653,11 @@ ${panes}
 
   /**
    * #3340: the one line an enrolment leaves in the log. The id prefix and
-   * four booleans, the same prefix the Profile page shows; never the PRF
+   * five booleans, the same prefix the Profile page shows; never the PRF
    * output, a key derived from it, or a wrapped vault key.
    */
-  private logPasskeyEnrolment(username: string, credentialId: string, s: { vaultUnlocked: boolean; prfEnabled: boolean; outputReturned: boolean; copyStored: boolean }): void {
-    logger.info(`[passkey] ${username} enrolled passkey ${passkeyIdLabel(credentialId)}: vaultUnlocked=${s.vaultUnlocked} prfEnabled=${s.prfEnabled} outputReturned=${s.outputReturned} copyStored=${s.copyStored} (#3340, #1700)`);
+  private logPasskeyEnrolment(username: string, credentialId: string, s: { hasVault: boolean; vaultUnlocked: boolean; prfEnabled: boolean; outputReturned: boolean; copyStored: boolean }): void {
+    logger.info(`[passkey] ${username} enrolled passkey ${passkeyIdLabel(credentialId)}: hasVault=${s.hasVault} vaultUnlocked=${s.vaultUnlocked} prfEnabled=${s.prfEnabled} outputReturned=${s.outputReturned} copyStored=${s.copyStored} (#3340, #1700)`);
   }
 
   /** The roles step-up reads the level from: all of them, including any that stepped down for this sign-in (#2237). */
