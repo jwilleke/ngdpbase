@@ -40,7 +40,7 @@ describe('PageManager file record reads (#3276)', () => {
     vi.spyOn(fs, 'readFile').mockImplementation(((file: unknown, ...rest: unknown[]) => {
       if (typeof file === 'string' && /\.(file|bin)$/.test(file)) reads.push(file.slice(file.lastIndexOf('.')));
       return real(file, ...rest);
-    }) as never);
+    }));
   });
 
   afterEach(async () => {
