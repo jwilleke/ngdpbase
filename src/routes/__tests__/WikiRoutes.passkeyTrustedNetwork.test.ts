@@ -23,7 +23,7 @@ function routes(grant: unknown) {
     // policy grants account-security; only freshness refuses (permits false, holds true)
     PolicyDecisionPoint: { permits: vi.fn(() => Promise.resolve(false)), holds: vi.fn(() => Promise.resolve(true)) },
     AuditManager: { logAuditEvent: vi.fn().mockResolvedValue('a') },
-    ConfigurationManager: { getProperty: (_k: string, d: unknown) => d },
+    ConfigurationManager: { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: () => '/nonexistent/ngdpbase-3340/pages' },
     UserManager: { getUser: vi.fn().mockResolvedValue({ username: 'jim' }) }
   };
   const engine = { getManager: vi.fn((n: string) => managers[n] ?? null) };
@@ -74,7 +74,7 @@ describe('passkey enrolment routes on a trusted network (#2780)', () => {
     const s = { username: 'jim', isAuthenticated: true, passkeyChallenge: { value: 'r1', purpose: 'register', expires: Date.now() + 60_000 }, save: vi.fn((cb: () => void) => cb()) };
     const out = res();
     await withGrant.r.passkeyRegisterVerify(req({ session: s, method: 'POST' }), out);
-    expect(out.json).toHaveBeenCalledWith({ ok: true, id: 'cred-1' });
+    expect(out.json).toHaveBeenCalledWith({ ok: true, id: 'cred-1', state: 'added' });
     expect(withGrant.authManager.passkeyRegister).toHaveBeenCalledWith(expect.anything(), 'jim', { id: 'x' }, 'r1', 'Phone', GRANT);
     expect(withGrant.authManager.recordTrustedNetworkEnrolment).toHaveBeenCalledWith(expect.anything(), GRANT, 'verify');
 

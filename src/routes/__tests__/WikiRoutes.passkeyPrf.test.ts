@@ -320,6 +320,17 @@ describe('enrolment says which of three states the new passkey is in, and logs o
     expect(logged()).not.toMatch(/vault was locked/i);
   });
 
+  test('verify when the keys cannot be read: the passkey is still stored and the answer is ok, plainly added, never an error', async () => {
+    const { r } = routes();
+    const broken = (r as unknown as { engine: { getManager: (n: string) => Record<string, unknown> } }).engine.getManager('ConfigurationManager');
+    broken.getResolvedDataPath = () => { throw new Error('disk gone'); };
+    const q = req('h', { passkeyChallenge: { value: 'r1', purpose: 'register', expires: Date.now() + 60_000 } }, { response: { id: CRED }, label: 'Phone' });
+    const out = res();
+    await r.passkeyRegisterVerify(q, out);
+    expect(out.status).not.toHaveBeenCalled();
+    expect(out.json).toHaveBeenCalledWith({ ok: true, id: 'row-1', state: 'added' });
+  });
+
   test('verify with PRF asked logs nothing yet: the one line comes when the browser reports', async () => {
     const { r } = routes();
     const q = req('h', { passkeyChallenge: { value: 'r1', purpose: 'register', expires: Date.now() + 60_000, prfSalt: salt() } }, { response: { id: CRED }, label: 'Phone' });
