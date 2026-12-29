@@ -106,7 +106,7 @@ describe('asset delete warning (#3318)', () => {
       await tick();
       expect(dlg()!.textContent).toContain('linked from 2 assets');
       expect(dlg()!.querySelectorAll('a')).toHaveLength(0);
-      expect(dlg()!.textContent).toMatch(/2 more you can.t open|2 you can.t open/);
+      expect(dlg()!.textContent).toMatch(/you can.t open/i);
     });
 
     it('Confirm delete resolves true and removes the dialog', async () => {

@@ -1875,3 +1875,60 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
 @media (max-width: 767.98px) {
   .vault-locked-indicator { min-width: 44px; min-height: 44px; padding: 0; }
 }
+
+/* #3318: the warning before deleting a page or file that other assets link to (public/js/asset-delete-dialog.js).
+   A native <dialog>. Buttons and links are at least 44px, text 16px; on a phone it sits at the bottom as a sheet,
+   clear of the browser bars and notch. */
+.asset-delete-dialog {
+  width: 100%;
+  max-width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 1rem;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg, #fff);
+  color: var(--bs-body-color, #212529);
+  font-size: 16px;
+}
+.asset-delete-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+.asset-delete-dialog__title {
+  font-size: 1.25rem;
+  margin: 0 0 0.75rem;
+}
+.asset-delete-dialog__list {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+}
+.asset-delete-dialog__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 16px;
+}
+.asset-delete-dialog__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.asset-delete-dialog__btn {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 16px;
+}
+@media (max-width: 575.98px) {
+  .asset-delete-dialog {
+    max-width: 100%;
+    margin: auto 0 0;
+    border-radius: 0.75rem 0.75rem 0 0;
+    padding-left: max(1rem, env(safe-area-inset-left));
+    padding-right: max(1rem, env(safe-area-inset-right));
+  }
+  .asset-delete-dialog__actions .asset-delete-dialog__btn {
+    flex: 1 1 100%;
+  }
+}
