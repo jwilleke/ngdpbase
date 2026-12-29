@@ -19,7 +19,8 @@ import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
-import type { AgentTokenGrant, ProxyClaim } from '../managers/UserManager.js';
+import type { AgentTokenGrant, JobSubject, PermissionSubject, ProxyClaim } from '../managers/UserManager.js';
+import { rolesWithoutLevel } from './credentialRoles.js';
 import { subjectMayDo } from '../utils/subjectMayDo.js';
 import { ANONYMOUS_SUBJECT, SYSTEM_PRINCIPAL_KEY, SYSTEM_ROLES_KEY } from '../managers/UserManager.js';
 import type UserManager from '../managers/UserManager.js';
@@ -128,6 +129,21 @@ type PageQuestionCaller = ActorContext | UserContext | null | undefined;
 function asSubject(caller: PageQuestionCaller): UserContext | null | undefined {
   return decisionSubject(caller) as UserContext | null | undefined;
 }
+
+/**
+ * The roles a subject acts with, and the roles step-up reads its level from
+ * (#2256): all of them when some stepped down for this sign-in, else the same.
+ */
+export interface HeldRoles {
+  roles: string[];
+  stepUpRoles: string[];
+}
+
+/** The step-down AuthManager applies to a sign-in (#448, #2237), as the PIP reads it. */
+type SignInStepDown = {
+  rolesAtSignIn?(roles: readonly string[], signInAal: number, cap?: number): { kept: string[]; steppedDown: string[] };
+  subjectRoles?(roles: readonly string[], signInAal: number, cap?: number): { roles: string[]; stepUpRoles?: string[] };
+};
 
 /** What a subject attribute is read from (#2261): who, and what bears on `subject:aal`. */
 export type SubjectFacts = AalFacts & { username?: string };
@@ -254,6 +270,14 @@ class PolicyInformationPoint extends BaseManager {
   private get policyEvaluator(): PolicyEvaluator | null {
     return this.engine.getManager<PolicyEvaluator>('PolicyEvaluator') ?? null;
   }
+
+  /**
+   * {@link rolesFor}'s answer per subject object (#2256). A request builds its
+   * subject once, so a request keeps the roles it started with and the next
+   * request reads the store again. Keyed on the object, never on a username,
+   * so it cannot outlive the request.
+   */
+  private readonly heldRoles = new WeakMap<object, Promise<HeldRoles>>();
 
   /**
    * Creates a new PolicyInformationPoint instance
@@ -390,6 +414,50 @@ class PolicyInformationPoint extends BaseManager {
     }
     // permission-subject-ignore: resolved above, from the store.
     return { username: subject.username, roles: subject.roles, isAuthenticated: true };
+  }
+
+  /**
+   * The roles this subject acts with now, and the roles step-up reads (#2256),
+   * from the identity and the facts the subject carries; a `roles` it carries
+   * is never read. The account's roles come from the store and step down as
+   * the request builders do today: a session to its sign-in level (none
+   * recorded is AAL 1) and its `aalCap` (#448, #1690, #2237), a proxy to the
+   * actor's sign-in (#1762), a bearer credential with no level or an agent
+   * token to what AAL 1 reaches without the cap (#3035), and a bearer JWT that
+   * records its level to that level. A visitor, a share visitor and a missing
+   * account hold the anonymous roles; a job and the system principal hold
+   * what {@link resolveSubjectNow} gives them, with no step-down.
+   *
+   * Read once per subject object: a second call for the same object answers
+   * from the first read, and a new object reads the store again.
+   */
+  rolesFor(subject: PermissionSubject | JobSubject | UserContext | null | undefined): Promise<HeldRoles> {
+    if (!subject || typeof subject !== 'object') return this.resolveHeldRoles(subject);
+    const known = this.heldRoles.get(subject);
+    if (known) return known;
+    const held = this.resolveHeldRoles(subject);
+    this.heldRoles.set(subject, held);
+    // A failed read is not kept: the next call for this subject reads again.
+    void held.catch(() => this.heldRoles.delete(subject));
+    return held;
+  }
+
+  private async resolveHeldRoles(subject: PermissionSubject | JobSubject | UserContext | null | undefined): Promise<HeldRoles> {
+    const same = (roles: string[]): HeldRoles => ({ roles, stepUpRoles: roles });
+    const facts = (subject ?? {}) as Partial<PermissionSubject> & { resolveRolesNow?: unknown; job?: unknown };
+    const job = facts.resolveRolesNow === true;
+    if (!subject || (!facts.isAuthenticated && !job)) return same([...(ANONYMOUS_SUBJECT.roles ?? [])]);
+    const resolved = await this.resolveSubjectNow(subject.username, job ? jobOf(subject) : undefined);
+    if (job || !resolved.isAuthenticated || this.isSystemPrincipal(subject.username)) return same(resolved.roles);
+    const authManager = this.engine.getManager<SignInStepDown>('AuthManager');
+    if (facts.viaToken || facts.bearerWithoutLevel) {
+      return same(rolesWithoutLevel(this.engine.getManager<{ roleRequiredAal?: () => Record<string, number> }>('RoleManager'), resolved.roles, authManager));
+    }
+    if (typeof facts.credentialAal === 'number') {
+      return same(authManager?.rolesAtSignIn ? authManager.rolesAtSignIn(resolved.roles, facts.credentialAal, facts.aalCap).kept : resolved.roles);
+    }
+    const held = authManager?.subjectRoles?.(resolved.roles, facts.signIn?.aal ?? 1, facts.aalCap) ?? { roles: resolved.roles };
+    return { roles: held.roles, stepUpRoles: held.stepUpRoles ?? held.roles };
   }
 
   /**
