@@ -72,3 +72,22 @@ export function rewriteAttachmentRefs(content: string, from: string, to: string,
 export function renameToken(id: string, from: string, to: string, stamp: string): string {
   return createHash('sha256').update(JSON.stringify([id, from, to, stamp])).digest('hex');
 }
+
+/** A bracket link: `[target]` or `[text|target]` (optionally `|attributes`), never `[[escaped]]`, a plugin `[{...}]` or a markdown `[text](url)`. */
+const BRACKET_LINK = /(?<!\[)\[((?:[^[\]|{}\n]*\|)?)([^[\]|{}\n]+)((?:\|[^[\]{}\n]*)?)\](?!\()/g;
+/** Text a link inside is not a link: a fenced block, a `{{{ }}}` block, an inline code span. */
+const CODE = /(```[\s\S]*?```|\{\{\{[\s\S]*?\}\}\}|`[^`\n]*`)/;
+
+/**
+ * Rewrite the bracket links in `content` whose target is the file name `from` to name `to` (#1854, #3276):
+ * `[Harbour.png]` and `[the harbour|Harbour.png]`. Names compare in Unicode NFC, case kept, as a page's link
+ * does, so a macOS NFD name and the name typed are one. An escaped `[[link]]`, a plugin, a markdown link, free
+ * text and code are left as they are.
+ */
+export function rewriteFileNameLinks(content: string, from: string, to: string): string {
+  const target = from.normalize('NFC');
+  return content.split(CODE).map((part, i) => i % 2 === 1
+    ? part
+    : part.replace(BRACKET_LINK, (whole, label: string, name: string, attributes: string) =>
+      name.trim().normalize('NFC') === target ? `[${label}${name.replace(name.trim(), () => to)}${attributes}]` : whole)).join('');
+}

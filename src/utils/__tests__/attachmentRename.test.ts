@@ -3,7 +3,7 @@
  * acceptable, how a page's text is rewritten, and what the review token binds.
  */
 import AttachmentManager from '../../managers/AttachmentManager';
-import { AttachmentRenameError, checkNewName, renameToken, rewriteAttachmentRefs } from '../attachmentRename';
+import { AttachmentRenameError, checkNewName, renameToken, rewriteAttachmentRefs, rewriteFileNameLinks } from '../attachmentRename';
 
 const refused = (from: string, to: string) => {
   try { checkNewName(from, to); } catch (err) { return err as AttachmentRenameError; }
@@ -104,5 +104,22 @@ describe('renameToken', () => {
 
   test('parts cannot slide into each other: ("ab","c") is not ("a","bc")', () => {
     expect(renameToken('att', 'ab', 'c', 's')).not.toBe(renameToken('att', 'a', 'bc', 's'));
+  });
+});
+
+describe('rewriteFileNameLinks (#3276)', () => {
+  test('renames a bracket link and a labelled one, and keeps the label and attributes', () => {
+    expect(rewriteFileNameLinks('[a.png] and [look|a.png] and [look|a.png|class=x]', 'a.png', 'b.png'))
+      .toBe('[b.png] and [look|b.png] and [look|b.png|class=x]');
+  });
+
+  test('compares in NFC and leaves another file, an escaped link, a plugin, a markdown link, text and code alone', () => {
+    const text = '[Café.png] [other.png] [[Café.png]] [{Image src=\'Café.png\'}] [Café.png](x) Café.png `[Café.png]` {{{ [Café.png] }}}';
+    expect(rewriteFileNameLinks(text.normalize('NFD'), 'Café.png', 'b.png'))
+      .toBe('[b.png] [other.png] [[Café.png]] [{Image src=\'Café.png\'}] [Café.png](x) Café.png `[Café.png]` {{{ [Café.png] }}}'.normalize('NFD'));
+  });
+
+  test('a new name holding a replacement pattern is written as it is', () => {
+    expect(rewriteFileNameLinks('[a.png]', 'a.png', '$&-b.png')).toBe('[$&-b.png]');
   });
 });

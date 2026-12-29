@@ -32,7 +32,7 @@ import {
 } from '../utils/privateStoreFiles.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
-import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, readFileRecordMetadata, readFileRecordBytes, writeFileRecord, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
+import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, updateFileRecord, readFileRecordMetadata, readFileRecordBytes, writeFileRecord, type FileRecordChange, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import { migrateLegacyPrivatePages } from '../utils/migrateLegacyPrivatePages.js';
 import { moveVaultRoot } from '../utils/moveVaultRoot.js';
 import { userIndexFor } from '../utils/privateStoreUnlock.js';
@@ -1889,6 +1889,15 @@ class FileSystemProvider extends BasePageProvider {
     }
     const { dir, io } = await this.fileRecordTarget(ctx, input.place, true);
     return writeFileRecord(dir, io, this.encoding, input);
+  }
+
+  /** Change a held record in place (#3276); refused unless `ngdpbase.files.storage` is `records`, and nothing is written then. */
+  async updateFileRecord(uuid: string, change: FileRecordChange, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> } | null> {
+    if (!this.filesStorageIsRecords()) {
+      throw new Error('File records are off: set ngdpbase.files.storage to "records" to change a file record');
+    }
+    const { dir, io } = await this.fileRecordTarget(ctx, place, true);
+    return updateFileRecord(dir, io, this.encoding, uuid, change);
   }
 
   /** A file's front matter and bytes, or null when this place has no such record. */
