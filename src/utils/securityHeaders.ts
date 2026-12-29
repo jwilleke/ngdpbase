@@ -109,6 +109,21 @@ export function untrustedFileHeaders(contentType: string): Record<string, string
 }
 
 /**
+ * #719: Chrome (and most non-Safari browsers) won't decode
+ * `video/quicktime` and falls back to download. The vast majority of
+ * .mov files from phones/cameras are H.264/AAC inside a QuickTime
+ * container — relabeling them as `video/mp4` lets Chrome play them
+ * inline. Bitstream is identical; only the MIME differs. Files that
+ * are genuinely incompatible (ProRes, etc.) will show a player error
+ * rather than download — same end state but a less surprising path.
+ */
+export function playableContentType(mimeType: string, fileName: string): string {
+  return (mimeType === 'video/quicktime' || /\.mov$/i.test(fileName))
+    ? 'video/mp4'
+    : mimeType;
+}
+
+/**
  * How a vault file is served (#2061): inline, so a picture on a private page
  * still shows, unless it is marked a download (an import's kept original):
  * then always `attachment` with `nosniff`, whatever the site's header mode,

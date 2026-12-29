@@ -13,6 +13,7 @@ import request from 'supertest';
 import WikiRoutes from '../WikiRoutes';
 import { buildTestApp } from './__fixtures__/buildTestApp';
 import { policyShaped } from './__fixtures__/policyShaped';
+import { withAttachmentRead } from './__fixtures__/withAttachmentRead';
 import type { FilePlace } from '../../types/File';
 
 vi.mock('../../utils/logger', () => ({
@@ -56,6 +57,7 @@ describe('a file served by place and name (#1854)', () => {
       }
     };
     const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
+    withAttachmentRead(managers.AttachmentManager, engine);
     const app = buildTestApp({ userContext: () => user });
     new WikiRoutes(engine).registerRoutes(app);
     return app;

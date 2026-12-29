@@ -20,6 +20,7 @@ import { ANONYMOUS_SUBJECT } from '../../managers/UserManager';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import type { Request } from 'express';
 import type { WikiEngine } from '../../types/WikiEngine';
+import { withAttachmentRead } from './__fixtures__/withAttachmentRead';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -112,10 +113,10 @@ function makePolicyInformationPointStub() {
 }
 
 function makeEngine(pageManager, attachmentManager, policyInformationPoint = makePolicyInformationPointStub()) {
-  return {
+  const engine = {
     getManager: vi.fn((name) => {
       if (name === 'PageManager')       return pageManager;
-      if (name === 'AttachmentManager') return attachmentManager;
+      if (name === 'AttachmentManager') return withAttachmentRead(attachmentManager, engine);
       if (name === 'PolicyInformationPoint')        return policyInformationPoint;
       // #1059: serveAttachment now gates on asset-read via
       // WikiContext.hasPermission → PolicyDecisionPoint. Grant it — these tests
@@ -125,6 +126,7 @@ function makeEngine(pageManager, attachmentManager, policyInformationPoint = mak
       return null;
     })
   } as unknown as WikiEngine;
+  return engine;
 }
 
 // #1399: an anonymous caller carries the anonymous PRINCIPAL, not null. The
