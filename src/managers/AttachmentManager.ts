@@ -2882,6 +2882,12 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     if (!(await this.mayEdit(context, attachmentId, true))) {
       throw new AttachmentRenameError('FORBIDDEN', 'You may not change this file.');
     }
+    return this.locateTarget(attachmentId, context);
+  }
+
+  /** The file a rename or a link lookup is about, found with no permission asked (#3318); the caller asks. */
+  private async locateTarget(attachmentId: string, context: ActorContext): Promise<RenameTarget> {
+    if (!this.attachmentProvider) throw new Error('Attachment provider not initialized');
     const own = await this.locateOwnStoreFile(context, attachmentId, 'delete');
     if (own) {
       return { id: attachmentId, from: own.entry.name, stamp: own.entry.dateModified, mentions: [...own.entry.mentions], own, sealed: own.location.io.sealed === true };
@@ -2918,6 +2924,66 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
+   * The pages the person may open that could link `target`, and how many of the pages its record
+   * names they may not open (#2558, #3318). A vault file is looked for among its own vault's pages.
+   */
+  private async openablePagesFor(target: RenameTarget, context: ActorContext, pages: RenamePages): Promise<{ openable: string[]; hidden: number }> {
+    let openable: string[];
+    if (target.own) {
+      const vaultPages = (await pages.listVaultPages(context, target.own.location.owner, target.own.location.store)).map((p) => p.name);
+      openable = await pages.filterPagesFor(context, [...new Set([...vaultPages, ...target.mentions])], 'view');
+    } else {
+      openable = await pages.listPagesFor(context, 'view');
+    }
+    const open = new Set(openable);
+    return { openable, hidden: target.mentions.filter((m) => !open.has(m)).length };
+  }
+
+  /**
+   * How the text of page `name` links `target` (#2558, #3318): by its id (an `/attachments/<id>`
+   * link or embedded image), and by the file name in an Image or ATTACH reference, kept only when
+   * the resolver the page itself uses lands on this file, so a same-named file elsewhere is not it.
+   */
+  private async linksOfPage(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<{ byId: boolean; refs: Set<string> }> {
+    const refs = new Set<string>();
+    for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) {
+      if (ref !== target.from && AttachmentManager.basenameOf(ref) !== target.from) continue;
+      const resolved = await this.resolveAttachmentSrc(ref, name, context);
+      if (resolved?.url?.includes(target.id)) refs.add(ref);
+    }
+    return { byId: AttachmentManager.extractAttachmentIdRefs(content).has(target.id), refs };
+  }
+
+  /**
+   * The pages that link a file, as `context` may see them (#3318): the ones it may open, by name,
+   * and how many it may not open, counted from the file's record and never named. A page that links
+   * the file by name, by id or as an embedded image counts once however many times it does. Asks
+   * no permission and changes nothing; the caller decides who may ask. Also the lookup behind the
+   * orphan files list (#3319).
+   *
+   * @throws Error when the file is not found or its pages cannot be read, so a failed check is never an empty answer
+   */
+  async referringPagesOf(attachmentId: string, context: ActorContext): Promise<{ pages: string[]; hidden: number }> {
+    const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
+    if (!pages) throw new Error('PageManager is not available');
+    let target: RenameTarget;
+    try {
+      target = await this.locateTarget(attachmentId, context);
+    } catch (err) {
+      throw err instanceof AttachmentRenameError ? new Error(err.message) : err;
+    }
+    const { openable, hidden } = await this.openablePagesFor(target, context, pages);
+    const linking: string[] = [];
+    for (const name of openable) {
+      const content = (await pages.getPage(name, context))?.content ?? '';
+      if (!content) continue;
+      const links = await this.linksOfPage(target, name, content, context);
+      if (links.byId || links.refs.size > 0) linking.push(name);
+    }
+    return { pages: linking, hidden };
+  }
+
+  /**
    * The pages a rename of `target` will touch, read as the person may
    * (#2558). The candidates are every page the person may open; one counts when
    * a reference `extractLocalAttachmentRefs` finds names the file and the
@@ -2929,15 +2995,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
     const plan: RenamePlan = { willChange: [], notChangeable: [], hidden: 0, idLinked: new Set(), scanned: new Set() };
     if (!pages) return plan;
-    let openable: string[];
-    if (target.own) {
-      const vaultPages = (await pages.listVaultPages(context, target.own.location.owner, target.own.location.store)).map((p) => p.name);
-      openable = await pages.filterPagesFor(context, [...new Set([...vaultPages, ...target.mentions])], 'view');
-    } else {
-      openable = await pages.listPagesFor(context, 'view');
-    }
-    const open = new Set(openable);
-    plan.hidden = target.mentions.filter((m) => !open.has(m)).length;
+    const { openable, hidden } = await this.openablePagesFor(target, context, pages);
+    plan.hidden = hidden;
 
     const found: RenamePlan['willChange'] = [];
     for (const name of openable) {
@@ -2945,14 +3004,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const content = page?.content ?? '';
       if (!content) continue;
       plan.scanned.add(name);
-      if (AttachmentManager.extractAttachmentIdRefs(content).has(target.id)) plan.idLinked.add(name);
-      const refs = new Set<string>();
-      for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) {
-        if (ref !== target.from && AttachmentManager.basenameOf(ref) !== target.from) continue;
-        const resolved = await this.resolveAttachmentSrc(ref, name, context);
-        if (resolved?.url?.includes(target.id)) refs.add(ref);
-      }
-      if (refs.size > 0) found.push({ name, content, metadata: page?.metadata ?? {}, refs });
+      const links = await this.linksOfPage(target, name, content, context);
+      if (links.byId) plan.idLinked.add(name);
+      if (links.refs.size > 0) found.push({ name, content, metadata: page?.metadata ?? {}, refs: links.refs });
     }
     const editable = new Set(found.length > 0 ? await pages.filterPagesFor(context, found.map((f) => f.name), 'edit') : []);
     for (const f of found) {
