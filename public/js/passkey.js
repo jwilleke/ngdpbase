@@ -78,15 +78,24 @@
     }).catch(function () { return null; });
   }
 
-  // Post the output once and zero it whatever the answer; a refusal leaves the passkey enrolled.
-  // True only when the server kept the copy.
+  // Tell the server what the passkey gave, so it logs one line and names the state
+  // (#3340): the output when there is one, else only whether PRF was on. The output
+  // is zeroed whatever the answer. Resolves to the state the server named, or
+  // 'failed' when it refused: the passkey stays enrolled either way.
+  var STATES = ['added', 'stored', 'pending', 'unsupported', 'vault-locked', 'failed'];
   function sendVaultCopy(cred, options) {
+    var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+    var enabled = Boolean(ext.prf && (ext.prf.enabled || prfFirst(ext)));
     return prfOutputOf(cred, options).then(function (out) {
-      if (!out) return false;
-      var bytes = new Uint8Array(out);
-      var body = { credentialId: cred.id, prfOutput: toB64url(bytes) };
-      bytes.fill(0);
-      return postJSON('/auth/passkey/register/prf', body).then(function () { return true; }, function () { return false; });
+      var body = { credentialId: cred.id, prfEnabled: enabled || Boolean(out) };
+      if (out) {
+        var bytes = new Uint8Array(out);
+        body.prfOutput = toB64url(bytes);
+        bytes.fill(0);
+      }
+      return postJSON('/auth/passkey/register/prf', body).then(function (answer) {
+        return STATES.indexOf(answer && answer.state) >= 0 ? answer.state : 'failed';
+      }, function () { return 'failed'; });
     });
   }
 
@@ -117,9 +126,8 @@
     }).catch(function () { return null; });
   }
 
-  var ADDED = '/profile?success=Passkey+added';
-  // #1700: the copy was asked for and not kept; said on the page, the passkey stays added.
-  var ADDED_NO_COPY = '/profile?success=' + encodeURIComponent('Passkey added. It signs you in, but it holds no copy of your vault key, so it will not unlock your vault. Remove it and add it again to try once more.');
+  // #3340: the page reads this state and says, in a status region, what the passkey holds.
+  function addedUrl(state) { return '/profile?passkeyAdded=' + encodeURIComponent(state); }
 
   // #1525: an action that needs a fresh sign-in answers with where to give
   // one; go there, and come back to this page after.
@@ -282,6 +290,15 @@
     }
   }
 
+  // #3340: the notice for a passkey just added is in the page already. Taking it out and putting it
+  // back after a moment makes the polite status region announce it, which a message present at load does not.
+  var enrolStatus = document.querySelector('[data-passkey-enrol-status]');
+  if (enrolStatus && enrolStatus.textContent.trim()) {
+    var enrolSaid = enrolStatus.textContent;
+    enrolStatus.textContent = '';
+    setTimeout(function () { enrolStatus.textContent = enrolSaid; }, 250);
+  }
+
   // Enrol: any button with data-passkey-enrol (profile)
   document.querySelectorAll('[data-passkey-enrol]').forEach(function (button) {
     button.classList.remove('d-none');
@@ -309,9 +326,13 @@
         })
         .then(function (cred) {
           return postJSON('/auth/passkey/register/verify', { response: credentialJSON(cred), label: labelEl ? labelEl.value : '' })
-            .then(function () { return asked.extensions && asked.extensions.prf ? sendVaultCopy(cred, asked) : null; });
+            .then(function (verified) {
+              if (asked.extensions && asked.extensions.prf) return sendVaultCopy(cred, asked);
+              // PRF was not asked: the server says whether that is a locked vault or no vault at all (#3340).
+              return verified && STATES.indexOf(verified.state) >= 0 ? verified.state : 'added';
+            });
         })
-        .then(function (copied) { window.location.href = copied === false ? ADDED_NO_COPY : ADDED; })
+        .then(function (state) { window.location.href = addedUrl(state); })
         .catch(function (err) {
           button.disabled = false;
           showError(errorEl, err && err.name === 'InvalidStateError' ? 'This device already has a passkey for this site.' : (err.message || 'Adding the passkey failed.'));

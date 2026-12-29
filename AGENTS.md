@@ -310,6 +310,17 @@ Always use the platform's native link syntax — never construct raw `/view/` UR
 6. Secrets: never commit unencrypted secrets to git or any CMS. Store in gitignored `.env`; see [SECURITY.md](./SECURITY.md).
 7. Security and audit: before writing or changing a route, manager method, addon, background job, or a permission, policy or audit event in configuration, read [docs/guides/security-developer-guide.md](docs/guides/security-developer-guide.md) and [docs/guides/audit-developer-guide.md](docs/guides/audit-developer-guide.md) and follow them. They are the single source of truth for the standing rules (#1850): P1 (every security-relevant call carries a context) and P2 (allow and deny come only from `hasPermission` / `canAccess`) are in the security guide, and the audit rules are in the audit guide. This binds addons exactly as it binds `src/`. The change is not done until each guide's "How you know you are done" checks pass. Where the code and these documents disagree, stop and ask; do not pick one.
 
+## Mobile-first HTML5 UI
+
+Standing rule from @jwilleke (2026-12-28), part of [#3309](https://github.com/jwilleke/ngdpbase/issues/3309). It applies to ngdpbase and to its add-ons, and it is enforced in every new UI PR and code review immediately.
+
+- No new UI item is built without the mobile-first HTML5 standards below.
+- Use native `<dialog>` for modals and bottom sheets, the `popover` attribute for menus and dropdowns, and `<details>`/`<summary>` for collapsible sections, instead of custom JavaScript overlays.
+- Tap targets are at least 44x44px, and form inputs use a font size of at least 16px so mobile browsers do not auto-zoom.
+- Layout CSS is responsive and uses `dvh` and `env(safe-area-inset-*)` so controls stay clear of phone browser bars and notches.
+- Inputs carry semantic mobile hints where they apply: `inputmode`, `autocomplete`, and `capture` for camera uploads.
+- Markup has zero inline `on*=` handlers, in line with the CSP cleanup in [#1704](https://github.com/jwilleke/ngdpbase/issues/1704).
+
 ## Agent Autonomy Matrix
 
 ### Autonomous Tasks
