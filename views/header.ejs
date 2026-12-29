@@ -109,6 +109,7 @@
                     <i class="fas fa-adjust"></i>
                 </button>
                 <% if (typeof currentUser !== 'undefined' && currentUser && currentUser.isAuthenticated) { %>
+                <%- include('_vault-locked-indicator', { showText: false }) %>
                 <%# #1557: the person's open notices; the number is how many. %>
                 <a class="btn btn-outline-secondary btn-sm position-relative" href="/my/notifications" title="Notifications" aria-label="Notifications<%= typeof notificationCount === 'number' && notificationCount > 0 ? ', ' + notificationCount + ' open' : '' %>" data-notification-count="<%= typeof notificationCount === 'number' ? notificationCount : 0 %>">
                     <i class="fas fa-bell"></i><% if (typeof notificationCount === 'number' && notificationCount > 0) { %><span class="badge bg-danger ms-1"><%= notificationCount %></span><% } %>
@@ -171,6 +172,7 @@
                     <i class="fas fa-adjust"></i>
                 </button>
                 <% if (typeof currentUser !== 'undefined' && currentUser && currentUser.isAuthenticated) { %>
+                <%- include('_vault-locked-indicator', { showText: true }) %>
                 <%# #1557: the person's open notices; the number is how many. %>
                 <a class="btn btn-outline-secondary position-relative me-1" href="/my/notifications" title="Notifications" aria-label="Notifications<%= typeof notificationCount === 'number' && notificationCount > 0 ? ', ' + notificationCount + ' open' : '' %>" data-notification-count="<%= typeof notificationCount === 'number' ? notificationCount : 0 %>">
                     <i class="fas fa-bell"></i><% if (typeof notificationCount === 'number' && notificationCount > 0) { %><span class="badge bg-danger ms-1"><%= notificationCount %></span><% } %>
