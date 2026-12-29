@@ -19,6 +19,7 @@ import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { isUuid } from '../types/guards.js';
 import { parsePageFrontmatter } from './pageFrontmatter.js';
+import type { FileVersionEntry } from '../types/Version.js';
 import type { StoreFileIO } from './privateStoreFiles.js';
 
 /** Extension of a record. Not `.md`: a record is never a page. */
@@ -116,7 +117,8 @@ export async function writeFileRecord(
     contentSize: input.bytes.length,
     sha256: createHash('sha256').update(input.bytes).digest('hex'),
     created: given.created ?? now,
-    lastModified: now
+    lastModified: now,
+    history: given.history ?? [{ version: 1, at: now, by: text(given.author) ?? 'unknown', kind: 'upload' }]
   };
   await fs.ensureDir(dir);
   await io.writeBytes(path.join(dir, `${uuid}${FILE_BYTES_EXT}`), input.bytes);
@@ -154,6 +156,72 @@ export async function readFileRecord(
   const metadata = await readRecordMetadata(dir, io, encoding, uuid);
   if (!metadata) return null;
   return { metadata, bytes: await io.readBytes(path.join(dir, `${uuid}${FILE_BYTES_EXT}`)) };
+}
+
+/** A change to a held record (#3276): a new name, new bytes, or both, with the one history entry that says who did it. */
+export interface FileRecordChange {
+  name?: string;
+  bytes?: Buffer;
+  encodingFormat?: string;
+  /** Front matter to set. With new bytes, `bodyText` and `needsOcr` are dropped unless given here: they describe the old bytes. */
+  metadata?: Record<string, unknown>;
+  history: { by: string; kind: 'rename' | 'replace'; fields: string[] };
+}
+
+/**
+ * A record's history, oldest first (#3276): the entries kept on the record, or, for a record stored before
+ * any were kept, a version 1 from its creation time and uploader marked `synthesized` and never written back.
+ */
+export function fileRecordHistory(metadata: Record<string, unknown>): FileVersionEntry[] {
+  const kept = Array.isArray(metadata.history) ? metadata.history : [];
+  const entries = kept.flatMap((raw): FileVersionEntry[] => {
+    const e = raw as Record<string, unknown> | null;
+    const at = text(e?.at);
+    const by = text(e?.by);
+    if (!e || typeof e.version !== 'number' || !at || !by || typeof e.kind !== 'string') return [];
+    return [{
+      version: e.version, at, by, kind: e.kind as FileVersionEntry['kind'],
+      ...(Array.isArray(e.fields) ? { fields: e.fields.filter((f): f is string => typeof f === 'string') } : {})
+    }];
+  });
+  if (entries.length > 0) return entries.sort((a, b) => a.version - b.version);
+  return [{ version: 1, at: text(metadata.created) ?? text(metadata.lastModified) ?? new Date(0).toISOString(), by: text(metadata.author) ?? 'unknown', kind: 'upload', synthesized: true }];
+}
+
+/**
+ * Change a held record in place (#3276): the same uuid, a new history entry, no copy of what it replaces. New
+ * bytes land first, as on a save, so a record never describes bytes that are not there. Returns the front
+ * matter before and after, or null when there is no such record.
+ */
+export async function updateFileRecord(
+  dir: string,
+  io: StoreFileIO,
+  encoding: BufferEncoding,
+  uuid: string,
+  change: FileRecordChange
+): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> } | null> {
+  if (!isUuid(uuid)) return null;
+  const before = await readRecordMetadata(dir, io, encoding, uuid);
+  if (!before) return null;
+  const now = new Date().toISOString();
+  const history = fileRecordHistory(before).map(({ synthesized: _s, ...entry }) => entry);
+  const after: Record<string, unknown> = {
+    ...before,
+    ...(change.metadata ?? {}),
+    ...(change.name !== undefined ? { title: change.name } : {}),
+    uuid,
+    lastModified: now,
+    history: [...history, { version: (history[history.length - 1]?.version ?? 0) + 1, at: now, by: change.history.by, kind: change.history.kind, fields: change.history.fields }]
+  };
+  if (change.bytes) {
+    await io.writeBytes(path.join(dir, `${uuid}${FILE_BYTES_EXT}`), change.bytes);
+    after.contentSize = change.bytes.length;
+    after.sha256 = createHash('sha256').update(change.bytes).digest('hex');
+    if (change.encodingFormat) after.encodingFormat = change.encodingFormat;
+    for (const stale of ['bodyText', 'needsOcr']) if (!(stale in (change.metadata ?? {}))) delete after[stale];
+  }
+  await io.writeText(path.join(dir, `${uuid}${FILE_RECORD_EXT}`), matter.stringify('', after), encoding);
+  return { before, after };
 }
 
 /** Every record in `dir`, read for its front matter. A record that cannot be parsed is skipped. */

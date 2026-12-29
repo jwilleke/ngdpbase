@@ -260,8 +260,11 @@ export interface FileVersionEntry {
   at: string;
   /** Who: the identity @id of the editor or uploader, the username when there is none. */
   by: string;
-  /** `upload` for the file arriving, `metadata` for a user's edit of its descriptive fields. */
-  kind: 'upload' | 'metadata';
+  /**
+   * `upload` for the file arriving, `metadata` for a user's edit of its descriptive fields; for a file kept
+   * as a record (#3276), `rename` for a new name and `replace` for new bytes under the same id.
+   */
+  kind: 'upload' | 'metadata' | 'rename' | 'replace';
   /** The metadata fields the edit changed; absent for an upload. */
   fields?: string[];
   /**
