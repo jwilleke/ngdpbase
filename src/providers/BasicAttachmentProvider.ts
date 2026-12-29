@@ -4,6 +4,7 @@ import { AttachmentMetadata } from '../types/index.js';
 import type { AssetProvider, AssetRecord, AssetQuery, AssetPage, AssetInput, AssetMetadata, AssetMetadataPatch } from '../types/Asset.js';
 import { UNKNOWN_UPLOADER } from '../types/Asset.js';
 import type { FileVersionEntry } from '../types/Version.js';
+import { assertUploadAllowed } from '../utils/uploadLimits.js';
 import { appendFileVersion, fileHistory, firstFileVersion } from '../utils/fileVersions.js';
 import type { CreativeWork, DigitalDocument } from '../types/Schema.js';
 import sharp from 'sharp';
@@ -648,28 +649,7 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
    * @private
    */
   private validateFile(fileInfo: FileInfo, alsoAllowed: readonly string[] = []): void {
-    if (!fileInfo.size || fileInfo.size === 0) {
-      throw new Error('File is empty');
-    }
-
-    if (fileInfo.size > this.maxFileSize) {
-      throw new Error(`File too large. Maximum size: ${this.formatSize(this.maxFileSize)}`);
-    }
-
-    // Check MIME type if restrictions are configured
-    if (this.allowedMimeTypes.length > 0) {
-      const isAllowed = this.allowedMimeTypes.some((pattern: string) => {
-        if (pattern.endsWith('/*')) {
-          const prefix = pattern.slice(0, -2);
-          return fileInfo.mimeType.startsWith(prefix);
-        }
-        return fileInfo.mimeType === pattern;
-      }) || alsoAllowed.includes(fileInfo.mimeType.toLowerCase());
-
-      if (!isAllowed) {
-        throw new Error(`File type '${fileInfo.mimeType}' not allowed. Allowed types: ${this.allowedMimeTypes.join(', ')}`);
-      }
-    }
+    assertUploadAllowed(fileInfo, { maxSize: this.maxFileSize, allowedTypes: this.allowedMimeTypes }, alsoAllowed);
   }
 
   /**

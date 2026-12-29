@@ -85,7 +85,7 @@ describe('FileManager on records (#3276)', () => {
     };
     site.managers.ImportManager = coreVetting;
     site.managers.SharedFolderManager = { mayInFolder: async () => true, folderNames: () => ['finance'], foldersReadableBy: async () => [] };
-    site.managers.IdentityManager = { usernameOf: async (_c: unknown, n: string) => n, storedReferenceOf: async (_c: unknown, n: string) => n };
+    site.managers.IdentityManager = { usernameOf: async (_c: unknown, n: string) => n, storedReferenceOf: async (_c: unknown, n: string) => n, identityIdOf: async (_c: unknown, n: string) => `id-${n}` };
     files = new FileManager(site.engine as never);
     site.managers.FileManager = files;
   });
@@ -157,12 +157,12 @@ describe('FileManager on records (#3276)', () => {
 
   describe("the site's upload limits hold for a record as for the old pool", () => {
     test('an empty file, an oversize file and a type not allowed are each refused, and nothing is stored', async () => {
-      const limited = await recordSite(POLICIES, { 'ngdpbase.attachment.maxsize': 64, 'ngdpbase.attachment.allowedtypes': 'application/pdf' });
+      const limited = await recordSite(POLICIES, { 'ngdpbase.attachment.maxsize': 4096, 'ngdpbase.attachment.allowedtypes': 'application/pdf' });
       try {
         limited.managers.AttachmentManager = { syncPageMentions: async () => {}, heldFilesIn: async () => [] };
         limited.managers.ImportManager = coreVetting;
         const door = new FileManager(limited.engine as never);
-        const big = png(200);
+        const big = png(8000);
         await expect(door.put(MOLLY, PUBLIC, { bytes: big, info: info('big.png', big) })).rejects.toThrow(/too large|not allowed/);
         const small = png(0);
         await expect(door.put(MOLLY, PUBLIC, { bytes: small, info: info('small.png', small) })).rejects.toThrow(/not allowed/);

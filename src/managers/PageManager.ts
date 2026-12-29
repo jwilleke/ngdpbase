@@ -1958,8 +1958,19 @@ class PageManager extends BaseManager implements CatalogSource {
     }
   }
 
-  /** Whether the caller's places hold a record with this id, whoever may act on it. For a caller that must tell a record's id from a legacy file's, and tells the person nothing. */
+  /** `ngdpbase.files.storage` is `records`. Asked on every call, so the switch is reversible; while it is `legacy` no record is looked for. */
+  filesAreRecords(): boolean {
+    return this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getProperty('ngdpbase.files.storage', 'legacy') === 'records';
+  }
+
+  /**
+   * Whether the caller's places hold a record with this id, whoever may act on it. For a caller that must tell a
+   * record's id from a legacy file's, and tells the person nothing. Always false, with no read, while
+   * `ngdpbase.files.storage` is `legacy` (#3276): a legacy id is never a record's, and the caller asks this before every
+   * edit and delete button.
+   */
   async hasFileRecord(uuid: string, ctx: ActorContext): Promise<boolean> {
+    if (!this.filesAreRecords()) return false;
     try {
       return (await this.locateFileRecord(uuid, ctx, undefined, true)) !== null;
     } catch {
@@ -1967,19 +1978,38 @@ class PageManager extends BaseManager implements CatalogSource {
     }
   }
 
-  /** A file's front matter and bytes, or null when the place has no such record or the caller may not read it. */
+  /**
+   * A file's front matter and bytes, or null when the place has no such record or the caller may not read it. The
+   * record's front matter is read once, by the read that located it, and the bytes only after the walk allowed the caller (#3276).
+   */
   async getFileRecord(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null> {
-    if (!this.#provider?.getFileRecord) return null;
+    const provider = this.#provider;
+    if (!provider?.getFileRecord) return null;
     const found = await this.locateFileRecord(uuid, ctx, place, false);
     if (!found || !(await this.decideFileRecord(found.metadata, place, 'view', ctx, true))) return null;
-    return this.#provider.getFileRecord(uuid, ctx, place);
+    if (!provider.getFileRecordBytes) return provider.getFileRecord(uuid, ctx, place);
+    const bytes = await provider.getFileRecordBytes(uuid, ctx, place);
+    return bytes ? { metadata: found.metadata, bytes } : null;
   }
 
-  /** Every page and file in a place the caller may read; `getAllPages` and the other page lists stay pages only. */
-  async getAllRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<RecordListEntry[]> {
+  /**
+   * The files a place already holds, with no read decision: their id, name and SHA-256, so a put can tell a taken name
+   * from a free one (#3276). Names no one to anyone: a caller uses it to refuse, as the old pool's `heldFilesIn` does.
+   * A locked vault throws, and nothing is stored.
+   */
+  async heldFileRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<Array<{ uuid: string; name: string; sha256: string }>> {
     if (!ctx) throw new Error('PageManager: a file record listing requires an ActorContext');
     if (place && place.owner !== ctx.username) return [];
-    const all = (await this.#provider?.getAllRecords?.(ctx, place)) ?? [];
+    return ((await this.#provider?.getAllRecords?.(ctx, place)) ?? [])
+      .filter(entry => entry.kind === 'file')
+      .map(entry => ({ uuid: entry.uuid, name: entry.title, sha256: typeof entry.metadata?.sha256 === 'string' ? entry.metadata.sha256 : '' }));
+  }
+
+  /** Every page and file in a place the caller may read, or only the `kind` asked for; `getAllPages` and the other page lists stay pages only. */
+  async getAllRecords(ctx: ActorContext, place?: FileRecordInput['place'], kind?: RecordListEntry['kind']): Promise<RecordListEntry[]> {
+    if (!ctx) throw new Error('PageManager: a file record listing requires an ActorContext');
+    if (place && place.owner !== ctx.username) return [];
+    const all = ((await this.#provider?.getAllRecords?.(ctx, place)) ?? []).filter(entry => !kind || entry.kind === kind);
     const readable: RecordListEntry[] = [];
     for (const entry of all) {
       if (!entry.metadata) logger.debug('[PageManager] getAllRecords: an entry with no metadata is left out', { uuid: entry.uuid, kind: entry.kind });

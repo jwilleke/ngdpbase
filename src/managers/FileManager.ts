@@ -47,6 +47,10 @@ import { planClashRenames, planFileMigration, type FileMigrationReport } from '.
 import logger from '../utils/logger.js';
 import { createHash } from 'node:crypto';
 import { FileNameTaken, sameFileName } from '../utils/sameFileName.js';
+import { ANONYMOUS_USERNAME } from '../context/JobContext.js';
+import { assertUploadAllowed, uploadLimitsFrom } from '../utils/uploadLimits.js';
+import { readVaultSealState } from '../utils/privateStoreMeta.js';
+import type { RecordListEntry } from '../utils/fileRecords.js';
 
 const SYSTEM_CATEGORY_KEY = 'ngdpbase.system-category';
 
@@ -54,6 +58,12 @@ const SYSTEM_CATEGORY_KEY = 'ngdpbase.system-category';
 function recordedOwner(author: string | undefined): string | null {
   if (!author || author === UNKNOWN_UPLOADER || author.includes('@')) return null;
   return author;
+}
+
+/** The uploader a file record names, or undefined. */
+function entryAuthor(entry: RecordListEntry): string | undefined {
+  const author = entry.metadata?.author;
+  return typeof author === 'string' ? author : undefined;
 }
 
 /**
@@ -188,7 +198,83 @@ class FileManager extends BaseManager {
   }
 
   private async readable(ctx: ActorContext): Promise<FileRecord[]> {
+    if (this.filesAreRecords()) return this.readableRecords(ctx);
     return (await this.readablePairs(ctx)).map((p) => p.file);
+  }
+
+  /**
+   * `ngdpbase.files.storage` is `records` (#3276): the door reads and writes files as records on the page path.
+   * Asked on every call, so setting it back to `legacy` returns every call to the old pool unchanged.
+   */
+  private filesAreRecords(): boolean {
+    return this.configManager()?.getProperty('ngdpbase.files.storage', 'legacy') === 'records';
+  }
+
+  /**
+   * Every file record `ctx` may read, newest first, from the page path (#3276): the public place and the caller's own
+   * vaults, each through the page door's walk (`PageManager.getAllRecords`). A vault that is locked is left out, never
+   * read; another person's vault and a shared folder hold no records yet, so they are never listed. `only` narrows to one place.
+   */
+  private async readableRecords(ctx: ActorContext, only?: FilePlace): Promise<FileRecord[]> {
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    if (!pages || !ctx) return [];
+    const out: FileRecord[] = [];
+    if (!only || only.kind === 'public') {
+      const category = this.defaultCategory();
+      for (const entry of await pages.getAllRecords(ctx, undefined, 'file')) {
+        out.push(FileManager.recordAsFile(entry, { kind: 'public' }, await this.ownerOf(entryAuthor(entry)), category));
+      }
+    }
+    if (!ctx.username || ctx.username === ANONYMOUS_USERNAME || (only && only.kind !== 'vault') || (only?.kind === 'vault' && only.owner !== ctx.username)) {
+      return FileManager.newestFirst(out);
+    }
+    const vaults = only?.kind === 'vault' ? [only.vault] : await this.ownVaultIds(ctx);
+    for (const vault of vaults) {
+      let entries: RecordListEntry[];
+      try {
+        entries = await pages.getAllRecords(ctx, { owner: ctx.username, store: vault }, 'file');
+      } catch (err) {
+        // A vault this context holds no key for: left out, as the old door leaves it out.
+        logger.debug('[FileManager] a vault is left out of a listing: it could not be read', { vault, error: err instanceof Error ? err.message : String(err) });
+        continue;
+      }
+      for (const entry of entries) {
+        out.push(FileManager.recordAsFile(entry, { kind: 'vault', owner: ctx.username, vault }, ctx.username, this.vaultCategory(vault)));
+      }
+    }
+    return FileManager.newestFirst(out);
+  }
+
+  private static newestFirst(files: FileRecord[]): FileRecord[] {
+    return files.sort((a, b) => (b.dateCreated ?? '').localeCompare(a.dateCreated ?? ''));
+  }
+
+  /** A file record's front matter as the door's {@link FileRecord}: its uuid is the id, its title the file name. */
+  private static recordAsFile(entry: RecordListEntry, place: FilePlace, owner: string | null, fallbackCategory: string | null): FileRecord {
+    const m = entry.metadata ?? {};
+    const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : v instanceof Date ? v.toISOString() : undefined);
+    const created = str(m.created);
+    const modified = str(m.lastModified);
+    const name = entry.title;
+    const url = place.kind === 'vault'
+      ? `/files/vault/${encodeURIComponent(place.owner)}/${encodeURIComponent(place.vault)}/${encodeURIComponent(name)}`
+      : `/files/public/${encodeURIComponent(name)}`;
+    return {
+      id: entry.uuid,
+      filename: name,
+      ...(str(m.description) ? { description: str(m.description) } : {}),
+      keywords: Array.isArray(m.keywords) ? m.keywords.filter((k): k is string => typeof k === 'string') : [],
+      encodingFormat: entry.encodingFormat,
+      ...(typeof m.contentSize === 'number' ? { contentSize: m.contentSize } : {}),
+      url,
+      mentions: [],
+      ...(created ? { dateCreated: created } : {}),
+      ...(str(m.author) ? { author: str(m.author) } : {}),
+      ...(modified && modified !== created ? { dateModified: modified } : {}),
+      place,
+      owner,
+      systemCategory: str(m['system-category']) ?? fallbackCategory
+    };
   }
 
   /** Every readable public and vault file with the stored record it came from, newest first. */
@@ -423,6 +509,7 @@ class FileManager extends BaseManager {
       bytes: file.bytes,
       ...(file.info.mimeType ? { mediaType: file.info.mimeType } : {})
     }, ctx, options.importRun);
+    if (this.filesAreRecords()) return this.putRecord(ctx, place, file.info.originalName, vetted, options);
     // #3246: after vetting, since the cleaned bytes are what is kept and what the pool hashes.
     await this.assertNameFree(ctx, place, file.info.originalName, vetted.bytes);
     const stored = await attachments.storeInPlace(ctx, place, {
@@ -454,11 +541,84 @@ class FileManager extends BaseManager {
     const held = (await attachments?.heldFilesIn(ctx, place)) ?? [];
     const fingerprint = createHash('sha256').update(bytes).digest('hex');
     if (!held.some((f) => sameFileName(f.name, name)) || held.some((f) => f.fingerprint === fingerprint)) return;
+    this.refuseTakenName(ctx, place, name);
+  }
+
+  /** @throws FileNameTaken always; logged by place only, never the name. */
+  private refuseTakenName(ctx: ActorContext, place: FilePlace, name: string): never {
     logger.warn(`📎 File name taken: a file of that name is already in ${FileManager.describePlace(place)}, upload by ${ctx.username} refused`);
     const where = place.kind === 'public' ? 'the public place'
       : place.kind === 'shared-folder' ? `the shared folder '${place.folder}'`
         : `your vault '${place.vault}'`;
     throw new FileNameTaken(`A file named "${name}" is already in ${where}. Rename or delete the first file, then upload this one again.`);
+  }
+
+  /**
+   * `put` on the page path (#3276): the file is a record plus bytes, never in the old pool. What the old pool enforces at
+   * store time holds here too (not empty, the size limit, the allowed types, a signed-in uploader), and a name is unique
+   * within its place: the same bytes under the same name is the file already held, any other file of that name is refused.
+   * The same bytes under another name is a second record. Only the public place and the caller's own vault hold records
+   * yet; a shared folder, or a delegate's upload into another person's vault, is refused and nothing is stored.
+   * The record is recorded as the old path records an upload, a vault's by id only (#2048).
+   */
+  private async putRecord(
+    ctx: ActorContext,
+    place: FilePlace,
+    name: string,
+    vetted: { bytes: Buffer; mediaType: string; text?: { text: string; needsOcr: number[] } | null },
+    options: PutOptions
+  ): Promise<PutResult> {
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    if (!pages) throw new Error('FileManager requires PageManager to keep a file as a record');
+    if (place.kind === 'shared-folder') {
+      throw new Error(`Files in a shared folder are not kept as records yet: set ngdpbase.files.storage to "legacy" to upload into '${place.folder}'`);
+    }
+    if (!ctx.username || ctx.username === ANONYMOUS_USERNAME) throw new Error('Permission denied: you must be signed in to upload a file');
+    const config = this.configManager();
+    assertUploadAllowed({ mimeType: vetted.mediaType, size: vetted.bytes.length }, uploadLimitsFrom((key, fallback) => config ? config.getProperty(key, fallback) : fallback));
+    const where = place.kind === 'vault' ? { owner: place.owner, store: place.vault } : undefined;
+    const sha256 = createHash('sha256').update(vetted.bytes).digest('hex');
+    const taken = (await pages.heldFileRecords(ctx, where)).filter(held => sameFileName(held.name, name));
+    const same = taken.find(held => held.sha256 === sha256);
+    if (taken.length > 0 && !same) this.refuseTakenName(ctx, place, name);
+    const category = place.kind === 'vault' ? this.vaultCategory(place.vault) : this.defaultCategory();
+    const author = await this.engine.getManager<IdentityManager>('IdentityManager')
+      ?.storedReferenceOf(systemContext(this.engine, 'store a file uploader as identity @id (#2097)'), ctx.username) ?? ctx.username;
+    const uuid = same ? same.uuid : (await pages.saveFileRecord({
+      name,
+      bytes: vetted.bytes,
+      encodingFormat: vetted.mediaType,
+      metadata: {
+        author,
+        ...(options.description ? { description: options.description } : {}),
+        ...(category ? { 'system-category': category } : {}),
+        ...(vetted.text ? { bodyText: vetted.text.text, needsOcr: vetted.text.needsOcr } : {})
+      },
+      ...(where ? { place: where } : {})
+    }, ctx)).uuid;
+    await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
+    if (!same) await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, uuid, name, vetted.bytes.length, options), options.wikiContext);
+    const url = place.kind === 'vault'
+      ? `/files/vault/${encodeURIComponent(place.owner)}/${encodeURIComponent(place.vault)}/${encodeURIComponent(name)}`
+      : `/files/public/${encodeURIComponent(name)}`;
+    return {
+      identifier: uuid, id: uuid, name, filename: name, url,
+      encodingFormat: vetted.mediaType, mimeType: vetted.mediaType,
+      contentSize: vetted.bytes.length, size: vetted.bytes.length,
+      description: options.description ?? '',
+      ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {})
+    };
+  }
+
+  /** What the audit record of a record's upload says: a vault that is not plain by id and store only (#2048), never its name. */
+  private async recordedUpload(place: FilePlace, uuid: string, name: string, size: number, options: PutOptions): Promise<AttachmentDetail> {
+    if (place.kind === 'vault') {
+      const pagesDirectory = this.configManager()?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+      const plain = pagesDirectory && (await readVaultSealState(pagesDirectory, place.owner, place.vault, this.storeLayout())).state === 'plain';
+      if (!plain) return { attachmentId: uuid, sealedStore: { owner: place.owner, store: place.vault } };
+      return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, inStore: { owner: place.owner, store: place.vault } };
+    }
+    return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size };
   }
 
   /**
