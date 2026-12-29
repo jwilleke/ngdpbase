@@ -255,6 +255,22 @@ describe('FileManager history, rename and replace on records (#3276)', () => {
       expect((await files.get(a.identifier, EVE))?.filename).toBe('Harbour.png');
     });
 
+    test('two renames to one new name at the same moment: one succeeds, the other is NAME_TAKEN, and the place holds the name once', async () => {
+      const a = await put(MOLLY, PUBLIC, 'Harbour.png');
+      const b = await put(MOLLY, PUBLIC, 'Quay.png');
+      const outcomes = await Promise.allSettled([
+        files.rename(a.identifier, 'Wharf.png', MOLLY),
+        files.rename(b.identifier, 'WHARF.png', MOLLY)
+      ]);
+      expect(outcomes.filter(o => o.status === 'fulfilled')).toHaveLength(1);
+      const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === 'rejected');
+      expect(refused).toHaveLength(1);
+      expect(refused[0].reason).toBeInstanceOf(AttachmentRenameError);
+      expect((refused[0].reason as AttachmentRenameError).code).toBe('NAME_TAKEN');
+      const names = (await files.list(MOLLY)).map(f => f.filename.toLowerCase());
+      expect(names.filter(n => n === 'wharf.png')).toHaveLength(1);
+    });
+
     test("a vault file's name is unique in its vault only: the public place may hold the name", async () => {
       const inVault = await put(MOLLY, MOLLYS, 'Plan.png');
       await put(MOLLY, PUBLIC, 'Taken.png');
