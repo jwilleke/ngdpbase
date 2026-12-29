@@ -4,8 +4,7 @@
  * identity and the facts the subject carries, never from a `roles` it carries.
  * Nothing calls it yet; these pin it to what app.ts and bearerAuth build today.
  */
-import express, { type Request } from 'express';
-import request from 'supertest';
+import type { Request, Response } from 'express';
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import { bearerAuth } from '../../middleware/bearerAuth';
 
@@ -59,12 +58,13 @@ function build(store: Record<string, string[]>) {
 
 /** The subject bearerAuth builds today for this token, read off the request. */
 async function bearerSubject(engine: { getManager(name: string): unknown }, pip: PolicyInformationPoint, token: string): Promise<{ username: string; roles: string[] }> {
-  let seen: unknown;
-  const app = express();
-  app.use((req, _res, next) => { (req as unknown as { userContext: unknown }).userContext = { username: 'Anonymous', roles: [], isAuthenticated: false }; next(); });
-  app.use(bearerAuth(engine, pip as never));
-  app.post('/api/page/ingest', (req: Request, res) => { seen = req.userContext; res.json({}); });
-  await request(app).post('/api/page/ingest').set('Authorization', 'Bearer ' + token);
+  const req = {
+    path: '/api/page/ingest', method: 'POST', ip: '127.0.0.1', headers: { authorization: 'Bearer ' + token },
+    userContext: { username: 'Anonymous', roles: [], isAuthenticated: false }
+  } as unknown as Request;
+  const res = { status: () => res, json: () => res, setHeader: () => res } as unknown as Response;
+  await bearerAuth(engine, pip as never)(req, res, () => undefined);
+  const seen: unknown = req.userContext;
   return seen as { username: string; roles: string[] };
 }
 
