@@ -155,6 +155,25 @@ describe('FileManager on records (#3276)', () => {
     });
   });
 
+  describe("the site's upload limits hold for a record as for the old pool", () => {
+    test('an empty file, an oversize file and a type not allowed are each refused, and nothing is stored', async () => {
+      const limited = await recordSite(POLICIES, { 'ngdpbase.attachment.maxsize': 64, 'ngdpbase.attachment.allowedtypes': 'application/pdf' });
+      try {
+        limited.managers.AttachmentManager = { syncPageMentions: async () => {}, heldFilesIn: async () => [] };
+        limited.managers.ImportManager = coreVetting;
+        const door = new FileManager(limited.engine as never);
+        const big = png(200);
+        await expect(door.put(MOLLY, PUBLIC, { bytes: big, info: info('big.png', big) })).rejects.toThrow(/too large|not allowed/);
+        const small = png(0);
+        await expect(door.put(MOLLY, PUBLIC, { bytes: small, info: info('small.png', small) })).rejects.toThrow(/not allowed/);
+        await expect(door.put(MOLLY, PUBLIC, { bytes: Buffer.alloc(0), info: { originalName: 'empty.png', mimeType: 'image/png', size: 0 } })).rejects.toThrow();
+        expect((await fs.readdir(limited.pagesDir)).filter(f => f.endsWith('.file') || f.endsWith('.bin'))).toEqual([]);
+      } finally {
+        await limited.close();
+      }
+    });
+  });
+
   describe("a vault's files", () => {
     test("are found by name and listed by place for the owner, and are no one else's to list", async () => {
       const stored = await put(MOLLY, MOLLYS, 'Diary.png');
