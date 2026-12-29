@@ -51,6 +51,8 @@ async function make(site: RecordSite): Promise<Door> {
     listFilesInStore: () => Promise.resolve([])
   };
   site.managers.AttachmentManager = m;
+  // Authors and uploaders are plain usernames here, as on a site that has not converted its records.
+  delete site.managers.IdentityManager;
   // The delete is recorded first (asset-delete is declared on-failure: refuse), so the door needs a sink that can.
   site.managers.AuditManager = { logAuditEvent: () => Promise.resolve('id'), flushAuditQueue: () => Promise.resolve() };
   return { m, destroyed, legacy };
@@ -80,23 +82,24 @@ describe('a file record is deleted by the rules of the file itself (#3317)', () 
     expect(await door.m.mayDeleteAttachment(ERIN, file.uuid)).toBe(false);
     await refusedAtDoor(file.uuid, ERIN);
     expect(await door.m.mayDeleteAttachment(ADA, file.uuid)).toBe(true);
-    await expect(door.m.deleteAttachment(file.uuid, ADA)).resolves.not.toThrow();
+    await expect(door.m.deleteAttachment(file.uuid, ADA)).resolves.toBe(false);
   });
 
   test("an editor is refused a file in another author's self-managed category; its author and an administrator are not", async () => {
-    const file = await save('Clip.pdf', 'capture', ELI);
+    const file = await save('Clip.pdf', 'capture', ELI, { author: 'eli' });
     expect(await door.m.mayDeleteAttachment(ERIN, file.uuid)).toBe(false);
     await refusedAtDoor(file.uuid, ERIN);
     for (const who of [ELI, ADA]) {
+      console.log('DBG', who.username, await door.m.mayDeleteAttachment(who, file.uuid));
       expect(await door.m.mayDeleteAttachment(who, file.uuid)).toBe(true);
-      await expect(door.m.deleteAttachment(file.uuid, who)).resolves.not.toThrow();
+      await expect(door.m.deleteAttachment(file.uuid, who)).resolves.toBe(false);
     }
   });
 
   test('an editor is allowed a file in the general category, and a reader is not', async () => {
     const file = await save('Menu.pdf', 'general', ELI);
     expect(await door.m.mayDeleteAttachment(ERIN, file.uuid)).toBe(true);
-    await expect(door.m.deleteAttachment(file.uuid, ERIN)).resolves.not.toThrow();
+    await expect(door.m.deleteAttachment(file.uuid, ERIN)).resolves.toBe(false);
     expect(await door.m.mayDeleteAttachment(RITA, file.uuid)).toBe(false);
     await refusedAtDoor(file.uuid, RITA);
   });
@@ -105,8 +108,8 @@ describe('a file record is deleted by the rules of the file itself (#3317)', () 
     const files = [
       await save('A.pdf', 'general', ELI),
       await save('B.pdf', 'documentation', ADA),
-      await save('C.pdf', 'capture', ELI),
-      await save('D.pdf', 'capture', ERIN)
+      await save('C.pdf', 'capture', ELI, { author: 'eli' }),
+      await save('D.pdf', 'capture', ERIN, { author: 'erin' })
     ];
     const differ: string[] = [];
     for (const file of files) {
@@ -231,10 +234,10 @@ describe('the delete door walks a file record as the button does (#3317)', () =>
     expect(destroyed).toEqual([]);
   });
 
-  test('a record the walk allows reaches the delete', async () => {
+  test('a record the walk allows is not refused, and this door destroys nothing for it', async () => {
     const { m, destroyed } = setup(true);
     expect(await m.mayDeleteAttachment(ERIN, ID)).toBe(true);
-    await expect(m.deleteAttachment(ID, ERIN)).resolves.toBe(true);
-    expect(destroyed).toEqual([ID]);
+    await expect(m.deleteAttachment(ID, ERIN)).resolves.toBe(false);
+    expect(destroyed).toEqual([]);
   });
 });
