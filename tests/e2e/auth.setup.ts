@@ -201,7 +201,7 @@ async function upgradeToPasskeySession(page: Page, adminUser: string, opts: { to
     await openProfileCards(page); // #2248
     await page.fill('#passkey-label', E2E_PASSKEY_LABEL);
     await page.locator('[data-passkey-enrol]').click();
-    await page.waitForURL(/\/profile\?success=Passkey/);
+    await page.waitForURL(/\/profile\?passkeyAdded=/);
 
     await page.goto('/logout');
     await page.getByRole('button', { name: 'Sign out' }).click(); // #1631: GET asks, POST signs out

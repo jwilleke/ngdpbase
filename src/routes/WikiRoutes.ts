@@ -58,6 +58,7 @@ import { adminMessage } from '../utils/backupFolder.js';
 import { idleRemainingMs, IDLE_STATUS_PATH, STEP_UP_STATUS_PATH, warnBeforeMs } from '../utils/sessionIdle.js';
 import { isStrayFormField } from '../utils/strayFormFields.js';
 import logger from '../utils/logger.js';
+import { passkeyEnrolmentNotice, passkeyIdLabel } from '../utils/passkeyEnrolmentNotice.js';
 import { plainRouteError, refusedOnPurpose } from '../utils/plainRouteError.js';
 import { asLineLength, resolveLineLength, LINE_LENGTH_PREF_KEY, LINE_LENGTH_SITE_KEY, type LineLength } from '../utils/lineLength.js';
 import { PageTitleConflictError, pageTitleConflictLink, pageTitleConflictText, type ConflictingPage } from '../utils/pageTitleConflict.js';
@@ -160,6 +161,7 @@ import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCo
 import {
   kekFor,
   endSessionKeys,
+  hasUserKeys,
   holdsOwnUnlockedKey,
   passkeyPrfSaltOf,
   passkeysThatCanUnlock,
@@ -7582,6 +7584,22 @@ ${panes}
       // #1700: the vault copy is filed under the id that was stored, never the id the request claims.
       if (challenge.prfSalt) {
         req.session.passkeyPrfPending = { credentialId: stored.credentialId, prfSalt: challenge.prfSalt, expires: Date.now() + 5 * 60_000 };
+      } else {
+        // #3340: PRF was not asked, either because the vault is locked or because this account has no vault at all;
+        // only the server knows which, so it names the state. This is the enrolment's one line.
+        // The passkey is stored by now: keys that cannot be read must not turn that into an error, so they read as no vault.
+        const hasVault = await (async () => {
+          try {
+            const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+            return await hasUserKeys(pagesDirectory, user.username);
+          } catch (err) {
+            logger.warn(`[passkey] ${user.username}: could not read whether the account has a vault after enrolling a passkey (#3340): ${err instanceof Error ? err.message : String(err)}`);
+            return false;
+          }
+        })();
+        this.logPasskeyEnrolment(user.username, stored.credentialId, { hasVault, vaultUnlocked: false, prfEnabled: false, outputReturned: false, copyStored: false });
+        res.json({ ok: true, id: stored.id, state: hasVault ? 'vault-locked' : 'added' });
+        return;
       }
       res.json({ ok: true, id: stored.id });
     } catch (err) {
@@ -7611,21 +7629,43 @@ ${panes}
     }
     // 43 base64url characters are exactly 32 bytes.
     const prfOutput = typeof body.prfOutput === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.prfOutput) ? Buffer.from(body.prfOutput, 'base64url') : null;
+    const username = String(wikiContext.userContext.username);
+    const vaultUnlocked = holdsOwnUnlockedKey(wikiContext.userContext);
+    // #3340: the browser reports a passkey that gave no output, with whether it said PRF was on, so the person is told which of three states it is in.
+    const prfEnabled = (body as { prfEnabled?: unknown }).prfEnabled;
+    if (body.prfOutput === undefined && typeof prfEnabled === 'boolean') {
+      this.logPasskeyEnrolment(username, credentialId, { hasVault: true, vaultUnlocked, prfEnabled, outputReturned: false, copyStored: false });
+      res.json({ ok: true, state: prfEnabled ? 'pending' : 'unsupported' });
+      return;
+    }
+    const reported = { hasVault: true, vaultUnlocked, prfEnabled: prfEnabled !== false, outputReturned: body.prfOutput !== undefined && body.prfOutput !== '' };
     if (!prfOutput) {
+      this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: false });
       res.status(400).json({ error: 'The passkey did not give a usable answer, so it cannot unlock your vault. It still signs you in.' });
       return;
     }
     const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
     try {
       if (!(await storePasskeyKekCopy(wikiContext.userContext, { pagesDirectory, credentialId, prfSalt: pending.prfSalt, prfOutput }))) {
+        this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: false });
         res.status(409).json({ error: 'Your vault is locked in this session, so this passkey cannot unlock it. It still signs you in.' });
         return;
       }
-      logger.info(`[passkey] ${wikiContext.userContext.username} gave a passkey a copy of their vault key (#1700)`);
-      res.json({ ok: true });
+      this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: true });
+      res.json({ ok: true, state: 'stored' });
     } catch (err) {
+      this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: false });
       res.status(400).json({ error: plainRouteError(req, err, 'The vault copy for this passkey could not be saved. The passkey still signs you in.') });
     }
+  }
+
+  /**
+   * #3340: the one line an enrolment leaves in the log. The id prefix and
+   * five booleans, the same prefix the Profile page shows; never the PRF
+   * output, a key derived from it, or a wrapped vault key.
+   */
+  private logPasskeyEnrolment(username: string, credentialId: string, s: { hasVault: boolean; vaultUnlocked: boolean; prfEnabled: boolean; outputReturned: boolean; copyStored: boolean }): void {
+    logger.info(`[passkey] ${username} enrolled passkey ${passkeyIdLabel(credentialId)}: hasVault=${s.hasVault} vaultUnlocked=${s.vaultUnlocked} prfEnabled=${s.prfEnabled} outputReturned=${s.outputReturned} copyStored=${s.copyStored} (#3340, #1700)`);
   }
 
   /** The roles step-up reads the level from: all of them, including any that stepped down for this sign-in (#2237). */
@@ -7940,7 +7980,7 @@ ${panes}
       const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
       const prfSalt = pagesDirectory ? await passkeyPrfSaltOf(pagesDirectory, username, credentialId) : null;
       if (!prfSalt) {
-        logger.info(`[passkey] no vault copy for ${username} (credential ${credentialId.slice(0, 8)}...); the vault stays locked after the passkey sign-in (#1700)`);
+        logger.info(`[passkey] no vault copy for ${username} (credential ${passkeyIdLabel(credentialId)}); the vault stays locked after the passkey sign-in (#1700)`);
         return null;
       }
       const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string; rpId?: string };
@@ -10727,6 +10767,9 @@ ${panes}
         credentials, // #1524
         credentialsUnavailable, // #1738
         passkeyUnlocks, // #1700: booleans only, never a salt or a wrap
+        // #3340: the id prefix the enrolment and sign-in log lines carry, by row, so a log line can be matched to a passkey; and what adding one just ended in.
+        passkeyLabels: Object.fromEntries(passkeyRows.map(c => [c.id, passkeyIdLabel(String(c.subject))])),
+        passkeyAdded: passkeyEnrolmentNotice(req.query.passkeyAdded),
         connectedIdentities, // #1743
         connectableProviders, // #1743
         passkeyHost, // #448
