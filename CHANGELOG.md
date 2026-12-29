@@ -29,6 +29,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.67.0] - 2026-12-29
+
+### Added
+
+- __#1925 (#3159)__: make new recovery words while signed in.
+- __#3273 (#3286)__: a file is stored as a record plus its bytes on the page path, behind `ngdpbase.files.storage` (default `legacy`).
+- __#3274 (#3303, #3316)__: a file gets the same permission walk as a page; `asset-edit` and `asset-delete` are paired with the category page write policies.
+- __#3275 (#3304)__: file records are in the page search index.
+- __#3276 (#3321)__: put, list, get and find files by name as records.
+- __#3246 (#3269)__: a second file of one name is refused at put.
+- __#1854 (#3240)__: files are linked and served by name.
+- __#2558 (#3253)__: rename a local attachment and rewrite its pages.
+- __#1464 (#3288)__: `PageManager.adoptUuid` re-identifies a page and its history.
+- __#3169 (#3237)__: re-run the setup decisions from admin configuration.
+- __#3291 (#3298)__: `./server.sh update` refuses, before it changes anything, when the account cannot write a path the update rewrites.
+- __#2650 (#3279)__: `release-update-sites.sh`, with a JSON add-on check and a `--skip-backup` flag.
+- __#3340 (#3342)__: every passkey enrolment writes one log line and tells the person which of six outcomes it ended in; the Profile page shows the 8-character credential id prefix beside each passkey. An account with no vault is told only "Passkey added."
+
+### Fixed
+
+- __#3333 (#3337)__: `user-read` is required for session users, and the list is cached.
+- __#3334 (#3338)__: thumbnails follow the same private-file read check as the attachment itself; private thumbnails are no longer sent with public caching.
+- __#3261 (#3264)__: the SVG cleaner, lockfile and lint failures of the 26-package update.
+
+### Changed
+
+- __#2165 (#3238)__: `POST /attachments/upload` is removed.
+- __#1704 (#3299)__: header menu actions run from a delegated listener, not inline handlers.
+- __#2494 (#3245), #3241__: the last error sites, unmatched requests and uncaught errors answer in plain sentences.
+- __#1733, #3243, #3250 (#3239, #3244, #3252, #3256, #3270, #3281)__: the Footnotes, Comments, form validation, calendar, DataFeed map and page tabs scripts are static files, not inline scripts.
+- __#3260, #3259__: `nodemailer` 11.1.0 (major) and `diff` 10.0.1.
+- __#3268 (#3271), #3190 (#3265), #3251, #3263__: e2e passkey carried to the later setups, enforced CSP violations only, and two flaky tests made stable.
+- __#3017 (#3280), #3277 (#3278), #3284 (#3285)__: developer guide and `files.md` updates.
+
 ## [5.66.0] - 2026-12-27
 
 ### Added
