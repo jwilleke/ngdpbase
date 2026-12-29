@@ -58,6 +58,7 @@ import { adminMessage } from '../utils/backupFolder.js';
 import { idleRemainingMs, IDLE_STATUS_PATH, STEP_UP_STATUS_PATH, warnBeforeMs } from '../utils/sessionIdle.js';
 import { isStrayFormField } from '../utils/strayFormFields.js';
 import logger from '../utils/logger.js';
+import { passkeyEnrolmentNotice, passkeyIdLabel } from '../utils/passkeyEnrolmentNotice.js';
 import { plainRouteError, refusedOnPurpose } from '../utils/plainRouteError.js';
 import { asLineLength, resolveLineLength, LINE_LENGTH_PREF_KEY, LINE_LENGTH_SITE_KEY, type LineLength } from '../utils/lineLength.js';
 import { PageTitleConflictError, pageTitleConflictLink, pageTitleConflictText, type ConflictingPage } from '../utils/pageTitleConflict.js';
@@ -160,6 +161,7 @@ import { normalizeKeywordValue, groupKeywordVariants, dedupeKeywords, keywordsCo
 import {
   kekFor,
   endSessionKeys,
+  hasUserKeys,
   holdsOwnUnlockedKey,
   passkeyPrfSaltOf,
   passkeysThatCanUnlock,
@@ -296,7 +298,7 @@ import { resolveMaintenanceState, MAINTENANCE_ENABLED_KEY, ADMIN_SWITCH_REASON }
 import { resolvePosture, POSTURE_KEY } from '../utils/securityPosture.js';
 import { describeRerun, planRerun } from '../services/InstallService.js';
 import { currentBackupKey } from '../utils/backupKey.js';
-import { untrustedFileHeaders, vaultFileDisposition } from '../utils/securityHeaders.js';
+import { playableContentType, untrustedFileHeaders, vaultFileDisposition } from '../utils/securityHeaders.js';
 import { featureNameFor } from '../utils/featureNames.js';
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 
@@ -1599,6 +1601,31 @@ class WikiRoutes {
     }
   }
 
+  /** One gate for every HTTP route that lists active sessions (#776, #3333). */
+  private async mayViewActiveSessions(req: Request, res: Response): Promise<boolean> {
+    const wikiContext = this.createWikiContext(req);
+    // #1034: was hasRole('admin') — a role NAME check, invisible to the
+    // permission model. It refused admin-read holders with a raw JSON error
+    // printed into the dashboard card, and would equally refuse a custom
+    // role granted every admin permission.
+    //
+    // `user-read` rather than `admin-read`, deliberately: this lists
+    // usernames, IP addresses and last-access times for everyone signed in,
+    // the same privacy reason /admin/users is withheld from the read-only
+    // demo role (#1029). Same permission, same answer, no drift.
+    if (
+      !wikiContext.userContext?.isAuthenticated ||
+      !(await wikiContext.hasPermission('user-read'))
+    ) {
+      res.status(403).json({
+        error: 'This account cannot view active sessions',
+        reason: "Read-only access — requires the 'user-read' permission, because session records include usernames and IP addresses"
+      });
+      return false;
+    }
+    return true;
+  }
+
   /**
    * Active session details — one summary entry per session in the store.
    * #776: surfaces what's in ${FAST_STORAGE}/sessions/ so operators don't
@@ -1613,26 +1640,7 @@ class WikiRoutes {
    */
   async getActiveSessionDetails(req: Request, res: Response): Promise<void> {
     try {
-      const wikiContext = this.createWikiContext(req);
-      // #1034: was hasRole('admin') — a role NAME check, invisible to the
-      // permission model. It refused admin-read holders with a raw JSON error
-      // printed into the dashboard card, and would equally refuse a custom
-      // role granted every admin permission.
-      //
-      // `user-read` rather than `admin-read`, deliberately: this lists
-      // usernames, IP addresses and last-access times for everyone signed in,
-      // the same privacy reason /admin/users is withheld from the read-only
-      // demo role (#1029). Same permission, same answer, no drift.
-      if (
-        !wikiContext.userContext?.isAuthenticated ||
-        !(await wikiContext.hasPermission('user-read'))
-      ) {
-        res.status(403).json({
-          error: 'This account cannot view active sessions',
-          reason: "Read-only access — requires the 'user-read' permission, because session records include usernames and IP addresses"
-        });
-        return;
-      }
+      if (!(await this.mayViewActiveSessions(req, res))) return;
       const store = req.sessionStore as unknown as {
         list?: (cb: (err: unknown, files?: string[]) => void) => void;
         get?: (sid: string, cb: (err: unknown, session?: unknown) => void) => void;
@@ -1850,12 +1858,14 @@ class WikiRoutes {
    * through the same helper SessionStatsManager uses (#1246).
    */
   async getActiveSessionUsers(req: Request, res: Response): Promise<void> {
-    const store = req.sessionStore as SessionStoreLike | undefined;
-    if (!store) {
-      res.status(503).json({ error: 'Session store not available' });
-      return;
-    }
     try {
+      if (!(await this.mayViewActiveSessions(req, res))) return;
+      const store = req.sessionStore as SessionStoreLike | undefined;
+      if (!store) {
+        res.status(503).json({ error: 'Session store not available' });
+        return;
+      }
+      res.set('Cache-Control', 'private, no-store');
       res.json(await listSessionUsers(store));
     } catch (err) {
       if (err instanceof SessionStoreUnsupportedError) {
@@ -6855,15 +6865,12 @@ ${panes}
 
       const wikiContext = this.createWikiContext(req);
 
-      // #1460: a file in one of the requester's own private stores, encrypted
-      // or not. Found only through the context whose container it is in;
-      // AttachmentManager asks the PIP. Anyone else — an admin included — and a
-      // locked store find nothing here and get the 404 a missing file gets.
-      // Nothing serves a plain store's readable bytes on the strength of the
-      // file existing: this is the only way in, and it is the container rule.
-      // #1539: asked first, and it asks asset-read IN the vault (vault-owner) —
-      // a site-wide asset-read grant neither lets an owner in nor keeps them out.
-      const own = await attachmentManager.getPrivateStoreAttachment(attachmentId, wikiContext.userContext);
+      // #1460, #1539, #3334: AttachmentManager is the one read decision, for
+      // this file and for its thumbnail.
+      const access = await attachmentManager.mayReadAttachment(attachmentId, wikiContext.userContext, 'details');
+      const own = access === 'store'
+        ? await attachmentManager.getPrivateStoreAttachment(attachmentId, wikiContext.userContext)
+        : null;
       if (own) {
         const ownName = String(own.metadata.name ?? 'attachment');
         const ownType = String(own.metadata.encodingFormat ?? 'application/octet-stream');
@@ -6876,36 +6883,23 @@ ${panes}
         return res.send(own.buffer);
       }
 
-      // #1059: asset-read gates every other file's bytes. Anonymous holds it in
-      // the default catalogue, so out of the box nothing changes — the gate
-      // exists so revoking asset-read from a role actually revokes something.
-      if (!(await wikiContext.hasPermission('asset-read'))) {
+      if (access === 'store') return res.status(404).send('Attachment not found');
+
+      if (access === 'asset-read-denied') {
         return res.status(403).render('error', {
           code: 403,
           message: 'You do not have permission to access attachments',
           currentUser: req.userContext
         });
       }
-
-      // 🔒 PRIVACY: a private file lives in its owner's private container
-      // (docs/private-stores.md, Access). It is served to the owner, or
-      // a delegate of the owner — never by role, and not to whoever may view a
-      // page that links it. The decision and its record are PolicyInformationPoint's.
-      const meta = await attachmentManager.getAttachmentMetadata(attachmentId);
-      if (meta?.isPrivate) {
-        const policyInformationPoint = this.engine.getManager('PolicyInformationPoint');
-        const owner = typeof meta.creator === 'string' ? meta.creator : '';
-        const allowed = policyInformationPoint
-          ? policyInformationPoint.canAccessPrivateContainer(wikiContext.userContext, owner, `attachment:${attachmentId}`, 'view')
-          : false;
-        if (!allowed) {
-          return res.status(403).render('error', {
-            code: 403,
-            message: 'You do not have permission to access this attachment',
-            currentUser: req.userContext
-          });
-        }
+      if (access !== 'public' && access !== 'private' && access !== 'missing') {
+        return res.status(403).render('error', {
+          code: 403,
+          message: 'You do not have permission to access this attachment',
+          currentUser: req.userContext
+        });
       }
+      if (access === 'private') res.setHeader('Cache-Control', 'private, no-store');
 
       // Slice 6b of #760 (#766) — content-negotiation. When `Accept:
       // application/ld+json`, return the DigitalDocument CreativeWork shape
@@ -6930,19 +6924,8 @@ ${panes}
       const { buffer, metadata } = result;
 
       // Set headers
-      //
-      // #719: Chrome (and most non-Safari browsers) won't decode
-      // `video/quicktime` and falls back to download. The vast majority of
-      // .mov files from phones/cameras are H.264/AAC inside a QuickTime
-      // container — relabeling them as `video/mp4` lets Chrome play them
-      // inline. Bitstream is identical; only the MIME differs. Files that
-      // are genuinely incompatible (ProRes, etc.) will show a player error
-      // rather than download — same end state but a less surprising path.
       const fileName = String(metadata.name ?? 'attachment');
-      const rawMime = String(metadata.encodingFormat ?? 'application/octet-stream');
-      const contentType = (rawMime === 'video/quicktime' || /\.mov$/i.test(fileName))
-        ? 'video/mp4'
-        : rawMime;
+      const contentType = playableContentType(String(metadata.encodingFormat ?? 'application/octet-stream'), fileName);
       res.setHeader('Content-Type', contentType);
       for (const [name, value] of Object.entries(untrustedFileHeaders(contentType))) res.setHeader(name, value);
       // A vault file's name cleaning, so a quote in a name cannot end the header's filename.
@@ -6971,13 +6954,12 @@ ${panes}
         return res.status(503).send('Attachment manager not available');
       }
 
-      // #1059: same asset-read gate as serveAttachment — a thumbnail is the
-      // attachment's bytes at a smaller size, not a separate surface. #1539: a
-      // file in the requester's own vault is asked in the vault (the manager's
-      // door); every other file, site-wide.
+      // #1059, #3334: a thumbnail is the attachment's bytes at a smaller size,
+      // not a separate surface. The same decision as serveAttachment.
       const wikiContext = this.createWikiContext(req);
-      const ownFile = await attachmentManager.isOwnPrivateStoreFile(attachmentId, wikiContext.userContext);
-      if (!ownFile && !(await wikiContext.hasPermission('asset-read'))) {
+      const access = await attachmentManager.mayReadAttachment(String(attachmentId), wikiContext.userContext, 'details');
+      if (access !== 'store' && access !== 'public' && access !== 'private' && access !== 'missing') {
+        res.set('Cache-Control', 'private, no-store');
         return res.status(403).send('Forbidden');
       }
       // #1460: the manager merges the requester's own private stores, and a
@@ -6988,7 +6970,7 @@ ${panes}
       }
       res.set('Content-Type', 'image/jpeg');
       // A private file's thumbnail must not be cached by a shared proxy.
-      res.set('Cache-Control', ownFile ? 'private, no-store' : 'public, max-age=86400');
+      res.set('Cache-Control', access === 'public' ? 'public, max-age=86400' : 'private, no-store');
       return res.send(buffer);
     } catch (err: unknown) {
       logger.error('[attachments] Error generating thumbnail:', err);
@@ -7602,6 +7584,22 @@ ${panes}
       // #1700: the vault copy is filed under the id that was stored, never the id the request claims.
       if (challenge.prfSalt) {
         req.session.passkeyPrfPending = { credentialId: stored.credentialId, prfSalt: challenge.prfSalt, expires: Date.now() + 5 * 60_000 };
+      } else {
+        // #3340: PRF was not asked, either because the vault is locked or because this account has no vault at all;
+        // only the server knows which, so it names the state. This is the enrolment's one line.
+        // The passkey is stored by now: keys that cannot be read must not turn that into an error, so they read as no vault.
+        const hasVault = await (async () => {
+          try {
+            const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+            return await hasUserKeys(pagesDirectory, user.username);
+          } catch (err) {
+            logger.warn(`[passkey] ${user.username}: could not read whether the account has a vault after enrolling a passkey (#3340): ${err instanceof Error ? err.message : String(err)}`);
+            return false;
+          }
+        })();
+        this.logPasskeyEnrolment(user.username, stored.credentialId, { hasVault, vaultUnlocked: false, prfEnabled: false, outputReturned: false, copyStored: false });
+        res.json({ ok: true, id: stored.id, state: hasVault ? 'vault-locked' : 'added' });
+        return;
       }
       res.json({ ok: true, id: stored.id });
     } catch (err) {
@@ -7631,21 +7629,43 @@ ${panes}
     }
     // 43 base64url characters are exactly 32 bytes.
     const prfOutput = typeof body.prfOutput === 'string' && /^[A-Za-z0-9_-]{43}$/.test(body.prfOutput) ? Buffer.from(body.prfOutput, 'base64url') : null;
+    const username = String(wikiContext.userContext.username);
+    const vaultUnlocked = holdsOwnUnlockedKey(wikiContext.userContext);
+    // #3340: the browser reports a passkey that gave no output, with whether it said PRF was on, so the person is told which of three states it is in.
+    const prfEnabled = (body as { prfEnabled?: unknown }).prfEnabled;
+    if (body.prfOutput === undefined && typeof prfEnabled === 'boolean') {
+      this.logPasskeyEnrolment(username, credentialId, { hasVault: true, vaultUnlocked, prfEnabled, outputReturned: false, copyStored: false });
+      res.json({ ok: true, state: prfEnabled ? 'pending' : 'unsupported' });
+      return;
+    }
+    const reported = { hasVault: true, vaultUnlocked, prfEnabled: prfEnabled !== false, outputReturned: body.prfOutput !== undefined && body.prfOutput !== '' };
     if (!prfOutput) {
+      this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: false });
       res.status(400).json({ error: 'The passkey did not give a usable answer, so it cannot unlock your vault. It still signs you in.' });
       return;
     }
     const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
     try {
       if (!(await storePasskeyKekCopy(wikiContext.userContext, { pagesDirectory, credentialId, prfSalt: pending.prfSalt, prfOutput }))) {
+        this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: false });
         res.status(409).json({ error: 'Your vault is locked in this session, so this passkey cannot unlock it. It still signs you in.' });
         return;
       }
-      logger.info(`[passkey] ${wikiContext.userContext.username} gave a passkey a copy of their vault key (#1700)`);
-      res.json({ ok: true });
+      this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: true });
+      res.json({ ok: true, state: 'stored' });
     } catch (err) {
+      this.logPasskeyEnrolment(username, credentialId, { ...reported, copyStored: false });
       res.status(400).json({ error: plainRouteError(req, err, 'The vault copy for this passkey could not be saved. The passkey still signs you in.') });
     }
+  }
+
+  /**
+   * #3340: the one line an enrolment leaves in the log. The id prefix and
+   * five booleans, the same prefix the Profile page shows; never the PRF
+   * output, a key derived from it, or a wrapped vault key.
+   */
+  private logPasskeyEnrolment(username: string, credentialId: string, s: { hasVault: boolean; vaultUnlocked: boolean; prfEnabled: boolean; outputReturned: boolean; copyStored: boolean }): void {
+    logger.info(`[passkey] ${username} enrolled passkey ${passkeyIdLabel(credentialId)}: hasVault=${s.hasVault} vaultUnlocked=${s.vaultUnlocked} prfEnabled=${s.prfEnabled} outputReturned=${s.outputReturned} copyStored=${s.copyStored} (#3340, #1700)`);
   }
 
   /** The roles step-up reads the level from: all of them, including any that stepped down for this sign-in (#2237). */
@@ -7960,7 +7980,7 @@ ${panes}
       const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
       const prfSalt = pagesDirectory ? await passkeyPrfSaltOf(pagesDirectory, username, credentialId) : null;
       if (!prfSalt) {
-        logger.info(`[passkey] no vault copy for ${username} (credential ${credentialId.slice(0, 8)}...); the vault stays locked after the passkey sign-in (#1700)`);
+        logger.info(`[passkey] no vault copy for ${username} (credential ${passkeyIdLabel(credentialId)}); the vault stays locked after the passkey sign-in (#1700)`);
         return null;
       }
       const options = await this.engine.getManager('AuthManager').passkeyAuthenticationOptions() as { challenge: string; rpId?: string };
@@ -10747,6 +10767,9 @@ ${panes}
         credentials, // #1524
         credentialsUnavailable, // #1738
         passkeyUnlocks, // #1700: booleans only, never a salt or a wrap
+        // #3340: the id prefix the enrolment and sign-in log lines carry, by row, so a log line can be matched to a passkey; and what adding one just ended in.
+        passkeyLabels: Object.fromEntries(passkeyRows.map(c => [c.id, passkeyIdLabel(String(c.subject))])),
+        passkeyAdded: passkeyEnrolmentNotice(req.query.passkeyAdded),
         connectedIdentities, // #1743
         connectableProviders, // #1743
         passkeyHost, // #448
@@ -24985,14 +25008,7 @@ ${description}
    */
   private async streamMediaItemFile(req: Request, res: Response, filePath: string, itemMimeType: string | undefined, itemId: string) {
     const rawMime: string = itemMimeType || 'application/octet-stream';
-    // #719: relabel video/quicktime (.mov) → video/mp4 so Chrome plays it
-    // inline. Same rationale as serveAttachment — the bitstream of most
-    // consumer .mov is H.264/AAC, which Chrome can decode; it just won't
-    // try when the MIME says video/quicktime. Genuinely incompatible
-    // files will show a player error rather than auto-download.
-    const mimeType: string = (rawMime === 'video/quicktime' || /\.mov$/i.test(filePath))
-      ? 'video/mp4'
-      : rawMime;
+    const mimeType: string = playableContentType(rawMime, filePath);
 
     // On-the-fly transcode for HEIC/RAW formats that browsers can't decode natively
     const TRANSCODE_MIMES = new Set([

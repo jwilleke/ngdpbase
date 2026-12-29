@@ -136,6 +136,13 @@ export async function readFileRecordMetadata(dir: string, io: StoreFileIO, encod
   return readRecordMetadata(dir, io, encoding, uuid);
 }
 
+/** A record's bytes alone, for a caller that already read and decided on its front matter (#3276); null when no bytes are there. */
+export async function readFileRecordBytes(dir: string, io: StoreFileIO, uuid: string): Promise<Buffer | null> {
+  if (!isUuid(uuid)) return null;
+  const file = path.join(dir, `${uuid}${FILE_BYTES_EXT}`);
+  return await fs.pathExists(file) ? io.readBytes(file) : null;
+}
+
 /** A record's front matter and bytes, or null when there is no such record. */
 export async function readFileRecord(
   dir: string,

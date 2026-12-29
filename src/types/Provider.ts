@@ -300,6 +300,9 @@ export interface PageProvider extends BaseProvider {
   /** A file's front matter and bytes, or null when the place has no such record (#3273). */
   getFileRecord?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null>;
 
+  /** A file's bytes alone (#3276), once its front matter has been read and decided on. */
+  getFileRecordBytes?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Buffer | null>;
+
   /** A file's front matter alone, or null when the place has no such record (#3274): what a permission decision reads. */
   getFileRecordMetadata?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Record<string, unknown> | null>;
 

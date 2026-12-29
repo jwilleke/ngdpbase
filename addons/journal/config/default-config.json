@@ -149,7 +149,7 @@
     {
       "id": "journal-self-managed-author-write",
       "name": "Authors change their own journal pages",
-      "description": "Edit, delete and rename a journal page you are the author of (#2255)",
+      "description": "Edit, delete and rename a journal page you are the author of (#2255). A file in the category follows the same rule (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -166,7 +166,9 @@
       "actions": [
         "page-edit",
         "page-delete",
-        "page-rename"
+        "page-rename",
+        "asset-edit",
+        "asset-delete"
       ],
       "condition": {
         "string-equal": [
@@ -184,7 +186,7 @@
     {
       "id": "journal-self-managed-author-edit",
       "name": "Authors edit their own journal pages",
-      "description": "Edit a journal page you are the author of (#2255)",
+      "description": "Edit a journal page you are the author of (#2255). A file in the category follows the same rule (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -203,7 +205,8 @@
         }
       ],
       "actions": [
-        "page-edit"
+        "page-edit",
+        "asset-edit"
       ],
       "condition": {
         "string-equal": [
@@ -221,7 +224,7 @@
     {
       "id": "journal-self-managed-admin",
       "name": "Administrators change journal pages",
-      "description": "The administrator exception for journal pages: edit, delete and rename whoever the author is (#2255)",
+      "description": "The administrator exception for journal pages: edit, delete and rename whoever the author is (#2255). A file in the category follows the same rule (#3274)",
       "effect": "allow",
       "subjects": [
         {
@@ -238,7 +241,9 @@
       "actions": [
         "page-edit",
         "page-delete",
-        "page-rename"
+        "page-rename",
+        "asset-edit",
+        "asset-delete"
       ]
     }
   ]

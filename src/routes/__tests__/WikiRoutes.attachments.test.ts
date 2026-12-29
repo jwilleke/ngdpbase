@@ -2,6 +2,7 @@ import WikiRoutes from '../WikiRoutes';
 import { ANONYMOUS_SUBJECT } from '../../managers/UserManager';
 import { VaultFileInUseError } from '../../managers/AttachmentManager';
 import { policyShaped } from './__fixtures__/policyShaped';
+import { withAttachmentRead } from './__fixtures__/withAttachmentRead';
 import type { WikiEngine } from '../../types/WikiEngine';
 
 // Mock dependencies
@@ -24,7 +25,7 @@ const mockPolicyDecisionPoint = {
 
 const mockEngine = {
   getManager: vi.fn((name) => {
-    if (name === 'AttachmentManager') return mockAttachmentManager;
+    if (name === 'AttachmentManager') return withAttachmentRead(mockAttachmentManager, mockEngine);
     if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
     return null;
   })
@@ -49,6 +50,7 @@ const createMockRes = () => {
     json: vi.fn().mockReturnThis(),
     send: vi.fn().mockReturnThis(),
     redirect: vi.fn().mockReturnThis(),
+    set: vi.fn().mockReturnThis(),
     setHeader: vi.fn().mockReturnThis(),
     sendFile: vi.fn()
   };
@@ -70,7 +72,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       const original = mockEngine.getManager.getMockImplementation();
       mockEngine.getManager.mockImplementation((name) => {
         if (name === 'AttachmentManager') {
-          return { ...mockAttachmentManager, getPrivateStoreAttachment: vi.fn(async () => ({ buffer: Buffer.from('x'), metadata: { name: 'x.txt', encodingFormat: 'text/plain' } })) };
+          return withAttachmentRead({ ...mockAttachmentManager, getPrivateStoreAttachment: vi.fn(async () => ({ buffer: Buffer.from('x'), metadata: { name: 'x.txt', encodingFormat: 'text/plain' } })) }, mockEngine);
         }
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
@@ -93,7 +95,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       const original = mockEngine.getManager.getMockImplementation();
       mockEngine.getManager.mockImplementation((name) => {
         if (name === 'AttachmentManager') {
-          return { ...mockAttachmentManager, getPrivateStoreAttachment: vi.fn(async () => ({ buffer: Buffer.from('<svg/>'), metadata: { name: 'x.svg', encodingFormat: 'image/svg+xml' } })) };
+          return withAttachmentRead({ ...mockAttachmentManager, getPrivateStoreAttachment: vi.fn(async () => ({ buffer: Buffer.from('<svg/>'), metadata: { name: 'x.svg', encodingFormat: 'image/svg+xml' } })) }, mockEngine);
         }
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
@@ -115,7 +117,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       const original = mockEngine.getManager.getMockImplementation();
       mockEngine.getManager.mockImplementation((name) => {
         if (name === 'AttachmentManager') {
-          return { ...mockAttachmentManager, getPrivateStoreAttachment: vi.fn(async () => ({ buffer: Buffer.from('{}'), metadata })) };
+          return withAttachmentRead({ ...mockAttachmentManager, getPrivateStoreAttachment: vi.fn(async () => ({ buffer: Buffer.from('{}'), metadata })) }, mockEngine);
         }
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
@@ -230,7 +232,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       const getThumbnail = vi.fn();
       mockEngine.getManager.mockImplementation((name) => {
         // #1539: not a file in the caller's own vault, so the site-wide asset-read decides.
-        if (name === 'AttachmentManager') return { ...mockAttachmentManager, getThumbnail, isOwnPrivateStoreFile: vi.fn(async () => false) };
+        if (name === 'AttachmentManager') return withAttachmentRead({ ...mockAttachmentManager, getThumbnail, isOwnPrivateStoreFile: vi.fn(async () => false) }, mockEngine);
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
       });
@@ -244,7 +246,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       // vi.clearAllMocks() does not undo mockImplementation — restore the
       // module-scope wiring so later describes see the original managers.
       mockEngine.getManager.mockImplementation((name) => {
-        if (name === 'AttachmentManager') return mockAttachmentManager;
+        if (name === 'AttachmentManager') return withAttachmentRead(mockAttachmentManager, mockEngine);
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
       });
@@ -313,7 +315,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       // tests, and the preceding one installs a failing audit sink that now
       // refuses the delete before it is attempted (#1121).
       mockEngine.getManager.mockImplementation((name) => {
-        if (name === 'AttachmentManager') return mockAttachmentManager;
+        if (name === 'AttachmentManager') return withAttachmentRead(mockAttachmentManager, mockEngine);
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
       });
@@ -334,7 +336,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
       );
       const mockRes = createMockRes();
       mockEngine.getManager.mockImplementation((name) => {
-        if (name === 'AttachmentManager') return mockAttachmentManager;
+        if (name === 'AttachmentManager') return withAttachmentRead(mockAttachmentManager, mockEngine);
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
       });
@@ -368,7 +370,7 @@ describe('WikiRoutes - Attachment Security (Issue #22)', () => {
     afterEach(() => {
       // vi.clearAllMocks() does not undo mockImplementation: restore the module-scope wiring.
       mockEngine.getManager.mockImplementation((name) => {
-        if (name === 'AttachmentManager') return mockAttachmentManager;
+        if (name === 'AttachmentManager') return withAttachmentRead(mockAttachmentManager, mockEngine);
         if (name === 'PolicyDecisionPoint') return mockPolicyDecisionPoint;
         return null;
       });
