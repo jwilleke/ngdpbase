@@ -712,6 +712,7 @@ class FileManager extends BaseManager {
     } catch (err) {
       logger.error(`[FileManager] file.rename.failed id=${id} stage=swap error=${err instanceof Error ? err.name : 'unknown'}`);
       await this.recordRenameOutcome(ctx, recorded({ phase: 'outcome', outcome: 'failed' }), wikiContext);
+      if (err instanceof FileNameTaken) return refuse('NAME_TAKEN', 'Another file in this place already has that name, in some letter case. Choose a different name.');
       throw new AttachmentRenameError('NOT_RENAMED', 'The file was not renamed, and no page was changed. Try again in a moment, and tell an administrator if it keeps failing.');
     }
     const results: RenamePageResult[] = plan.notChangeable.map((name) => ({ name, result: 'skipped', reason: CANNOT_CHANGE_PAGE }));

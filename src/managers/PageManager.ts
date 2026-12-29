@@ -21,6 +21,7 @@ import { PageProvider, ReidentifyPageResult, ProviderInfo, RecentChangesOptions,
 import { WikiPage, PageFrontmatter } from '../types/Page.js';
 import type { VersionContent, VersionDiff, VersionHistoryEntry } from '../types/Version.js';
 import type BasePageProvider from '../providers/BasePageProvider.js';
+import { FileNameTaken, sameFileName } from '../utils/sameFileName.js';
 import { fileSearchData, fileSearchKey, fileUuidOfSearchKey, type FileRecordChange, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
 import type { PermissionSubject } from './UserManager.js';
@@ -1958,7 +1959,7 @@ class PageManager extends BaseManager implements CatalogSource {
     }
   }
 
-  /** One change to a file record at a time, by uuid (#3276): a promise chain, in this process (the site is single-instance), so two changes never read the same history. */
+  /** One change to a file record at a time per place (#3276): a promise chain, in this process (the site is single-instance), so two changes never read the same history and two renames never pass the name check on the same free name. */
   readonly #fileRecordChanges = new Map<string, Promise<unknown>>();
 
   /**
@@ -1983,6 +1984,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * step as a save keeps it, a vault file's old name leaving its store's index.
    *
    * @throws Error 'Permission denied: …' when the caller may not change the record, or it is not there
+   * @throws FileNameTaken when `change.name` is held by another file of the place, in any letter case
    */
   async updateFileRecord(
     uuid: string,
@@ -1992,7 +1994,8 @@ class PageManager extends BaseManager implements CatalogSource {
   ): Promise<{ place?: FileRecordInput['place']; before: Record<string, unknown>; after: Record<string, unknown> }> {
     const provider = this.#provider;
     if (!provider?.updateFileRecord) throw new Error('The page provider cannot change file records');
-    const previous = this.#fileRecordChanges.get(uuid) ?? Promise.resolve();
+    const chain = place ? `${place.owner}/${place.store}` : 'public';
+    const previous = this.#fileRecordChanges.get(chain) ?? Promise.resolve();
     const run = previous.then(async () => {
       let found: Awaited<ReturnType<PageManager['locateFileRecord']>> = null;
       try {
@@ -2002,6 +2005,9 @@ class PageManager extends BaseManager implements CatalogSource {
       }
       if (!found || !(await this.decideFileRecord(found.metadata, found.place, 'edit', ctx, true))) {
         throw new Error('Permission denied: you may not change this file, or it does not exist');
+      }
+      if (change.name !== undefined && (await this.heldFileRecords(ctx, found.place)).some(f => f.uuid !== uuid && sameFileName(f.name, change.name as string))) {
+        throw new FileNameTaken('Another file in this place already has that name');
       }
       const changed = await provider.updateFileRecord?.(uuid, change, ctx, found.place);
       if (!changed) throw new Error('Permission denied: you may not change this file, or it does not exist');
@@ -2020,8 +2026,8 @@ class PageManager extends BaseManager implements CatalogSource {
       return { place: at, before: changed.before, after: changed.after };
     });
     const tail = run.catch(() => undefined);
-    this.#fileRecordChanges.set(uuid, tail);
-    void tail.then(() => { if (this.#fileRecordChanges.get(uuid) === tail) this.#fileRecordChanges.delete(uuid); });
+    this.#fileRecordChanges.set(chain, tail);
+    void tail.then(() => { if (this.#fileRecordChanges.get(chain) === tail) this.#fileRecordChanges.delete(chain); });
     return run;
   }
 
