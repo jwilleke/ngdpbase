@@ -175,9 +175,9 @@ describe('#3319 orphan files', () => {
     vaultPages = [DIARY];
     pageText.set(DIARY, '');
     const upl = (name: string) => manager.uploadAttachment(bytes(name), { originalName: name, mimeType: 'text/plain', size: name.length }, person('jim'), { private: true, store: 'default', description: 'x' });
-    const linked = (await upl('vault-linked.txt')).identifier as string;
+    await upl('vault-linked.txt');
     await upl('vault-loose.txt');
-    pageText.set(DIARY, `![x](/attachments/${linked})`);
+    pageText.set(DIARY, "[{Image src='vault-linked.txt'}]");
     expect(await orphans()).toEqual(['vault-loose.txt']);
   });
 });
