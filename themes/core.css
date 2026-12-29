@@ -1932,3 +1932,31 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
     flex: 1 1 100%;
   }
 }
+
+/* #3319: the orphan files list on the App Health page. Each entry is labelled "File" so it is never read as a
+   page, its link and its Delete button are at least 44px tall, and the row wraps on a narrow screen. */
+.app-health-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 16px;
+}
+.app-health-file > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.app-health-kind {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bs-secondary-color, #6c757d);
+}
+.app-health-file .orphan-file-delete {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 16px;
+}

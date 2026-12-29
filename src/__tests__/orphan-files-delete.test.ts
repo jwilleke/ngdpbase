@@ -6,7 +6,7 @@
  * shipped `public/js/orphan-files.js` in a DOM with a recording dialog and
  * fetch, and the real header view to prove the page loads the script.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';

@@ -89,7 +89,7 @@ describe('#3319 orphan files', () => {
     await provider.initialize();
     (manager as unknown as { attachmentProvider: unknown }).attachmentProvider = provider;
     // The read and delete rules are their own tests; here a file is readable or deletable unless the test says not.
-    vi.spyOn(manager, 'mayReadAttachment').mockImplementation(((id: string) => Promise.resolve(!unreadable.has(id))) as never);
+    vi.spyOn(manager, 'mayReadAttachment').mockImplementation(((id: string) => Promise.resolve(!unreadable.has(id))));
     vi.spyOn(manager, 'mayDeleteAttachment').mockImplementation((_c: ActorContext, id: string) => Promise.resolve(!undeletable.has(id)));
   });
 

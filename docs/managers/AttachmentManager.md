@@ -24,6 +24,7 @@ AttachmentManager handles file attachments for wiki pages. Following JSPWiki's p
 - __Schema.org Metadata__ - Rich metadata using CreativeWork format
 - __Content Deduplication__ - SHA-256 hash-based storage prevents duplicates
 - __Page Mentions Tracking__ - Track which pages reference attachments
+- __Orphan Files__ - `orphanFilesFor(ctx)` lists the files the requester may read that no page they may open links ([#3319](https://github.com/jwilleke/ngdpbase/issues/3319)); shown on the App Health page by [AppHealthPlugin](../plugins/AppHealthPlugin.md)
 - __Permission Enforcement__ - Integration with authenticated user context
 - __Backup/Restore Support__ - The files and their metadata are in every backup; a restore is staged with the rest of the site (#1876, [below](#backup-and-restore))
 
