@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#3343__: a signed-in owner whose encrypted store is locked sees a "Vault locked" button in the header bar, beside the notifications bell. It opens the password unlock and returns to the page they were on after a correct password. The unlock page opens by saying the vault is locked and asking for the password; the recovery words stay as the second option.
+
 - __#1925__: make a new set of recovery words while signed in, from `/my/vaults` or the recovery words banner: the owner's password, a fresh sign-in on both steps, the 12 words typed back with the #1928 tick; only the recovery wrap is replaced, on the key file as it is then, and recorded first as `vault-recovery-words-replace`.
 
 - __#1639__: Admin → Permissions lists every permission with its source, audit and step-up settings and the roles and policies that grant it; an administrator with config-manage changes those settings there, recorded as config-change, and a change the boot check would refuse is refused with the reason.
