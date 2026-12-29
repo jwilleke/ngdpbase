@@ -12,8 +12,6 @@ import { bearerAuth } from '../../middleware/bearerAuth';
 const SCOPES = ['page-create', 'page-edit', 'page-read'];
 const LEVELS: Record<string, number> = { admin: 2, 'user-admin': 2, editor: 1, 'vault-owner': 1, reader: 1 };
 
-type Held = { roles: string[]; stepUpRoles: string[] };
-type RolesForPip = { rolesFor(subject: object | null | undefined): Promise<Held> };
 
 /** As AuthManager.rolesAtSignIn: a role whose level, capped at the account's cap, is above the sign-in steps down. */
 function rolesAtSignIn(roles: readonly string[], aal: number, cap?: number): { kept: string[]; steppedDown: string[] } {
@@ -56,7 +54,7 @@ function build(store: Record<string, string[]>) {
   };
   const engine = { getManager: (name: string) => managers[name] ?? null };
   const pip = new PolicyInformationPoint(engine);
-  return { engine, pip, reads, rolesFor: (s: object | null | undefined) => (pip as unknown as RolesForPip).rolesFor(s) };
+  return { engine, pip, reads, rolesFor: (s: object | null | undefined) => pip.rolesFor(s) };
 }
 
 /** The subject bearerAuth builds today for this token, read off the request. */

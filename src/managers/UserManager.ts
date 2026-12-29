@@ -251,6 +251,12 @@ export interface PermissionSubject {
    * not AAL 1. Set from the verified result, never from a request field.
    */
   bearerWithoutLevel?: true;
+  /**
+   * Set by the bearer middleware on a subject authenticated by a JWT that
+   * records its sign-in level and is not an agent token (#2256): the level its
+   * roles are held at. Set from the verified result, never from a request field.
+   */
+  credentialAal?: number;
 }
 
 /**
