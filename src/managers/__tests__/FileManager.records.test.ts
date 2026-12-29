@@ -155,6 +155,28 @@ describe('FileManager on records (#3276)', () => {
     });
   });
 
+  describe('what vetting removed is reported as the old pool reports it (#2149)', () => {
+    test('put returns cleaned, and the upload event carries it, when vetting removed metadata', async () => {
+      const logAuditEvent = vi.fn().mockResolvedValue('evt');
+      site.managers.AuditManager = { logAuditEvent, flushAuditQueue: () => Promise.resolve() };
+      site.managers.ImportManager = {
+        vetFile: async (...args: Parameters<typeof coreVetting.vetFile>) => ({
+          ...(await coreVetting.vetFile(...args)),
+          removed: [{ detail: 'EXIF location removed' }, { detail: 'author name removed' }]
+        })
+      };
+      const result = await put(MOLLY, PUBLIC, 'Scrubbed.png');
+      expect(result.cleaned).toEqual(['EXIF location removed', 'author name removed']);
+      const event = logAuditEvent.mock.calls.map(c => c[0] as { action: string; metadata: Record<string, unknown> }).find(e => e.action === 'asset-upload');
+      expect(event?.metadata.cleaned).toEqual(['EXIF location removed', 'author name removed']);
+    });
+
+    test('put returns no cleaned when vetting removed nothing', async () => {
+      const result = await put(MOLLY, PUBLIC, 'Clean.png');
+      expect(result).not.toHaveProperty('cleaned');
+    });
+  });
+
   describe("the site's upload limits hold for a record as for the old pool", () => {
     test('an empty file, an oversize file and a type not allowed are each refused, and nothing is stored', async () => {
       const limited = await recordSite(POLICIES, { 'ngdpbase.attachment.maxsize': 4096, 'ngdpbase.attachment.allowedtypes': 'application/pdf' });
