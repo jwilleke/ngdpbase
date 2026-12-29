@@ -68,7 +68,7 @@ async function signInWithPasskey(browser: Browser): Promise<Person> {
   await openProfileCards(page); // #2248
   await page.fill('#passkey-label', `e2e-reauth-${RUN}`);
   await page.locator('[data-passkey-enrol]').click();
-  await page.waitForURL(/\/profile\?success=Passkey/);
+  await page.waitForURL(/\/profile\?passkeyAdded=/);
   await page.goto('/logout');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.goto('/login');
