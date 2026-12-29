@@ -1869,3 +1869,9 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
     align-items: center;
   }
 }
+
+/* #3343: the header's Vault locked indicator is a touch target on a phone: at least 44 by 44px, and the header cluster beside it does not wrap at 320px. */
+.vault-locked-indicator { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; --bs-btn-color: var(--bs-warning-text-emphasis); --bs-btn-border-color: var(--bs-warning); }
+@media (max-width: 767.98px) {
+  .vault-locked-indicator { min-width: 44px; min-height: 44px; padding: 0; }
+}

@@ -21,9 +21,8 @@
             const _wordsMode = typeof mode !== 'undefined' && mode === 'words';
           %>
           <p>
+            Your vault is locked. Enter your password to unlock it.
             Your private pages are encrypted with a key that only your password, or your 12 recovery words, can open.
-            It is kept in memory for this session, so it was cleared when the site restarted.
-            Enter your password to open it again.
           </p>
           <form method="POST" action="/private-store/unlock" autocomplete="off">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
