@@ -900,13 +900,20 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
         }
     };
 
-    // #2534: delete a local file. The confirm names the pages that use it (the
-    // server sends only the ones this person may open); the delete is the
+    // #2534: delete a local file. #3318: when other assets link to it, a dialog
+    // lists them first (only the ones this person may open); the delete is the
     // existing DELETE /attachments/:id, which decides again.
     window.apDelete = async function (idx) {
         var asset = _apItems[idx];
         if (!asset || asset.providerId !== 'local') return;
-        if (!window.confirm(window.AssetDelete.confirmText(asset))) return;
+        var plain = { id: asset.id, filename: asset.filename, description: asset.description };
+        var confirmed = await window.AssetDeleteDialog.confirmDelete({
+            type: 'file',
+            id: asset.id,
+            name: asset.description || asset.filename || asset.id,
+            plainText: window.AssetDelete.confirmText(plain)
+        });
+        if (!confirmed) return;
         try {
             var resp = await csrfFetch('/attachments/' + encodeURIComponent(asset.id), { method: 'DELETE', credentials: 'same-origin' });
             if (!resp.ok) { window.alert(window.AssetDelete.failureText(resp.status)); return; }

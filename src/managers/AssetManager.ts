@@ -21,7 +21,25 @@ import type { AssetProvider, AssetRecord, AssetPage, AssetQuery, AssetAggregatio
 import type ConfigurationManager from './ConfigurationManager.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import { subjectMayDo } from '../utils/subjectMayDo.js';
+import { pageUrl } from '../utils/pageUrl.js';
 import logger from '../utils/logger.js';
+
+/** What a lookup of who links to an asset is asked about (#3318): a page by its name, a file by its id. */
+export interface AssetRef {
+  type: 'page' | 'file';
+  id: string;
+}
+
+/**
+ * The assets that link to one asset, as the asker may see them (#3318).
+ * `count` is every distinct linking asset, `referrers` the ones the asker may open, and `hidden`
+ * the rest, counted and never named.
+ */
+export interface AssetReferrers {
+  count: number;
+  referrers: Array<{ title: string; url: string }>;
+  hidden: number;
+}
 
 class AssetManager extends BaseManager {
   readonly description = 'Provider registry for the unified Digital Asset Management framework';
@@ -458,6 +476,48 @@ class AssetManager extends BaseManager {
       logger.warn(`[AssetManager] Provider "${providerId}" getThumbnail failed:`, err);
       return null;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Who links to an asset (#3318)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * The assets that link to a page or a file (#3318), the one lookup behind the warning before a
+   * delete and the orphan files list (#3319). A read: it asks no permission and changes nothing,
+   * so a caller asks who may use the answer. Only what `ctx` may open is named; the rest is counted.
+   * An asset that links many times counts once, and a page does not count itself.
+   *
+   * A page is asked of the link graph (`RenderingManager.getReferringPagesFor`, which adds the
+   * asker's own private pages); a file of `AttachmentManager.referringPagesOf`.
+   *
+   * @throws Error for an unknown type, a manager that is not there, or a lookup that fails, so a failed
+   *   check is never read as "nothing links here"
+   */
+  async assetReferrers(ref: AssetRef, ctx: ActorContext): Promise<AssetReferrers> {
+    let readable: string[];
+    let hidden: number;
+    if (ref.type === 'page') {
+      const rendering = this.engine.getManager<{ getReferringPagesFor?: (page: string, c: ActorContext) => Promise<string[]> }>('RenderingManager');
+      const pages = this.engine.getManager<{ filterPagesFor?: (c: ActorContext, names: readonly string[], action: string) => Promise<string[]> }>('PageManager');
+      if (typeof rendering?.getReferringPagesFor !== 'function' || typeof pages?.filterPagesFor !== 'function') {
+        throw new Error('The page link graph is not available');
+      }
+      const linking = [...new Set(await rendering.getReferringPagesFor(ref.id, ctx))].filter((name) => name !== ref.id);
+      readable = linking.length > 0 ? await pages.filterPagesFor(ctx, linking, 'view') : [];
+      hidden = linking.length - readable.length;
+    } else if (ref.type === 'file') {
+      const attachments = this.engine.getManager<{ referringPagesOf?: (id: string, c: ActorContext) => Promise<{ pages: string[]; hidden: number }> }>('AttachmentManager');
+      if (typeof attachments?.referringPagesOf !== 'function') throw new Error('The file link lookup is not available');
+      ({ pages: readable, hidden } = await attachments.referringPagesOf(ref.id, ctx));
+    } else {
+      throw new Error(`Unknown asset type "${String((ref as { type?: unknown }).type)}": use page or file`);
+    }
+    return {
+      count: readable.length + hidden,
+      referrers: readable.map((title) => ({ title, url: pageUrl(title) })),
+      hidden
+    };
   }
 
   // ---------------------------------------------------------------------------

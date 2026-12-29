@@ -337,7 +337,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Delete attachment
     async function deleteAttachment(id, name) {
-        if (!confirm('Delete attachment "' + name + '"? This cannot be undone.')) return;
+        var confirmed = await window.AssetDeleteDialog.confirmDelete({
+            type: 'file',
+            id: id,
+            name: name,
+            plainText: 'Delete attachment "' + name + '"? This cannot be undone.'
+        });
+        if (!confirmed) return;
 
         try {
             var response = await csrfFetch('/admin/attachments/' + encodeURIComponent(id), {

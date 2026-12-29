@@ -18602,6 +18602,47 @@ ${panes}
   });
 
   /**
+   * GET /api/assets/referrers?type=page|file&id=... (#3318): the assets that link to a page or a
+   * file, for the warning before it is deleted. A read; it deletes nothing and decides nothing about
+   * who may delete, since the delete routes ask again when Confirm is pressed. Only someone who may
+   * act on the asset is told about its links: a file needs `mayDeleteAttachment`, a page needs to be
+   * one the person may open, and a refusal is the same whether or not the asset exists. Linking assets
+   * the person may not open are counted, never named. A lookup that fails is a 500 with no count, so
+   * the page tells the person the check failed and deletes nothing.
+   */
+  async assetReferrers(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const ctx = wikiContext.userContext;
+      const type = typeof req.query.type === 'string' ? req.query.type : '';
+      const id = typeof req.query.id === 'string' ? req.query.id : '';
+      if ((type !== 'page' && type !== 'file') || id.trim() === '') {
+        return res.status(400).json({ success: false, error: 'Say which asset to check: type is page or file, and id names it.' });
+      }
+      const refuse = () => res.status(403).json({ success: false, error: 'You can\'t check the links of this asset.' });
+      if (this.isSignedOut(wikiContext) || !ctx) return refuse();
+
+      let allowed = false;
+      if (type === 'file') {
+        const attachments = this.engine.getManager('AttachmentManager') as { mayDeleteAttachment?: (c: unknown, id: string) => Promise<boolean> } | null;
+        allowed = typeof attachments?.mayDeleteAttachment === 'function' && await attachments.mayDeleteAttachment(ctx, id);
+      } else {
+        const pages = this.engine.getManager('PageManager') as { filterPagesFor?: (c: unknown, names: readonly string[], action: string) => Promise<string[]> } | null;
+        allowed = typeof pages?.filterPagesFor === 'function' && (await pages.filterPagesFor(ctx, [id], 'view')).length > 0;
+      }
+      if (!allowed) return refuse();
+
+      const assets = this.engine.getManager('AssetManager') as { assetReferrers?: (ref: { type: 'page' | 'file'; id: string }, c: unknown) => Promise<{ count: number; referrers: unknown[]; hidden: number }> } | null;
+      if (typeof assets?.assetReferrers !== 'function') throw new Error('AssetManager.assetReferrers is not available');
+      const found = await assets.assetReferrers({ type, id }, ctx);
+      return res.json({ success: true, count: found.count, referrers: found.referrers, hidden: found.hidden });
+    } catch (err: unknown) {
+      logger.error(`[assets] The link check for a ${typeof req.query.type === 'string' ? req.query.type : 'asset'} failed: ${getErrorMessage(err)}`);
+      return res.status(500).json({ success: false, error: 'Could not check which assets link to this one. Nothing was deleted. Try again in a moment.' });
+    }
+  }
+
+  /**
    * What the picker needs to offer Delete, and Edit (#2558), on a local file row (#2534).
    *
    * `canDelete` is AttachmentManager's own answer, the one the delete door
@@ -21043,6 +21084,8 @@ ${panes}
 
     // Unified asset search (attachments + media library)
     app.get('/api/assets/search', (req: Request, res: Response) => this.assetSearch(req, res));
+    // #3318: who links to a page or file, asked before it is deleted
+    app.get('/api/assets/referrers', (req: Request, res: Response) => this.assetReferrers(req, res));
 
     // Version management API routes (Phase 6)
     logger.debug('ROUTES DEBUG: Registering version management API routes');
