@@ -213,23 +213,18 @@ class FileManager extends BaseManager {
   /**
    * Every file record `ctx` may read, newest first, from the page path (#3276): the public place and the caller's own
    * vaults, each through the page door's walk (`PageManager.getAllRecords`). A vault that is locked is left out, never
-   * read; another person's vault and a shared folder hold no records yet, so they are never listed. `only` narrows to one place.
+   * read; another person's vault and a shared folder hold no records yet, so they are never listed.
    */
-  private async readableRecords(ctx: ActorContext, only?: FilePlace): Promise<FileRecord[]> {
+  private async readableRecords(ctx: ActorContext): Promise<FileRecord[]> {
     const pages = this.engine.getManager<PageManager>('PageManager');
     if (!pages || !ctx) return [];
     const out: FileRecord[] = [];
-    if (!only || only.kind === 'public') {
-      const category = this.defaultCategory();
-      for (const entry of await pages.getAllRecords(ctx, undefined, 'file')) {
-        out.push(FileManager.recordAsFile(entry, { kind: 'public' }, await this.ownerOf(entryAuthor(entry)), category));
-      }
+    const category = this.defaultCategory();
+    for (const entry of await pages.getAllRecords(ctx, undefined, 'file')) {
+      out.push(FileManager.recordAsFile(entry, { kind: 'public' }, await this.ownerOf(entryAuthor(entry)), category));
     }
-    if (!ctx.username || ctx.username === ANONYMOUS_USERNAME || (only && only.kind !== 'vault') || (only?.kind === 'vault' && only.owner !== ctx.username)) {
-      return FileManager.newestFirst(out);
-    }
-    const vaults = only?.kind === 'vault' ? [only.vault] : await this.ownVaultIds(ctx);
-    for (const vault of vaults) {
+    if (!ctx.username || ctx.username === ANONYMOUS_USERNAME) return FileManager.newestFirst(out);
+    for (const vault of await this.ownVaultIds(ctx)) {
       let entries: RecordListEntry[];
       try {
         entries = await pages.getAllRecords(ctx, { owner: ctx.username, store: vault }, 'file');
@@ -565,7 +560,7 @@ class FileManager extends BaseManager {
     ctx: ActorContext,
     place: FilePlace,
     name: string,
-    vetted: { bytes: Buffer; mediaType: string; text?: { text: string; needsOcr: number[] } | null },
+    vetted: { bytes: Buffer; mediaType: string; text?: { text: string; needsOcr: number[] } | null; removed: { detail: string }[] },
     options: PutOptions
   ): Promise<PutResult> {
     const pages = this.engine.getManager<PageManager>('PageManager');
@@ -581,6 +576,7 @@ class FileManager extends BaseManager {
     const taken = (await pages.heldFileRecords(ctx, where)).filter(held => sameFileName(held.name, name));
     const same = taken.find(held => held.sha256 === sha256);
     if (taken.length > 0 && !same) this.refuseTakenName(ctx, place, name);
+    const cleaned = vetted.removed.map(r => r.detail);
     const category = place.kind === 'vault' ? this.vaultCategory(place.vault) : this.defaultCategory();
     const author = await this.engine.getManager<IdentityManager>('IdentityManager')
       ?.storedReferenceOf(systemContext(this.engine, 'store a file uploader as identity @id (#2097)'), ctx.username) ?? ctx.username;
@@ -597,7 +593,7 @@ class FileManager extends BaseManager {
       ...(where ? { place: where } : {})
     }, ctx)).uuid;
     await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
-    if (!same) await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, uuid, name, vetted.bytes.length, options), options.wikiContext);
+    if (!same) await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, uuid, name, vetted.bytes.length, options, cleaned), options.wikiContext);
     const url = place.kind === 'vault'
       ? `/files/vault/${encodeURIComponent(place.owner)}/${encodeURIComponent(place.vault)}/${encodeURIComponent(name)}`
       : `/files/public/${encodeURIComponent(name)}`;
@@ -606,19 +602,20 @@ class FileManager extends BaseManager {
       encodingFormat: vetted.mediaType, mimeType: vetted.mediaType,
       contentSize: vetted.bytes.length, size: vetted.bytes.length,
       description: options.description ?? '',
-      ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {})
+      ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {}),
+      ...(cleaned.length > 0 ? { cleaned } : {})
     };
   }
 
   /** What the audit record of a record's upload says: a vault that is not plain by id and store only (#2048), never its name. */
-  private async recordedUpload(place: FilePlace, uuid: string, name: string, size: number, options: PutOptions): Promise<AttachmentDetail> {
+  private async recordedUpload(place: FilePlace, uuid: string, name: string, size: number, options: PutOptions, cleaned: string[]): Promise<AttachmentDetail> {
     if (place.kind === 'vault') {
       const pagesDirectory = this.configManager()?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
       const plain = pagesDirectory && (await readVaultSealState(pagesDirectory, place.owner, place.vault, this.storeLayout())).state === 'plain';
-      if (!plain) return { attachmentId: uuid, sealedStore: { owner: place.owner, store: place.vault } };
-      return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, inStore: { owner: place.owner, store: place.vault } };
+      if (!plain) return { attachmentId: uuid, sealedStore: { owner: place.owner, store: place.vault }, ...(cleaned.length > 0 ? { cleaned } : {}) };
+      return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, inStore: { owner: place.owner, store: place.vault }, ...(cleaned.length > 0 ? { cleaned } : {}) };
     }
-    return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size };
+    return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, ...(cleaned.length > 0 ? { cleaned } : {}) };
   }
 
   /**
