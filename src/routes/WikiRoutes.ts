@@ -7587,8 +7587,16 @@ ${panes}
       } else {
         // #3340: PRF was not asked, either because the vault is locked or because this account has no vault at all;
         // only the server knows which, so it names the state. This is the enrolment's one line.
-        const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
-        const hasVault = await hasUserKeys(pagesDirectory, user.username);
+        // The passkey is stored by now: keys that cannot be read must not turn that into an error, so they read as no vault.
+        const hasVault = await (async () => {
+          try {
+            const pagesDirectory = this.engine.getManager('ConfigurationManager').getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+            return await hasUserKeys(pagesDirectory, user.username);
+          } catch (err) {
+            logger.warn(`[passkey] ${user.username}: could not read whether the account has a vault after enrolling a passkey (#3340): ${err instanceof Error ? err.message : String(err)}`);
+            return false;
+          }
+        })();
         this.logPasskeyEnrolment(user.username, stored.credentialId, { hasVault, vaultUnlocked: false, prfEnabled: false, outputReturned: false, copyStored: false });
         res.json({ ok: true, id: stored.id, state: hasVault ? 'vault-locked' : 'added' });
         return;
