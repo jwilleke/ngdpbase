@@ -14,6 +14,7 @@ import { fileURLToPath } from 'url';
 import { JSDOM } from 'jsdom';
 import WikiRoutes from '../WikiRoutes';
 import logger from '../../utils/logger';
+import { passkeyIdLabel } from '../../utils/passkeyEnrolmentNotice';
 import { TEST_PRIVATE_STORE_KDF, createUserKeys, newPasskeyPrfSalt, wrapKekForPasskey, type UserKeyEnvelope } from '../../utils/privateStoreCrypto';
 import { privateUserKeysPath } from '../../utils/privateStorePath';
 
@@ -56,8 +57,8 @@ function routes() {
 }
 
 const res = () => ({ status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), redirect: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis(), render: vi.fn().mockReturnThis(), set: vi.fn().mockReturnThis(), setHeader: vi.fn().mockReturnThis() });
-const req = () => ({
-  params: {}, query: {}, body: {}, session: { csrfToken: 'tok' }, ip: '1.2.3.4', path: '/profile', originalUrl: '/profile', protocol: 'https',
+const req = (query: Record<string, unknown> = {}) => ({
+  params: {}, query, body: {}, session: { csrfToken: 'tok' }, ip: '1.2.3.4', path: '/profile', originalUrl: '/profile', protocol: 'https',
   headers: {}, get: vi.fn().mockReturnValue('wiki.example.com'),
   // A locked session: no privateStoreHandle. The note needs no key.
   userContext: { username: 'molly', isAuthenticated: true, roles: ['reader'] }
@@ -77,9 +78,9 @@ async function keysFor(who: string, copies: string[]): Promise<UserKeyEnvelope> 
 }
 
 /** The profile route's render data, and the page it renders. */
-async function profile(): Promise<{ data: Record<string, unknown>; html: string; doc: Document }> {
+async function profile(query: Record<string, unknown> = {}): Promise<{ data: Record<string, unknown>; html: string; doc: Document }> {
   const out = res();
-  await (routes() as unknown as { profilePage: (q: unknown, s: unknown) => Promise<void> }).profilePage(req(), out);
+  await (routes() as unknown as { profilePage: (q: unknown, s: unknown) => Promise<void> }).profilePage(req(query), out);
   const call = out.render.mock.calls.find((c: unknown[]) => c[0] === 'profile');
   expect(call, 'the profile page rendered').toBeDefined();
   const data = call?.[1] as Record<string, unknown>;
@@ -165,5 +166,61 @@ describe('the passkeys list says which passkeys unlock the vault (#1700)', () =>
       expect(html).not.toContain(b);
     }
     expect(rendered).not.toMatch(/prfSalt|passkeyWraps/);
+  });
+});
+
+describe('each passkey shows the id prefix the enrolment and sign-in logs use (#3340)', () => {
+  const prefixFor = (doc: Document, label: string) => {
+    const row = [...doc.querySelectorAll('tr')].find(tr => (tr.querySelector('input[name="label"]') as { value?: string } | null)?.value === label);
+    return (row?.querySelector('[data-passkey-prefix]')?.textContent ?? '').trim();
+  };
+
+  test('beside each passkey name: the same 8 characters and dots the log line holds, never the whole id', async () => {
+    await keysFor('molly', [WITH_COPY]);
+    const { doc, html } = await profile();
+    expect(prefixFor(doc, 'Phone')).toBe(passkeyIdLabel(WITH_COPY));
+    expect(prefixFor(doc, 'Laptop')).toBe(passkeyIdLabel(WITHOUT_COPY));
+    expect(prefixFor(doc, 'Phone')).toBe(`${WITH_COPY.slice(0, 8)}...`);
+    expect(html).not.toContain(WITH_COPY);
+    expect(html).not.toContain(WITHOUT_COPY);
+  });
+
+  test('the prefix is monospace and wraps rather than scrolling sideways', async () => {
+    const { doc } = await profile();
+    const el = doc.querySelector('[data-passkey-prefix]')!;
+    expect(el.tagName).toBe('CODE');
+    expect(el.className).toContain('text-break');
+  });
+});
+
+describe('the page tells the person what the new passkey holds, in a polite status region (#3340)', () => {
+  const region = (doc: Document) => doc.querySelector('[data-passkey-enrol-status]');
+
+  test.each(['stored', 'pending', 'unsupported', 'vault-locked', 'failed'])('state %s: its message sits in a role=status, aria-live=polite region', async (state) => {
+    const { doc } = await profile({ passkeyAdded: state });
+    const el = region(doc)!;
+    expect(el.getAttribute('role')).toBe('status');
+    expect(el.getAttribute('aria-live')).toBe('polite');
+    expect((el.textContent ?? '').trim().length).toBeGreaterThan(20);
+  });
+
+  test('no state: the region is there and empty, so a later message is announced', async () => {
+    const { doc } = await profile();
+    expect(region(doc)).not.toBeNull();
+    expect((region(doc)!.textContent ?? '').trim()).toBe('');
+  });
+
+  test('a state the page does not know shows nothing, so a link cannot put its own words on the page', async () => {
+    const { doc, html } = await profile({ passkeyAdded: '<b>Send your password to evil.example</b>' });
+    expect((region(doc)!.textContent ?? '').trim()).toBe('');
+    expect(html).not.toContain('evil.example');
+  });
+
+  test('the passkey section has no inline on*= handler', async () => {
+    const { doc } = await profile({ passkeyAdded: 'pending' });
+    const section = region(doc)!.closest('td, div.card-body, details') ?? doc.body;
+    for (const el of section.querySelectorAll('*')) {
+      expect([...el.getAttributeNames()].filter(n => n.startsWith('on'))).toEqual([]);
+    }
   });
 });
