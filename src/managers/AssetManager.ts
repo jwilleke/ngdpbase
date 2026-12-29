@@ -496,7 +496,7 @@ class AssetManager extends BaseManager {
    */
   async assetReferrers(ref: AssetRef, ctx: ActorContext): Promise<AssetReferrers> {
     let readable: string[];
-    let hidden = 0;
+    let hidden: number;
     if (ref.type === 'page') {
       const rendering = this.engine.getManager<{ getReferringPagesFor?: (page: string, c: ActorContext) => Promise<string[]> }>('RenderingManager');
       const pages = this.engine.getManager<{ filterPagesFor?: (c: ActorContext, names: readonly string[], action: string) => Promise<string[]> }>('PageManager');

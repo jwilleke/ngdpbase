@@ -33,14 +33,14 @@ function setup(opts: Opts = {}) {
     PageManager: { filterPagesFor, deletePage }
   };
   const engine = { getManager: vi.fn((n: string) => managers[n] ?? null) };
-  const routes = new WikiRoutes(engine as never);
+  const routes = new WikiRoutes(engine);
   routes.createWikiContext = vi.fn((req: Request) => {
     const userContext = (req as { userContext?: never }).userContext;
     return createMockWikiContext({ userContext }, { engine: engine as never, mockPolicyDecisionPoint: { permits: () => true } });
   });
   const run = async (query: Record<string, string>, userContext: Record<string, unknown> | null = { username: 'jim', isAuthenticated: true, roles: ['editor'] }) => {
     const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis() };
-    await (routes as unknown as { assetReferrers(q: unknown, r: unknown): Promise<void> }).assetReferrers({ userContext, query } as unknown as Request, res);
+    await (routes as unknown as { assetReferrers(q: unknown, r: unknown): Promise<void> }).assetReferrers({ userContext, query }, res);
     const status = res.status.mock.calls[0]?.[0] ?? 200;
     return { status: status as number, body: res.json.mock.calls[0][0] as Record<string, unknown> };
   };
@@ -95,7 +95,7 @@ describe('GET /api/assets/referrers (#3318)', () => {
     [{ type: 'page', id: '' }]
   ])('a request with a bad type or id %j is a 400', async (query) => {
     const { run } = setup();
-    const { status, body } = await run(query as Record<string, string>);
+    const { status, body } = await run(query);
     expect(status).toBe(400);
     expect(body.success).toBe(false);
   });

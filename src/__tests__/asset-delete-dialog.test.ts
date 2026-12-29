@@ -14,6 +14,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import vm from 'vm';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const read = (p: string): string => readFileSync(path.resolve(__dirname, '../..', p), 'utf8');
@@ -55,7 +56,7 @@ function install(answer: Answer, plain = true): Api {
   confirmSpy = vi.fn(() => plain);
   (window as unknown as Record<string, unknown>).confirm = confirmSpy;
   delete (window as unknown as Record<string, unknown>).AssetDeleteDialog;
-  new Function('window', 'document', CODE)(window, document);
+  vm.runInNewContext(CODE, { window, document });
   return (window as unknown as { AssetDeleteDialog: Api }).AssetDeleteDialog;
 }
 
@@ -63,8 +64,8 @@ const ok = (body: Referrers): Answer => ({ status: 200, body: { success: true, .
 const open = (api: Api, over: Partial<{ type: string; id: string; name: string }> = {}) =>
   api.confirmDelete({ type: 'file', id: 'att/1', name: 'report.pdf', plainText: 'Delete "report.pdf"?', ...over });
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const dlg = () => document.querySelector('dialog') as HTMLDialogElement | null;
-const button = (label: string) => [...document.querySelectorAll('dialog button')].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
+const dlg = () => document.querySelector('dialog');
+const button = (label: string) => [...document.querySelectorAll('dialog button')].find((b) => b.textContent?.trim() === label);
 
 describe('asset delete warning (#3318)', () => {
   beforeEach(() => { document.body.innerHTML = ''; });
@@ -187,10 +188,10 @@ describe('asset delete warning (#3318)', () => {
 
   describe('a link check that fails', () => {
     it.each([
-      ['a server error', { status: 500, body: { success: false, error: 'x' } } as Answer],
-      ['a refusal', { status: 403, body: { success: false } } as Answer],
+      ['a server error', { status: 500, body: { success: false, error: 'x' } }],
+      ['a refusal', { status: 403, body: { success: false } }],
       ['a network error', new Error('offline')],
-      ['an answer that is not a count', { status: 200, body: { success: true } } as Answer]
+      ['an answer that is not a count', { status: 200, body: { success: true } }]
     ])('%s says the check failed, offers no delete and deletes nothing', async (_name, answer) => {
       const api = install(answer);
       const result = open(api);
@@ -232,7 +233,7 @@ describe('asset delete warning (#3318)', () => {
       void open(api);
       await tick();
       for (const label of ['Confirm delete', 'Cancel']) {
-        const style = window.getComputedStyle(button(label)!);
+        const style = window.getComputedStyle(button(label));
         expect(parseFloat(style.minHeight)).toBeGreaterThanOrEqual(44);
         expect(parseFloat(style.minWidth)).toBeGreaterThanOrEqual(44);
         expect(parseFloat(style.fontSize)).toBeGreaterThanOrEqual(16);

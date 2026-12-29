@@ -28,7 +28,7 @@ function makeManager({ linkGraph = {}, unreadable = [], fileReferrers = { pages:
     PageManager: { filterPagesFor },
     AttachmentManager: { referringPagesOf }
   };
-  const manager = new AssetManager({ getManager: (n: string) => managers[n] ?? null } as never);
+  const manager = new AssetManager({ getManager: (n: string) => managers[n] ?? null });
   const lookup = (ref: { type: string; id: string }) =>
     (manager as unknown as { assetReferrers(r: unknown, c: ActorContext): Promise<{ count: number; referrers: Array<{ title: string; url: string }>; hidden: number }> }).assetReferrers(ref, ASKER);
   return { lookup, getReferringPagesFor, filterPagesFor, referringPagesOf };
@@ -100,7 +100,7 @@ describe('AssetManager.assetReferrers — bad input', () => {
   });
 
   it('a missing link graph is an error, never an empty answer', async () => {
-    const manager = new AssetManager({ getManager: () => null } as never);
+    const manager = new AssetManager({ getManager: () => null });
     await expect((manager as unknown as { assetReferrers(r: unknown, c: unknown): Promise<unknown> }).assetReferrers({ type: 'page', id: 'x' }, ASKER)).rejects.toThrow();
   });
 });
