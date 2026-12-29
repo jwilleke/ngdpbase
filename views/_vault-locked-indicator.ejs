@@ -1,0 +1,18 @@
+<%#
+  #3343: the header's "Vault locked" indicator. Shown to a signed-in owner whose encrypted store
+  this session has not unlocked (`privateStoreLocked`, set by getCommonTemplateData; true only for
+  the store's own owner in their own session, never while acting for someone else). A plain link, so
+  it works without script: it opens the password unlock and returns to this page afterwards
+  (`next` goes through safeRedirect on the server). It names no page or store.
+  Locals: `showText` (desktop shows the words as well as the icon, so the state is never the icon alone).
+%>
+<% if (typeof privateStoreLocked !== 'undefined' && privateStoreLocked
+      && typeof currentUser !== 'undefined' && currentUser && currentUser.isAuthenticated
+      && !(typeof currentUrl === 'string' && currentUrl.startsWith('/private-store/unlock'))) {
+     const _vaultLockedName = 'Vault locked. Select to unlock with your password.'; %>
+<a class="btn btn-outline-warning vault-locked-indicator<%= showText ? ' me-1' : ' btn-sm' %>"
+   href="/private-store/unlock?next=<%= encodeURIComponent(typeof currentUrl === 'string' && currentUrl ? currentUrl : '/') %>"
+   title="<%= _vaultLockedName %>" aria-label="<%= _vaultLockedName %>" data-vault-locked-indicator>
+    <i class="fas fa-lock" aria-hidden="true"></i><% if (showText) { %> Vault locked<% } %>
+</a>
+<% } %>

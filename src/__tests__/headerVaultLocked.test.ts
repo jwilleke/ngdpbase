@@ -89,7 +89,7 @@ describe('the header Vault locked indicator (#3343)', () => {
   test.each([
     ['unlocked (also the state while acting for someone else)', { currentUser: SIGNED_IN, privateStoreLocked: false }],
     ['no lock state given (an account with no keys)', { currentUser: SIGNED_IN }],
-    ['anonymous', { privateStoreLocked: true }],
+    ['anonymous', { privateStoreLocked: true, currentUrl: '/view/Main' }],
     ['on the unlock page itself', { currentUser: SIGNED_IN, privateStoreLocked: true, currentUrl: '/private-store/unlock?next=%2F' }]
   ])('is absent when %s', async (_label, locals) => {
     expect(indicators(await headerDoc(locals))).toHaveLength(0);
