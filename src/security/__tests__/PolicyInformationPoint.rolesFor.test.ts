@@ -26,8 +26,9 @@ function subjectRoles(roles: readonly string[], aal: number, cap?: number): { ro
   return { roles: held.kept, ...(held.steppedDown.length > 0 ? { stepUpRoles: [...roles] } : {}) };
 }
 
-function build(store: Record<string, string[]>) {
+function build(store: Record<string, string[]>, failReads = 0) {
   const reads: string[] = [];
+  let failures = failReads;
   const creds: Record<string, { username: string; viaToken?: { id: string; name: string; scopes: string[]; aal?: 1 | 2 | 3 }; aal?: 1 | 2 | 3 }> = {
     'authentik-admin': { username: 'gus' },
     'ngdp_at_aal2': { username: 'gus', viaToken: { id: 't2', name: 'strong', scopes: SCOPES, aal: 2 } },
@@ -39,7 +40,11 @@ function build(store: Record<string, string[]>) {
     ConfigurationManager: { getProperty: (key: string, d: unknown) => (key === 'ngdpbase.system.principal' ? 'system' : d) },
     UserManager: { getUser: (u: string) => Promise.resolve(store[u] ? { username: u, isActive: true } : null) },
     RoleManager: {
-      resolveUserRoles: (_ctx: unknown, u: string) => { reads.push(u); return Promise.resolve([...(store[u] ?? [])]); },
+      resolveUserRoles: (_ctx: unknown, u: string) => {
+        reads.push(u);
+        if (failures-- > 0) return Promise.reject(new Error('role store unavailable'));
+        return Promise.resolve([...(store[u] ?? [])]);
+      },
       roleRequiredAal: () => LEVELS
     },
     AuthManager: {
@@ -156,6 +161,14 @@ describe('#3323 rolesFor reads the store once per subject object', () => {
     await rolesFor(subject);
     await rolesFor(subject);
     expect(reads).toEqual(['gus']);
+  });
+
+  test('a read that fails is not kept: the next call for the same subject object reads again', async () => {
+    const { rolesFor, reads } = build({ gus: ['admin', 'editor'] }, 1);
+    const subject = { username: 'gus', roles: [], isAuthenticated: true, signIn: signIn(2) };
+    await expect(rolesFor(subject)).rejects.toThrow('role store unavailable');
+    expect((await rolesFor(subject)).roles).toEqual(['admin', 'editor']);
+    expect(reads).toEqual(['gus', 'gus']);
   });
 
   test('a new subject object after the role is removed reads the store again and loses the role', async () => {
