@@ -32,7 +32,7 @@ import {
 } from '../utils/privateStoreFiles.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
-import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, readFileRecordMetadata, writeFileRecord, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
+import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, readFileRecordMetadata, readFileRecordBytes, writeFileRecord, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import { migrateLegacyPrivatePages } from '../utils/migrateLegacyPrivatePages.js';
 import { moveVaultRoot } from '../utils/moveVaultRoot.js';
 import { userIndexFor } from '../utils/privateStoreUnlock.js';
@@ -1895,6 +1895,12 @@ class FileSystemProvider extends BasePageProvider {
   async getFileRecord(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null> {
     const { dir, io } = await this.fileRecordTarget(ctx, place, false);
     return readFileRecord(dir, io, this.encoding, uuid);
+  }
+
+  /** A file's bytes alone (#3276), for a caller that has read the record's front matter and decided on it. */
+  async getFileRecordBytes(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Buffer | null> {
+    const { dir, io } = await this.fileRecordTarget(ctx, place, false);
+    return readFileRecordBytes(dir, io, uuid);
   }
 
   /** A file's front matter alone, or null when this place has no such record (#3274): what a permission decision reads. */
