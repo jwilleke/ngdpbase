@@ -8,6 +8,7 @@ import { tokenGateRefusal } from '../security/tokenRouteMap.js';
 import { bearerChallenge, metadataUrlFor, protectedResourceAt, resourceUriFor, type ProtectedResource } from '../security/protectedResources.js';
 import logger from '../utils/logger.js';
 import { markRequestSubject } from '../context/coreMint.js';
+import { rolesWithoutLevel } from '../security/credentialRoles.js';
 
 type EngineLike = { getManager: (name: string) => unknown };
 type RoleLevelsLike = { roleRequiredAal?: () => Record<string, number> };
@@ -40,21 +41,6 @@ function credentialAal(result: AuthResultLike): number | undefined {
   return typeof stored === 'number' ? stored : undefined;
 }
 
-/**
- * The roles a credential with no sign-in level may act with (#3035): those a
- * sign-in at AAL 1 reaches, read WITHOUT the account's cap and WITHOUT the
- * lowering of a shipped level no factor reaches — a missing level is not a
- * weak sign-in, it is no sign-in, so every role whose own `required-aal` is
- * above 1 (`admin`, `user-admin`) steps down. Roles at 1 are kept, so a
- * non-admin ingest account still drafts.
- */
-function rolesWithoutLevel(engine: EngineLike, roles: readonly string[], authManager: AuthManagerLike): string[] {
-  const atAal1 = authManager.rolesAtSignIn ? authManager.rolesAtSignIn(roles, 1).kept : [...roles];
-  const declared = (engine.getManager('RoleManager') as RoleLevelsLike | null)?.roleRequiredAal?.();
-  // Without the role catalogue, fail closed: only roles no level is declared for stay.
-  return atAal1.filter((role) => (declared ? (declared[role] ?? 1) : 2) <= 1);
-}
-
 async function contextFor(
   req: Request, engine: EngineLike, authManager: AuthManagerLike, result: AuthResultLike, subject: NonNullable<Request['userContext']>
 ): Promise<NonNullable<Request['userContext']>> {
@@ -68,7 +54,7 @@ async function contextFor(
   // minted at, so it never holds a role whose own required-aal is above 1
   // (admin, user-admin). Only a browser session reaches those roles.
   const roles = level === undefined || result.viaToken
-    ? rolesWithoutLevel(engine, subject.roles, authManager)
+    ? rolesWithoutLevel(engine.getManager('RoleManager') as RoleLevelsLike | null, subject.roles, authManager)
     : authManager.rolesAtSignIn
       ? authManager.rolesAtSignIn(subject.roles, level, aalCap).kept
       : subject.roles;
@@ -78,6 +64,8 @@ async function contextFor(
     ...(aalCap !== undefined ? { aalCap } : {}),
     // #2287: a verified JWT that carries no level (not an agent token, no `aal`) has no `subject:aal`.
     ...(!result.viaToken && result.aal === undefined ? { bearerWithoutLevel: true as const } : {}),
+    // #2256: the level the roles above were held at, so the PIP's rolesFor holds them at it too.
+    ...(!result.viaToken && level !== undefined ? { credentialAal: level } : {}),
     ipAddress: req.ip,
     // #946: scopes ride on userContext so they reach both the ACL
     // scope gate and the save path (for via-token provenance) through
