@@ -112,7 +112,7 @@ async execute(context, params = {}) {
 
 The plugin reads the session store in-process through [SessionStatsManager](../managers/SessionStatsManager.md). It makes no HTTP request. Before #1246 it fetched this server's own `/api/session-count` URL through a bare global `fetch`, which was an outbound call outside `src/http/` and rendered `0` whenever the configured host was not reachable from inside the container.
 
-`/api/session-count` and `/api/session-users` still exist for callers outside the process and return the same shapes:
+`/api/session-count` and `/api/session-users` still exist for callers outside the process and return the same shapes. `/api/session-users` requires `user-read`; the response shapes are:
 
 ```json
 { "sessionCount": 5, "distinctUsers": 3 }
