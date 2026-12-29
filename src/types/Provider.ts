@@ -2,7 +2,7 @@ import type { StoreFileIO } from '../utils/privateStoreFiles.js';
 import type { UserCatalogPage } from '../utils/privateStoreCatalogs.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
 import type { ActorContext } from '../context/ActorContext.js';
-import type { FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
+import type { FileRecordChange, FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
 import type { FileVersionEntry } from './Version.js';
 /**
  * Provider type definitions for ngdpbase
@@ -299,6 +299,12 @@ export interface PageProvider extends BaseProvider {
 
   /** A file's front matter and bytes, or null when the place has no such record (#3273). */
   getFileRecord?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; bytes: Buffer } | null>;
+
+  /**
+   * Change a held file record in place (#3276): a new name, new bytes, or both, under the same uuid with one new
+   * history entry and no copy of what it replaces. Refused unless `ngdpbase.files.storage` is `records`.
+   */
+  updateFileRecord?(uuid: string, change: FileRecordChange, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> } | null>;
 
   /** A file's bytes alone (#3276), once its front matter has been read and decided on. */
   getFileRecordBytes?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Buffer | null>;

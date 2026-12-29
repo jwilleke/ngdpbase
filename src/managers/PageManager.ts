@@ -21,7 +21,7 @@ import { PageProvider, ReidentifyPageResult, ProviderInfo, RecentChangesOptions,
 import { WikiPage, PageFrontmatter } from '../types/Page.js';
 import type { VersionContent, VersionDiff, VersionHistoryEntry } from '../types/Version.js';
 import type BasePageProvider from '../providers/BasePageProvider.js';
-import { fileSearchData, fileSearchKey, fileUuidOfSearchKey, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
+import { fileSearchData, fileSearchKey, fileUuidOfSearchKey, type FileRecordChange, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
 import type { PermissionSubject } from './UserManager.js';
 import type {
@@ -1956,6 +1956,73 @@ class PageManager extends BaseManager implements CatalogSource {
       logger.debug('[PageManager] file record decision refused: the record could not be read', { error: err instanceof Error ? err.message : String(err) });
       return false;
     }
+  }
+
+  /** One change to a file record at a time, by uuid (#3276): a promise chain, in this process (the site is single-instance), so two changes never read the same history. */
+  readonly #fileRecordChanges = new Map<string, Promise<unknown>>();
+
+  /**
+   * A file record's front matter and where it is, when the walk lets `ctx` view it (#3276); null when it is
+   * absent, refused or in a vault that cannot be read, which no caller can tell apart. With no `place`, the
+   * public space and then the caller's own vaults are looked in.
+   */
+  async readFileRecordFor(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ metadata: Record<string, unknown>; place?: FileRecordInput['place'] } | null> {
+    try {
+      const found = await this.locateFileRecord(uuid, ctx, place, !place);
+      return found && await this.decideFileRecord(found.metadata, found.place, 'view', ctx, true) ? found : null;
+    } catch (err) {
+      logger.debug('[PageManager] file record read refused: the record could not be read', { error: err instanceof Error ? err.message : String(err) });
+      return null;
+    }
+  }
+
+  /**
+   * Change a file record in place (#3276): a new name, new bytes, or both, under the same uuid, with one history
+   * entry and no copy of what it replaces. The walk decides first, asked `asset-edit`: a record that is absent,
+   * refused or in a vault that is locked is one error, so the answer says nothing about which. Search is kept in
+   * step as a save keeps it, a vault file's old name leaving its store's index.
+   *
+   * @throws Error 'Permission denied: …' when the caller may not change the record, or it is not there
+   */
+  async updateFileRecord(
+    uuid: string,
+    change: FileRecordChange,
+    ctx: ActorContext,
+    place?: FileRecordInput['place']
+  ): Promise<{ place?: FileRecordInput['place']; before: Record<string, unknown>; after: Record<string, unknown> }> {
+    const provider = this.#provider;
+    if (!provider?.updateFileRecord) throw new Error('The page provider cannot change file records');
+    const previous = this.#fileRecordChanges.get(uuid) ?? Promise.resolve();
+    const run = previous.then(async () => {
+      let found: Awaited<ReturnType<PageManager['locateFileRecord']>> = null;
+      try {
+        found = await this.locateFileRecord(uuid, ctx, place, !place);
+      } catch (err) {
+        logger.debug('[PageManager] file record change refused: the record could not be read', { error: err instanceof Error ? err.message : String(err) });
+      }
+      if (!found || !(await this.decideFileRecord(found.metadata, found.place, 'edit', ctx, true))) {
+        throw new Error('Permission denied: you may not change this file, or it does not exist');
+      }
+      const changed = await provider.updateFileRecord?.(uuid, change, ctx, found.place);
+      if (!changed) throw new Error('Permission denied: you may not change this file, or it does not exist');
+      const data = fileSearchData(changed.after);
+      const at = found.place;
+      const nameOf = (m: Record<string, unknown>): string => typeof m.title === 'string' ? m.title : '';
+      await this.reconcileSharedIndexes({
+        ctx,
+        name: at ? formatPrivatePageName(at.owner, at.store, nameOf(changed.after)) : fileSearchKey(uuid),
+        uuid,
+        previousName: at && nameOf(changed.before) !== nameOf(changed.after) ? formatPrivatePageName(at.owner, at.store, nameOf(changed.before)) : null,
+        content: data.content,
+        metadata: data.metadata,
+        file: true
+      });
+      return { place: at, before: changed.before, after: changed.after };
+    });
+    const tail = run.catch(() => undefined);
+    this.#fileRecordChanges.set(uuid, tail);
+    void tail.then(() => { if (this.#fileRecordChanges.get(uuid) === tail) this.#fileRecordChanges.delete(uuid); });
+    return run;
   }
 
   /** `ngdpbase.files.storage` is `records`. Asked on every call, so the switch is reversible; while it is `legacy` no record is looked for. */

@@ -22,7 +22,7 @@
 
 import BaseManager from './BaseManager.js';
 import ConfigurationManager from './ConfigurationManager.js';
-import AttachmentManager, { AUDIT_WRITE_FAILED, type AttachmentMetadata, type PutFile, type PutOptions, type UploadOptions } from './AttachmentManager.js';
+import AttachmentManager, { AUDIT_WRITE_FAILED, type AttachmentMetadata, type PutFile, type PutOptions, type RenamePageResult, type UploadOptions } from './AttachmentManager.js';
 import IdentityManager from './IdentityManager.js';
 import type ImportManager from './ImportManager.js';
 import type PageManager from './PageManager.js';
@@ -36,7 +36,7 @@ import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, typ
 import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
-import { FILE_DATA_TOPIC } from '../cache/CacheDependencies.js';
+import { ATTACHMENT_DATA_TOPIC, FILE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type { FileInventory, FilePlace, FileRecord, PlaceEntry } from '../types/File.js';
 import type { FileVersionEntry } from '../types/Version.js';
 import { pageUrl } from '../utils/pageUrl.js';
@@ -50,7 +50,19 @@ import { FileNameTaken, sameFileName } from '../utils/sameFileName.js';
 import { ANONYMOUS_USERNAME } from '../context/JobContext.js';
 import { assertUploadAllowed, uploadLimitsFrom } from '../utils/uploadLimits.js';
 import { readVaultSealState } from '../utils/privateStoreMeta.js';
-import type { RecordListEntry } from '../utils/fileRecords.js';
+import { fileRecordHistory, type RecordListEntry } from '../utils/fileRecords.js';
+import { AttachmentRenameError, checkNewName, rewriteAttachmentRefs, rewriteFileNameLinks, type RenameCode } from '../utils/attachmentRename.js';
+
+const CANNOT_CHANGE_PAGE = 'You may not change this page.';
+const PAGE_NOT_SAVED = 'The page could not be saved. Open it and change the file name there by hand.';
+
+/** What a rename of a file record did: the pages it rewrote or left, by name (#3276). */
+export interface FileRenameResult {
+  id: string;
+  from: string;
+  to: string;
+  pages: RenamePageResult[];
+}
 
 const SYSTEM_CATEGORY_KEY = 'ngdpbase.system-category';
 
@@ -157,6 +169,7 @@ class FileManager extends BaseManager {
    * @throws Error 'Permission denied: …' when the file is not readable by `ctx`, or its vault is locked
    */
   async history(id: string, ctx: ActorContext, place?: FilePlace): Promise<FileVersionEntry[]> {
+    if (this.filesAreRecords()) return this.recordHistory(id, ctx, place);
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
     if (!attachments) throw new Error('FileManager requires AttachmentManager');
     if (place && FileManager.isPlace(place) && (await this.lockedPlacesFor(ctx)).some((p) => samePlace(p.place, place))) {
@@ -169,6 +182,24 @@ class FileManager extends BaseManager {
     }
     const versions = found ? await attachments.fileVersionsIn(ctx, found, id) : null;
     if (!versions) throw new Error('Permission denied: you cannot read this file, or it does not exist');
+    return versions;
+  }
+
+  /**
+   * {@link history} on the page path (#3276): the entries kept on the record, one per upload, rename and replace,
+   * with no bytes of an older version (jwilleke, 2026-12-29). The page walk decides, asked `asset-read`; a record
+   * that is absent, refused, in a vault that is locked, or in another person's vault is one error.
+   */
+  private async recordHistory(id: string, ctx: ActorContext, place?: FilePlace): Promise<FileVersionEntry[]> {
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    const where = place?.kind === 'vault' ? { owner: place.owner, store: place.vault } : undefined;
+    const found = !pages || !ctx || place?.kind === 'shared-folder' ? null : await pages.readFileRecordFor(id, ctx, where);
+    if (!found) {
+      logger.info(`[FileManager] file.history.refused id=${id}`);
+      throw new Error('Permission denied: you cannot read this file, or it does not exist');
+    }
+    const versions = fileRecordHistory(found.metadata);
+    logger.debug(`[FileManager] file.history.read id=${id} versions=${versions.length}`);
     return versions;
   }
 
@@ -601,6 +632,210 @@ class FileManager extends BaseManager {
       identifier: uuid, id: uuid, name, filename: name, url,
       encodingFormat: vetted.mediaType, mimeType: vetted.mediaType,
       contentSize: vetted.bytes.length, size: vetted.bytes.length,
+      description: options.description ?? '',
+      ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {}),
+      ...(cleaned.length > 0 ? { cleaned } : {})
+    };
+  }
+
+  /** Where a record is kept, as the page door names it: the public space, or the caller's own vault. */
+  private static whereOf(place: FilePlace): { owner: string; store: string } | undefined {
+    return place.kind === 'vault' ? { owner: place.owner, store: place.vault } : undefined;
+  }
+
+  /** The reference a record's history names the actor by: their identity @id, the username when there is none (#2097). */
+  private async actorReference(ctx: ActorContext): Promise<string> {
+    return await this.engine.getManager<IdentityManager>('IdentityManager')
+      ?.storedReferenceOf(systemContext(this.engine, 'store a file change actor as identity @id (#2097)'), ctx.username ?? '') ?? ctx.username ?? 'unknown';
+  }
+
+  private async bumpFileTopics(topics: string[]): Promise<void> {
+    const cache = this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager');
+    for (const topic of topics) await cache?.bump(topic);
+  }
+
+  /**
+   * Rename a file kept as a record (#3276, #3217): the same uuid, a new name, one history entry, and the by-name
+   * links in the pages of the same place rewritten. The page walk decides, asked `asset-edit`, as for a page: a
+   * record that is absent, refused or in a locked vault is one `FORBIDDEN`, and nothing is read or changed.
+   * The new name keeps the extension, holds no slash or quote, and is free in the place in any letter case.
+   *
+   * What is rewritten, in the pages `ctx` may open and change of the file's own place (the public pages for a
+   * public file, the vault's pages for a vault file): a bracket link (`[Harbour.png]`, `[text|Harbour.png]`) and the
+   * `src` of an `Image` or `ATTACH` plugin that names the file. A page `ctx` may open but not change is left alone
+   * and listed as skipped; a page `ctx` may not open is never read.
+   *
+   * Recorded in the audit log before anything changes, which must succeed (an `AUDIT_WRITE_FAILED` error, nothing
+   * changed), and again with the outcome, which may not. A sealed vault's file is recorded by id and store only,
+   * and no log line or message carries a file name.
+   *
+   * @throws AttachmentRenameError FORBIDDEN, BAD_NAME, EXTENSION, UNCHANGED, NAME_TAKEN or NOT_RENAMED
+   */
+  async rename(id: string, newName: string, ctx: ActorContext, wikiContext?: { request?: { ip?: string } | null }): Promise<FileRenameResult> {
+    if (!this.filesAreRecords()) {
+      throw new Error('Rename on the file door needs ngdpbase.files.storage set to "records"; the old pool renames through AttachmentManager.renameAttachment');
+    }
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    if (!pages) throw new Error('FileManager requires PageManager to keep a file as a record');
+    const refuse = (code: RenameCode, message: string): never => {
+      logger.info(`[FileManager] file.rename.refused id=${id} code=${code}`);
+      throw new AttachmentRenameError(code, message);
+    };
+    const found = ctx && await pages.mayActOnFileRecord(id, 'edit', ctx) ? await pages.readFileRecordFor(id, ctx) : null;
+    if (!found) return refuse('FORBIDDEN', 'You may not change this file.');
+    const from = typeof found.metadata.title === 'string' ? found.metadata.title : '';
+    const where = found.place;
+    const place: FilePlace = where ? { kind: 'vault', owner: where.owner, vault: where.store } : { kind: 'public' };
+    let to: string;
+    try {
+      to = checkNewName(from, newName);
+    } catch (err) {
+      return err instanceof AttachmentRenameError ? refuse(err.code, err.message) : (() => { throw err; })();
+    }
+    const held = await pages.heldFileRecords(ctx, where);
+    if (held.some((f) => f.uuid !== id && sameFileName(f.name, to))) {
+      return refuse('NAME_TAKEN', 'Another file in this place already has that name, in some letter case. Choose a different name.');
+    }
+    const sealed = place.kind === 'vault' && !(await this.isPlainVault(place));
+    const plan = await this.planRecordRename(pages, place, from, to, ctx);
+    const recorded = (note: RenameNote): AttachmentDetail & { rename: RenameNote } => sealed && where
+      ? { attachmentId: id, sealedStore: where, rename: note }
+      : { attachmentId: id, filename: to, ...(where ? { inStore: where } : {}), rename: note.phase === 'start' ? { ...note, from } : note };
+    try {
+      await this.recordFileEvent('rename', ctx, recorded({ phase: 'start', pagesPlanned: plan.willChange.length }), wikiContext);
+    } catch (err) {
+      logger.error(`[FileManager] file.rename.failed id=${id} stage=audit`);
+      throw err;
+    }
+    try {
+      await pages.updateFileRecord(id, { name: to, history: { by: await this.actorReference(ctx), kind: 'rename', fields: ['filename'] } }, ctx, where);
+    } catch (err) {
+      logger.error(`[FileManager] file.rename.failed id=${id} stage=swap error=${err instanceof Error ? err.name : 'unknown'}`);
+      await this.recordRenameOutcome(ctx, recorded({ phase: 'outcome', outcome: 'failed' }), wikiContext);
+      throw new AttachmentRenameError('NOT_RENAMED', 'The file was not renamed, and no page was changed. Try again in a moment, and tell an administrator if it keeps failing.');
+    }
+    const results: RenamePageResult[] = plan.notChangeable.map((name) => ({ name, result: 'skipped', reason: CANNOT_CHANGE_PAGE }));
+    for (const page of plan.willChange) {
+      try {
+        await pages.savePage(page.name, page.rewritten, page.metadata, ctx);
+        results.push({ name: page.name, result: 'updated' });
+      } catch (err) {
+        const refused = (err as { name?: string } | null)?.name === 'PageWriteRefusedError';
+        logger.warn(`[FileManager] file.rename.page-skipped id=${id} error=${err instanceof Error ? err.name : 'unknown'}`);
+        results.push({ name: page.name, result: 'skipped', reason: refused ? (err as Error).message : PAGE_NOT_SAVED });
+      }
+    }
+    await this.bumpFileTopics([FILE_DATA_TOPIC, ATTACHMENT_DATA_TOPIC]);
+    const updated = results.filter((r) => r.result === 'updated').length;
+    await this.recordRenameOutcome(ctx, recorded({ phase: 'outcome', outcome: 'done', pagesChanged: updated, pagesNotUpdated: results.length - updated }), wikiContext);
+    logger.info(`[FileManager] file.rename.applied id=${id} updated=${updated} skipped=${results.length - updated}`);
+    return { id, from, to, pages: results };
+  }
+
+  /** The second record of a rename, written after the fact: a failure is logged and never undoes it. */
+  private async recordRenameOutcome(ctx: ActorContext, detail: AttachmentDetail & { rename: RenameNote }, wikiContext?: { request?: { ip?: string } | null }): Promise<void> {
+    try {
+      await this.recordFileEvent('rename', ctx, detail, wikiContext);
+    } catch (err) {
+      logger.error(`[FileManager] file.rename.outcome-not-recorded id=${detail.attachmentId} error=${err instanceof Error ? err.name : 'unknown'}`);
+    }
+  }
+
+  /** Whether a vault is held in the clear: the one place a record may name the file (#2048). */
+  private async isPlainVault(place: Extract<FilePlace, { kind: 'vault' }>): Promise<boolean> {
+    const pagesDirectory = this.configManager()?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+    return Boolean(pagesDirectory) && (await readVaultSealState(pagesDirectory as string, place.owner, place.vault, this.storeLayout())).state === 'plain';
+  }
+
+  /**
+   * The pages a rename of `from` to `to` rewrites (#3276): of the file's own place only, since a name is unique
+   * per place, and only those `ctx` may open. A page that names the file is one the rewrite changes; of those,
+   * the ones `ctx` may edit are rewritten and the rest are listed, never changed.
+   */
+  private async planRecordRename(pages: PageManager, place: FilePlace, from: string, to: string, ctx: ActorContext): Promise<{
+    willChange: Array<{ name: string; rewritten: string; metadata: Record<string, unknown> }>;
+    notChangeable: string[];
+  }> {
+    const openable = place.kind === 'vault'
+      ? await pages.filterPagesFor(ctx, (await pages.listVaultPages(ctx, place.owner, place.vault)).map((p) => p.name), 'view')
+      : await pages.listPagesFor(ctx as unknown as Parameters<PageManager['listPagesFor']>[0], 'view');
+    const found: Array<{ name: string; rewritten: string; metadata: Record<string, unknown> }> = [];
+    for (const name of openable) {
+      const page = await pages.getPage(name, ctx);
+      const content = page?.content ?? '';
+      if (!content) continue;
+      const refs = new Set([...AttachmentManager.extractLocalAttachmentRefs(content)].filter((ref) => ref === from || AttachmentManager.basenameOf(ref) === from));
+      const rewritten = rewriteFileNameLinks(rewriteAttachmentRefs(content, from, to, refs), from, to);
+      if (rewritten !== content) found.push({ name, rewritten, metadata: page?.metadata ?? {} });
+    }
+    const editable = new Set(found.length > 0 ? await pages.filterPagesFor(ctx, found.map((f) => f.name), 'edit') : []);
+    return { willChange: found.filter((f) => editable.has(f.name)), notChangeable: found.filter((f) => !editable.has(f.name)).map((f) => f.name) };
+  }
+
+  /**
+   * Replace a file kept as a record, by name (#3276, #1855): `file` becomes a new version of the file `place` holds
+   * under that name, with the same uuid and the stored name. History keeps who and when; the old bytes are not kept
+   * (jwilleke, 2026-12-29). The same bytes are no change and make no version. The page walk decides, asked
+   * `asset-edit`, and the file is vetted and held to the site's upload limits as a put is.
+   *
+   * @throws Error 'Permission denied: …' when `ctx` may not change that file, is nobody, or the place is not one a record is kept in
+   * @throws Error 'Not found: …' when the place holds no file of that name; a new file is a `put`
+   * @throws IceVetRefused when the file could not be checked; nothing is changed
+   */
+  async replace(ctx: ActorContext, place: FilePlace, file: PutFile, options: PutOptions = {}): Promise<PutResult> {
+    if (!this.filesAreRecords()) {
+      throw new Error('Replace on the file door needs ngdpbase.files.storage set to "records"; the old pool keeps a file as one copy');
+    }
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    if (!pages) throw new Error('FileManager requires PageManager to keep a file as a record');
+    const refuse = (code: string, message: string): never => {
+      logger.info(`[FileManager] file.replace.refused code=${code}`);
+      throw new Error(message);
+    };
+    if (!ctx || !ctx.username || ctx.username === ANONYMOUS_USERNAME) return refuse('FORBIDDEN', 'Permission denied: you must be signed in to replace a file');
+    if (!FileManager.isPlace(place) || place.kind === 'shared-folder' || (place.kind === 'vault' && place.owner !== ctx.username)) {
+      return refuse('FORBIDDEN', 'Permission denied: files in that place are not kept as records');
+    }
+    const where = FileManager.whereOf(place);
+    const held = (await pages.heldFileRecords(ctx, where)).find((f) => sameFileName(f.name, file.info.originalName));
+    if (!held) return refuse('NOT_FOUND', 'Not found: that place holds no file of that name. Upload it as a new file instead.');
+    if (!(await pages.mayActOnFileRecord(held.uuid, 'edit', ctx, where))) return refuse('FORBIDDEN', 'Permission denied: you may not change this file');
+    const imports = this.engine.getManager<ImportManager>('ImportManager');
+    if (!imports) throw new Error('FileManager requires ImportManager: every file is vetted before it is kept (#2149)');
+    const vetted = await imports.vetFile({
+      name: file.info.originalName,
+      bytes: file.bytes,
+      ...(file.info.mimeType ? { mediaType: file.info.mimeType } : {})
+    }, ctx, options.importRun);
+    const config = this.configManager();
+    assertUploadAllowed({ mimeType: vetted.mediaType, size: vetted.bytes.length }, uploadLimitsFrom((key, fallback) => config ? config.getProperty(key, fallback) : fallback));
+    const cleaned = vetted.removed.map((r) => r.detail);
+    const sha256 = createHash('sha256').update(vetted.bytes).digest('hex');
+    let version = 0;
+    let name = held.name;
+    if (sha256 === held.sha256) {
+      logger.info(`[FileManager] file.replace.unchanged id=${held.uuid}`);
+    } else {
+      const changed = await pages.updateFileRecord(held.uuid, {
+        bytes: vetted.bytes,
+        encodingFormat: vetted.mediaType,
+        metadata: vetted.text ? { bodyText: vetted.text.text, needsOcr: vetted.text.needsOcr } : {},
+        history: { by: await this.actorReference(ctx), kind: 'replace', fields: ['content'] }
+      }, ctx, where);
+      name = typeof changed.after.title === 'string' ? changed.after.title : held.name;
+      version = Array.isArray(changed.after.history) ? changed.after.history.length : 0;
+      await this.bumpFileTopics([FILE_DATA_TOPIC]);
+      await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, held.uuid, name, vetted.bytes.length, options, cleaned), options.wikiContext);
+      logger.info(`[FileManager] file.replace.applied id=${held.uuid} version=${version}`);
+    }
+    const url = place.kind === 'vault'
+      ? `/files/vault/${encodeURIComponent(place.owner)}/${encodeURIComponent(place.vault)}/${encodeURIComponent(name)}`
+      : `/files/public/${encodeURIComponent(name)}`;
+    const size = version === 0 ? file.bytes.length : vetted.bytes.length;
+    return {
+      identifier: held.uuid, id: held.uuid, name, filename: name, url,
+      encodingFormat: vetted.mediaType, mimeType: vetted.mediaType,
+      contentSize: size, size,
       description: options.description ?? '',
       ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {}),
       ...(cleaned.length > 0 ? { cleaned } : {})
