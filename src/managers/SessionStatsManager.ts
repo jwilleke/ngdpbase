@@ -92,12 +92,52 @@ export async function countSessions(store: SessionStoreLike): Promise<SessionCou
   throw new SessionStoreUnsupportedError('counting');
 }
 
+/** How long one scan of a session store answers listSessionUsers (#3333). */
+const SESSION_USERS_TTL_MS = 10_000;
+
+interface SessionUsersEntry {
+  result: Promise<SessionUsers>;
+  completedAt: number | null;
+}
+
+let sessionUsersCache = new WeakMap<SessionStoreLike, SessionUsersEntry>();
+
+/** Forget cached session-user lists: one store's, or every store's when none is given. */
+export function clearSessionUsersCache(store?: SessionStoreLike): void {
+  if (store) sessionUsersCache.delete(store);
+  else sessionUsersCache = new WeakMap();
+}
+
 /**
  * Authenticated usernames (sorted, distinct) and the anonymous session count.
  * Needs `all`; under `length` alone the list is empty and every session is
- * reported as anonymous.
+ * reported as anonymous. Each store is scanned at most once per ten seconds;
+ * concurrent callers share the scan in flight. Failures are not cached.
  */
 export async function listSessionUsers(store: SessionStoreLike): Promise<SessionUsers> {
+  let entry = sessionUsersCache.get(store);
+  if (entry && entry.completedAt !== null) {
+    const age = Date.now() - entry.completedAt;
+    if (age < 0 || age >= SESSION_USERS_TTL_MS) entry = undefined;
+  }
+  if (!entry) {
+    const created: SessionUsersEntry = { result: scanSessionUsers(store), completedAt: null };
+    sessionUsersCache.set(store, created);
+    void created.result.then(
+      () => {
+        created.completedAt = Date.now();
+      },
+      () => {
+        if (sessionUsersCache.get(store) === created) sessionUsersCache.delete(store);
+      }
+    );
+    entry = created;
+  }
+  const result = await entry.result;
+  return { users: [...result.users], anonymous: result.anonymous, total: result.total };
+}
+
+async function scanSessionUsers(store: SessionStoreLike): Promise<SessionUsers> {
   if (typeof store.all === 'function') {
     const sessions = await storeAll(store);
     const users = new Set<string>();
@@ -173,7 +213,7 @@ export async function storedSessions(store: SessionStoreLike): Promise<StoredSes
 export async function liveSessionHandles(store: SessionStoreLike): Promise<Set<string>> {
   let sessions: Record<string, unknown>[];
   if (typeof store.all === 'function') sessions = await storeAll(store);
-  else if (typeof store.list === 'function' && typeof store.get === 'function') sessions = (await storeListAndGet(store)).map(s => s.session);
+  else if (typeof store.list === 'function' && typeof store.get === 'function') sessions = (await storeListAndGet(store)).map((s) => s.session);
   else throw new SessionStoreUnsupportedError('listing sessions');
   const handles = new Set<string>();
   for (const s of sessions) {
@@ -191,6 +231,8 @@ class SessionStatsManager extends BaseManager {
 
   /** app.ts hands over the store it built for express-session. */
   attachStore(store: SessionStoreLike): void {
+    if (this.store) clearSessionUsersCache(this.store);
+    clearSessionUsersCache(store);
     this.store = store;
   }
 
@@ -230,6 +272,7 @@ class SessionStatsManager extends BaseManager {
     await new Promise<void>((resolve, reject) => {
       store.destroy!(sid, (err) => (err ? reject(asError(err)) : resolve()));
     });
+    clearSessionUsersCache(store);
   }
 }
 

@@ -1599,6 +1599,31 @@ class WikiRoutes {
     }
   }
 
+  /** One gate for every HTTP route that lists active sessions (#776, #3333). */
+  private async mayViewActiveSessions(req: Request, res: Response): Promise<boolean> {
+    const wikiContext = this.createWikiContext(req);
+    // #1034: was hasRole('admin') — a role NAME check, invisible to the
+    // permission model. It refused admin-read holders with a raw JSON error
+    // printed into the dashboard card, and would equally refuse a custom
+    // role granted every admin permission.
+    //
+    // `user-read` rather than `admin-read`, deliberately: this lists
+    // usernames, IP addresses and last-access times for everyone signed in,
+    // the same privacy reason /admin/users is withheld from the read-only
+    // demo role (#1029). Same permission, same answer, no drift.
+    if (
+      !wikiContext.userContext?.isAuthenticated ||
+      !(await wikiContext.hasPermission('user-read'))
+    ) {
+      res.status(403).json({
+        error: 'This account cannot view active sessions',
+        reason: "Read-only access — requires the 'user-read' permission, because session records include usernames and IP addresses"
+      });
+      return false;
+    }
+    return true;
+  }
+
   /**
    * Active session details — one summary entry per session in the store.
    * #776: surfaces what's in ${FAST_STORAGE}/sessions/ so operators don't
@@ -1613,26 +1638,7 @@ class WikiRoutes {
    */
   async getActiveSessionDetails(req: Request, res: Response): Promise<void> {
     try {
-      const wikiContext = this.createWikiContext(req);
-      // #1034: was hasRole('admin') — a role NAME check, invisible to the
-      // permission model. It refused admin-read holders with a raw JSON error
-      // printed into the dashboard card, and would equally refuse a custom
-      // role granted every admin permission.
-      //
-      // `user-read` rather than `admin-read`, deliberately: this lists
-      // usernames, IP addresses and last-access times for everyone signed in,
-      // the same privacy reason /admin/users is withheld from the read-only
-      // demo role (#1029). Same permission, same answer, no drift.
-      if (
-        !wikiContext.userContext?.isAuthenticated ||
-        !(await wikiContext.hasPermission('user-read'))
-      ) {
-        res.status(403).json({
-          error: 'This account cannot view active sessions',
-          reason: "Read-only access — requires the 'user-read' permission, because session records include usernames and IP addresses"
-        });
-        return;
-      }
+      if (!(await this.mayViewActiveSessions(req, res))) return;
       const store = req.sessionStore as unknown as {
         list?: (cb: (err: unknown, files?: string[]) => void) => void;
         get?: (sid: string, cb: (err: unknown, session?: unknown) => void) => void;
@@ -1850,12 +1856,14 @@ class WikiRoutes {
    * through the same helper SessionStatsManager uses (#1246).
    */
   async getActiveSessionUsers(req: Request, res: Response): Promise<void> {
-    const store = req.sessionStore as SessionStoreLike | undefined;
-    if (!store) {
-      res.status(503).json({ error: 'Session store not available' });
-      return;
-    }
     try {
+      if (!(await this.mayViewActiveSessions(req, res))) return;
+      const store = req.sessionStore as SessionStoreLike | undefined;
+      if (!store) {
+        res.status(503).json({ error: 'Session store not available' });
+        return;
+      }
+      res.set('Cache-Control', 'private, no-store');
       res.json(await listSessionUsers(store));
     } catch (err) {
       if (err instanceof SessionStoreUnsupportedError) {

@@ -37,6 +37,12 @@ SessionsPlugin used to obtain these numbers by requesting this server's own `htt
 | `countSessions(store)`, `listSessionUsers(store)`, `storedSessions(store)` | The exported helpers the routes use directly on `req.sessionStore`. |
 | `SessionStoreUnsupportedError` | Thrown when the store implements neither `length` nor `all`; the routes map it to `501`. |
 
+## Access and caching
+
+GET `/api/session-users` and GET `/api/sessions/list` require `user-read` through the same route check. The check runs on every request, including when the user list is cached.
+
+`listSessionUsers(store)` keeps each store's result for ten seconds and shares one scan between concurrent callers. Failed scans are not cached. `attachStore`, a successful `destroy`, and `clearSessionUsersCache(store)` drop the cached result; `clearSessionUsersCache()` clears every store. Session reads used to revoke access or sweep private stores (`sessions`, `liveHandles`) are not cached.
+
 ## Errors
 
 A missing store is `503` on the routes and `0` in the plugin. A store error is `500` on the routes and `0` in the plugin, logged. The plugin never throws into the page.
