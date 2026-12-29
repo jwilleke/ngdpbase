@@ -224,6 +224,20 @@ export async function updateFileRecord(
   return { before, after };
 }
 
+/**
+ * Remove a record and its bytes (#3276). The record goes first, so what is left after a crash between the two is bytes no
+ * record names, never a record naming bytes that are gone. Nothing is read, so a sealed store's files are removed unopened.
+ * True when a record was removed.
+ */
+export async function removeFileRecord(dir: string, uuid: string): Promise<boolean> {
+  if (!isUuid(uuid)) return false;
+  const record = path.join(dir, `${uuid}${FILE_RECORD_EXT}`);
+  if (!await fs.pathExists(record)) return false;
+  await fs.remove(record);
+  await fs.remove(path.join(dir, `${uuid}${FILE_BYTES_EXT}`));
+  return true;
+}
+
 /** Every record in `dir`, read for its front matter. A record that cannot be parsed is skipped. */
 export async function listFileRecords(dir: string, io: StoreFileIO, encoding: BufferEncoding): Promise<RecordListEntry[]> {
   if (!await fs.pathExists(dir)) return [];

@@ -733,6 +733,56 @@ class FileManager extends BaseManager {
     return { id, from, to, pages: results };
   }
 
+  /**
+   * Delete a file record and its bytes (#3276), as `PageManager.deletePage` deletes a page: through the page path, the
+   * walk deciding `asset-delete`. Returns true when the file was deleted, and false when there is no such file to
+   * delete: an id that never existed, a file already deleted, another person's vault, and a vault that is locked, which
+   * a page that is not there answers alike. A file the walk refuses throws, naming a next step. Needs
+   * `ngdpbase.files.storage` set to `records`; the old pool deletes through AttachmentManager.deleteAttachment.
+   *
+   * Recorded in the audit log before anything is removed, which must succeed (an `AUDIT_WRITE_FAILED` error, nothing
+   * removed). A sealed vault's file is recorded by id and store only and is removed unopened; no log line or message
+   * carries a file name. The file is removed outright: it has no trash. Its search entry is left to #3307.
+   *
+   * @throws Error 'Permission denied: …' when the walk refuses; an `AUDIT_WRITE_FAILED` error when the record cannot be written
+   */
+  async delete(id: string, ctx: ActorContext, wikiContext?: { request?: { ip?: string } | null }): Promise<boolean> {
+    if (!this.filesAreRecords()) {
+      throw new Error('Delete on the file door needs ngdpbase.files.storage set to "records"; the old pool deletes through AttachmentManager.deleteAttachment');
+    }
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    if (!pages) throw new Error('FileManager requires PageManager to keep a file as a record');
+    if (!ctx) throw new Error('FileManager.delete requires an ActorContext');
+    let deleted: boolean;
+    try {
+      deleted = await pages.deleteFileRecord(id, ctx, {
+        beforeDelete: async ({ metadata, place: where }) => {
+          const place: FilePlace = where ? { kind: 'vault', owner: where.owner, vault: where.store } : { kind: 'public' };
+          const sealed = place.kind === 'vault' && !(await this.isPlainVault(place));
+          const size = typeof metadata.contentSize === 'number' ? metadata.contentSize : undefined;
+          const detail: AttachmentDetail = sealed && where
+            ? { attachmentId: id, sealedStore: where }
+            : { attachmentId: id, filename: typeof metadata.title === 'string' ? metadata.title : '', ...(size !== undefined ? { sizeBytes: size } : {}), ...(where ? { inStore: where } : {}) };
+          await this.recordFileEvent('delete', ctx, detail, wikiContext);
+        }
+      });
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('Permission denied')) {
+        logger.info(`[FileManager] file.delete.refused id=${id}`);
+        throw new Error('Permission denied: you may not delete this file. Ask an administrator, or the file\'s owner, for delete access.', { cause: err });
+      }
+      logger.error(`[FileManager] file.delete.failed id=${id} error=${err instanceof Error ? err.name : 'unknown'}`);
+      throw err;
+    }
+    if (!deleted) {
+      logger.info(`[FileManager] file.delete.notfound id=${id}`);
+      return false;
+    }
+    await this.bumpFileTopics([FILE_DATA_TOPIC, ATTACHMENT_DATA_TOPIC]);
+    logger.info(`[FileManager] file.delete.applied id=${id}`);
+    return true;
+  }
+
   /** The second record of a rename, written after the fact: a failure is logged and never undoes it. */
   private async recordRenameOutcome(ctx: ActorContext, detail: AttachmentDetail & { rename: RenameNote }, wikiContext?: { request?: { ip?: string } | null }): Promise<void> {
     try {
@@ -812,7 +862,6 @@ class FileManager extends BaseManager {
     assertUploadAllowed({ mimeType: vetted.mediaType, size: vetted.bytes.length }, uploadLimitsFrom((key, fallback) => config ? config.getProperty(key, fallback) : fallback));
     const cleaned = vetted.removed.map((r) => r.detail);
     const sha256 = createHash('sha256').update(vetted.bytes).digest('hex');
-    let version = 0;
     let name = held.name;
     if (sha256 === held.sha256) {
       logger.info(`[FileManager] file.replace.unchanged id=${held.uuid}`);
@@ -824,7 +873,7 @@ class FileManager extends BaseManager {
         history: { by: await this.actorReference(ctx), kind: 'replace', fields: ['content'] }
       }, ctx, where);
       name = typeof changed.after.title === 'string' ? changed.after.title : held.name;
-      version = Array.isArray(changed.after.history) ? changed.after.history.length : 0;
+      const version = Array.isArray(changed.after.history) ? changed.after.history.length : 0;
       await this.bumpFileTopics([FILE_DATA_TOPIC]);
       await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, held.uuid, name, vetted.bytes.length, options, cleaned), options.wikiContext);
       logger.info(`[FileManager] file.replace.applied id=${held.uuid} version=${version}`);
@@ -832,7 +881,7 @@ class FileManager extends BaseManager {
     const url = place.kind === 'vault'
       ? `/files/vault/${encodeURIComponent(place.owner)}/${encodeURIComponent(place.vault)}/${encodeURIComponent(name)}`
       : `/files/public/${encodeURIComponent(name)}`;
-    const size = version === 0 ? file.bytes.length : vetted.bytes.length;
+    const size = vetted.bytes.length;
     return {
       identifier: held.uuid, id: held.uuid, name, filename: name, url,
       encodingFormat: vetted.mediaType, mimeType: vetted.mediaType,

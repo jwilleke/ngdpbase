@@ -32,7 +32,7 @@ import {
 } from '../utils/privateStoreFiles.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
-import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, updateFileRecord, readFileRecordMetadata, readFileRecordBytes, writeFileRecord, type FileRecordChange, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
+import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, updateFileRecord, readFileRecordMetadata, readFileRecordBytes, removeFileRecord, writeFileRecord, type FileRecordChange, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import { migrateLegacyPrivatePages } from '../utils/migrateLegacyPrivatePages.js';
 import { moveVaultRoot } from '../utils/moveVaultRoot.js';
 import { userIndexFor } from '../utils/privateStoreUnlock.js';
@@ -1898,6 +1898,15 @@ class FileSystemProvider extends BasePageProvider {
     }
     const { dir, io } = await this.fileRecordTarget(ctx, place, true);
     return updateFileRecord(dir, io, this.encoding, uuid, change);
+  }
+
+  /** Remove a record and its bytes (#3276); refused unless `ngdpbase.files.storage` is `records`, and nothing is removed then. */
+  async deleteFileRecord(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<boolean> {
+    if (!this.filesStorageIsRecords()) {
+      throw new Error('File records are off: set ngdpbase.files.storage to "records" to delete a file record');
+    }
+    const { dir } = await this.fileRecordTarget(ctx, place, true);
+    return removeFileRecord(dir, uuid);
   }
 
   /** A file's front matter and bytes, or null when this place has no such record. */
