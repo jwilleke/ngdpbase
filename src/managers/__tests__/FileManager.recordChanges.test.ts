@@ -27,6 +27,7 @@ import { privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath
 import { TEST_PRIVATE_STORE_KDF, createEncryptedStore, createUserKeys, isSealedBytes, unwrapDek } from '../../utils/privateStoreCrypto';
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import { AttachmentRenameError } from '../../utils/attachmentRename';
+import { FileNameTaken } from '../../utils/sameFileName';
 import { FILE_DATA_TOPIC, ATTACHMENT_DATA_TOPIC } from '../../cache/CacheDependencies';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
@@ -271,6 +272,22 @@ describe('FileManager history, rename and replace on records (#3276)', () => {
       expect(names.filter(n => n === 'wharf.png')).toHaveLength(1);
     });
 
+    test('two vault files renamed to one name at the same moment, one given its vault and one not, still leave one holder of the name', async () => {
+      const a = await put(MOLLY, MOLLYS, 'Plan.png');
+      const b = await put(MOLLY, MOLLYS, 'Map.png');
+      const where = { owner: 'molly', store: STORE };
+      const history = { by: 'molly', kind: 'rename' as const, fields: ['filename'] };
+      const outcomes = await Promise.allSettled([
+        site.pm.updateFileRecord(a.identifier, { name: 'Wharf.png', history }, MOLLY),
+        site.pm.updateFileRecord(b.identifier, { name: 'WHARF.png', history }, MOLLY, where)
+      ]);
+      expect(outcomes.filter(o => o.status === 'fulfilled')).toHaveLength(1);
+      const refused = outcomes.filter((o): o is PromiseRejectedResult => o.status === 'rejected');
+      expect(refused[0]?.reason).toBeInstanceOf(FileNameTaken);
+      const names = (await files.list(MOLLY, { place: MOLLYS })).map(f => f.filename.toLowerCase());
+      expect(names.filter(n => n === 'wharf.png')).toHaveLength(1);
+    });
+
     test("a vault file's name is unique in its vault only: the public place may hold the name", async () => {
       const inVault = await put(MOLLY, MOLLYS, 'Plan.png');
       await put(MOLLY, PUBLIC, 'Taken.png');
@@ -343,6 +360,19 @@ describe('FileManager history, rename and replace on records (#3276)', () => {
       const stored = await put(MOLLY, PUBLIC, 'Harbour.png', bytes);
       const again = await replace(MOLLY, PUBLIC, 'Harbour.png', bytes);
       expect(again.identifier).toBe(stored.identifier);
+      expect(await files.history(stored.identifier, EVE)).toHaveLength(1);
+    });
+
+    test('bytes that vet to the held file answer with the held size, not the size of what was offered', async () => {
+      const held = png(16);
+      const stored = await put(MOLLY, PUBLIC, 'Harbour.png', held);
+      site.managers.ImportManager = { vetFile: (upload: Parameters<typeof coreVetting.vetFile>[0], c?: { username?: string }, run?: string) => coreVetting.vetFile({ ...upload, bytes: held }, c, run) };
+      const offered = png(900);
+      const again = await replace(MOLLY, PUBLIC, 'Harbour.png', offered);
+      expect(again.identifier).toBe(stored.identifier);
+      expect(offered.length).not.toBe(held.length);
+      expect(again.contentSize).toBe(held.length);
+      expect(again.size).toBe(held.length);
       expect(await files.history(stored.identifier, EVE)).toHaveLength(1);
     });
 
