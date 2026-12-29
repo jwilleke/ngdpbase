@@ -395,6 +395,10 @@
                                                         <button type="submit" class="btn btn-outline-secondary">Rename</button>
                                                     </form>
                                                     <% if (c.kind === 'passkey') { %>
+                                                    <%# #3340: the same id prefix the enrolment and sign-in log lines carry %>
+                                                    <% if (typeof passkeyLabels !== 'undefined' && passkeyLabels && passkeyLabels[c.id]) { %>
+                                                    <div class="small text-muted">Passkey id <code class="text-break" data-passkey-prefix><%= passkeyLabels[c.id] %></code></div>
+                                                    <% } %>
                                                     <%# #1700: whether this passkey unlocks the vault; null passkeyUnlocks means no keys %>
                                                     <% const vaultNotes = typeof passkeyUnlocks !== 'undefined' ? passkeyUnlocks : null; %>
                                                     <% if (vaultNotes && vaultNotes[c.id] === true) { %>
@@ -469,6 +473,8 @@
                                         </button>
                                     </div>
                                     <div id="passkey-enrol-error" class="alert alert-danger small mt-2 mb-0 d-none" role="alert"></div>
+                                    <%# #3340: what the passkey just added holds; a polite status region, always present so the message is announced %>
+                                    <div class="small mt-2<%= typeof passkeyAdded !== 'undefined' && passkeyAdded ? ' alert alert-info mb-0' : '' %>" role="status" aria-live="polite" data-passkey-enrol-status><%= typeof passkeyAdded !== 'undefined' && passkeyAdded ? passkeyAdded.text : '' %></div>
                                     <script src="/js/passkey.js" defer></script>
                                     <% } %>
                                     <% if (typeof totpEnrolable !== 'undefined' && totpEnrolable) { %>

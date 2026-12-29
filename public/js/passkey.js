@@ -78,15 +78,24 @@
     }).catch(function () { return null; });
   }
 
-  // Post the output once and zero it whatever the answer; a refusal leaves the passkey enrolled.
-  // True only when the server kept the copy.
+  // Tell the server what the passkey gave, so it logs one line and names the state
+  // (#3340): the output when there is one, else only whether PRF was on. The output
+  // is zeroed whatever the answer. Resolves to the state the server named, or
+  // 'failed' when it refused: the passkey stays enrolled either way.
+  var STATES = ['stored', 'pending', 'unsupported', 'vault-locked', 'failed'];
   function sendVaultCopy(cred, options) {
+    var ext = cred.getClientExtensionResults ? cred.getClientExtensionResults() : {};
+    var enabled = Boolean(ext.prf && (ext.prf.enabled || prfFirst(ext)));
     return prfOutputOf(cred, options).then(function (out) {
-      if (!out) return false;
-      var bytes = new Uint8Array(out);
-      var body = { credentialId: cred.id, prfOutput: toB64url(bytes) };
-      bytes.fill(0);
-      return postJSON('/auth/passkey/register/prf', body).then(function () { return true; }, function () { return false; });
+      var body = { credentialId: cred.id, prfEnabled: enabled || Boolean(out) };
+      if (out) {
+        var bytes = new Uint8Array(out);
+        body.prfOutput = toB64url(bytes);
+        bytes.fill(0);
+      }
+      return postJSON('/auth/passkey/register/prf', body).then(function (answer) {
+        return STATES.indexOf(answer && answer.state) >= 0 ? answer.state : 'failed';
+      }, function () { return 'failed'; });
     });
   }
 
@@ -117,9 +126,8 @@
     }).catch(function () { return null; });
   }
 
-  var ADDED = '/profile?success=Passkey+added';
-  // #1700: the copy was asked for and not kept; said on the page, the passkey stays added.
-  var ADDED_NO_COPY = '/profile?success=' + encodeURIComponent('Passkey added. It signs you in, but it holds no copy of your vault key, so it will not unlock your vault. Remove it and add it again to try once more.');
+  // #3340: the page reads this state and says, in a status region, what the passkey holds.
+  function addedUrl(state) { return '/profile?passkeyAdded=' + encodeURIComponent(state); }
 
   // #1525: an action that needs a fresh sign-in answers with where to give
   // one; go there, and come back to this page after.
@@ -309,9 +317,9 @@
         })
         .then(function (cred) {
           return postJSON('/auth/passkey/register/verify', { response: credentialJSON(cred), label: labelEl ? labelEl.value : '' })
-            .then(function () { return asked.extensions && asked.extensions.prf ? sendVaultCopy(cred, asked) : null; });
+            .then(function () { return asked.extensions && asked.extensions.prf ? sendVaultCopy(cred, asked) : 'vault-locked'; });
         })
-        .then(function (copied) { window.location.href = copied === false ? ADDED_NO_COPY : ADDED; })
+        .then(function (state) { window.location.href = addedUrl(state); })
         .catch(function (err) {
           button.disabled = false;
           showError(errorEl, err && err.name === 'InvalidStateError' ? 'This device already has a passkey for this site.' : (err.message || 'Adding the passkey failed.'));
