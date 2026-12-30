@@ -2988,7 +2988,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * The `[name]` and `[text](name)` links of a page that the renderer draws as a link to `target`
+   * The `[name]` and `[text|name]` links of a page that the renderer draws as a link to `target`
    * (#3364). Kept apart from `refs`: a rename rewrites Image and ATTACH references only, so these
    * count for the orphan list and the link warning but never enter the rename plan. A name counts
    * when no page holds exactly that name and the public file names resolve it to this file, the
@@ -3756,10 +3756,11 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * File names written as a link in page text (#3364): `[name]`, `[text|name]`, `[text|name|attributes]`
-   * and `[text](name)`, read as the renderer reads them: the target is the second field when there is
-   * a pipe, a `#fragment` is not part of it, and `[[name]]`, `\[name]` and a `]( … )` with no opening
-   * bracket are not links. Only a target that looks like a file name counts; web, `media://` and
+   * File names written as a link in page text (#3364): `[name]`, `[text|name]` and `[text|name|attributes]`,
+   * read as the renderer reads them: the target is the second field when there is a pipe, a `#fragment`
+   * is not part of it, and `[[name]]` and `\[name]` are not links. `[text](name)` and `![alt](name)` are
+   * not file links either: the renderer leaves them as a relative `href` or `src` that does not resolve
+   * to the attachment. Only a target that looks like a file name counts; web, `media://` and
    * absolute targets, plugin syntax (`[{…}]`), code spans and nowiki blocks are skipped. Whether a
    * name really is a file is for the caller to resolve.
    */
@@ -3800,10 +3801,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const lineEnd = nextBreak(open + 1);
       if (lineEnd >= 0 && lineEnd < close) continue;
       const inner = text.slice(open + 1, close);
-      if (text[close + 1] === '(') {
-        const target = /^([^)\s]{1,255})\)/.exec(text.slice(close + 2, close + 259));
-        if (target) add(target[1]);
-      } else if (!inner.startsWith('[') && !inner.startsWith('{') && !inner.startsWith('^')) {
+      if (!inner.startsWith('[') && !inner.startsWith('{') && !inner.startsWith('^')) {
         const pipe = inner.indexOf('|');
         add(pipe < 0 ? inner : (inner.split('|')[1] ?? ''));
       }
