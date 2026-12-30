@@ -3013,6 +3013,90 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
+   * The files nothing links to, as `context` may see them (#3319): the orphan files beside the
+   * orphan pages on the App Health page.
+   *
+   * A file is listed when the person may read it and no page they may open links it, by name, by
+   * its `/attachments/<id>` URL or as an embedded image: the link rules of {@link referringPagesOf}
+   * (#3318), applied in one pass so each page is read once, not once per file. A file whose record
+   * names a page the person may not open is not listed: that page may link it, and is not named.
+   * A file that only names itself has no linking page and is listed. The shared pool and the
+   * person's own vaults are covered; a vault they cannot open (locked) lists nothing, and files kept
+   * as page records (`ngdpbase.files.storage=records`, off by default) are not attachments and are
+   * not covered here. A vault file an add-on still holds counts as used. Asks nothing of the
+   * delete rule beyond `canDelete`, which is {@link mayDeleteAttachment} for the button, and
+   * deletes nothing.
+   *
+   * @throws Error when a page cannot be read, so a failed check is never an empty list
+   */
+  async orphanFilesFor(context: ActorContext): Promise<Array<{ id: string; name: string; url: string; canDelete: boolean }>> {
+    if (!this.attachmentProvider) return [];
+    const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
+    if (!pages) throw new Error('PageManager is not available');
+
+    // Each page is read, and its links found, once for the whole list.
+    const memo = <T>(make: (key: string) => Promise<T>) => {
+      const seen = new Map<string, Promise<T>>();
+      return (key: string): Promise<T> => {
+        let held = seen.get(key);
+        if (!held) { held = make(key); seen.set(key, held); }
+        return held;
+      };
+    };
+    const poolPages = memo(() => pages.listPagesFor(context, 'view'));
+    const contentOf = memo(async (name) => (await pages.getPage(name, context))?.content ?? '');
+    const refsOf = memo(async (name) => {
+      const content = await contentOf(name);
+      const names = new Set<string>();
+      for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) { names.add(ref); names.add(AttachmentManager.basenameOf(ref)); }
+      return { ids: AttachmentManager.extractAttachmentIdRefs(content), names };
+    });
+    const shared: RenamePages = {
+      ...pages,
+      listPagesFor: () => poolPages('pool'),
+      getPage: async (name) => ({ content: await contentOf(name), metadata: {} }),
+      filterPagesFor: (c, names, action) => pages.filterPagesFor(c, names, action),
+      listVaultPages: (c, owner, vault) => pages.listVaultPages(c, owner, vault),
+      savePage: () => Promise.reject(new Error('The orphan files list changes nothing'))
+    };
+
+    const out: Array<{ id: string; name: string; url: string; canDelete: boolean }> = [];
+    const heldByVault = new Map<string, ReadonlySet<string>>();
+    for (const file of await this.getAllAttachments(context)) {
+      const id = String(file.identifier ?? file.id ?? '');
+      if (!id || !(await this.mayReadAttachment(id, context))) continue;
+      let target: RenameTarget;
+      try {
+        target = await this.locateTarget(id, context);
+      } catch (err) {
+        logger.warn(`[AttachmentManager] orphan files: file ${id} was left out, its record could not be found: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
+      const { openable, hidden } = await this.openablePagesFor(target, context, shared);
+      if (hidden > 0) continue;
+      let linked = false;
+      for (const name of openable) {
+        const refs = await refsOf(name);
+        if (!refs.ids.has(id) && !refs.names.has(target.from)) continue;
+        const links = await this.linksOfPage(target, name, await contentOf(name), context);
+        if (links.byId || links.refs.size > 0) { linked = true; break; }
+      }
+      if (linked) continue;
+      if (target.own) {
+        const { owner, store } = target.own.location;
+        const key = `${owner}/${store}`;
+        if (!heldByVault.has(key)) {
+          const ids = (await this.attachmentProvider.listFilesInStore(target.own.location)).map((f) => f.id);
+          heldByVault.set(key, (await this.heldByAddon(context, owner, store, ids)).ids);
+        }
+        if (heldByVault.get(key)?.has(id)) continue;
+      }
+      out.push({ id, name: target.from, url: this.getAttachmentUrl(id), canDelete: await this.mayDeleteAttachment(context, id) });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /**
    * The pages a rename of `target` will touch, read as the person may
    * (#2558). The candidates are every page the person may open; one counts when
    * a reference `extractLocalAttachmentRefs` finds names the file and the

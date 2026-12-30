@@ -1,6 +1,6 @@
 ---
 name: AppHealthPlugin
-description: "Deterministic app-health audit — lists orphan pages, broken/undefined links, and stale pages"
+description: "Deterministic app-health audit — lists orphan pages, orphan files, broken/undefined links, and stale pages"
 dateModified: '2026-10-11'
 category: plugins
 code: src/plugins/AppHealthPlugin.ts
@@ -12,11 +12,12 @@ code: src/plugins/AppHealthPlugin.ts
 
 ## Overview
 
-Three pure graph/text checks, composed from existing sources (`PageManager.getAllPages()`, the page link graph, and `PageManager.getRecentChanges()`):
+Four pure graph/text checks, composed from existing sources (`PageManager.getAllPages()`, the page link graph, and `PageManager.getRecentChanges()`):
 
 - __Orphan pages__ — existing pages with no inbound page-link from any other page.
 - __Broken / undefined links__ — page titles that are linked to but do not exist (red-links / missing-entity). Same computation as `UndefinedPagesPlugin`; rendered as create-links.
 - __Stale pages__ — existing pages not modified within `staleDays`.
+- __Orphan files__ ([#3319](https://github.com/jwilleke/ngdpbase/issues/3319)) — files the viewer may read that no page they may open links to. Shown in its own section, each entry marked "File", linking to the file. A file is linked when a page names it in an `Image` or `ATTACH` reference, links its `/attachments/<id>` URL or embeds it; a name only in prose does not count. A file linking only to itself is still an orphan. A file whose record names a page the viewer may not open is left off the list (that page may link it, and is never named). The shared pool and the viewer's own vaults are covered; files kept as page records (`ngdpbase.files.storage=records`, off by default) are not attachments and are not covered. Where the viewer may delete a file a Delete button asks the same link warning as everywhere else and then sends the normal file delete; listing deletes nothing. The list is computed on each render from `AttachmentManager.orphanFilesFor`, which reads each page once.
 
 Section headers always show the __true total__; the per-section list is capped at `max` with an "… and N more" line so a large result set never hides the count.
 
@@ -28,7 +29,7 @@ Section headers always show the __true total__; the per-section list is capped a
 [{AppHealthPlugin}]
 ```
 
-All three checks (orphans, broken, stale at 365 days), `sections` format.
+All four checks (orphans, broken, stale at 365 days, files), `sections` format.
 
 ### One-line summary
 
@@ -36,7 +37,7 @@ All three checks (orphans, broken, stale at 365 days), `sections` format.
 [{AppHealthPlugin format='count'}]
 ```
 
-Renders e.g. `Orphans: 1405 · Broken links: 18806 · Stale: 0`.
+Renders e.g. `Orphans: 1405 · Orphan files: 12 · Broken links: 18806 · Stale: 0`.
 
 ### Specific checks / tuned threshold
 
@@ -55,7 +56,7 @@ Renders e.g. `Orphans: 1405 · Broken links: 18806 · Stale: 0`.
 
 | Parameter | Default | Description |
 |---|---|---|
-| `checks` | `orphans,broken,stale` | CSV subset of the three checks to run |
+| `checks` | `orphans,broken,stale,files` | CSV subset of the four checks to run |
 | `staleDays` | `365` | Age threshold (days) for the stale check; `0` disables it |
 | `max` | `50` | Per-section render cap (`0` = unlimited); the header still shows the true total |
 | `include` | — | Regex; only report page names matching it |
