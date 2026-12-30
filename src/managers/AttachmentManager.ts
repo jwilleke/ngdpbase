@@ -3812,9 +3812,30 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     return refs;
   }
 
-  /** `text` without its `[{ … }]` plugin calls, each replaced by a space. */
+  /**
+   * `text` without its `[{ … }]` plugin calls, each replaced by a space. A call is `[{`, at most 2000
+   * characters without a `}`, then `}]`. Forward only: the next `}` is looked up once per `}`, not once
+   * per opener, so a page of unclosed openers costs linear time.
+   */
   private static stripPlugins(text: string): string {
-    return text.replace(/\[\{[^}]{0,2000}\}\]/g, ' ');
+    const maxBody = 2000;
+    let out = '';
+    let at = 0;
+    let from = 0;
+    let brace = -2;
+    for (;;) {
+      const start = text.indexOf('[{', from);
+      if (start < 0) break;
+      if (brace !== -1 && brace < start + 2) brace = text.indexOf('}', start + 2);
+      if (brace < 0) break;
+      if (brace - (start + 2) <= maxBody && text[brace + 1] === ']') {
+        out += text.slice(at, start) + ' ';
+        at = from = brace + 2;
+      } else {
+        from = start + 1;
+      }
+    }
+    return out + text.slice(at);
   }
 
   /** `text` with every `open … close` block replaced by a space; an unclosed opener stays. Linear: a search that finds no closer ends the scan. */
