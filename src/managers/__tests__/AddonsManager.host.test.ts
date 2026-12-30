@@ -15,7 +15,7 @@ const SLOT = '__addonHostTest';
 const HOST_KEYS = [
   'ApiContext', 'ApiError', 'sendApiError', 'plainRouteError',
   'recordAuditEvent', 'addonAuditEventName', 'actorOf',
-  'jobContextFromRequest', 'jobContextFromSystem', 'systemContext',
+  'jobContextFromRequest', 'jobContextFromSystem', 'jobContextWithReason', 'systemContext',
   'logger', 'guardedFetch', 'setEnabledForPerson',
   'registerShim', 'registerReceiver', 'registerExportSource', 'registerDataSource', 'registerJob', 'registerMaintenance',
   'resolveEgressPolicy', 'validateUrl', 'createGuardedElasticsearchClient', 'refusedNodeMessage', 'isAtLeast',

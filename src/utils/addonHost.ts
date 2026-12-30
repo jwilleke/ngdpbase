@@ -51,7 +51,7 @@ import type { Logger } from 'winston';
 import { ApiContext, ApiError, sendApiError } from '../context/ApiContext.js';
 import { isCoreMinted, markJobContext } from '../context/coreMint.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
-import { jobContextFromRequest, jobContextFromSystem, type JobContext } from '../context/JobContext.js';
+import { jobContextFromRequest, jobContextFromSystem, withReason, type JobContext } from '../context/JobContext.js';
 import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
 import { guardedFetch } from '../http/guardedFetch.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
@@ -98,6 +98,13 @@ export interface AddonHost {
    * this add-on's.
    */
   readonly jobContextFromSystem: (principal: string, reason: string, now?: Date) => JobContext;
+  /**
+   * #3382: the context a job run gave you, with `reason` replaced, to say why
+   * this one piece of its work runs. Core's own mark and the add-on stamp go
+   * with the copy; a context core did not make comes back as one core still did
+   * not make, so this cannot turn a hand-built object into a job context.
+   */
+  readonly jobContextWithReason: (ctx: JobContext, reason: string) => JobContext;
   /**
    * The context the add-on's own boot work runs under (#1973): core's system
    * principal, with `reason` saying what and why, for the record. Pass it
@@ -477,6 +484,8 @@ export function buildAddonHost(
       return Object.freeze(jobContextFromRequest(ctx, now));
     },
     jobContextFromSystem: (_principal: string, reason: string, now?: Date) => asAddon(jobContextFromSystem(systemPrincipalOf(engine), reason, now)),
+    // Frozen, as every context the host hands out. withReason keeps core's mark only where the source had it.
+    jobContextWithReason: (ctx: JobContext, reason: string) => Object.freeze(withReason(ctx, reason)),
     systemContext: (reason: string) => asAddon(systemContext(engine, reason)),
     logger: logger.child({ addon: slug }),
     guardedFetch,

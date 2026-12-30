@@ -9,7 +9,7 @@ import type { Request } from 'express';
 import { buildAddonHost } from '../addonHost';
 import { ApiContext } from '../../context/ApiContext';
 import { markRequestSubject } from '../../context/coreMint';
-import { jobContextFromSystem } from '../../context/JobContext';
+import { jobContextFromSystem, jobContextFromSchedule } from '../../context/JobContext';
 import { isJobContext } from '../../context/ActorContext';
 import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
 import PageManager from '../../managers/PageManager';
@@ -45,6 +45,29 @@ describe('#2259 the contexts an add-on mints through the host', () => {
   test('jobContextFromRequest refuses a system context handed back in, so a stamp cannot be laundered', () => {
     expect(() => host.jobContextFromRequest(host.systemContext('ledger: x') as never)).toThrow(/ApiContext\.from\(req/);
     expect(() => host.jobContextFromRequest(jobContextFromSystem('svc-test', 'core made this') as never)).toThrow(/ApiContext\.from\(req/);
+  });
+});
+
+describe('#3382 an add-on states a reason on the job context it was given', () => {
+  const host = buildAddonHost('ledger', {}, undefined, engine);
+
+  test('a context core made keeps the mark and the add-on stamp, and carries the new reason', () => {
+    const given = host.systemContext('ledger: the job');
+    const reasoned = host.jobContextWithReason(given, 'ledger: one piece');
+    expect(reasoned).toMatchObject({ username: 'svc-test', addon: 'ledger', reason: 'ledger: one piece' });
+    expect(isJobContext(reasoned)).toBe(true);
+    expect(Object.isFrozen(reasoned)).toBe(true);
+    expect(given.reason).toBe('ledger: the job');
+  });
+
+  test('a context the add-on built by hand is refused still, with a reason or not', () => {
+    const forged = { username: 'svc-test', origin: 'schedule' as const, requestedAt: new Date().toISOString() };
+    expect(isJobContext(host.jobContextWithReason(forged, 'ledger: pretending'))).toBe(false);
+  });
+
+  test('a spread copy of a context core made is refused still: the host does not re-mark what it was not given marked', () => {
+    const copy = { ...jobContextFromSchedule('svc-test', 'core made this') };
+    expect(isJobContext(host.jobContextWithReason(copy, 'ledger: a copy'))).toBe(false);
   });
 });
 

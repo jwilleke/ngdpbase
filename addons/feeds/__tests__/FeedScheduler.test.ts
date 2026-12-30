@@ -45,7 +45,7 @@ describe('FeedScheduler (#685)', () => {
 
   it('hands the ingest the job\'s own context, still core-minted, not a copy core did not make (#3382)', async () => {
     const minted = jobContextFromSchedule('system', 'test: the feeds poll');
-    const ingest = vi.fn(async (_id: string, _ctx: unknown) => ok);
+    const ingest = vi.fn(async (_id: string, _ctx: unknown, _reason: string) => ok);
     const s = new FeedScheduler([cfg()], ingest, logger, { now: clock().now });
     await s.tick(minted);
     expect(ingest).toHaveBeenCalledTimes(1);
@@ -129,8 +129,8 @@ describe('FeedScheduler — each fetch carries the job\'s context (#2109)', () =
     const s = new FeedScheduler([cfg({ sourceId: 'quakes' })], ingest, logger, { now: clock().now });
     await s.tick(CTX);
     expect(ingest).toHaveBeenCalledWith('quakes', expect.objectContaining({
-      username: 'system', origin: 'schedule', job: 'feeds.poll', reason: "fetch feed 'quakes' on its schedule (#2109)"
-    }));
+      username: 'system', origin: 'schedule', job: 'feeds.poll'
+    }), "fetch feed 'quakes' on its schedule (#2109)");
   });
 
   it('pass() returns at once with the sources it started; done resolves when they finish', async () => {
