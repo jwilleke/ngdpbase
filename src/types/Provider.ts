@@ -1,6 +1,7 @@
 import type { StoreFileIO } from '../utils/privateStoreFiles.js';
 import type { UserCatalogPage } from '../utils/privateStoreCatalogs.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
+import type { SiteRestoreStaging } from '../managers/BaseManager.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type { FileRecordChange, FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
 import type { FileVersionEntry } from './Version.js';
@@ -82,6 +83,15 @@ export interface BaseProvider {
    * @returns Promise that resolves when restore is complete
    */
   restore?(backupData: Record<string, unknown>): Promise<void>;
+
+  /**
+   * Stage a restore of provider data beside its live files for the next start,
+   * all or nothing, recorded in BackupManager's site restore manifest (#3399).
+   */
+  stageRestore?(
+    backupData: Record<string, unknown>,
+    siteRestore: SiteRestoreStaging
+  ): Promise<{ privateOmitted?: { reason: string; files: number; bytes: number } } | void>;
 }
 
 /**

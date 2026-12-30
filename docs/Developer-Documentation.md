@@ -112,7 +112,7 @@ JSPWiki-style content plugins in `src/plugins/`. Each plugin renders `[{PluginNa
 <!-- AUTO:plugins-table BEGIN -->
 | Module | Doc status | Description |
 | --- | --- | --- |
-| AppHealthPlugin | ✅ [doc](plugins/AppHealthPlugin.md) | Deterministic app-health audit — lists orphan pages, broken/undefined links, and stale pages |
+| AppHealthPlugin | ✅ [doc](plugins/AppHealthPlugin.md) | Deterministic app-health audit — lists orphan pages, orphan files, broken/undefined links, and stale pages |
 | AttachmentsPlugin | ✅ [doc](plugins/AttachmentsPlugin.md) | Shows total attachment count or a list of attachments |
 | AttachPlugin | ✅ [doc](plugins/AttachPlugin.md) | Renders wiki attachments inline — images as clickable thumbnails, other files as download links |
 | CalendarAgendaPlugin | ✅ [doc](plugins/CalendarAgendaPlugin.md) | The next days' events from named calendars, for signed-in viewers — requires the calendar add-on |

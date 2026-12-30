@@ -4,8 +4,10 @@ import type { JobContext } from '../context/JobContext.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { recordSystemAction, scheduleContext, systemContext } from '../context/bootActions.js';
 import type IdentityManager from '../managers/IdentityManager.js';
+import { mkdirSync, rmSync } from 'node:fs';
 import fs from 'fs-extra';
 import path from 'path';
+import type { SiteRestoreStaging, StagedSwap } from '../managers/BaseManager.js';
 import { parsePageFrontmatter } from '../utils/pageFrontmatter.js';
 import { v4 as uuidv4 } from 'uuid';
 import logger from '../utils/logger.js';
@@ -365,6 +367,8 @@ class VersioningFileProvider extends FileSystemProvider {
     await this.loadVersioningConfig(configManager);
 
     this.bindPageDirectories(configManager);
+    // #3399: apply any staged page restore BEFORE canUseFastInitialization() reads page-index.json.
+    await this.applyStagedPagesAtStart(this.pageIndexPath ? [this.pageIndexPath] : []);
     if (this.pagesDirectory) {
       await moveVaultRoot(this.pagesDirectory, this.privateStoreLayout);
       await migrateLegacyPrivatePages(this.pagesDirectory, this.privateStoreLayout);
@@ -3840,6 +3844,88 @@ class VersioningFileProvider extends FileSystemProvider {
     }
     if (written > 0) await this.savePageIndex();
     return written;
+  }
+
+  /**
+   * Stage a restore of pages, version histories, public trash, private vaults,
+   * shared folders, public file records, and a fresh `page-index.json` (with
+   * `pageCount: 0` so the next start scans the restored pages, while preserving
+   * restored trash tombstones) (#3399).
+   */
+  override async stageRestore(
+    backupData: VersioningBackupData,
+    siteRestore: SiteRestoreStaging
+  ): Promise<{ privateOmitted?: VersioningBackupData['privateOmitted'] }> {
+    if (!this.pagesDirectory || !this.requiredPagesDirectory) {
+      throw new Error('VersioningFileProvider not initialized - directories not set');
+    }
+    const pagesStaged = siteRestore.stagedPathFor(this.pagesDirectory);
+    const indexStaged = this.pageIndexPath ? siteRestore.stagedPathFor(this.pageIndexPath) : null;
+    rmSync(pagesStaged, { recursive: true, force: true });
+    if (indexStaged) rmSync(indexStaged, { force: true });
+    mkdirSync(pagesStaged, { recursive: true });
+    try {
+      const outcome = await this.populateStagedPagesDir(pagesStaged, backupData);
+
+      // Version histories under pages/<versionsDir>
+      if (Array.isArray(backupData.versions)) {
+        const versionsStaged = path.join(pagesStaged, this.privateStoreLayout.versionsDir);
+        for (const file of backupData.versions) {
+          const target = this.resolveInside(versionsStaged, file.relativePath, 'version file');
+          await fs.ensureDir(path.dirname(target));
+          await writeFileAtomic(target, file.content, 'utf8');
+        }
+      }
+
+      // Validate legacy requiredPagesVersions paths even though shipped required-pages is read-only (#1693)
+      if (Array.isArray(backupData.requiredPagesVersions)) {
+        const reqVersionsBase = this.requiredPagesVersionsDir ?? path.join(this.requiredPagesDirectory, this.privateStoreLayout.versionsDir);
+        for (const file of backupData.requiredPagesVersions) {
+          this.resolveInside(reqVersionsBase, file.relativePath, 'required-page version file');
+        }
+      }
+
+      // Public trash (#1409): write trashed .md files into <pagesStaged>/deleted/ and collect tombstones
+      const deletedPages: Record<string, DeletedPageEntry> = {};
+      if (Array.isArray(backupData.trash)) {
+        for (const item of backupData.trash) {
+          const { uuid, entry, content } = item;
+          if (typeof uuid !== 'string' || !/^[A-Za-z0-9_-]+$/.test(uuid)) {
+            throw new Error(`Refusing trashed page with invalid uuid: ${String(uuid)}`);
+          }
+          if (entry.location === 'private') continue;
+          const base = entry.location === 'required-pages' ? this.requiredPagesDirectory : this.pagesDirectory;
+          const deletedFrom = this.resolveInside(base, entry.deletedFrom, 'trashed page');
+          if (entry.location !== 'required-pages') {
+            const trashDir = path.join(pagesStaged, 'deleted');
+            await fs.ensureDir(trashDir);
+            await writeFileAtomic(path.join(trashDir, `${uuid}.md`), content, 'utf8');
+          }
+          deletedPages[uuid] = { ...entry, deletedFrom };
+        }
+      }
+
+      const swaps: StagedSwap[] = [{ live: this.pagesDirectory, staged: pagesStaged }];
+      if (indexStaged && this.pageIndexPath) {
+        const stagedIndex: PageIndex = {
+          version: '1.0.0',
+          lastUpdated: new Date().toISOString(),
+          pageCount: 0,
+          pages: {},
+          ...(Object.keys(deletedPages).length > 0 ? { deletedPages } : {})
+        };
+        await fs.ensureDir(path.dirname(indexStaged));
+        await writeFileAtomic(indexStaged, JSON.stringify(stagedIndex, null, 2), 'utf8');
+        swaps.push({ live: this.pageIndexPath, staged: indexStaged });
+      }
+
+      siteRestore.record(swaps);
+      return outcome;
+    } catch (err) {
+      rmSync(pagesStaged, { recursive: true, force: true });
+      if (indexStaged) rmSync(indexStaged, { force: true });
+      throw new Error(`PageManager restore was not staged: ${(err as Error).message}`, { cause: err });
+    }
   }
 
   /**

@@ -36,8 +36,10 @@ import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, updat
 import { migrateLegacyPrivatePages } from '../utils/migrateLegacyPrivatePages.js';
 import { moveVaultRoot } from '../utils/moveVaultRoot.js';
 import { userIndexFor } from '../utils/privateStoreUnlock.js';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import fs from 'fs-extra';
 import path from 'path';
+import type { SiteRestoreStaging, StagedRestoreAtStart } from '../managers/BaseManager.js';
 import matter from 'gray-matter';
 import { v4 as uuidv4 } from 'uuid';
 import logger from '../utils/logger.js';
@@ -208,6 +210,9 @@ class FileSystemProvider extends BasePageProvider {
   /** Whether installation is complete (required-pages should not be used after install) */
   public installationComplete: boolean;
 
+  /** Prevents FileSystemProvider.initialize() from re-applying a staged restore already applied by a subclass (#3399). */
+  protected stagedAppliedThisStart = false;
+
   /**
    * Creates a new FileSystemProvider instance
    *
@@ -276,6 +281,11 @@ class FileSystemProvider extends BasePageProvider {
     const installCompleteFile = installCompletePath(configManager.getInstanceDataFolder());
     this.installationComplete = await fs.pathExists(installCompleteFile);
     logger.info(`[FileSystemProvider] Installation complete: ${this.installationComplete}`);
+
+    // #3399: apply any staged site restore for PageManager before reading or touching pagesDirectory.
+    if (!this.stagedAppliedThisStart) {
+      await this.applyStagedPagesAtStart();
+    }
 
     // Ensure directories exist
     await fs.ensureDir(this.pagesDirectory);
@@ -2505,9 +2515,9 @@ class FileSystemProvider extends BasePageProvider {
   }
 
   /** `file` is a vault's own `store.json`: `{privateroot}/{owner}/{store}/store.json`. */
-  private isStoreMetaFile(file: string): boolean {
-    if (!this.pagesDirectory) return false;
-    const rel = path.relative(this.pagesDirectory, file).split(path.sep);
+  private isStoreMetaFile(file: string, rootDir: string | null = this.pagesDirectory): boolean {
+    if (!rootDir) return false;
+    const rel = path.relative(rootDir, file).split(path.sep);
     return rel.length === 4 && rel[3] === this.privateStoreLayout.files.storemeta;
   }
 
@@ -2524,8 +2534,8 @@ class FileSystemProvider extends BasePageProvider {
    * every file there is sealed bytes, except `store.json`, which must itself
    * say sealed — one that does not would replace the wrapped DEK.
    */
-  private isSealedRestoreFile(file: string, bytes: Buffer): boolean {
-    return this.isStoreMetaFile(file) ? this.storeMetaIsSealed(bytes) : isSealedBytes(bytes);
+  private isSealedRestoreFile(file: string, bytes: Buffer, rootDir: string | null = this.pagesDirectory): boolean {
+    return this.isStoreMetaFile(file, rootDir) ? this.storeMetaIsSealed(bytes) : isSealedBytes(bytes);
   }
 
   /**
@@ -2537,6 +2547,191 @@ class FileSystemProvider extends BasePageProvider {
    * @param {BackupData} backupData - Backup data from backup() method
    * @returns {Promise<void>}
    */
+  /**
+   * Resolve a backup-supplied relative path strictly inside `rootDir` (#3294, #3399).
+   * Throws on empty strings, NUL bytes, absolute paths, or any path that escapes `rootDir`.
+   */
+  protected resolveInside(rootDir: string, relativePath: string, label: string): string {
+    if (typeof relativePath !== 'string' || relativePath.length === 0 || relativePath.includes(' ') || path.isAbsolute(relativePath)) {
+      throw new Error(`Refusing ${label} with unsafe path: ${String(relativePath)}`);
+    }
+    const base = path.resolve(rootDir);
+    const resolved = path.resolve(base, relativePath);
+    if (!resolved.startsWith(base + path.sep)) {
+      throw new Error(`Refusing ${label} outside its target folder: ${relativePath}`);
+    }
+    return resolved;
+  }
+
+  /**
+   * Populate a staged pages folder from `backupData` (#3399). Every path and
+   * vault-sealing invariant is checked strictly; any violation throws so the
+   * caller cleans up the staged tree and leaves live data untouched.
+   */
+  protected async populateStagedPagesDir(
+    pagesStaged: string,
+    backupData: BackupData
+  ): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
+    if (!backupData || !backupData.providerName) {
+      throw new Error('Invalid backup data: missing provider information');
+    }
+    if (!this.pagesDirectory || !this.requiredPagesDirectory) {
+      throw new Error('FileSystemProvider not initialized - directories not set');
+    }
+    if (backupData.providerName !== 'FileSystemProvider') {
+      logger.warn(`[FileSystemProvider] Backup is from different provider: ${backupData.providerName}`);
+    }
+
+    // #1836: decide sealed vaults before writing anything.
+    const sealedVaults = await this.vaultsSealedAfterRestore(backupData);
+
+    // #3294: validate requiredPages paths even though shipped required-pages is read-only (#1405, #1693).
+    if (Array.isArray(backupData.requiredPages)) {
+      for (const page of backupData.requiredPages) {
+        this.resolveInside(this.requiredPagesDirectory, page.relativePath, 'required page');
+      }
+    }
+
+    // Public pages
+    if (Array.isArray(backupData.pages)) {
+      for (const page of backupData.pages) {
+        const targetPath = this.resolveInside(pagesStaged, page.relativePath, 'page');
+        const vault = vaultOfFile(pagesStaged, targetPath, this.privateStoreLayout);
+        if (vault && sealedVaults.has(`${vault.owner}/${vault.store}`)) {
+          throw new Error(`Refusing plaintext page inside sealed vault ${vault.owner}/${vault.store} (#1836)`);
+        }
+        await fs.ensureDir(path.dirname(targetPath));
+        await writeFileAtomic(targetPath, page.content, this.encoding);
+      }
+    }
+
+    // #3273: public file records and bytes
+    if (Array.isArray(backupData.publicFiles)) {
+      for (const file of backupData.publicFiles) {
+        const ext = typeof file?.name === 'string' ? path.extname(file.name) : '';
+        if (typeof file?.name !== 'string' || file.name !== path.basename(file.name)
+          || !isUuid(path.basename(file.name, ext))
+          || (ext !== FILE_RECORD_EXT && ext !== FILE_BYTES_EXT)) {
+          throw new Error(`Refusing public file with unexpected name: ${String(file?.name)}`);
+        }
+        await writeFileAtomic(path.join(pagesStaged, file.name), Buffer.from(file.base64, 'base64'));
+      }
+    }
+
+    // #1387: private vaults and shared folders, written back as raw bytes (sealed stays sealed).
+    if (Array.isArray(backupData.privateFiles)) {
+      for (const file of backupData.privateFiles) {
+        const targetPath = this.resolveInside(pagesStaged, file.relativePath, 'private file');
+        const bytes = Buffer.from(file.base64, 'base64');
+        const vault = vaultOfFile(pagesStaged, targetPath, this.privateStoreLayout);
+        if (vault && sealedVaults.has(`${vault.owner}/${vault.store}`)
+          && !this.isSealedRestoreFile(targetPath, bytes, pagesStaged)) {
+          throw new Error(`Refusing plaintext file inside sealed vault ${vault.owner}/${vault.store} (#1836)`);
+        }
+        await fs.ensureDir(path.dirname(targetPath));
+        await writeFileAtomic(targetPath, bytes);
+      }
+      return {};
+    }
+
+    if (backupData.privateOmitted) {
+      logger.error(
+        `[FileSystemProvider] Staged restore backup carries NO private stores — ${backupData.privateOmitted.reason} ` +
+        `(${backupData.privateOmitted.files} file(s), ${(backupData.privateOmitted.bytes / 1024 / 1024).toFixed(1)} MB).`
+      );
+      return { privateOmitted: backupData.privateOmitted };
+    }
+
+    return {};
+  }
+
+  /**
+   * Stage a restore of the pages tree beside the live `pagesDirectory` for the
+   * next start, all or nothing (#3399). Live files are never touched here.
+   */
+  async stageRestore(
+    backupData: BackupData,
+    siteRestore: SiteRestoreStaging
+  ): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
+    if (!this.pagesDirectory) {
+      throw new Error('FileSystemProvider not initialized - directories not set');
+    }
+    const pagesStaged = siteRestore.stagedPathFor(this.pagesDirectory);
+    rmSync(pagesStaged, { recursive: true, force: true });
+    mkdirSync(pagesStaged, { recursive: true });
+    try {
+      const outcome = await this.populateStagedPagesDir(pagesStaged, backupData);
+      siteRestore.record([{ live: this.pagesDirectory, staged: pagesStaged }]);
+      return outcome;
+    } catch (err) {
+      rmSync(pagesStaged, { recursive: true, force: true });
+      throw new Error(`PageManager restore was not staged: ${(err as Error).message}`, { cause: err });
+    }
+  }
+
+  /**
+   * When `pagesDirectory` swaps at start, AttachmentManager has not initialized yet,
+   * and its staged vault attachments live inside `<pages>/<privateRoot>/<owner>/<store>/`
+   * as `<attachmentsDir>.staged` and `<storefiles>.staged`. Carry those pending staged
+   * paths from `kept` (`pages.pre-restore`) into the newly swapped `live` tree so
+   * AttachmentManager's start-time gate finds them at their manifest paths (#3399).
+   */
+  private carryOverPendingVaultAttachmentStages(keptPagesDir: string, livePagesDir: string): void {
+    const layout = resolvePrivateStoreLayout(this.privateStoreLayout);
+    const keptPrivateRoot = path.join(keptPagesDir, layout.privateRoot);
+    if (!existsSync(keptPrivateRoot)) return;
+    const names = [`${layout.attachmentsDir}.staged`, `${layout.files.storefiles}.staged`];
+    for (const owner of readdirSync(keptPrivateRoot, { withFileTypes: true })) {
+      if (!owner.isDirectory()) continue;
+      const ownerDir = path.join(keptPrivateRoot, owner.name);
+      for (const store of readdirSync(ownerDir, { withFileTypes: true })) {
+        if (!store.isDirectory()) continue;
+        const storeDir = path.join(ownerDir, store.name);
+        for (const stagedName of names) {
+          const src = path.join(storeDir, stagedName);
+          if (!existsSync(src)) continue;
+          const destDir = path.join(livePagesDir, layout.privateRoot, owner.name, store.name);
+          mkdirSync(destDir, { recursive: true });
+          const dest = path.join(destDir, stagedName);
+          rmSync(dest, { recursive: true, force: true });
+          renameSync(src, dest);
+        }
+      }
+    }
+  }
+
+  /**
+   * Apply any committed staged site restore for PageManager at start, before
+   * reading `pagesDirectory` (#3399). Goes through BackupManager's module API (#1986).
+   */
+  protected async applyStagedPagesAtStart(extraLives: string[] = []): Promise<StagedRestoreAtStart | null> {
+    this.stagedAppliedThisStart = true;
+    if (!this.pagesDirectory) return null;
+    const pagesLive = path.resolve(this.pagesDirectory);
+    const allowedLives = new Set<string>([pagesLive, ...extraLives.map((p) => path.resolve(p))]);
+    const allLives = [this.pagesDirectory, ...extraLives];
+    const { applyStagedPartAtStart } = await import('../managers/BackupManager.js');
+    const outcome = applyStagedPartAtStart(this.engine as unknown as import('../types/WikiEngine.js').WikiEngine, 'PageManager', {
+      allowed: (swap) => allowedLives.has(path.resolve(swap.live)),
+      mayBeStaged: () => allLives,
+      put: (swap, kept) => {
+        rmSync(kept, { recursive: true, force: true });
+        if (existsSync(swap.live)) renameSync(swap.live, kept);
+        mkdirSync(path.dirname(swap.live), { recursive: true });
+        renameSync(swap.staged, swap.live);
+        if (path.resolve(swap.live) === pagesLive && existsSync(kept)) {
+          this.carryOverPendingVaultAttachmentStages(kept, swap.live);
+        }
+      }
+    });
+    if (outcome?.refused) {
+      logger.error(`[FileSystemProvider] Staged page restore refused: ${outcome.refused}`);
+    } else if (outcome && outcome.applied.length > 0) {
+      logger.info(`[FileSystemProvider] Applied staged page restore (${outcome.applied.length} path(s))`);
+    }
+    return outcome;
+  }
+
   async restore(backupData: BackupData): Promise<void> {
     logger.info('[FileSystemProvider] Starting restore...');
 
@@ -2562,7 +2757,7 @@ class FileSystemProvider extends BasePageProvider {
       if (backupData.pages && Array.isArray(backupData.pages)) {
         for (const page of backupData.pages) {
           try {
-            const targetPath = path.join(this.pagesDirectory, page.relativePath);
+            const targetPath = this.resolveInside(this.pagesDirectory, page.relativePath, 'page');
             const targetDir = path.dirname(targetPath);
             // A page entry is text: never written into a sealed vault (#1836).
             const vault = vaultOfFile(this.pagesDirectory, targetPath, this.privateStoreLayout);
@@ -2587,7 +2782,7 @@ class FileSystemProvider extends BasePageProvider {
       if (backupData.requiredPages && Array.isArray(backupData.requiredPages)) {
         for (const page of backupData.requiredPages) {
           try {
-            const targetPath = path.join(this.requiredPagesDirectory, page.relativePath);
+            const targetPath = this.resolveInside(this.requiredPagesDirectory, page.relativePath, 'required page');
             const targetDir = path.dirname(targetPath);
 
             // Ensure directory exists
