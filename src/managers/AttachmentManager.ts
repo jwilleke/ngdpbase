@@ -362,6 +362,9 @@ interface RenamePages {
   filterPagesFor(ctx: ActorContext, names: readonly string[], action: string): Promise<string[]>;
   getPage(name: string, ctx: ActorContext): Promise<{ content?: string; metadata?: Record<string, unknown> } | null>;
   listVaultPages(ctx: ActorContext, owner: string, vault: string): Promise<Array<{ name: string }>>;
+  /** Every page name, readable by the person or not: what the renderer asks to decide whether a page holds a name (#3364). */
+  getAllPages?(): Promise<string[]>;
+  getFormerTitleLinkNames?(): Promise<string[]>;
   savePage(name: string, content: string, metadata: Record<string, unknown>, ctx: ActorContext): Promise<unknown>;
 }
 
@@ -2988,8 +2991,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * The `[name]` and `[text](name)` links of a page that the renderer draws as a link to `target`
    * (#3364). Kept apart from `refs`: a rename rewrites Image and ATTACH references only, so these
    * count for the orphan list and the link warning but never enter the rename plan. A name counts
-   * when no page answers to it and the public file names resolve it to this file, the order the
-   * renderer uses.
+   * when no page holds exactly that name and the public file names resolve it to this file, the
+   * order the renderer uses (`DOMLinkHandler.pageHoldsExactly`): a page holds a name when it is one
+   * of all page names (readable or not, case kept) or a former title (trimmed, lower case).
    */
   private async nameLinksTo(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<Set<string>> {
     const found = new Set<string>();
@@ -2997,11 +3001,12 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const candidates = [...AttachmentManager.extractNameLinkRefs(content)].filter((n) => n.normalize('NFC') === from);
     if (candidates.length === 0) return found;
     const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
-    for (const candidate of candidates) {
-      if (pages && await pages.getPage(candidate, context)) continue;
-      const names = await resolvePublicFileNames(this.engine, { userContext: context, pageName: name });
-      if (names?.get(from) === target.id) found.add(candidate);
-    }
+    const pageNames = new Set(await pages?.getAllPages?.() ?? []);
+    const formerTitles = new Set((await pages?.getFormerTitleLinkNames?.() ?? []).map((t) => t.trim().toLowerCase()));
+    const live = candidates.filter((c) => !pageNames.has(c) && !formerTitles.has(c.trim().toLowerCase()));
+    if (live.length === 0) return found;
+    const names = await resolvePublicFileNames(this.engine, { userContext: context, pageName: name });
+    if (names?.get(from) === target.id) for (const candidate of live) found.add(candidate);
     return found;
   }
 
