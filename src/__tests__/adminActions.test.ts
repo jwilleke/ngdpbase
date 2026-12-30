@@ -551,7 +551,7 @@ describe('admin-required-pages.ejs (#1704)', () => {
   });
 });
 
-const BAD = `a"b'c"><img src=x onerror=alert(1)>`;
+const BAD = 'a"b\'c"><img src=x onerror=alert(1)>';
 const ownScripts = (html: string): string => html.replace(/<script nonce[^>]*>[\s\S]*?<\/script>/g, '');
 
 function renderAdmin(name: string, locals: Record<string, unknown> = {}): string {
@@ -655,7 +655,7 @@ describe('admin views with their handlers moved (#1704 step 5)', () => {
   });
 
   test('attachments: Rebuild runs rebuildAttachments', () => {
-    const { w, calls } = load(ownScripts(renderAdmin('admin-attachments', { attachments: [] })), { stubs: ['rebuildAttachments'] });
+    const { w, calls } = load(ownScripts(renderAdmin('admin-attachments', { attachments: [], can: () => true })), { stubs: ['rebuildAttachments'] });
     click(w, '#rebuild-attachments-btn');
     expect(calls).toEqual([['rebuildAttachments', []]]);
   });
@@ -663,7 +663,7 @@ describe('admin views with their handlers moved (#1704 step 5)', () => {
   test('logs: Refresh Logs reloads the page', () => {
     const { w, errors } = load(renderAdmin('admin-logs', { logFiles: [], selectedFile: null, logContent: '' }));
     click(w, '[data-action="reload"]');
-    expect(errors.map((e) => String((e as Error).message))).toEqual(['Not implemented: navigation (except hash changes)']);
+    expect(errors.map((e) => String((e as Error).message))).toEqual(['Not implemented: navigation to another Document']);
   });
 
   test('organizations: Add, Add (edit), Copy schema run their functions; Remove passes the button', () => {

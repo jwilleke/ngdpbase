@@ -18,11 +18,11 @@
         <div class="col-md-5">
           <div class="input-group">
             <span class="input-group-text"><i class="fas fa-search"></i></span>
-            <input type="text" id="userSearchInput" class="form-control" placeholder="Search by username, name, or email…" oninput="filterUsers()">
+            <input type="text" id="userSearchInput" class="form-control" placeholder="Search by username, name, or email…" data-input-action="filterUsers">
           </div>
         </div>
         <div class="col-md-3">
-          <select id="userRoleFilter" class="form-select" onchange="filterUsers()">
+          <select id="userRoleFilter" class="form-select" data-change-action="filterUsers">
             <option value="">All roles</option>
             <% const allRoles = [...new Set(users.flatMap(u => u.roles))].sort(); %>
             <% allRoles.forEach(role => { %>
@@ -31,14 +31,14 @@
           </select>
         </div>
         <div class="col-md-2">
-          <select id="userStatusFilter" class="form-select" onchange="filterUsers()">
+          <select id="userStatusFilter" class="form-select" data-change-action="filterUsers">
             <option value="">All statuses</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
           </select>
         </div>
         <div class="col-md-2">
-          <button class="btn btn-outline-secondary w-100" onclick="clearUserFilters()">
+          <button class="btn btn-outline-secondary w-100" data-action="clearUserFilters">
             <i class="fas fa-times"></i> Clear
           </button>
         </div>
@@ -378,5 +378,6 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 
+<script src="/js/admin-actions.js" data-page="users" defer></script>
 <script src="/js/role-grants.js"></script>
 <%- include('footer') %>
