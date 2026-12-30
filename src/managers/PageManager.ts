@@ -14,7 +14,7 @@ import { workingParts } from '../utils/pluginCalls.js';
 import { SeededShippedPages, type DeclinedShippedPage } from '../utils/seededShippedPages.js';
 import { limitsLeftByUpgrade, type AccessLimits } from '../utils/legacyPageAccess.js';
 import { adminsAreRoleAdmin, backUpBeforeRewrite, clipText, CouldNotTellError, exactReplacement, failureForLog, readSignInDone, withReplacement, writeSignInDone, type Replacement, type SiteFacts } from '../utils/upgradeLeftovers.js';
-import BaseManager, { BackupData, type ManagerStats, type ManagerStatus } from './BaseManager.js';
+import BaseManager, { BackupData, type ManagerRestoreOptions, type ManagerStats, type ManagerStatus } from './BaseManager.js';
 import logger from '../utils/logger.js';
 import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
 import { WikiEngine } from '../types/WikiEngine.js';
@@ -7080,6 +7080,11 @@ class PageManager extends BaseManager implements CatalogSource {
     }
   }
 
+  /** Pages restore staged for the next start when the active provider supports it (#3399). */
+  override restoreIsStaged(): boolean {
+    return typeof this.#provider?.stageRestore === 'function';
+  }
+
   /**
    * Restore pages from backup data
    *
@@ -7089,7 +7094,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param {BackupData} backupData - Backup data from backup() method
    * @returns {Promise<void>}
    */
-  async restore(backupData: BackupData): Promise<void> {
+  async restore(backupData: BackupData, options?: ManagerRestoreOptions): Promise<void> {
     logger.info('[PageManager] Starting restore...');
 
     if (!backupData) {
@@ -7106,6 +7111,29 @@ class PageManager extends BaseManager implements CatalogSource {
     }
 
     try {
+      if (options?.siteRestore) {
+        if (!backupData.providerBackup) {
+          logger.warn('[PageManager] No provider backup data found in backup; pages left as they are');
+          return;
+        }
+        if (typeof this.#provider.stageRestore !== 'function') {
+          throw new Error(`PageManager: provider ${this.providerClass ?? 'unknown'} does not support staged restore`);
+        }
+        const result = await this.#provider.stageRestore(backupData.providerBackup as Record<string, unknown>, options.siteRestore);
+        logger.warn('📄 Pages staged — applied at the next start with the rest of the site restore (#3399)');
+        if (result?.privateOmitted) {
+          const message = `This backup omitted all private stores (${result.privateOmitted.reason}), so private vaults and shared folders were not staged.`;
+          logger.error(`📄 [PageManager] ${message}`);
+          try {
+            await this.engine.getManager<NotificationManager>('NotificationManager')
+              ?.notifyAdmins({ level: 'error', title: 'Private stores in the backup were not restored', message });
+          } catch (err) {
+            logger.error('📄 [PageManager] The notification could not be sent:', err);
+          }
+        }
+        return;
+      }
+
       if (backupData.providerBackup && this.#provider.restore) {
         await this.#provider.restore(backupData.providerBackup as Record<string, unknown>);
         logger.info('[PageManager] Restore completed successfully');

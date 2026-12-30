@@ -77,6 +77,7 @@ function localCopy(minSha: string): string {
   const swaps: Array<[string, string]> = [
     ['GH=/Volumes/hd2A/workspaces/github', `GH=${gh}`],
     ['/tmp/fairways-backup-path.txt', path.join(tmp, 'fairways-backup-path.txt')],
+    ['export PATH=/Volumes/hd2A/ngdp-tools/node/bin:$GH/ngdpbase/node_modules/.bin:$PATH', `export PATH=${stubBin}:/Volumes/hd2A/ngdp-tools/node/bin:$GH/ngdpbase/node_modules/.bin:$PATH`],
     ['ADDONS_REPO_URL="https://github.com/jwilleke/ngdpbase-addons.git"', `ADDONS_REPO_URL="${addonsOrigin}"`],
     [/ADDONS_MIN_SHA="[0-9a-f]{40}"/.exec(original)?.[0] ?? 'ADDONS_MIN_SHA missing', `ADDONS_MIN_SHA="${minSha}"`]
   ];
