@@ -691,7 +691,7 @@
                     <span>
                         Your <strong><%= aalStepDown.roles.join(', ') %></strong> role<%= _sdOne ? ' needs' : 's need' %>
                         <% if (_sdWay === 'use-passkey' || _sdWay === 'add-passkey') { %>
-                        a passkey sign-in, so <%= _sdOne ? 'it is' : 'they are' %> off while you are signed in with a password.
+                        a passkey sign-in, so <%= _sdOne ? 'it is' : 'they are' %> off while you are signed in as you are now.
                         <% } else if (_sdWay === 'use-totp') { %>
                         a sign-in with your authenticator app's code, so <%= _sdOne ? 'it is' : 'they are' %> off while you are signed in with a password alone.
                         <% } else if (_sdWay === 'add-totp') { %>
@@ -732,12 +732,12 @@
                     <span>
                         <%# #2356: only what this account can add here; nothing it can add, an administrator.
                             The app's code reaches the level only with a password, so the app needs one too. %>
-                        <% const _nag = aalEnrolNag.ways || {};
-                           const _nagAdd = [_nag.addPasskey ? 'a passkey' : '', (_nag.addTotp && _nag.password) ? 'an authenticator app' : ''].filter(Boolean); %>
+                        <% const _nag = signInAddWays(aalEnrolNag.ways, true, !!(aalEnrolNag.ways && aalEnrolNag.ways.password));
+                           const _nagAdd = [_nag.passkey ? 'a passkey' : '', _nag.app ? 'an authenticator app' : ''].filter(Boolean); %>
                         <% if (_nagAdd.length > 0) { %>
-                        Your <strong><%= aalEnrolNag.roles.join(', ') %></strong> role<%= aalEnrolNag.roles.length === 1 ? ' needs' : 's need' %> <%= _nagAdd.join(' or ') %>, and you have not added one. You are using <%= aalEnrolNag.roles.length === 1 ? 'it' : 'them' %> with a password alone until you do.
+                        Your <strong><%= aalEnrolNag.roles.join(', ') %></strong> role<%= aalEnrolNag.roles.length === 1 ? ' needs' : 's need' %> <%= _nagAdd.join(' or ') %>, and you have not added one. You are using <%= aalEnrolNag.roles.length === 1 ? 'it' : 'them' %> with your current sign-in until you do.
                         <% } else { %>
-                        Your <strong><%= aalEnrolNag.roles.join(', ') %></strong> role<%= aalEnrolNag.roles.length === 1 ? ' needs' : 's need' %> a stronger sign-in than this account can set up here. You are using <%= aalEnrolNag.roles.length === 1 ? 'it' : 'them' %> with a password alone. Ask an administrator.
+                        Your <strong><%= aalEnrolNag.roles.join(', ') %></strong> role<%= aalEnrolNag.roles.length === 1 ? ' needs' : 's need' %> a stronger sign-in than this account can set up here. You are using <%= aalEnrolNag.roles.length === 1 ? 'it' : 'them' %> with your current sign-in. Ask an administrator.
                         <% } %>
                     </span>
                     <% if (_nagAdd.length > 0) { %>
