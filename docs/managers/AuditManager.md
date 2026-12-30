@@ -532,6 +532,8 @@ audited.
 | `posture-recorded` | Security posture at startup, compared against the previous start | refuse | yes |
 | `job-started` | A background job started, and who asked for it | continue | yes |
 | `review-filed` | A request was filed for review (#2072): who filed it, its id, kind, the add-on handler and the permission whose holders decide; never its summary or details | continue | yes |
+| `review-assigned` | A request was assigned (#3029): who assigned it, its id, kind, handler, permission and the kind of handler it is routed to; never the note, summary, details or an email address | continue | yes |
+| `review-forwarded` | A request was forwarded to another handler (#3029): who forwarded it, its id, kind, handler, permission and the kind of handler it went to; never the note, summary, details or an email address | continue | yes |
 | `review-approved` | A request was approved and the add-on's handler carried it out (#2072): who decided, its id, kind and handler; never the note, summary or details | continue | yes |
 | `review-rejected` | A request was rejected (#2072): who decided, its id, kind and handler; never the note, summary or details | continue | yes |
 | `review-failed` | A request was approved but the add-on's handler did not carry it out, so it stays open (#2072): who approved it, its id, kind and handler | continue | yes |

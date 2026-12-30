@@ -10,7 +10,7 @@
                         background job. Backfills embedded doc metadata on pre-Slice-5
                         attachment records. Admin-only — server checks admin-system again. %>
                     <% if ((typeof can === 'function' && can('admin-system'))) { %>
-                    <button class="btn btn-warning" id="rebuild-attachments-btn" onclick="rebuildAttachments()" title="Re-extract embedded Title / Author / Subject / Keywords / dates / Language for every PDF / docx / xlsx / pptx attachment.">
+                    <button class="btn btn-warning" id="rebuild-attachments-btn" data-action="rebuildAttachments" title="Re-extract embedded Title / Author / Subject / Keywords / dates / Language for every PDF / docx / xlsx / pptx attachment.">
                         <i class="fas fa-sync"></i> Rebuild Metadata
                     </button>
                     <% } %>
@@ -129,6 +129,7 @@
     </div>
 </div>
 
+<script src="/js/admin-actions.js" data-page="attachments" defer></script>
 <script nonce="<%= locals.cspNonce %>">
 document.addEventListener('DOMContentLoaded', function() {
     const PER_PAGE = 25;

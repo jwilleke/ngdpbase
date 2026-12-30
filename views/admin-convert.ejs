@@ -14,7 +14,7 @@
 
             <div class="card mb-4">
                 <div class="card-body">
-                    <form id="convert-form" class="row g-2 align-items-end" onsubmit="return false;">
+                    <form id="convert-form" class="row g-2 align-items-end">
                         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                         <div class="col-md-9">
                             <label for="convert-page" class="form-label">Page name</label>
@@ -36,7 +36,7 @@
                         <span id="convert-page-label" class="badge bg-info"></span>
                         <span id="convert-changed-badge" class="badge"></span>
                     </span>
-                    <form id="convert-apply-form" onsubmit="return false;" class="d-inline">
+                    <form id="convert-apply-form" class="d-inline">
                         <button type="submit" class="btn btn-success btn-sm" id="convert-apply-btn"<%- lockedUnless('admin-system') %>>
                             <i class="fas fa-check"></i> Apply &amp; Save
                         </button>
@@ -56,6 +56,7 @@
     </div>
 </div>
 
+<script src="/js/admin-actions.js" data-page="convert" defer></script>
 <script nonce="<%= locals.cspNonce %>">
 (function () {
   const form = document.getElementById('convert-form');
@@ -67,7 +68,8 @@
 
   function esc(s) { const d = document.createElement('div'); d.textContent = String(s == null ? '' : s); return d.innerHTML; }
 
-  form.addEventListener('submit', async function () {
+  form.addEventListener('submit', async function (e) {
+    e.preventDefault();
     const page = pageInput.value.trim();
     if (!page) return;
     status.innerHTML = '';
@@ -99,7 +101,8 @@
     }
   });
 
-  document.getElementById('convert-apply-form').addEventListener('submit', async function () {
+  document.getElementById('convert-apply-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
     if (!currentPage) return;
     if (!confirm('Save the NCM conversion of "' + currentPage + '"? This creates a new page version.')) return;
     try {
