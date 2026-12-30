@@ -14,6 +14,16 @@
  * - Every step appends a `schema.org` `Action` row to `review_request_history`.
  * - Priority uses HL7 FHIR RequestPriority (`routine`, `urgent`, `asap`, `stat`),
  *   defaulting to `routine`.
+ *
+ * Routing (#3029, slice 3 of #2227):
+ * - A request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`
+ *   (`{ "<kind>": { "handler": { "permission" | "email-group" | "code": "..." } }, "default": ... }`).
+ *   No entry routes it to the holders of its `decidePermission`, as before.
+ * - `assign` moves it to `assigned` (`AssignAction`), `forward` hands it to another
+ *   handler (`TransferAction`); each writes one history row with from, to and time.
+ *   Both are asked of the PDP by the request's `decidePermission`.
+ * - `listQueue` follows the current handler, so a forwarded request leaves the
+ *   previous handler's queue. Notices stay generic.
  * - `approved` means the decision is made, not that the work is done: it stays
  *   open until the handler confirms execution and transitions to `closed`. A
  *   handler failure leaves the request open in `approved` with the reason
@@ -40,8 +50,11 @@ import type { Decision } from '../types/Policy.js';
 import type {
   RequestActionStatus,
   RequestActionType,
+  RequestHandlerRef,
   RequestHistoryEntry,
   RequestPriority,
+  RequestRoute,
+  RequestRouteHandler,
   RequestStatus,
   RequestTransitionOptions,
   ReviewDecision,
@@ -72,6 +85,9 @@ import {
 export type {
   RequestActionStatus,
   RequestActionType,
+  RequestHandlerRef,
+  RequestRoute,
+  RequestRouteHandler,
   RequestHistoryEntry,
   RequestPriority,
   RequestStatus,
@@ -199,6 +215,14 @@ interface ConfigReader {
   getProperty(key: string, fallback: unknown): unknown;
 }
 
+interface Mailer {
+  sendInBackground(ctx: ActorContext, to: string, subject: string, text: string): void;
+}
+
+interface UserLookup {
+  getUser(username: string): Promise<{ email?: string } | undefined>;
+}
+
 interface Notifier {
   createNotification(n: { type: 'system'; level: 'info' | 'warning'; title: string; message: string; targetUsers: string[] }): Promise<unknown>;
 }
@@ -222,6 +246,7 @@ interface Row {
   outcome: string | null;
   failed_at: string | null;
   failure: string | null;
+  routed_to?: string | null;
 }
 
 interface HistoryRow {
@@ -234,6 +259,27 @@ interface HistoryRow {
   actor: string;
   at: string;
   note: string | null;
+  from_handler?: string | null;
+  to_handler?: string | null;
+}
+
+const ROUTE_KINDS: readonly RequestRoute['kind'][] = ['permission', 'email-group', 'code'];
+
+/** `<kind>:<target>` as stored in `routed_to`, `from_handler` and `to_handler` (#3029). */
+function encodeRoute(route: RequestRoute | null | undefined): string | null {
+  return route ? `${route.kind}:${route.target}` : null;
+}
+
+function decodeRoute(value: string | null | undefined): RequestRoute | null {
+  if (!value) return null;
+  const at = value.indexOf(':');
+  const kind = value.slice(0, at) as RequestRoute['kind'];
+  if (at < 1 || !ROUTE_KINDS.includes(kind)) return null;
+  return { kind, target: value.slice(at + 1) };
+}
+
+function sameRoute(a: RequestRoute, b: RequestRoute): boolean {
+  return a.kind === b.kind && a.target === b.target;
 }
 
 function fromRow(row: Row): ReviewRequest {
@@ -249,6 +295,7 @@ function fromRow(row: Row): ReviewRequest {
     status: normalizeStatus(row.status),
     priority,
     escalated: Boolean(row.escalated),
+    routedTo: decodeRoute(row.routed_to) ?? { kind: 'permission', target: row.decide_permission },
     filedAt: row.filed_at,
     filedBy: row.filed_by,
     decidedAt: row.decided_at,
@@ -270,7 +317,9 @@ function fromHistoryRow(row: HistoryRow): RequestHistoryEntry {
     toStatus: row.to_status ? normalizeStatus(row.to_status) : null,
     actor: row.actor,
     at: row.at,
-    note: row.note
+    note: row.note,
+    fromHandler: decodeRoute(row.from_handler),
+    toHandler: decodeRoute(row.to_handler)
   };
 }
 
@@ -300,6 +349,8 @@ class RequestManager extends BaseManager {
 
   private db: Handle | null = null;
   private readonly handlers = new Map<string, { owner: string; run: ReviewHandler }>();
+  /** Code that takes requests routed to it (#3029), by `<slug>.<name>`. */
+  private readonly routeHandlers = new Map<string, { owner: string; run: RequestRouteHandler }>();
   private readonly serial = new KeyedSerial();
   /** Non-null when requests cannot be kept on this site; shown on the admin dashboard and thrown by every door call. */
   private unavailable: string | null = 'RequestManager has not started';
@@ -352,10 +403,28 @@ class RequestManager extends BaseManager {
     logger.info(`[RequestManager] handler registered: ${handlerId}`);
   }
 
+  /**
+   * Register code that takes requests routed to it (#3029), named in routing
+   * configuration as `{ "code": "<owner>.<name>" }` or forwarded to. `owner` is
+   * the add-on's slug (bound by `addonHost`); `handlerId` must start with `<owner>.`.
+   */
+  registerRouteHandler(owner: string, handlerId: string, run: RequestRouteHandler): void {
+    const match = PREFIXED_ID.exec(String(handlerId));
+    if (!match || match[1] !== owner) {
+      throw new Error(`Add-on '${owner}' may register only its own route handlers ('${owner}.<name>'); '${String(handlerId)}' is not one of them`);
+    }
+    if (typeof run !== 'function') throw new Error(`Route handler '${handlerId}' is not a function`);
+    this.routeHandlers.set(handlerId, { owner, run });
+    logger.info(`[RequestManager] route handler registered: ${handlerId}`);
+  }
+
   /** Drop every handler belonging to `owner` (called when an add-on unloads). */
   unregisterHandlers(owner: string): void {
     for (const [id, entry] of this.handlers) {
       if (entry.owner === owner) this.handlers.delete(id);
+    }
+    for (const [id, entry] of this.routeHandlers) {
+      if (entry.owner === owner) this.routeHandlers.delete(id);
     }
   }
 
@@ -407,6 +476,7 @@ class RequestManager extends BaseManager {
       status: 'new',
       priority,
       escalated: false,
+      routedTo: this.routeFor(input.kind, permission),
       filedAt: new Date().toISOString(),
       // The anonymous subject is spelt 'Anonymous' (#1436): one spelling here, for the screen.
       filedBy: actorName(ctx),
@@ -414,9 +484,10 @@ class RequestManager extends BaseManager {
     };
     this.removeExpired();
     db.prepare(`INSERT INTO review_requests
-      (id, kind, handler_id, decide_permission, subject, summary, details, status, priority, escalated, filed_at, filed_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?)`)
-      .run(request.id, request.kind, request.handlerId, permission, request.subject, request.summary, detailsJson, request.priority, request.filedAt, request.filedBy);
+      (id, kind, handler_id, decide_permission, subject, summary, details, status, priority, escalated, filed_at, filed_by, routed_to)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?, ?)`)
+      .run(request.id, request.kind, request.handlerId, permission, request.subject, request.summary, detailsJson, request.priority, request.filedAt, request.filedBy,
+        encodeRoute(request.routedTo));
     this.appendHistory(db, {
       requestId: request.id,
       actionType: 'CreateAction',
@@ -425,11 +496,142 @@ class RequestManager extends BaseManager {
       toStatus: 'new',
       actor: request.filedBy,
       at: request.filedAt,
-      note: null
+      note: null,
+      toHandler: request.routedTo
     });
     await this.record(AUDIT_EVENT.REVIEW_FILED, ctx, request, 'review-file');
-    void this.notifyDeciders(request);
+    void this.notifyHandler(request, ctx);
     return request;
+  }
+
+  /**
+   * The open requests routed to `ctx` that `ctx` may act on, oldest first
+   * (#3029). Routed to a permission: `ctx` holds it. Routed to an email
+   * group: `ctx`'s account email is that address. Routed to code: in no
+   * person's queue. In every case `ctx` must also hold the request's
+   * `decidePermission`, asked of the PDP. At most `ngdpbase.reviews.list-limit`.
+   */
+  async listQueue(ctx: ActorContext): Promise<ReviewRequest[]> {
+    if (!ctx) return [];
+    const db = this.open();
+    const pdp = this.decider();
+    if (!pdp) return [];
+    const rows = db.prepare(
+      "SELECT * FROM review_requests WHERE status NOT IN ('closed', 'rejected', 'withdrawn') ORDER BY filed_at ASC, id ASC"
+    ).all() as Row[];
+    const permits = new Map<string, boolean>();
+    const mayAct = async (permission: string): Promise<boolean> => {
+      let allowed = permits.get(permission);
+      if (allowed === undefined) {
+        allowed = await pdp.permits(ctx, permission);
+        permits.set(permission, allowed);
+      }
+      return allowed;
+    };
+    let email: string | null | undefined;
+    const myEmail = async (): Promise<string | null> => {
+      if (email === undefined) {
+        const name = actorName(ctx);
+        const account = name === 'anonymous' ? undefined : await this.engine.getManager<UserLookup>('UserManager')?.getUser(name).catch(() => undefined);
+        email = typeof account?.email === 'string' && account.email.trim() ? account.email.trim().toLowerCase() : null;
+      }
+      return email;
+    };
+    const limit = this.number('ngdpbase.reviews.list-limit', DEFAULT_LIST_LIMIT);
+    const out: ReviewRequest[] = [];
+    for (const row of rows) {
+      const request = fromRow(row);
+      const route = request.routedTo;
+      let mine = false;
+      if (route.kind === 'permission') mine = await mayAct(route.target);
+      else if (route.kind === 'email-group') mine = (await myEmail()) === route.target.toLowerCase();
+      if (mine && await mayAct(row.decide_permission)) out.push(request);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  /**
+   * Assign a request (#3029): move it to `assigned` (from `new`, or back from
+   * `in-progress` or `waiting-on-requester`), routed to `to` or, with no
+   * `to`, its current handler. Writes one `AssignAction` row with from, to and time.
+   *
+   * @throws ReviewRefusedError when `ctx` does not hold the request's permission
+   * @throws ReviewNotOpenError when it does not exist or is already terminal
+   * @throws ReviewTransitionError when it cannot move to `assigned` (already assigned: forward it)
+   * @throws ReviewInputError when `to` is not a handler this site can route to
+   */
+  async assign(ctx: ActorContext, id: string, to?: RequestHandlerRef): Promise<ReviewRequest> {
+    const db = this.open();
+    return this.serial.run(String(id), async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      await this.requireDecider(ctx, row.decide_permission);
+      const from = normalizeStatus(row.status);
+      if (isTerminalStatus(from)) throw new ReviewNotOpenError(`This request was ${from} already`);
+      if (!canTransition(from, 'assigned')) throw new ReviewTransitionError(from, 'assigned');
+      const current = fromRow(row).routedTo;
+      const target = to === undefined ? current : this.resolveRef(to, row.kind);
+      const actor = actorName(ctx);
+      db.prepare("UPDATE review_requests SET status = 'assigned', routed_to = ? WHERE id = ?").run(encodeRoute(target), row.id);
+      this.appendHistory(db, {
+        requestId: row.id,
+        actionType: 'AssignAction',
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: from,
+        toStatus: 'assigned',
+        actor,
+        at: new Date().toISOString(),
+        note: null,
+        fromHandler: current,
+        toHandler: target
+      });
+      const updated = fromRow({ ...row, status: 'assigned', routed_to: encodeRoute(target) });
+      await this.record(AUDIT_EVENT.REVIEW_ASSIGNED, ctx, updated, 'review-assign', 'success', { routeKind: target.kind });
+      if (!sameRoute(current, target)) void this.notifyHandler(updated, ctx);
+      return updated;
+    });
+  }
+
+  /**
+   * Forward an open request to another handler (#3029), keeping its status.
+   * Writes one `TransferAction` row with from, to, time and the optional note;
+   * the previous handler no longer sees it in `listQueue`.
+   *
+   * @throws ReviewRefusedError when `ctx` does not hold the request's permission
+   * @throws ReviewNotOpenError when it does not exist or is already terminal
+   * @throws ReviewInputError when `to` is missing, the current handler, or not a handler this site can route to
+   */
+  async forward(ctx: ActorContext, id: string, to: RequestHandlerRef, note?: string): Promise<ReviewRequest> {
+    const db = this.open();
+    const cleanNote = cleanOptionalNote(note);
+    return this.serial.run(String(id), async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      await this.requireDecider(ctx, row.decide_permission);
+      const status = normalizeStatus(row.status);
+      if (isTerminalStatus(status)) throw new ReviewNotOpenError(`This request was ${status} already`);
+      const current = fromRow(row).routedTo;
+      const target = this.resolveRef(to, row.kind);
+      if (sameRoute(current, target)) throw new ReviewInputError('The request is already routed to that handler');
+      db.prepare('UPDATE review_requests SET routed_to = ? WHERE id = ?').run(encodeRoute(target), row.id);
+      this.appendHistory(db, {
+        requestId: row.id,
+        actionType: 'TransferAction',
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: status,
+        toStatus: status,
+        actor: actorName(ctx),
+        at: new Date().toISOString(),
+        note: cleanNote,
+        fromHandler: current,
+        toHandler: target
+      });
+      const updated = fromRow({ ...row, routed_to: encodeRoute(target) });
+      await this.record(AUDIT_EVENT.REVIEW_FORWARDED, ctx, updated, 'review-forward', 'success', { routeKind: target.kind });
+      void this.notifyHandler(updated, ctx);
+      return updated;
+    });
   }
 
   /**
@@ -825,14 +1027,73 @@ class RequestManager extends BaseManager {
 
   private appendHistory(
     db: Handle,
-    entry: Omit<RequestHistoryEntry, 'id'>
+    entry: Omit<RequestHistoryEntry, 'id' | 'fromHandler' | 'toHandler'> & { fromHandler?: RequestRoute | null; toHandler?: RequestRoute | null }
   ): RequestHistoryEntry {
-    const full: RequestHistoryEntry = { id: randomUUID(), ...entry };
+    const full: RequestHistoryEntry = { id: randomUUID(), ...entry, fromHandler: entry.fromHandler ?? null, toHandler: entry.toHandler ?? null };
     db.prepare(`INSERT INTO review_request_history
-      (id, request_id, action_type, action_status, from_status, to_status, actor, at, note)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(full.id, full.requestId, full.actionType, full.actionStatus, full.fromStatus, full.toStatus, full.actor, full.at, full.note);
+      (id, request_id, action_type, action_status, from_status, to_status, actor, at, note, from_handler, to_handler)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(full.id, full.requestId, full.actionType, full.actionStatus, full.fromStatus, full.toStatus, full.actor, full.at, full.note,
+        encodeRoute(full.fromHandler), encodeRoute(full.toHandler));
     return full;
+  }
+
+  /** The add-on's routing entries for a kind's slug: `ngdpbase.addons.<slug>.routing` (#3029). */
+  private routingOf(kind: string): { entries: Record<string, unknown>; name: string } {
+    const match = PREFIXED_ID.exec(String(kind));
+    if (!match) return { entries: {}, name: '' };
+    const value = this.settings().getProperty(`ngdpbase.addons.${match[1]}.routing`, {});
+    const entries = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+    return { entries, name: match[2] };
+  }
+
+  /** The handler a new request of `kind` is routed to: its entry, else `default`, else its own permission. A bad entry is logged and ignored. */
+  private routeFor(kind: string, decidePermission: string): RequestRoute {
+    const fallback: RequestRoute = { kind: 'permission', target: decidePermission };
+    const { entries, name } = this.routingOf(kind);
+    const entry = (Object.prototype.hasOwnProperty.call(entries, name) ? entries[name] : entries.default) as { handler?: unknown } | undefined;
+    if (!entry || typeof entry !== 'object' || entry.handler === undefined) return fallback;
+    try {
+      return this.resolveRef(entry.handler, kind);
+    } catch (err) {
+      logger.warn(`[RequestManager] routing for '${kind}' ignored (${messageOf(err)}); routed to the holders of '${decidePermission}'`);
+      return fallback;
+    }
+  }
+
+  /**
+   * A handler named in configuration, `assign` or `forward`, checked (#3029):
+   * a grantable permission, an email group named in the add-on's routing
+   * configuration, or a registered route handler.
+   *
+   * @throws ReviewInputError otherwise
+   */
+  private resolveRef(ref: unknown, kind: string): RequestRoute {
+    const keys = ref && typeof ref === 'object' && !Array.isArray(ref) ? Object.keys(ref) : [];
+    const routeKind = keys[0] as RequestRoute['kind'];
+    if (keys.length !== 1 || !ROUTE_KINDS.includes(routeKind)) {
+      throw new ReviewInputError("A handler is one of { permission }, { 'email-group' } or { code }");
+    }
+    const raw = (ref as Record<string, unknown>)[routeKind];
+    const target = typeof raw === 'string' ? raw.trim() : '';
+    if (!target) throw new ReviewInputError(`A ${routeKind} handler needs a name`);
+    if (routeKind === 'permission') {
+      const definitions = this.settings().getProperty('ngdpbase.permissions.definitions', {}) as Record<string, unknown>;
+      if (!Object.prototype.hasOwnProperty.call(definitions, target) || !isGrantable(definitions[target])) {
+        throw new ReviewInputError(`'${target}' is not a permission this site grants`);
+      }
+    } else if (routeKind === 'email-group') {
+      const wanted = target.toLowerCase();
+      const configured = Object.values(this.routingOf(kind).entries).some((entry) => {
+        const handler = (entry as { handler?: Record<string, unknown> } | null)?.handler;
+        const address = handler && typeof handler === 'object' ? handler['email-group'] : undefined;
+        return typeof address === 'string' && address.trim().toLowerCase() === wanted;
+      });
+      if (!configured) throw new ReviewInputError('That email group is not set in this add-on\'s routing configuration');
+    } else if (!this.routeHandlers.has(target)) {
+      throw new ReviewInputError(`No route handler '${target}' is registered`);
+    }
+    return { kind: routeKind, target };
   }
 
   private readHistory(db: Handle, requestId: string): RequestHistoryEntry[] {
@@ -861,13 +1122,45 @@ class RequestManager extends BaseManager {
     return expired.length;
   }
 
-  /** Tell the holders of the request's permission. Never throws: a notice that cannot be sent is logged. */
-  private async notifyDeciders(request: ReviewRequest): Promise<void> {
+  /**
+   * Tell the request's current handler (#3029). Code is called with the
+   * request and `ctx`; an email group gets one generic email; a permission's
+   * holders get a generic in-app notice. Never throws: a failure is logged.
+   */
+  private async notifyHandler(request: ReviewRequest, ctx: ActorContext): Promise<void> {
+    const route = request.routedTo;
+    if (route.kind === 'code') {
+      try {
+        const handler = this.routeHandlers.get(route.target);
+        if (!handler) throw new Error('not registered');
+        await handler.run(request, ctx);
+      } catch {
+        // Ids and names only: the error is the add-on's own words.
+        logger.warn(`[RequestManager] route handler ${route.target} failed for request ${request.id} (${request.kind}); it stays routed to it`);
+      }
+      return;
+    }
+    if (route.kind === 'email-group') {
+      const mail = this.engine.getManager<Mailer>('EmailManager');
+      if (!mail) {
+        logger.warn(`[RequestManager] no EmailManager; request ${request.id} (${request.kind}) is routed to an email group nobody was told about`);
+        return;
+      }
+      // Generic on purpose, like the in-app notice: the request's words stay in the encrypted store.
+      mail.sendInBackground(ctx, route.target, `A ${request.kind} request needs you`,
+        `A ${request.kind} request needs you. Sign in and open the Reviews page (/reviews) to see it.`);
+      return;
+    }
+    await this.notifyDeciders(request, route.target);
+  }
+
+  /** Tell the holders of `permission`. Never throws: a notice that cannot be sent is logged. */
+  private async notifyDeciders(request: ReviewRequest, permission: string = request.decidePermission): Promise<void> {
     try {
-      const holders = (await this.decider()?.usersHolding(request.decidePermission)) ?? [];
+      const holders = (await this.decider()?.usersHolding(permission)) ?? [];
       if (holders.length === 0) {
         // An empty target list means every user, so nobody to tell is log-only.
-        logger.warn(`[RequestManager] nobody holds '${request.decidePermission}', so nobody was told about request ${request.id} (${request.kind})`);
+        logger.warn(`[RequestManager] nobody holds '${permission}', so nobody was told about request ${request.id} (${request.kind})`);
         return;
       }
       const notifications = this.engine.getManager<Notifier>('NotificationManager');
@@ -886,14 +1179,14 @@ class RequestManager extends BaseManager {
         targetUsers: holders
       });
     } catch (err) {
-      logger.warn(`[RequestManager] could not notify the holders of '${request.decidePermission}' about request ${request.id}: ${messageOf(err)}`);
+      logger.warn(`[RequestManager] could not notify the holders of '${permission}' about request ${request.id}: ${messageOf(err)}`);
     }
   }
 
   /** The audit record: who, which request, its kind, handler and permission — names, never the summary, details or note. */
   private async record(
     eventType: AuditEventName, ctx: ActorContext, request: ReviewRequest, action: string,
-    result: 'success' | 'failure' = 'success'
+    result: 'success' | 'failure' = 'success', extra: Record<string, string> = {}
   ): Promise<void> {
     const who = actorOf(ctx);
     await recordAuditEvent(this.engine.getManager<AuditEventSink>('AuditManager'), {
@@ -904,7 +1197,7 @@ class RequestManager extends BaseManager {
       severity: result === 'failure' ? 'medium' : 'low',
       resource: request.id,
       resourceType: 'review-request',
-      metadata: { ...who.metadata, kind: request.kind, handlerId: request.handlerId, decidePermission: request.decidePermission, status: request.status }
+      metadata: { ...who.metadata, kind: request.kind, handlerId: request.handlerId, decidePermission: request.decidePermission, status: request.status, ...extra }
     });
   }
 }
