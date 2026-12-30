@@ -218,7 +218,7 @@
                           </button>
                         </form>
                         <form method="post" action="/my/trash/purge" class="d-inline"
-                              onsubmit="return confirm('Delete this page for good? Its content and history cannot be brought back.');">
+                              data-confirm="Delete this page for good? Its content and history cannot be brought back.">
                           <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                           <input type="hidden" name="store" value="<%= item.store %>">
                           <input type="hidden" name="uuid" value="<%= item.uuid %>">

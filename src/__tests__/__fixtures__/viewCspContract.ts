@@ -38,10 +38,12 @@ export function scriptsWithoutNonce(source: string): string[] {
  * Inline event-handler attributes, wherever they appear in the template:
  * markup, or a string a script writes into `innerHTML`. Both are blocked by
  * the policy. A handler set from script (`el.onclick = …`,
- * `addEventListener`) is not an attribute and is not reported.
+ * `addEventListener`) is not an attribute and is not reported, and neither is
+ * a script variable such as `onProgress = null`: the `=` must be followed by a
+ * quote or an EJS tag, as an attribute value is.
  */
 export function inlineHandlers(source: string): string[] {
-  return [...source.matchAll(/(?<=[\s"'])on[a-z]+\s*=/gi)].map(([attr]) => attr.replace(/\s+/g, ''));
+  return [...source.matchAll(/(?<=[\s"'])on[a-z]+\s*=(?=\s*(?:\\?["']|<%))/gi)].map(([attr]) => attr.replace(/\s+/g, ''));
 }
 
 /** `javascript:` URLs in a URL-bearing attribute. */

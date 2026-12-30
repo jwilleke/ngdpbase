@@ -57,10 +57,10 @@
                         <a href="/admin" class="btn btn-secondary me-2">
                             <i class="fas fa-arrow-left"></i> Back to Dashboard
                         </a>
-                        <button type="button" class="btn btn-outline-primary" onclick="refreshAuditLogs()">
+                        <button type="button" class="btn btn-outline-primary" data-action="refreshAuditLogs">
                             <i class="fas fa-sync"></i> Refresh
                         </button>
-                        <button type="button" class="btn btn-outline-secondary" onclick="exportAuditLogs()">
+                        <button type="button" class="btn btn-outline-secondary" data-action="exportAuditLogs">
                             <i class="fas fa-download"></i> Export
                         </button>
                     </div>
@@ -147,7 +147,7 @@
                                 replaces the DataTables length menu rather than
                                 dropping it — but it now resizes the query, not the
                                 50 rows that happened to be loaded. %>
-                            <select class="form-select" id="filterLimit" onchange="applyFilters()">
+                            <select class="form-select" id="filterLimit" data-change-action="applyFilters">
                                 <% [25, 50, 100, 250].forEach(function (n) { %>
                                 <option value="<%= n %>" <%= limit === n ? 'selected' : '' %>><%= n %></option>
                                 <% }); %>
@@ -157,10 +157,10 @@
                     <div class="row mt-2">
                         <div class="col-md-12">
                             <div class="d-flex gap-2">
-                                <button type="button" class="btn btn-primary" onclick="applyFilters()">
+                                <button type="button" class="btn btn-primary" data-action="applyFilters">
                                     <i class="fas fa-search"></i> Apply Filters
                                 </button>
-                                <button type="button" class="btn btn-outline-secondary" onclick="clearFilters()">
+                                <button type="button" class="btn btn-outline-secondary" data-action="clearFilters">
                                     <i class="fas fa-times"></i> Clear
                                 </button>
                             </div>
@@ -217,7 +217,7 @@
                                             </span>
                                         </td>
                                         <td>
-                                            <button class="btn btn-sm btn-outline-primary" data-log-id="<%= log.id %>" onclick="viewLogDetails(this.getAttribute('data-log-id'))">
+                                            <button class="btn btn-sm btn-outline-primary" data-log-id="<%= log.id %>" data-action="viewLogDetails">
                                                 <i class="fas fa-eye"></i> Details
                                             </button>
                                         </td>
@@ -261,7 +261,7 @@
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">&nbsp;</label>
-                            <button type="button" class="btn btn-success" onclick="exportAuditLogs()">
+                            <button type="button" class="btn btn-success" data-action="exportAuditLogs">
                                 <i class="fas fa-download"></i> Export Logs
                             </button>
                         </div>
@@ -293,6 +293,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="/js/admin-actions.js" data-page="audit" defer></script>
 
     <script nonce="<%= locals.cspNonce %>">
         $(document).ready(function() {
