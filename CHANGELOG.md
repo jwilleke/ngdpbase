@@ -43,6 +43,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.0] - 2026-12-30
+
+### Added
+
+- __#1825 (#3393)__: an add-on can declare plain words for its own event types under `ngdpbase.addons.<slug>.access-words` in its `config/default-config.json`, and a person's access view (`/profile/access`) shows them in place of the "phr record read on phr-record 8f3a…" fallback while the add-on is running. A name must start with the add-on's slug and a dash, core's own words win for core event types, and an add-on that declares nothing changes nothing.
+- __#1628 (#3395)__: the admin dashboard shows "N accounts still use an old password format" while any account still has a password hash from before #1042, and lists those accounts, each linking to its edit page. Nothing is reset; an account leaves the list when it next signs in. The notice is left out when none remain, and no hash is shown.
+- __#1494 (#3396)__: App Health (`[{AppHealthPlugin}]`) gains an admin-only, report-only __Page file compliance__ check. An admin can select rows or __Select all__, preview the fixes per page, and bulk __Convert to NCM__ with one audited version per page. Private pages are listed and converted only in their owner's session. Non-admins see neither the check nor the action.
+
+### Fixed
+
+- __#1675 (#3394)__: `create:addon --repo` generates type imports from `@jwilleke/ngdpbase-types`, pinned exactly to `ngdpbase.minVersion`, and a standalone `tsconfig.json`, so a new add-on in its own repository typechecks without an ngdpbase checkout. The bundled scaffold keeps its relative type imports.
+
+### Documentation
+
+- __#3392 (#3391)__: `AGENTS.md` points to the no-root Playwright guide, so agents on a host without root stop asking for a root install.
+
 ## [5.69.0] - 2026-12-30
 
 ### Added
