@@ -47,6 +47,24 @@
         lead: 'This site still uses settings it shipped with. Give each site its own so it can be told apart.'
     }) %>
 
+    <%# #1628 — accounts whose password is still a pre-#1042 legacy hash. A warning, never a forced reset:
+        each account moves to the current format when it next signs in. Left out when none remain. %>
+    <% const legacyAccounts = (typeof legacyPasswordAccounts !== 'undefined' && Array.isArray(legacyPasswordAccounts)) ? legacyPasswordAccounts : []; %>
+    <% if (legacyAccounts.length > 0) { %>
+        <div class="alert alert-warning" role="alert" id="legacy-password-notice">
+            <strong><i class="fas fa-key me-1" aria-hidden="true"></i> <%= legacyAccounts.length %> account<%= legacyAccounts.length === 1 ? '' : 's' %> still <%= legacyAccounts.length === 1 ? 'uses' : 'use' %> an old password format</strong>
+            <div class="small">These passwords are stored in a format that is quicker to crack if the user store or a backup leaks. Each one moves to the current format the next time that account signs in, or when the person sets a new password, for example through a recovery link. Nothing is reset for them.</div>
+            <details class="mt-1">
+                <summary class="d-inline-flex align-items-center" style="min-height: 44px;">Show the accounts</summary>
+                <ul class="mb-0">
+                    <% legacyAccounts.forEach(function (a) { %>
+                        <li><a href="/admin/users/<%= encodeURIComponent(a.username) %>/edit" class="alert-link d-inline-flex align-items-center" style="min-height: 44px;"><%= a.displayName || a.username %></a> <span class="text-muted small">(<%= a.username %>)</span></li>
+                    <% }); %>
+                </ul>
+            </details>
+        </div>
+    <% } %>
+
     <%# #2301 — one notice while the last update left something to decide; the page lists it. %>
     <% const afterUpdating = (typeof upgradeItems !== 'undefined' && upgradeItems) ? upgradeNotice(upgradeItems, upgradeVersion, typeof can === 'function' && can('config-manage')) : null; %>
     <% if (afterUpdating) { %>
