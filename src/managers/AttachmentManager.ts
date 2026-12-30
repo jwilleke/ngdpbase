@@ -3756,27 +3756,65 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * File names written as a link in page text (#3364): `[name]`, `[text|name]` and `[text](name)`.
-   * Only a target that looks like a file name counts; web, `media://` and absolute targets, plugin
-   * syntax (`[{…}]`), code spans and nowiki blocks are skipped. Whether a name really is a file is
-   * for the caller to resolve.
+   * File names written as a link in page text (#3364): `[name]`, `[text|name]`, `[text|name|attributes]`
+   * and `[text](name)`, read as the renderer reads them: the target is the second field when there is
+   * a pipe, a `#fragment` is not part of it, and `[[name]]`, `\[name]` and a `]( … )` with no opening
+   * bracket are not links. Only a target that looks like a file name counts; web, `media://` and
+   * absolute targets, plugin syntax (`[{…}]`), code spans and nowiki blocks are skipped. Whether a
+   * name really is a file is for the caller to resolve.
    */
   static extractNameLinkRefs(content: string): Set<string> {
-    // Every class is bounded: a link target is at most 255 chars and a plugin body a few thousand, so
-    // a page of unclosed openers costs linear time, not quadratic (#3421). The label is never used, so
-    // each pattern starts at the delimiter before the target and a label of any length still matches (#3425).
-    const text = AttachmentManager.stripBlocks(AttachmentManager.stripBlocks(content, '```', '```'), '{{{', '}}}')
-      .replace(/`[^`\n]*`/g, ' ')
-      .replace(/\[\{[^}]{0,2000}\}\]/g, ' ');
+    // One forward pass: each unescaped `[` is paired with the next `]`, as the renderer does, and the
+    // scan continues after that `]`, so a page of unclosed openers costs linear time (#3421). The label
+    // is never tested, so a label of any length still counts (#3425); only the target is
+    // bounded, at 255 characters.
+    const text = AttachmentManager.stripPlugins(AttachmentManager.stripBlocks(AttachmentManager.stripBlocks(content, '```', '```'), '{{{', '}}}')
+      .replace(/`[^`\n]*`/g, ' '));
     const refs = new Set<string>();
     const add = (raw: string): void => {
-      const target = raw.trim();
-      if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/') || target.startsWith('#')) return;
+      const hash = raw.indexOf('#');
+      const target = (hash < 0 ? raw : raw.slice(0, hash)).trim();
+      if (!target || target.length > 255 || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/')) return;
       if (looksLikeFileName(target)) refs.add(target);
     };
-    for (const m of text.matchAll(/\]\(([^)\s]{1,255})\)/g)) add(m[1]);
-    for (const m of text.matchAll(/[[|]([^[\]|\n]{1,255})\](?!\()/g)) add(m[1]);
+    const nextOf = (ch: string): ((from: number) => number) => {
+      let at = -1;
+      let none = false;
+      return (from) => {
+        if (none) return -1;
+        if (at < from) {
+          at = text.indexOf(ch, from);
+          if (at < 0) none = true;
+        }
+        return at;
+      };
+    };
+    const nextClose = nextOf(']');
+    const nextBreak = nextOf('\n');
+    for (let open = text.indexOf('['); open >= 0; open = text.indexOf('[', open + 1)) {
+      let slashes = 0;
+      while (slashes < open && text[open - 1 - slashes] === '\\') slashes++;
+      if (slashes % 2 === 1) continue;
+      const close = nextClose(open + 1);
+      if (close < 0) break;
+      const lineEnd = nextBreak(open + 1);
+      if (lineEnd >= 0 && lineEnd < close) continue;
+      const inner = text.slice(open + 1, close);
+      if (text[close + 1] === '(') {
+        const target = /^([^)\s]{1,255})\)/.exec(text.slice(close + 2, close + 259));
+        if (target) add(target[1]);
+      } else if (!inner.startsWith('[') && !inner.startsWith('{') && !inner.startsWith('^')) {
+        const pipe = inner.indexOf('|');
+        add(pipe < 0 ? inner : (inner.split('|')[1] ?? ''));
+      }
+      open = close;
+    }
     return refs;
+  }
+
+  /** `text` without its `[{ … }]` plugin calls, each replaced by a space. */
+  private static stripPlugins(text: string): string {
+    return text.replace(/\[\{[^}]{0,2000}\}\]/g, ' ');
   }
 
   /** `text` with every `open … close` block replaced by a space; an unclosed opener stays. Linear: a search that finds no closer ends the scan. */
