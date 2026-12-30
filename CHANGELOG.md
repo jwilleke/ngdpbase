@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3276__: with `ngdpbase.files.storage=records`, a bracket link such as `[labs.pdf]` on a page in a person's vault finds that vault's file by name, and a vault file beats a public file of the same name on that page. Another reader and every public page see public names only. The default `legacy` setting is unchanged.
+
 - __#1704__: the dashboard, audit log and required-pages screens, and the confirm prompts on the configuration reset, shared folders and my-list, no longer use inline `onclick=`, `onchange=` or `onsubmit=` handlers, which a strict script policy blocks. The buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen, and the confirms through `data-confirm`. Nothing changes on screen. Slice 3 of 6.
 
 - __#2494__: a failed sign-in address or delivery choice, attachment delete or journal page shows one plain sentence instead of the error's own text, and the full error goes to the server log. A refusal written for the person, such as "Add an email address first", is still shown. A web address whose host cannot be reached now says so when imported.
