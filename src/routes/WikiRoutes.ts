@@ -6858,12 +6858,48 @@ ${panes}
     }
   }
 
+  /**
+   * GET /view/files/:id (#3308): where a public file's search hit (`files/{uuid}`) goes. Only a file kept as a
+   * record, and only for a reader the page walk lets view it; anything else, a legacy id included, is one 404.
+   */
+  async serveFileById(req: Request, res: Response) {
+    try {
+      const id = String(req.params.id ?? '');
+      const files = this.engine.getManager<FileManager>('FileManager');
+      const wikiContext = this.createWikiContext(req);
+      if (!files || !(await files.hasRecord(id, wikiContext.userContext))) {
+        logger.info(`📎 file.read.refused id=${id} store=records`);
+        return res.status(404).send('Attachment not found');
+      }
+      return this.sendAttachment(req, res, id);
+    } catch (err: unknown) {
+      logger.error('Error serving a file by id:', err);
+      return res.status(500).send('Error serving attachment');
+    }
+  }
+
   /** The bytes of the file `attachmentId`, for whoever may read it: /attachments/:id and a file by name. */
   private async sendAttachment(req: Request, res: Response, attachmentId: string) {
     try {
       const attachmentManager = this.engine.getManager('AttachmentManager');
 
       const wikiContext = this.createWikiContext(req);
+
+      // #3276: a file kept as a record is read through FileManager, which asks the page walk; the old
+      // provider is never a fallback for it. A record the caller may not open is not a record here, so it
+      // takes the old path below and gets the answer a file that does not exist gets.
+      const fileManager = this.engine.getManager<FileManager>('FileManager');
+      if (fileManager && await fileManager.hasRecord(attachmentId, wikiContext.userContext)) {
+        const record = await fileManager.readBytes(attachmentId, wikiContext.userContext);
+        if (!record) return res.status(404).send('Attachment not found');
+        const contentType = playableContentType(record.encodingFormat, record.name);
+        res.setHeader('Content-Type', contentType);
+        for (const [name, value] of Object.entries(untrustedFileHeaders(contentType))) res.setHeader(name, value);
+        for (const [name, value] of Object.entries(vaultFileDisposition(record.name, false))) res.setHeader(name, value);
+        res.setHeader('Content-Length', String(record.bytes.length));
+        if (record.place.kind === 'vault') res.setHeader('Cache-Control', 'private, no-store');
+        return res.send(record.bytes);
+      }
 
       // #1460, #1539, #3334: AttachmentManager is the one read decision, for
       // this file and for its thumbnail.
@@ -6880,6 +6916,7 @@ ${panes}
         for (const [name, value] of Object.entries(vaultFileDisposition(ownName, own.metadata.download === true))) res.setHeader(name, value);
         res.setHeader('Content-Length', String(own.buffer.length));
         res.setHeader('Cache-Control', 'private, no-store');
+        logger.info(`📎 file.read.served id=${attachmentId} store=legacy`);
         return res.send(own.buffer);
       }
 
@@ -6933,6 +6970,7 @@ ${panes}
       res.setHeader('Content-Length', typeof metadata.contentSize === 'number' ? String(metadata.contentSize) : '');
 
       // Send buffer
+      logger.info(`📎 file.read.served id=${attachmentId} store=legacy`);
       return res.send(buffer);
     } catch (err: unknown) {
       logger.error('Error serving attachment:', err);
@@ -21540,6 +21578,7 @@ ${panes}
     // #2149: the Upload file dialog — FileManager's places, and its one upload door.
     app.get('/files', (req: Request, res: Response) => void this.filesPage(req, res));
     app.get('/files/places', (req: Request, res: Response) => void this.uploadFilePlaces(req, res));
+    app.get('/view/files/:id', (req: Request, res: Response) => void this.serveFileById(req, res));
     app.get('/files/public/:name', (req: Request, res: Response) => void this.serveFileByName(req, res));
     app.get('/files/vault/:owner/:vault/:name', (req: Request, res: Response) => void this.serveFileByName(req, res));
     app.post('/files/upload', (req: Request, res: Response) => {

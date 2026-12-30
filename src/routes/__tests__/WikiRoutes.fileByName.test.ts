@@ -46,7 +46,7 @@ describe('a file served by place and name (#1854)', () => {
     const managers: Record<string, unknown> = {
       ConfigurationManager: { getProperty: vi.fn((_key: string, def: unknown) => def) },
       PolicyDecisionPoint: { permits: vi.fn(policyShaped) },
-      FileManager: { findByName },
+      FileManager: { findByName, hasRecord: async () => false },
       AttachmentManager: {
         getPrivateStoreAttachment: vi.fn(async () => null),
         getAttachmentMetadata: vi.fn(async () => null),

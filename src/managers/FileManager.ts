@@ -668,6 +668,33 @@ class FileManager extends BaseManager {
   }
 
   /**
+   * The bytes of a file kept as a record (#3276, #3308), with its name and type, when the page walk lets `ctx` view it
+   * (the public place, then the caller's own vaults); null when it is absent, refused, in a vault that is locked or in
+   * another person's vault, which no caller can tell apart. The bytes are read only after that decision. Null with
+   * `ngdpbase.files.storage` at `legacy`. Logs `file.read.served` or `file.read.refused` by id and place kind, never by name.
+   */
+  async readBytes(id: string, ctx: ActorContext): Promise<{ name: string; encodingFormat: string; bytes: Buffer; place: FilePlace } | null> {
+    if (!this.filesAreRecords()) return null;
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    const located = pages && ctx ? await pages.readFileRecordFor(id, ctx) : null;
+    const found = located && pages ? await pages.getFileRecord(id, ctx, located.place) : null;
+    if (!located || !found) {
+      logger.info(`[FileManager] file.read.refused id=${id} store=records`);
+      return null;
+    }
+    const place: FilePlace = located.place ? { kind: 'vault', owner: located.place.owner, vault: located.place.store } : { kind: 'public' };
+    const type = found.metadata.encodingFormat;
+    const title = found.metadata.title;
+    logger.info(`[FileManager] file.read.served id=${id} place=${place.kind} store=records`);
+    return {
+      name: typeof title === 'string' ? title : '',
+      encodingFormat: typeof type === 'string' && type ? type : 'application/octet-stream',
+      bytes: found.bytes,
+      place
+    };
+  }
+
+  /**
    * Rename a file kept as a record (#3276, #3217): the same uuid, a new name, one history entry, and the by-name
    * links in the pages of the same place rewritten. The page walk decides, asked `asset-edit`, as for a page: a
    * record that is absent, refused or in a locked vault is one `FORBIDDEN`, and nothing is read or changed.

@@ -130,10 +130,16 @@ export function playableContentType(mimeType: string, fileName: string): string 
  * so a kept file never runs as a page. The name is made safe for the header.
  */
 export function vaultFileDisposition(fileName: string, download: boolean): Record<string, string> {
-  const name = fileName.replace(/["\\\r\n]/g, '_');
+  // A header value Node accepts holds only printable ASCII or Latin-1: the plain `filename` says `_` for a
+  // quote, a backslash or any character outside printable ASCII, and a name with one of the latter also gets
+  // `filename*` (RFC 6266), which carries the real name percent-encoded. A lone surrogate becomes U+FFFD.
+  const name = fileName.replace(/["\\]|[^\x20-\x7e]/gu, '_');
+  const exact = /[^\x20-\x7e]/u.test(fileName)
+    ? `; filename*=UTF-8''${encodeURIComponent(fileName.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd')).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`
+    : '';
   return download
-    ? { 'Content-Disposition': `attachment; filename="${name}"`, 'X-Content-Type-Options': 'nosniff' }
-    : { 'Content-Disposition': `inline; filename="${name}"` };
+    ? { 'Content-Disposition': `attachment; filename="${name}"${exact}`, 'X-Content-Type-Options': 'nosniff' }
+    : { 'Content-Disposition': `inline; filename="${name}"${exact}` };
 }
 
 /**
