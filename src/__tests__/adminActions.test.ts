@@ -70,12 +70,13 @@ function load(html: string, opts: { stubs?: string[]; answer?: boolean; files?: 
     }
   });
   const w = dom.window as unknown as W;
-  const wanted = new Set(opts.files ?? ['/js/admin-actions.js']);
-  for (const tag of Array.from(w.document.querySelectorAll('script[src^="/js/"]'))) {
-    const src = tag.getAttribute('src') as string;
-    if (!wanted.has(src)) continue;
+  const wanted = opts.files ?? ['/js/admin-actions.js'];
+  for (const src of wanted) {
+    // A script the rendered page names runs with its tag's attributes. One the
+    // page gets from the layout (header.ejs, stubbed here) is added bare.
+    const named = w.document.querySelector(`script[src="${src}"]`);
     const el = w.document.createElement('script');
-    for (const attr of Array.from(tag.attributes)) if (attr.name !== 'src') el.setAttribute(attr.name, attr.value);
+    if (named) for (const attr of Array.from(named.attributes)) if (attr.name !== 'src') el.setAttribute(attr.name, attr.value);
     el.textContent = readPublic(src);
     w.document.body.appendChild(el);
   }
@@ -99,7 +100,7 @@ function tick(w: W, selector: string, checked: boolean) {
   el.dispatchEvent(new w.Event('change', { bubbles: true }));
 }
 
-function submit(w: W, form: Element, submitter?: Element | null): boolean {
+function submit(w: W, form: object, submitter?: object | null): boolean {
   const event = new w.SubmitEvent('submit', { bubbles: true, cancelable: true, submitter: submitter ?? null });
   form.dispatchEvent(event);
   return !event.defaultPrevented;
@@ -264,7 +265,7 @@ async function dashboardHtml(opts: { maintenanceMode?: boolean; locked?: string[
   const data = await dashboardLocals();
   const locked = opts.locked ?? [];
   return ejs.renderFile(path.join(VIEWS, 'admin-dashboard.ejs'), {
-    pageName: '', title: 'Admin', csrfToken: 't', currentUser: { displayName: 'Admin', username: 'admin' }, capabilities: {}, cspNonce: 'n',
+    pageName: '', title: 'Admin', csrfToken: 't', currentUser: { displayName: 'Admin', username: 'admin' }, capabilities: { media: true }, cspNonce: 'n',
     jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => `/view/${n}`,
     ...data,
     maintenanceMode: opts.maintenanceMode ?? false,
@@ -462,7 +463,7 @@ describe('admin-audit.ejs (#1704)', () => {
       { id: 'a"b', eventType: 'x', severity: 'low', result: 'allow' },
       { id: 'log-2', eventType: 'x', severity: 'low', result: 'deny' }
     ]), { stubs: ['viewLogDetails'] });
-    const rows = Array.from(w.document.querySelectorAll('button[data-log-id]')) as HTMLElement[];
+    const rows = Array.from(w.document.querySelectorAll<HTMLElement>('button[data-log-id]'));
     expect(rows).toHaveLength(2);
     rows[0].click();
     rows[1].click();
@@ -510,7 +511,7 @@ describe('admin-required-pages.ejs (#1704)', () => {
     click(w, '[data-action="syncSelected"]');
     click(w, '[data-testid="sync-all-outdated"]');
     click(w, '[data-testid="sync-addon-outdated"]');
-    const selectButtons = Array.from(w.document.querySelectorAll('button[data-action="selectAll"]')) as HTMLElement[];
+    const selectButtons = Array.from(w.document.querySelectorAll<HTMLElement>('button[data-action="selectAll"]'));
     expect(selectButtons.map((b) => b.textContent?.trim())).toEqual(['Select All', 'Deselect All']);
     for (const b of selectButtons) b.click();
     expect(calls).toEqual([
@@ -536,8 +537,8 @@ describe('admin-required-pages.ejs (#1704)', () => {
 
   test('with the page\'s own functions, the table box and the Select All button tick the row boxes', async () => {
     const { w } = load(await requiredHtml());
-    const rows = () => Array.from(w.document.querySelectorAll('.page-checkbox')) as HTMLInputElement[];
-    const addonRows = () => Array.from(w.document.querySelectorAll('.addon-checkbox')) as HTMLInputElement[];
+    const rows = () => Array.from(w.document.querySelectorAll<HTMLInputElement>('.page-checkbox'));
+    const addonRows = () => Array.from(w.document.querySelectorAll<HTMLInputElement>('.addon-checkbox'));
     tick(w, '#selectAllCheck', true);
     expect(rows().length).toBeGreaterThan(0);
     expect(rows().every((cb) => cb.checked)).toBe(true);

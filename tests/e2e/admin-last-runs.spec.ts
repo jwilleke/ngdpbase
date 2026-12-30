@@ -27,7 +27,7 @@ test.describe('#2138 — last Reindex and Rebuild runs on the dashboard', () => 
 
     page.on('dialog', (dialog) => { void dialog.accept(); });
     const clickedAt = Date.now();
-    await page.locator('button[onclick="reindexPages()"]').click();
+    await page.locator('button[data-action="reindexPages"]').click();
 
     const run = reindex.locator('[data-part=run]');
     await expect(run).toBeVisible({ timeout: 150_000 });
