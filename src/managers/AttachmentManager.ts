@@ -3757,8 +3757,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * for the caller to resolve.
    */
   static extractNameLinkRefs(content: string): Set<string> {
-    // Every class is bounded: a link target or label is at most 255 chars and a plugin body a few
-    // thousand, so a page of unclosed openers costs linear time, not quadratic (#3421).
+    // Every class is bounded: a link target is at most 255 chars and a plugin body a few thousand, so
+    // a page of unclosed openers costs linear time, not quadratic (#3421). The label is never used, so
+    // each pattern starts at the delimiter before the target and a label of any length still matches (#3425).
     const text = AttachmentManager.stripBlocks(AttachmentManager.stripBlocks(content, '```', '```'), '{{{', '}}}')
       .replace(/`[^`\n]*`/g, ' ')
       .replace(/\[\{[^}]{0,2000}\}\]/g, ' ');
@@ -3768,8 +3769,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/') || target.startsWith('#')) return;
       if (looksLikeFileName(target)) refs.add(target);
     };
-    for (const m of text.matchAll(/\[[^\]\n]{0,255}\]\(([^)\s]{1,255})\)/g)) add(m[1]);
-    for (const m of text.replace(/\[[^\]\n]{0,255}\]\([^)\s]{0,255}\)/g, ' ').matchAll(/\[([^[\]\n]{1,255})\]/g)) add(m[1].split('|').pop() ?? '');
+    for (const m of text.matchAll(/\]\(([^)\s]{1,255})\)/g)) add(m[1]);
+    for (const m of text.matchAll(/[[|]([^[\]|\n]{1,255})\](?!\()/g)) add(m[1]);
     return refs;
   }
 
