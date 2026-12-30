@@ -385,13 +385,66 @@ describe('--repo (#1636) — a whole standalone repository', () => {
     expect(await fs.pathExists(path.join(repoRoot(), '.github', 'workflows', 'addon-rename-detector.yml'))).toBe(false);
   });
 
-  test('the addon inside is byte-identical to the non-repo output', async () => {
+  test('the addon inside matches the non-repo output except for its type setup (#1675)', async () => {
     await scaffoldAddon(opts({ uuid: fixedUuid, target: path.join(tmp, 'plain') }));
     await scaffoldAddon(opts({ uuid: fixedUuid, repo: true, target: repoRoot() }));
     const plain = await readTree(path.join(tmp, 'plain'));
     const inRepo = await readTree(path.join(repoRoot(), 'addons', 'volcano-watch'));
     expect(Object.keys(plain).length).toBeGreaterThan(0);
+    for (const file of ['index.ts', path.join('routes', 'api.ts')]) {
+      inRepo[file] = inRepo[file].replace(/from '@jwilleke\/ngdpbase-types'/g, file === 'index.ts' ? "from '../../dist/src/utils/addonHost.js'" : "from '../../../dist/src/utils/addonHost.js'");
+      expect(inRepo[file]).toBe(plain[file]);
+      delete inRepo[file];
+      delete plain[file];
+    }
+    const pkg = JSON.parse(inRepo['package.json']);
+    const plainPkg = JSON.parse(plain['package.json']);
+    delete pkg.devDependencies['@jwilleke/ngdpbase-types'];
+    expect(pkg).toEqual(plainPkg);
+    delete inRepo['package.json'];
+    delete plain['package.json'];
+    delete inRepo['tsconfig.json'];
     expect(inRepo).toEqual(plain);
+  });
+
+  test('type-imports from the exactly pinned types package and carries a standalone tsconfig.json (#1675)', async () => {
+    const result = await scaffoldAddon(opts({ repo: true, scope: '@acme', target: repoRoot() }));
+    const dir = path.join(repoRoot(), 'addons', 'volcano-watch');
+    const pkg = await fs.readJson(path.join(dir, 'package.json'));
+    expect(pkg.devDependencies['@jwilleke/ngdpbase-types']).toBe(pkg.ngdpbase.minVersion);
+    expect(pkg.devDependencies['@jwilleke/ngdpbase-types']).toMatch(/^\d+\.\d+\.\d+/);
+    expect(pkg.dependencies?.['@jwilleke/ngdpbase-types']).toBeUndefined();
+
+    const tree = await readTree(dir);
+    for (const file of ['index.ts', path.join('routes', 'api.ts')]) {
+      expect(tree[file]).toContain("import type { AddonHost } from '@jwilleke/ngdpbase-types';");
+    }
+    for (const [file, text] of Object.entries(tree)) {
+      if (file.endsWith('.ts')) expect(text, file).not.toMatch(/from ['"](?:\.\.\/)+dist\//);
+    }
+
+    expect(result.files).toContain(path.join('addons', 'volcano-watch', 'tsconfig.json'));
+    const tsconfig = JSON.parse(tree['tsconfig.json']);
+    expect(tsconfig.extends).toBeUndefined();
+    expect(tsconfig.compilerOptions).toMatchObject({
+      strict: true,
+      module: 'NodeNext',
+      moduleResolution: 'NodeNext',
+      skipLibCheck: true,
+      importHelpers: false,
+      rootDir: '.',
+      outDir: '.'
+    });
+
+    const ci = fs.readFileSync(path.join(repoRoot(), '.github', 'workflows', 'ci.yml'), 'utf8');
+    expect(ci).toContain('@jwilleke/ngdpbase-types');
+
+    await scaffoldAddon(opts({ target: path.join(tmp, 'plain') }));
+    const plain = await readTree(path.join(tmp, 'plain'));
+    expect(plain['index.ts']).toContain("import type { AddonHost } from '../../dist/src/utils/addonHost.js';");
+    expect(plain[path.join('routes', 'api.ts')]).toContain("import type { AddonHost } from '../../../dist/src/utils/addonHost.js';");
+    expect(plain['tsconfig.json']).toBeUndefined();
+    expect(JSON.parse(plain['package.json']).devDependencies['@jwilleke/ngdpbase-types']).toBeUndefined();
   });
 
   test('the slug and the current ngdpbase version are substituted', async () => {
@@ -406,7 +459,7 @@ describe('--repo (#1636) — a whole standalone repository', () => {
     expect(ci).toContain('require(\'./addons/volcano-watch/package.json\').ngdpbase.minVersion');
     expect(ci).toContain('ngdpbase:${NGDPBASE_VERSION}-devtools');
     expect(ci).toContain('$PWD/addons/volcano-watch:/app/addons/volcano-watch:ro');
-    expect(ci).toContain('addons/volcano-watch/index.ts');
+    expect(ci).toContain('-p addons/volcano-watch/tsconfig.json');
     // #1829: no image build and no Dockerfile reference.
     expect(ci).not.toMatch(/docker build|Dockerfile/);
 
@@ -844,8 +897,8 @@ describe('--repo (#1636) — a whole standalone repository', () => {
         const standalone = makeRepo({ 'volcano-watch': { pkg: goodPkg(), files: { 'index.js': 'export default {};\n', 'node_modules/x/index.js': "import '../../dist/x.js';\n" } } });
         expect(runStep(detect, standalone, env).outputs).toEqual({ needed: 'false' });
 
-        // The scaffold's own add-on imports core.
-        expect(runStep(detect, repoRoot(), env).outputs.needed).toBe('true');
+        // The --repo scaffold takes core's types from @jwilleke/ngdpbase-types (#1675).
+        expect(runStep(detect, repoRoot(), env).outputs.needed).toBe('false');
 
         const build = step(wf, 'Build ngdpbase core at ngdpbase.minVersion');
         expect(build.if).toBe("steps.core.outputs.needed == 'true'");

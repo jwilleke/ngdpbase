@@ -485,7 +485,7 @@ An addon you own lives in its own repository. `--repo` writes that repository in
 npm run create:addon -- --id volcano-watch --repo --target ../volcano-watch --scope @your-scope
 ```
 
-The addon lands at `addons/volcano-watch/`, byte-for-byte what the command writes without `--repo`. Around it:
+The addon lands at `addons/volcano-watch/`. It matches what the command writes without `--repo`, except for its core type imports and its own `tsconfig.json` ([Types and the test kit](#types-and-the-test-kit-jwillekengdpbase-types)). Around it:
 
 | File | What it does |
 |---|---|
@@ -754,6 +754,11 @@ import { buildAddonHost, openAddonTestDatabase } from '@jwilleke/ngdpbase-types/
 ```
 
 In this repository the package is built by `npm run build:types-package` into `packages/ngdpbase-types/dist/`. That build also checks that the main entry emits no JavaScript, that the test kit loads in Node, and that an addon importing both entries typechecks against the built package alone. `.github/workflows/publish-types.yml` publishes it on each `v*` release tag.
+
+`create:addon` writes these two kinds of type import:
+
+- __Without `--repo` (bundled):__ the scaffold keeps relative type imports from `../../dist/src/…` (`../../../dist/src/…` in subfolders). A bundled addon builds inside this checkout, where core's `dist/` provides them.
+- __With `--repo`:__ `index.ts` and `routes/api.ts` type-import from `@jwilleke/ngdpbase-types`, which the addon's `devDependencies` pins exactly to `ngdpbase.minVersion`. The addon also gets a standalone `tsconfig.json`. To typecheck it in a bare checkout, run `npm install` in `addons/<slug>/`, then `./node_modules/.bin/tsc --noEmit`. Running `./node_modules/.bin/tsc` compiles the addon in place; use that as its `build` script when publishing.
 
 ### Importing core — types only
 
@@ -2232,7 +2237,7 @@ A site that bakes an add-on into its own image (a `FROM ghcr.io/jwilleke/ngdpbas
 
 - [#686](https://github.com/jwilleke/ngdpbase/issues/686) — an addon discovered outside the default `./addons` path still starts disabled; the operator has to set `ngdpbase.addons.<slug>.enabled` to `true`.
 - [#1813](https://github.com/jwilleke/ngdpbase/issues/1813) — [importing core](#importing-core--types-only): `lint:addons` reads `.ts` files only, so a plain-JavaScript addon's value import of `../../dist` is not refused (`check:addon-load` still imports it); and it resolves relative paths, so a bare `ngdpbase/…` specifier would not be seen (core has no `exports`, so one cannot load either).
-- [#1865](https://github.com/jwilleke/ngdpbase/issues/1865) — `@jwilleke/ngdpbase-types` is on npm (first published at 5.18.0, released with each core version), but its public entry is incomplete: `PluginManager` and `AddonsManager` are not exported (`UserManager` is, with `UserUpdateInput` and `UserUpdateFn`, since [#2025](https://github.com/jwilleke/ngdpbase/issues/2025)), and core declares two `PluginContext` types (an annotated `execute(context: PluginContext)` does not type-check against `SimplePlugin`, and neither declares `userContext`). With the real logger type `host.logger.info()` returns the logger, so a `(m): void => host.logger.info(m)` arrow does not compile; use a block body. `create:addon --repo` still generates the build-against-core CI step, which an add-on using this package does not need. `openAddonTestDatabase` opens a new database per call, so a dependent addon's ledger cannot yet join an owner's test database as it joins the owner's file on a site.
+- [#1865](https://github.com/jwilleke/ngdpbase/issues/1865) — `@jwilleke/ngdpbase-types` is on npm (first published at 5.18.0, released with each core version), but its public entry is incomplete: `PluginManager` and `AddonsManager` are not exported (`UserManager` is, with `UserUpdateInput` and `UserUpdateFn`, since [#2025](https://github.com/jwilleke/ngdpbase/issues/2025)), and core declares two `PluginContext` types (an annotated `execute(context: PluginContext)` does not type-check against `SimplePlugin`, and neither declares `userContext`). With the real logger type `host.logger.info()` returns the logger, so a `(m): void => host.logger.info(m)` arrow does not compile; use a block body. `create:addon --repo` still generates its typecheck inside the ngdpbase image, which an add-on using this package does not need; that step installs the addon's pinned `@jwilleke/ngdpbase-types`. `openAddonTestDatabase` opens a new database per call, so a dependent addon's ledger cannot yet join an owner's test database as it joins the owner's file on a site.
 - [#1904](https://github.com/jwilleke/ngdpbase/issues/1904) — [checklists](#choices-from-your-manager-and-checklists): forms money is US dollars only. The running total is shown in USD, as the `amount` field shows "$" and parses two decimals; there is no currency setting. The browser cannot call `formatMoney` or the add-on's `parseAmount`, so `forms-submit.js` carries a copy of each, held to the originals by `formsSubmitJs.test.ts`. The form builder lists the `checklist` type and its inline options, but has no input for `optionsSource` or `totalField`; set those in the definition file. A builder save keeps them ([#1921](https://github.com/jwilleke/ngdpbase/issues/1921)).
 - [#1921](https://github.com/jwilleke/ngdpbase/issues/1921) — `views/header.ejs` shows the page editor's Save and Cancel for any view whose `title` starts with the word "Edit" and a space (`title.startsWith('Edit ')`), and those need a `pageName`. An add-on view with no page must not title itself `Edit …`: the form builder's edit page did, and every edit of a form answered 500. The builder is titled `Form Builder — Edit Form` now; the header still decides edit mode from the title.
 - [#1913](https://github.com/jwilleke/ngdpbase/issues/1913) — [lines](#lines-repeating-rows-of-fields): the form builder lists the `lines` type but cannot edit sub-fields, `minRows`, `maxRows`, `amountField` or `totalField`; write them in the definition file (the builder keeps them on save, and refuses a `lines` field with no sub-fields). A row cannot be removed below one even with `minRows: 0`, since an empty row is not sent. The submission detail page in the forms admin shows each row's raw values (amounts in cents), as it shows top-level amounts.
@@ -2267,4 +2272,4 @@ A site that bakes an add-on into its own image (a `FROM ghcr.io/jwilleke/ngdpbas
 
 ---
 
-Last updated: 2026-12-28
+Last updated: 2026-12-30
