@@ -184,11 +184,12 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
       });
     });
 
-    test('a reader actor is refused every write the grant carries; an editor actor is allowed', async () => {
+    test('a reader actor is refused every write the grant carries; an editor actor is allowed all but a file delete', async () => {
       const where = { owner: 'alice', vault: 'default', resource: PLANS };
       for (const action of WRITES) {
         expect(await permitsInVault(pdp, acting('rita'), action, where)).toBe(false);
-        expect(await permitsInVault(pdp, acting('erin'), action, where)).toBe(true);
+        // #3317: the editor role no longer holds a bare asset-delete; a file's delete is decided by the file's own category, so a proxy actor holds none for a vault file.
+        expect(await permitsInVault(pdp, acting('erin'), action, where)).toBe(action !== 'asset-delete');
       }
     });
 

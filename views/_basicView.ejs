@@ -156,8 +156,14 @@ document.addEventListener('DOMContentLoaded', function () {
 <% } %>
 
 <script nonce="<%= locals.cspNonce %>">
-function deletePage(pageName) {
-    if (confirm('Are you sure you want to delete this page?')) {
+async function deletePage(pageName) {
+    // #3318: lists the assets that link to this page first, when any do.
+    if (await window.AssetDeleteDialog.confirmDelete({
+        type: 'page',
+        id: pageName,
+        name: pageName,
+        plainText: 'Are you sure you want to delete this page?'
+    })) {
         // #727: state-changing request must carry the CSRF token (#663
         // app-wide middleware). csrfFetch injects X-CSRF-Token.
         (window.csrfFetch || fetch)(`/delete/${encodeURIComponent(pageName)}`, {

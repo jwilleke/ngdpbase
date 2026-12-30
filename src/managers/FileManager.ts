@@ -1156,6 +1156,32 @@ class FileManager extends BaseManager {
     return { publicFiles, vaults };
   }
 
+  /**
+   * May `ctx` edit or delete a legacy attachment (#3317)? It has no category, so it is walked as a file of the
+   * default category, `general` unless the site names another: an editor holds the delete a general page gives it.
+   */
+  async mayActOnLegacyFile(ctx: ActorContext, filename: string, verb: 'edit' | 'delete'): Promise<boolean> {
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    if (typeof pages?.mayActOnLegacyFile !== 'function') return false;
+    return pages.mayActOnLegacyFile(filename, this.defaultCategory() ?? 'general', verb, ctx, false);
+  }
+
+  /**
+   * Who owns a legacy attachment whose record names `uploadedBy` (#3317), as the migration dry run decides it: the
+   * owner-map first, then the uploader when it names a user, else `ngdpbase.files.migration.default-owner`.
+   */
+  async legacyOwnerName(uploadedBy: unknown): Promise<string> {
+    const config = this.configManager();
+    const author = typeof uploadedBy === 'string' && uploadedBy ? uploadedBy : undefined;
+    const ownerMap = config?.getProperty('ngdpbase.files.migration.owner-map', {});
+    const mapped = author && ownerMap && typeof ownerMap === 'object' ? (ownerMap as Record<string, unknown>)[author] : undefined;
+    if (typeof mapped === 'string' && mapped) return mapped;
+    const owner = await this.ownerOf(author);
+    if (owner) return owner;
+    const defaultOwner = config?.getProperty('ngdpbase.files.migration.default-owner', 'admin');
+    return typeof defaultOwner === 'string' && defaultOwner ? defaultOwner : 'admin';
+  }
+
   /** The dry run: the inventory, planned with the configured values. Writes nothing. */
   async migrationDryRun(ctx: ActorContext): Promise<FileMigrationReport> {
     const inventory = await this.inventory(ctx);

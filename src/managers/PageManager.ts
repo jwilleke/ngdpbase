@@ -1959,6 +1959,21 @@ class PageManager extends BaseManager implements CatalogSource {
     }
   }
 
+  /**
+   * May `ctx` edit or delete a legacy attachment, which has no category and no record (#3317)? It is walked as a
+   * file of `category` (the default one), by the same page walk a record gets, so an editor holds the delete a
+   * general page gives it and no more. The file's owner is not asked here: the uploader's right is the door's.
+   * `record` false asks as an affordance: no audit record.
+   */
+  async mayActOnLegacyFile(name: string, category: string, verb: 'edit' | 'delete', ctx: ActorContext, record = false): Promise<boolean> {
+    try {
+      return await this.decideFileRecord({ title: name, 'system-category': category }, undefined, verb, ctx, record);
+    } catch (err) {
+      logger.debug('[PageManager] legacy file decision refused', { error: err instanceof Error ? err.message : String(err) });
+      return false;
+    }
+  }
+
   /** One change to a file record at a time per place (#3276): a promise chain, in this process (the site is single-instance), so two changes never read the same history and two renames never pass the name check on the same free name. */
   readonly #fileRecordChanges = new Map<string, Promise<unknown>>();
 
