@@ -19,7 +19,10 @@
             <% } %>
             This is only what the site recorded. Reads are not recorded unless the site records them, so this list can be shorter than what happened. Nothing is deleted by either view.
           </p>
-          <% if (rows.length === 0) { %>
+          <% if (rows.length === 0 && firstHref) { %>
+            <div class="alert alert-info" role="status">No more entries on this page.</div>
+            <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center" href="<%= firstHref %>" style="min-height: 44px;">Back to the first page</a>
+          <% } else if (rows.length === 0) { %>
             <div class="alert alert-info mb-0" role="status">Nothing recorded yet.</div>
           <% } else { %>
             <p class="small mb-2" aria-live="polite">Showing <%= from %> to <%= to %> of <%= total %>.</p>
