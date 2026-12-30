@@ -167,14 +167,14 @@
                     <% if ((typeof can === 'function' && can('admin-system'))) { %>
                     <div class="d-flex flex-wrap gap-2 mb-3">
                         <span class="d-inline-flex align-items-center gap-1">
-                            <button class="btn btn-outline-primary btn-sm" onclick="reindexPages()">
+                            <button class="btn btn-outline-primary btn-sm" data-action="reindexPages">
                                 <i class="fas fa-sync"></i> Reindex Pages
                             </button>
                             <a href="/view/reindex-pages" class="text-muted small" title="Documentation" target="_blank"><i class="fas fa-question-circle"></i></a>
                         </span>
 
                         <span class="d-inline-flex align-items-center gap-1">
-                            <button class="btn btn-warning btn-sm" onclick="rebuildPages()">
+                            <button class="btn btn-warning btn-sm" data-action="rebuildPages">
                                 <i class="fas fa-database"></i> Rebuild Pages
                             </button>
                             <a href="/view/rebuild-pages" class="text-muted small" title="Documentation" target="_blank"><i class="fas fa-question-circle"></i></a>
@@ -257,14 +257,14 @@
                     <% if ((typeof can === 'function' && can('admin-system'))) { %>
                     <div class="d-flex flex-wrap gap-2">
                         <span class="d-inline-flex align-items-center gap-1">
-                            <button id="dashboard-rescan-btn" class="btn btn-outline-secondary btn-sm" onclick="dashboardMediaRescan()">
+                            <button id="dashboard-rescan-btn" class="btn btn-outline-secondary btn-sm" data-action="dashboardMediaRescan">
                                 <i class="fas fa-sync"></i> Reindex Media
                             </button>
                             <a href="/view/media-management#reindex-vs-rebuild" class="text-muted small" title="Reindex vs Rebuild — what's the difference?" target="_blank"><i class="fas fa-question-circle"></i></a>
                         </span>
 
                         <span class="d-inline-flex align-items-center gap-1">
-                            <button id="dashboard-rebuild-btn" class="btn btn-warning btn-sm" onclick="dashboardMediaRebuild()">
+                            <button id="dashboard-rebuild-btn" class="btn btn-warning btn-sm" data-action="dashboardMediaRebuild">
                                 <i class="fas fa-database"></i> Rebuild Media
                             </button>
                             <a href="/view/media-management#reindex-vs-rebuild" class="text-muted small" title="Reindex vs Rebuild — what's the difference?" target="_blank"><i class="fas fa-question-circle"></i></a>
@@ -358,7 +358,7 @@
                     <% if ((typeof can === 'function' && can('admin-system'))) { %>
                     <div class="d-flex flex-wrap gap-2">
                         <span class="d-inline-flex align-items-center gap-1">
-                            <button class="btn btn-outline-danger btn-sm" onclick="confirmRestart()">
+                            <button class="btn btn-outline-danger btn-sm" data-action="confirmRestart">
                                 <i class="fas fa-sync-alt"></i> Restart
                             </button>
                             <a href="/view/server-management" class="text-muted small" title="Documentation" target="_blank"><i class="fas fa-question-circle"></i></a>
@@ -395,7 +395,7 @@
                         </span>
 
                         <span class="d-inline-flex align-items-center gap-1">
-                            <button class="btn btn-outline-success btn-sm" onclick="clearCache()">
+                            <button class="btn btn-outline-success btn-sm" data-action="clearCache">
                                 <i class="fas fa-broom"></i> Clear Cache
                             </button>
                             <a href="/view/clear-cache" class="text-muted small" title="Documentation" target="_blank"><i class="fas fa-question-circle"></i></a>
@@ -411,11 +411,11 @@
                             <form method="POST" action="/admin/maintenance/toggle" class="d-inline">
                                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                                 <% if (maintenanceMode) { %>
-                                    <button type="submit" class="btn btn-danger btn-sm"<%- lockedUnless('config-manage') %> onclick="return confirm('Disable maintenance mode? Users will be able to access the system again.')">
+                                    <button type="submit" class="btn btn-danger btn-sm"<%- lockedUnless('config-manage') %> data-confirm="Disable maintenance mode? Users will be able to access the system again.">
                                         <i class="fas fa-play"></i> Disable Maintenance
                                     </button>
                                 <% } else { %>
-                                    <button type="submit" class="btn btn-warning btn-sm"<%- lockedUnless('config-manage') %> onclick="return confirm('Enable maintenance mode? This will restrict access for regular users.')">
+                                    <button type="submit" class="btn btn-warning btn-sm"<%- lockedUnless('config-manage') %> data-confirm="Enable maintenance mode? This will restrict access for regular users.">
                                         <i class="fas fa-pause"></i> Enable Maintenance
                                     </button>
                                 <% } %>
@@ -783,6 +783,7 @@
     </div>
     <% } %>
 
+    <script src="/js/admin-actions.js" data-page="dashboard" defer></script>
     <script nonce="<%= locals.cspNonce %>">
     (function() {
         // #776: lazy-load the session list on first expand (don't pay the
@@ -1077,7 +1078,7 @@
                             <div class="border-top pt-3 mt-3 d-flex justify-content-between">
                                 <form method="POST" action="/admin/notifications/clear-all" class="d-inline">
                                     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm"<%- lockedUnless('admin-system') %> onclick="return confirm('Clear all notifications? This action cannot be undone.')">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm"<%- lockedUnless('admin-system') %> data-confirm="Clear all notifications? This action cannot be undone.">
                                         <i class="fas fa-trash"></i> Clear All
                                     </button>
                                 </form>
@@ -1123,7 +1124,7 @@ async function clearCache() {
         return;
     }
 
-    const button = document.querySelector('button[onclick="clearCache()"]');
+    const button = document.querySelector('button[data-action="clearCache"]');
     const originalHTML = button.innerHTML;
 
     try {
@@ -1163,7 +1164,7 @@ async function reindexPages() {
         return;
     }
 
-    const button = document.querySelector('button[onclick="reindexPages()"]');
+    const button = document.querySelector('button[data-action="reindexPages"]');
     const originalHTML = button.innerHTML;
 
     try {
@@ -1214,7 +1215,7 @@ async function rebuildPages() {
         return;
     }
 
-    const button = document.querySelector('button[onclick="rebuildPages()"]');
+    const button = document.querySelector('button[data-action="rebuildPages"]');
     const originalHTML = button.innerHTML;
 
     try {
