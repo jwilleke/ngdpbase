@@ -105,6 +105,13 @@ describe('#3318 pages that link to a file', () => {
     expect(found.hidden).toBe(0);
   });
 
+  test('#3364 a page that links the file as [name] or [text](name) is a referrer', async () => {
+    const id = await upload('notes.txt', 'one');
+    pageText.set('Garden', 'See [notes.txt]');
+    pageText.set('Shed', 'See [the notes](notes.txt)');
+    expect(await referrers(id)).toEqual({ pages: ['Garden', 'Shed'], hidden: 0 });
+  });
+
   test('a file nothing links to has no referrers', async () => {
     const id = await upload('notes.txt', 'one');
     pageText.set('Garden', 'No files here');

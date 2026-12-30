@@ -184,6 +184,16 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
       expect(pageText.get('A')).toBe('See notes.txt for the plan. `notes.txt` [{Image src=\'minutes.txt\'}] [{Image src=\'old-notes.txt\'}] [link](notes.txt)');
     });
 
+    test('#3364 a page that links the file only as [name] or [text](name) is not in the plan, saved or reported as updated', async () => {
+      const id = await upload('notes.txt', 'one');
+      pageText.set('Names', 'See [notes.txt] and [the notes](notes.txt)');
+      const review = await manager.reviewRename(id, 'minutes.txt', person('jim'));
+      expect(review.pages).toEqual([]);
+      const done = await manager.renameAttachment(id, 'minutes.txt', review.token, person('jim'));
+      expect(saves).toEqual([]);
+      expect(done.pages).toEqual([]);
+    });
+
     test('a page that only has the old name in free text is not touched or saved', async () => {
       const id = await upload('notes.txt', 'one');
       pageText.set('Prose', 'Just words about notes.txt here');

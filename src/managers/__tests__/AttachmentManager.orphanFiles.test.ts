@@ -131,6 +131,22 @@ describe('#3319 orphan files', () => {
     expect(await orphans()).toEqual([]);
   });
 
+  test('#3364 a file linked as [name] or [text](name) is not listed, and a name that links nothing real is', async () => {
+    await upload('bare.txt', 'one');
+    await upload('md.txt', 'two');
+    await upload('prose.txt', 'three');
+    await upload('coded.txt', 'four');
+    pageText.set('Garden', 'See [bare.txt] and [the file](md.txt) and prose.txt and `[coded.txt]` and [missing.txt] and [v1.2]');
+    expect(await orphans()).toEqual(['coded.txt', 'prose.txt']);
+  });
+
+  test('#3364 a page named like the file wins over the file, so [name] is not a file link', async () => {
+    await upload('shadow.txt', 'one');
+    pageText.set('shadow.txt', 'a page');
+    pageText.set('Garden', 'See [shadow.txt]');
+    expect(await orphans()).toEqual(['shadow.txt']);
+  });
+
   test('a file whose own text links itself is still an orphan', async () => {
     // The markup is in the file's own bytes; no page holds it.
     await upload('selfref.txt', "[{Image src='selfref.txt'}]");
