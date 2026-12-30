@@ -19,7 +19,7 @@ const HOST_KEYS = [
   'logger', 'guardedFetch', 'setEnabledForPerson',
   'registerShim', 'registerReceiver', 'registerExportSource', 'registerDataSource', 'registerJob', 'registerMaintenance',
   'resolveEgressPolicy', 'validateUrl', 'createGuardedElasticsearchClient', 'refusedNodeMessage', 'isAtLeast',
-  'zonedParts', 'keyedSerial', 'reviews', 'registerReviewHandler', 'allowSignedOutWrite', 'declareProtectedResource', 'access'
+  'zonedParts', 'keyedSerial', 'reviews', 'registerReviewHandler', 'registerRouteHandler', 'allowSignedOutWrite', 'declareProtectedResource', 'access'
 ].sort();
 
 describe('AddonsManager — host passed to register (#1813)', () => {
