@@ -208,6 +208,11 @@ describe('withoutScripts (#3302)', () => {
     expect(doc.querySelectorAll('script')).toHaveLength(0);
     expect(Array.from(doc.querySelectorAll('[onclick]')).map((el) => el.getAttribute('onclick'))).toEqual(['y()']);
   });
+
+  test('keeps the attributes on the html and body tags, so an inline handler there is still reported', () => {
+    const out = withoutScripts('<html onclick="a()"><body onload="z()"><script>s</script></body></html>');
+    expect(inlineHandlers(out)).toEqual(['onclick=', 'onload=']);
+  });
 });
 
 describe('header.ejs carries data-action, not inline handlers (#1704)', () => {
