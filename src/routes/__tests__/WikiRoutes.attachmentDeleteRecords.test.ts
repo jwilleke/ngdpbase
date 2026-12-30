@@ -177,6 +177,7 @@ describe('DELETE /attachments/:id on a file record (#3276 part 9)', () => {
     const id = await put(MOLLY, PUBLIC, 'Harbour.png');
     const out = await call(READER, id);
     expect(out.status).toBe(403);
+    expect(lines('info').some(l => l.includes('attachment.delete.refused status=403') && l.includes(`id=${id}`))).toBe(true);
     expect(await files.get(id, MOLLY)).not.toBeNull();
     expect(deletes()).toEqual([]);
   });
@@ -198,6 +199,7 @@ describe('DELETE /attachments/:id on a file record (#3276 part 9)', () => {
     expect(out.status).toBe(404);
     expect(out.body).toMatchObject({ success: false, error: 'Attachment not found' });
     expect(lines('error').some(l => l.includes('overstates'))).toBe(false);
+    expect(lines('info').some(l => l.includes('attachment.delete.refused status=404') && l.includes(`id=${id}`))).toBe(true);
   });
 
   test('with the flag legacy the old pool is asked and FileManager.delete is not', async () => {
