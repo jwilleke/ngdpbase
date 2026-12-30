@@ -142,7 +142,24 @@ export async function residentMb(pid: number): Promise<number | null> {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT' && existsSync('/proc/self')) return 0;
     // Not Linux: ask ps, which reads RSS in kB on the other systems this runs on.
     return new Promise(resolve => {
-      execFile('ps', ['-o', 'rss=', '-p', String(pid)], (psErr, out) => resolve(psErr || !/^\s*\d+\s*$/.test(out) ? null : Number(out) / 1024));
+      execFile('ps', ['-o', 'rss=', '-p', String(pid)], (psErr, out) => {
+        if (!psErr && /^\s*\d+\s*$/.test(out)) {
+          resolve(Number(out) / 1024);
+          return;
+        }
+        // macOS ps exits with 1 when the process has gone.
+        if (pid > 0) {
+          try {
+            process.kill(pid, 0);
+          } catch (killErr) {
+            if ((killErr as NodeJS.ErrnoException).code === 'ESRCH') {
+              resolve(0);
+              return;
+            }
+          }
+        }
+        resolve(null);
+      });
     });
   }
 }
