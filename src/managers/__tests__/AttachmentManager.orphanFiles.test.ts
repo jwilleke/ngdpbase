@@ -243,6 +243,34 @@ describe('#3319 orphan files', () => {
     pageText.set(DIARY, "[{Image src='vault-linked.txt'}]");
     expect(await orphans()).toEqual(['vault-loose.txt']);
   });
+
+  describe('#3364 page names are read once per call, not once per name link', () => {
+    const spyOnPageLookups = () => {
+      const pages = (manager as unknown as { engine: { getManager(n: string): Record<string, () => Promise<string[]>> } }).engine.getManager('PageManager');
+      return { all: vi.spyOn(pages, 'getAllPages'), former: vi.spyOn(pages, 'getFormerTitleLinkNames') };
+    };
+
+    test('the orphan list reads all page names and former titles once for many files linked by name', async () => {
+      const names = ['a.txt', 'b.txt', 'c.txt', 'd.txt'];
+      for (const n of names) await upload(n, n);
+      pageText.set('Garden', names.map((n) => `[${n}]`).join(' '));
+      pageText.set('Shed', names.map((n) => `[the file|${n}]`).join(' '));
+      const lookups = spyOnPageLookups();
+      expect(await orphans()).toEqual([]);
+      expect(lookups.all).toHaveBeenCalledTimes(1);
+      expect(lookups.former).toHaveBeenCalledTimes(1);
+    });
+
+    test('the referring pages of one file read them once however many pages link it by name', async () => {
+      const id = await upload('a.txt', 'a');
+      for (const page of ['One', 'Two', 'Three']) pageText.set(page, '[a.txt]');
+      const lookups = spyOnPageLookups();
+      const found = await (manager as unknown as { referringPagesOf(i: string, c: ActorContext): Promise<{ pages: string[] }> }).referringPagesOf(id, person('jim'));
+      expect(found.pages.sort()).toEqual(['One', 'Three', 'Two']);
+      expect(lookups.all).toHaveBeenCalledTimes(1);
+      expect(lookups.former).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('#3421 name-link extraction cost', () => {
