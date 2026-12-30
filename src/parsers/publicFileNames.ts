@@ -4,9 +4,10 @@
  * (the page render).
  *
  * One FileManager read answers every name on a page. Only the public place is
- * searched: a page never resolves a name to a vault file, so a public page
- * reads the same for a vault member as for anyone, and leaks no vault file's
- * name. A file in a vault is linked by its id. Names are NFC-normalised, case
+ * searched, except on a vault page with files kept as records (below): a
+ * public page never resolves a name to a vault file, so it reads the same for
+ * a vault member as for anyone, and leaks no vault file's name. Otherwise a
+ * file in a vault is linked by its id. Names are NFC-normalised, case
  * kept, so a macOS NFD file name matches the name typed.
  *
  * The render depends on the file and attachment topics whenever the lookup
@@ -16,19 +17,22 @@ import logger from '../utils/logger.js';
 import { mediaTypeByExtension } from '../ice/fileHandling.js';
 import { ATTACHMENT_DATA_TOPIC, FILE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type CacheDependencies from '../cache/CacheDependencies.js';
+import { parsePrivatePageName, SHARED_FOLDER_OWNER } from '../utils/privateStorePath.js';
 import type { ActorContext } from '../context/ActorContext.js';
 
 /** The part of FileManager a link by file name needs. */
 interface FileLookup {
-  list(ctx: ActorContext, filter?: { place?: { kind: 'public' } }): Promise<Array<{ id: string; filename: string }>>;
+  list(ctx: ActorContext, filter?: { place?: { kind: 'public' } | { kind: 'vault'; owner: string; vault: string } }): Promise<Array<{ id: string; filename: string }>>;
+  filesAreRecords?(): boolean;
 }
 
 /** What a renderer's context may carry, in the shapes the renderers are called with. */
 interface RenderContextLike {
   cacheDependencies?: CacheDependencies | null;
   userContext?: unknown;
-  wikiContext?: { userContext?: unknown } | null;
-  pageContext?: { userContext?: unknown } | null;
+  pageName?: unknown;
+  wikiContext?: { userContext?: unknown; pageName?: unknown } | null;
+  pageContext?: { userContext?: unknown; pageName?: unknown } | null;
 }
 
 /** Whether a link target can be a file name: it has an extension dot. */
@@ -59,10 +63,25 @@ export function allowedUploadTypes(engine: { getManager?: (name: string) => unkn
 }
 
 /**
+ * The vault of the page being rendered (#3276 part 8), or null for a public
+ * page or a shared folder's page.
+ */
+function vaultOfPage(ctx: RenderContextLike): { owner: string; vault: string } | null {
+  const named = [ctx.pageName, ctx.pageContext?.pageName, ctx.wikiContext?.pageName].find((n) => typeof n === 'string' && n);
+  const parsed = parsePrivatePageName(named);
+  return parsed && parsed.owner !== SHARED_FOLDER_OWNER ? { owner: parsed.owner, vault: parsed.store } : null;
+}
+
+/**
  * Public file names to ids for the reader in `context`, or null when the
  * engine has no FileManager or the read fails. A failed read is logged; null
  * leaves each link as the page parser drew it, never the not-found marker
  * for a file that may exist.
+ *
+ * On a vault page with files kept as records, the page's own vault is read
+ * too and its file names win over a public file of the same name. The reader
+ * decides: `list` answers a vault to its owner only, so anyone else gets the
+ * public names alone. A vault read that fails leaves the public names.
  */
 export async function resolvePublicFileNames(
   engine: { getManager?: (name: string) => unknown } | null | undefined,
@@ -83,6 +102,15 @@ export async function resolvePublicFileNames(
   } catch (error) {
     logger.warn(`File names not resolved: ${(error as Error).message}`);
     return null;
+  }
+  const vault = fileManager.filesAreRecords?.() ? vaultOfPage(ctx) : null;
+  if (!vault) return found;
+  try {
+    const own = await fileManager.list(reader, { place: { kind: 'vault', ...vault } });
+    for (const f of own) found.set(f.filename.normalize('NFC'), f.id);
+    logger.debug(`file.link.vault_names store=records vault=${vault.vault} count=${own.length}`);
+  } catch (error) {
+    logger.warn(`file.link.vault_names.failed store=records vault=${vault.vault} reason=${(error as Error).message}`);
   }
   return found;
 }
