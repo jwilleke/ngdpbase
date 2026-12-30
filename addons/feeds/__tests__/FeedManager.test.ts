@@ -28,6 +28,7 @@ import { feedEngine, POLL_CTX } from './__fixtures__/feedEngine';
 vi.mock('../../../dist/src/http/guardedFetch.js', () => ({ guardedFetch: vi.fn() }));
 import { guardedFetch } from '../../../dist/src/http/guardedFetch.js';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
+import { isCoreMinted } from '../../../dist/src/context/coreMint.js';
 
 /** The host core hands the feeds add-on (#1813). */
 const HOST = buildAddonHost('feeds', {});
@@ -379,6 +380,21 @@ describe('FeedManager.startScheduler — the poll is a background job (#2109)', 
     // Not due again within its interval.
     await nextSlot();
     expect(ingest).toHaveBeenCalledTimes(1);
+  });
+
+  it('a scheduled fetch passes the permission check that core makes: the context it runs under is still core\'s own (#3382, #2738)', async () => {
+    stubFetch(collection(feature('a', 5, 'Alpha', 1)));
+    // As core's PDP does since #2738: a job context that core did not mint has no roles.
+    const { fm, permits, nextSlot } = await scheduled([{ ...quakeCfg, sourceId: 'j4' }]);
+    permits.mockImplementation(async (ctx) => isCoreMinted(ctx));
+    const ingest = vi.spyOn(fm, 'ingest');
+    fm.startScheduler();
+    await nextSlot();
+    await vi.waitFor(() => expect(ingest).toHaveBeenCalledTimes(1));
+    await expect(ingest.mock.results[0].value).resolves.toMatchObject({ added: 1 });
+    expect(await fm.getRecords('j4')).toHaveLength(1);
+    expect(permits.mock.calls.every(([ctx]) => isCoreMinted(ctx))).toBe(true);
+    expect(isCoreMinted(ingest.mock.calls[0][1])).toBe(true);
   });
 
   it('after stopScheduler the job does nothing; with no sources none is registered', async () => {

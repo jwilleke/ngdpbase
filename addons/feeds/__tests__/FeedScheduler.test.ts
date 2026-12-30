@@ -10,6 +10,7 @@ import { FeedScheduler } from '../src/FeedScheduler';
 import type { FeedSourceConfig } from '../src/types';
 import logger from '../../../dist/src/utils/logger.js';
 import { jobContextFromSchedule } from '../../../dist/src/context/JobContext.js';
+import { isCoreMinted } from '../../../dist/src/context/coreMint.js';
 
 /** The job's context a pass runs under. */
 const CTX = { ...jobContextFromSchedule('system', 'test: the feeds poll'), job: 'feeds.poll' };
@@ -40,6 +41,15 @@ describe('FeedScheduler (#685)', () => {
 
     c.set(60 * MIN); await s.tick(CTX); // interval elapsed → due
     expect(ingest).toHaveBeenCalledTimes(2);
+  });
+
+  it('hands the ingest the job\'s own context, still core-minted, not a copy core did not make (#3382)', async () => {
+    const minted = jobContextFromSchedule('system', 'test: the feeds poll');
+    const ingest = vi.fn(async (_id: string, _ctx: unknown, _reason: string) => ok);
+    const s = new FeedScheduler([cfg()], ingest, logger, { now: clock().now });
+    await s.tick(minted);
+    expect(ingest).toHaveBeenCalledTimes(1);
+    expect(isCoreMinted(ingest.mock.calls[0][1])).toBe(true);
   });
 
   it('backs off after a failure (effective interval doubles)', async () => {
@@ -119,8 +129,8 @@ describe('FeedScheduler — each fetch carries the job\'s context (#2109)', () =
     const s = new FeedScheduler([cfg({ sourceId: 'quakes' })], ingest, logger, { now: clock().now });
     await s.tick(CTX);
     expect(ingest).toHaveBeenCalledWith('quakes', expect.objectContaining({
-      username: 'system', origin: 'schedule', job: 'feeds.poll', reason: "fetch feed 'quakes' on its schedule (#2109)"
-    }));
+      username: 'system', origin: 'schedule', job: 'feeds.poll'
+    }), "fetch feed 'quakes' on its schedule (#2109)");
   });
 
   it('pass() returns at once with the sources it started; done resolves when they finish', async () => {

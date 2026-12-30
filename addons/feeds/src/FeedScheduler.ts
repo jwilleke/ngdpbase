@@ -33,8 +33,8 @@ const FAILURES_BEFORE_NEVER_SUCCEEDED_STALE = 3;
 
 export interface SchedulerNotification { level: string; title: string; message: string }
 export type SchedulerNotify = (n: SchedulerNotification) => void;
-/** One source's fetch, as the context it runs under (P1). */
-export type IngestFn = (sourceId: string, ctx: JobContext) => Promise<UpsertResult>;
+/** One source's fetch, as the job's context it runs under (P1) and why this one runs. The context is passed as received: a copy would not be core's own (#3382). */
+export type IngestFn = (sourceId: string, ctx: JobContext, reason: string) => Promise<UpsertResult>;
 
 /** What one pass started: the sources it found due, and when their fetches are all done. */
 export interface SchedulerPass {
@@ -180,8 +180,8 @@ export class FeedScheduler {
     st.lastAttemptAt = now;
     await this.acquireSlot();
     try {
-      // P1: the job's context, with this fetch's own reason for the record.
-      const res = await this.ingest(cfg.sourceId, { ...ctx, reason: `fetch feed '${cfg.sourceId}' on its schedule (#2109)` });
+      // P1: the job's context as it came, with this fetch's own reason beside it: the receiver puts the two together.
+      const res = await this.ingest(cfg.sourceId, ctx, `fetch feed '${cfg.sourceId}' on its schedule (#2109)`);
       st.lastSuccessAt = now;
       st.failures = 0;
       st.staleWarned = false;

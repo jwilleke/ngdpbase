@@ -208,6 +208,20 @@ export function withoutKeyHandle(ctx: JobContext): JobContext {
 }
 
 /**
+ * The same context with another stated reason, for work a job does one piece at
+ * a time and wants each piece on the record (#3382): the feeds poll fetches
+ * many sources under one job context and names the source in each.
+ *
+ * A copy is a new object, and core's mark does not copy (#2738), so the copy is
+ * core's own only when what it was copied from was: a literal stays a literal
+ * with a reason, and no call turns one into a context core made.
+ */
+export function withReason(ctx: JobContext, reason: string): JobContext {
+  const copy = { ...ctx, reason };
+  return isCoreMinted(ctx) ? markJobContext(copy) : copy;
+}
+
+/**
  * A request-origin context that also says why (#1179).
  *
  * For an act inside a request that has no subject of its own yet, or acts for

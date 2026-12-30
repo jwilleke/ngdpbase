@@ -29,6 +29,7 @@ import {
   toPermissionSubject,
   describeJobContext,
   withoutKeyHandle,
+  withReason,
   ANONYMOUS_USERNAME
 } from '../JobContext';
 import { actorOf, isJobContext } from '../ActorContext';
@@ -235,5 +236,22 @@ describe('#2738 a job context is one core made', () => {
   test('withoutKeyHandle does not make one of a literal: it cannot launder a forgery', () => {
     const literal = { username: 'alice', origin: 'request' as const, requestedAt: new Date().toISOString(), viaProxy: keyed };
     expect(isJobContext(withoutKeyHandle(literal))).toBe(false);
+  });
+
+  test('withReason on one core made sets the reason and stays one core made (#3382)', () => {
+    const real = { ...jobContextFromSchedule('svc', 'the poll'), job: 'feeds.poll' };
+    markJobContext(real);
+    const reasoned = withReason(real, "fetch feed 'a'");
+    expect(reasoned).toMatchObject({ username: 'svc', origin: 'schedule', job: 'feeds.poll', reason: "fetch feed 'a'" });
+    expect(reasoned).not.toBe(real);
+    expect(isJobContext(reasoned)).toBe(true);
+    expect(real.reason).toBe('the poll');
+  });
+
+  test('withReason does not make one of a literal: it cannot launder a forgery (#3382)', () => {
+    const literal = { username: 'alice', origin: 'request' as const, requestedAt: new Date().toISOString() };
+    const reasoned = withReason(literal, 'looks legitimate');
+    expect(reasoned.reason).toBe('looks legitimate');
+    expect(isJobContext(reasoned)).toBe(false);
   });
 });

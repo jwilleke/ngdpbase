@@ -111,7 +111,7 @@ export class FeedManager {
    * @param permits   The PDP's `permits`, for the receiver's existing permission (D5, P2).
    */
   constructor(
-    private readonly host: Pick<AddonHost, 'logger' | 'registerMaintenance'>,
+    private readonly host: Pick<AddonHost, 'logger' | 'registerMaintenance' | 'jobContextWithReason'>,
     sourceConfigs: FeedSourceConfig[],
     baseDir: string,
     private readonly importer: FeedImporter,
@@ -150,7 +150,7 @@ export class FeedManager {
     this.stopScheduler();
     const configs = [...this.feeds.values()].map(e => e.config);
     if (configs.length === 0) return;
-    this.scheduler = new FeedScheduler(configs, (id, ctx) => this.ingest(id, ctx), this.host.logger, opts);
+    this.scheduler = new FeedScheduler(configs, (id, ctx, reason) => this.ingest(id, this.host.jobContextWithReason(ctx, reason)), this.host.logger, opts);
     this.host.registerMaintenance({
       id: FEED_POLL_JOB,
       displayName: 'Feeds: fetch the sources that are due',
