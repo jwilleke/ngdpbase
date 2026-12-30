@@ -87,6 +87,8 @@ Every read-merge-write of an account runs inside one `KeyedSerial` (`src/utils/k
 - `resetPasswordWithRecoveryWords`: the read, the key rewrap and the password write.
 - `createUser`'s second write, which records the user's profile page.
 
+`accountsWithLegacyPassword()` lists the accounts whose stored password is still a pre-[#1042](https://github.com/jwilleke/ngdpbase/issues/1042) legacy hash, as username and display name only, never the hash ([#1628](https://github.com/jwilleke/ngdpbase/issues/1628)). The admin dashboard (`/admin`) shows them in a notice, "N accounts still use an old password format", with each name linking to that account's edit page. Nothing is reset or forced: an account leaves the list when it next signs in and its hash is upgraded, or when the person sets a new password. The notice is left out when no account remains. Accounts with no password, such as external accounts, are not counted.
+
 What comes after the write runs outside the key, because it reaches other managers: turning a disabled account's access off (`AuthManager.closeAccess`), keeping the user's identity record in step (`IdentityManager`), and the `user-edit` audit record.
 
 __The function form.__ When the change depends on what the account holds now (append to a list, flip a preference), pass a function instead of the fields:
