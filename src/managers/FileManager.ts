@@ -237,7 +237,7 @@ class FileManager extends BaseManager {
    * `ngdpbase.files.storage` is `records` (#3276): the door reads and writes files as records on the page path.
    * Asked on every call, so setting it back to `legacy` returns every call to the old pool unchanged.
    */
-  private filesAreRecords(): boolean {
+  filesAreRecords(): boolean {
     return this.configManager()?.getProperty('ngdpbase.files.storage', 'legacy') === 'records';
   }
 
@@ -888,8 +888,16 @@ class FileManager extends BaseManager {
       return refuse('FORBIDDEN', 'Permission denied: files in that place are not kept as records');
     }
     const where = FileManager.whereOf(place);
-    const held = (await pages.heldFileRecords(ctx, where)).find((f) => sameFileName(f.name, file.info.originalName));
-    if (!held) return refuse('NOT_FOUND', 'Not found: that place holds no file of that name. Upload it as a new file instead.');
+    // A locked vault throws on the way to its files: refused, as history is, and not a server error.
+    const holding = await pages.heldFileRecords(ctx, where).catch((err: unknown) => {
+      if (place.kind !== 'vault') throw err;
+      return refuse('FORBIDDEN', 'Permission denied: this vault is locked, so its files cannot be changed');
+    });
+    const held = holding.find((f) => sameFileName(f.name, file.info.originalName));
+    // heldFileRecords decides nothing about reading: a caller who may not open the file is told what an unknown name is told.
+    if (!held || !(await pages.mayActOnFileRecord(held.uuid, 'view', ctx, where, false))) {
+      return refuse('NOT_FOUND', 'Not found: that place holds no file of that name. Upload it as a new file instead.');
+    }
     if (!(await pages.mayActOnFileRecord(held.uuid, 'edit', ctx, where))) return refuse('FORBIDDEN', 'Permission denied: you may not change this file');
     const imports = this.engine.getManager<ImportManager>('ImportManager');
     if (!imports) throw new Error('FileManager requires ImportManager: every file is vetted before it is kept (#2149)');

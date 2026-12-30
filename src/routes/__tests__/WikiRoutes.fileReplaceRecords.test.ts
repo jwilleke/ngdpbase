@@ -236,7 +236,7 @@ describe('POST /files/replace on a file record (#3276)', () => {
     test('while the vault is locked it is refused, naming nothing, and the sealed file on disk is unchanged', async () => {
       await put(MOLLY, MOLLYS, 'Secret.png');
       const dir = path.dirname(storeMetaPath(site.pagesDir, 'molly', STORE));
-      const bin = (await fs.readdir(dir)).find(f => f.endsWith('.bin')) as string;
+      const bin = (await fs.readdir(dir)).find(f => f.endsWith('.bin')) ?? '';
       const sealed = await fs.readFile(path.join(dir, bin));
       clearUnlockedPrivateStores();
       const out = await call(MOLLY, `vault:${STORE}`, 'Secret.png', png());
