@@ -306,6 +306,12 @@ export interface PageProvider extends BaseProvider {
    */
   updateFileRecord?(uuid: string, change: FileRecordChange, ctx: ActorContext, place?: FileRecordInput['place']): Promise<{ before: Record<string, unknown>; after: Record<string, unknown> } | null>;
 
+  /**
+   * Remove a file record and its bytes (#3276). True when a record was removed, false when the place had none.
+   * Refused unless `ngdpbase.files.storage` is `records`. The caller has decided who may; nothing is read in the clear.
+   */
+  deleteFileRecord?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<boolean>;
+
   /** A file's bytes alone (#3276), once its front matter has been read and decided on. */
   getFileRecordBytes?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Buffer | null>;
 

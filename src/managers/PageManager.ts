@@ -2009,9 +2009,7 @@ class PageManager extends BaseManager implements CatalogSource {
   ): Promise<{ place?: FileRecordInput['place']; before: Record<string, unknown>; after: Record<string, unknown> }> {
     const provider = this.#provider;
     if (!provider?.updateFileRecord) throw new Error('The page provider cannot change file records');
-    const chain = place ? `${place.owner}/${place.store}` : 'public';
-    const previous = this.#fileRecordChanges.get(chain) ?? Promise.resolve();
-    const run = previous.then(async () => {
+    return this.serializeFileRecordChange(uuid, ctx, place, async () => {
       let found: Awaited<ReturnType<PageManager['locateFileRecord']>> = null;
       try {
         found = await this.locateFileRecord(uuid, ctx, place, !place);
@@ -2040,10 +2038,62 @@ class PageManager extends BaseManager implements CatalogSource {
       });
       return { place: at, before: changed.before, after: changed.after };
     });
+  }
+
+  /**
+   * Run `work` after every earlier change to the same place has finished (#3276). The place is the
+   * record's own: a call that is not told one finds it first, so a vault file changed with no place and
+   * the same vault changed with its place wait on the one chain, never the public one.
+   */
+  private async serializeFileRecordChange<T>(uuid: string, ctx: ActorContext, place: FileRecordInput['place'], work: () => Promise<T>): Promise<T> {
+    let at = place;
+    if (!place) {
+      try {
+        at = (await this.locateFileRecord(uuid, ctx, undefined, true))?.place;
+      } catch (err) {
+        logger.debug('[PageManager] file record change: the record could not be located to order it', { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    const chain = at ? `${at.owner}/${at.store}` : 'public';
+    const previous = this.#fileRecordChanges.get(chain) ?? Promise.resolve();
+    const run = previous.then(work);
     const tail = run.catch(() => undefined);
     this.#fileRecordChanges.set(chain, tail);
     void tail.then(() => { if (this.#fileRecordChanges.get(chain) === tail) this.#fileRecordChanges.delete(chain); });
     return run;
+  }
+
+  /**
+   * Delete a file record and its bytes (#3276), as `deletePage` deletes a page. A record that is not there, or
+   * is in a vault that cannot be read, answers false, as a page that is not there does. One the walk refuses,
+   * asked `asset-delete`, throws. `beforeDelete` runs after the walk allowed it and before anything is
+   * removed, so a delete that cannot be recorded is not done: if it throws, nothing is removed. The record
+   * is removed outright; a file has no trash. Search is not touched here (#3307).
+   *
+   * @throws Error 'Permission denied: …' when the walk refuses the delete
+   */
+  async deleteFileRecord(
+    uuid: string,
+    ctx: ActorContext,
+    options: { place?: FileRecordInput['place']; beforeDelete?: (found: { metadata: Record<string, unknown>; place?: FileRecordInput['place'] }) => Promise<void> } = {}
+  ): Promise<boolean> {
+    const provider = this.#provider;
+    if (!provider?.deleteFileRecord) throw new Error('The page provider cannot delete file records');
+    if (!ctx) throw new Error('PageManager.deleteFileRecord requires an ActorContext');
+    return this.serializeFileRecordChange(uuid, ctx, options.place, async () => {
+      let found: Awaited<ReturnType<PageManager['locateFileRecord']>> = null;
+      try {
+        found = await this.locateFileRecord(uuid, ctx, options.place, !options.place);
+      } catch (err) {
+        logger.debug('[PageManager] file record delete: the record could not be read, answered as absent', { error: err instanceof Error ? err.message : String(err) });
+      }
+      if (!found) return false;
+      if (!(await this.decideFileRecord(found.metadata, found.place, 'delete', ctx, true))) {
+        throw new Error('Permission denied: you may not delete this file');
+      }
+      await options.beforeDelete?.(found);
+      return provider.deleteFileRecord?.(uuid, ctx, found.place) ?? false;
+    });
   }
 
   /** `ngdpbase.files.storage` is `records`. Asked on every call, so the switch is reversible; while it is `legacy` no record is looked for. */
