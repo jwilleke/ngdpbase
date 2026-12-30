@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#3400__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.
 
+- __#1704__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen; the two convert forms stop the browser's own submit in their listeners. Nothing changes on screen. Step 5 of 6.
+
 - __#3399__: pages (including version history, public trash, private vaults, shared folders, and public file records) now participate in BackupManager's staged site restore and swap in at the next start, all or nothing, with strict path containment and sealed-vault checks. Slice 1 of #3398.
 
 - __#1675__: `create:addon --repo` generates type imports from `@jwilleke/ngdpbase-types`, pinned exactly to `ngdpbase.minVersion`, and a standalone `tsconfig.json`, so a new addon in its own repository typechecks without an ngdpbase checkout. The bundled scaffold keeps its relative type imports.
