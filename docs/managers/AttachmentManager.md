@@ -63,7 +63,7 @@ await attachmentManager.deleteAttachment(attachment.identifier, wikiContext);
 | `getAttachmentMetadata(id)` | `Promise<Object>` | Get metadata only |
 | `getAttachmentsForPage(pageName)` | `Promise<Array>` | List page attachments |
 | `getAllAttachments()` | `Promise<Array>` | List all attachments |
-| `deleteAttachment(id, context)` | `Promise<boolean>` | Delete attachment. Allowed with `asset-delete`, or for the person who uploaded the file (shared files only; [rules](../guides/storage-developer-guide.md#writing-pages-and-files)); the audit record is written first |
+| `deleteAttachment(id, context)` | `Promise<boolean>` | Delete attachment. A file with a record is decided by the file's own category, as for a page, whatever links to it ([#3317](https://github.com/jwilleke/ngdpbase/issues/3317)); a legacy attachment is decided as a file of the default category. Also allowed with `asset-delete`, or for the person who uploaded the file or the default owner (shared files only; [rules](../guides/storage-developer-guide.md#writing-pages-and-files)); the audit record is written first |
 | `mayDeleteAttachment(context, id)` | `Promise<boolean>` | The answer `deleteAttachment` would give, for the Delete button on `/search`. Records and changes nothing |
 | `attachmentExists(id)` | `Promise<boolean>` | Check existence |
 | `attachToPage(id, pageName)` | `Promise<boolean>` | Link attachment to page |
