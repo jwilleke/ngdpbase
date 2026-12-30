@@ -110,7 +110,7 @@ export async function resolvePublicFileNames(
     for (const f of own) found.set(f.filename.normalize('NFC'), f.id);
     logger.debug(`file.link.vault_names store=records vault=${vault.vault} count=${own.length}`);
   } catch (error) {
-    logger.warn(`file.link.vault_names.failed store=records vault=${vault.vault} reason=${(error as Error).message}`);
+    logger.warn(`file.link.vault_names.failed store=records vault=${vault.vault} reason=${(error as Error).name}`);
   }
   return found;
 }
