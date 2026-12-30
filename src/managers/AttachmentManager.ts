@@ -368,6 +368,12 @@ interface RenamePages {
   savePage(name: string, content: string, metadata: Record<string, unknown>, ctx: ActorContext): Promise<unknown>;
 }
 
+/** The page names and former titles a name link is checked against, read on first use and kept for one call (#3364). */
+interface PageNameSets {
+  names?: Set<string>;
+  formerTitles?: Set<string>;
+}
+
 interface RenameTarget {
   id: string;
   from: string;
@@ -2977,14 +2983,14 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * link or embedded image), and by the file name in an Image or ATTACH reference, kept only when
    * the resolver the page itself uses lands on this file, so a same-named file elsewhere is not it.
    */
-  private async linksOfPage(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<{ byId: boolean; refs: Set<string>; nameRefs: Set<string> }> {
+  private async linksOfPage(target: RenameTarget, name: string, content: string, context: ActorContext, pageSets: PageNameSets): Promise<{ byId: boolean; refs: Set<string>; nameRefs: Set<string> }> {
     const refs = new Set<string>();
     for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) {
       if (ref !== target.from && AttachmentManager.basenameOf(ref) !== target.from) continue;
       const resolved = await this.resolveAttachmentSrc(ref, name, context);
       if (resolved?.url?.includes(target.id)) refs.add(ref);
     }
-    return { byId: AttachmentManager.extractAttachmentIdRefs(content).has(target.id), refs, nameRefs: await this.nameLinksTo(target, name, content, context) };
+    return { byId: AttachmentManager.extractAttachmentIdRefs(content).has(target.id), refs, nameRefs: await this.nameLinksTo(target, name, content, context, pageSets) };
   }
 
   /**
@@ -2995,14 +3001,15 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * order the renderer uses (`DOMLinkHandler.pageHoldsExactly`): a page holds a name when it is one
    * of all page names (readable or not, case kept) or a former title (trimmed, lower case).
    */
-  private async nameLinksTo(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<Set<string>> {
+  private async nameLinksTo(target: RenameTarget, name: string, content: string, context: ActorContext, pageSets: PageNameSets): Promise<Set<string>> {
     const found = new Set<string>();
     const from = target.from.normalize('NFC');
     const candidates = [...AttachmentManager.extractNameLinkRefs(content)].filter((n) => n.normalize('NFC') === from);
     if (candidates.length === 0) return found;
     const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
-    const pageNames = new Set(await pages?.getAllPages?.() ?? []);
-    const formerTitles = new Set((await pages?.getFormerTitleLinkNames?.() ?? []).map((t) => t.trim().toLowerCase()));
+    pageSets.names ??= new Set(await pages?.getAllPages?.() ?? []);
+    pageSets.formerTitles ??= new Set((await pages?.getFormerTitleLinkNames?.() ?? []).map((t) => t.trim().toLowerCase()));
+    const { names: pageNames, formerTitles } = pageSets;
     const live = candidates.filter((c) => !pageNames.has(c) && !formerTitles.has(c.trim().toLowerCase()));
     if (live.length === 0) return found;
     const names = await resolvePublicFileNames(this.engine, { userContext: context, pageName: name });
@@ -3030,10 +3037,11 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     }
     const { openable, hidden } = await this.openablePagesFor(target, context, pages);
     const linking: string[] = [];
+    const pageSets: PageNameSets = {};
     for (const name of openable) {
       const content = (await pages.getPage(name, context))?.content ?? '';
       if (!content) continue;
-      const links = await this.linksOfPage(target, name, content, context);
+      const links = await this.linksOfPage(target, name, content, context, pageSets);
       if (links.byId || links.refs.size > 0 || links.nameRefs.size > 0) linking.push(name);
     }
     return { pages: linking, hidden };
@@ -3089,6 +3097,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     };
 
     const out: Array<{ id: string; name: string; url: string; canDelete: boolean }> = [];
+    const pageSets: PageNameSets = {};
     const heldByVault = new Map<string, ReadonlySet<string>>();
     for (const file of await this.getAllAttachments(context)) {
       const id = String(file.identifier ?? file.id ?? '');
@@ -3106,7 +3115,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       for (const name of openable) {
         const refs = await refsOf(name);
         if (!refs.ids.has(id) && !refs.names.has(target.from) && !refs.names.has(target.from.normalize('NFC'))) continue;
-        const links = await this.linksOfPage(target, name, await contentOf(name), context);
+        const links = await this.linksOfPage(target, name, await contentOf(name), context, pageSets);
         if (links.byId || links.refs.size > 0 || links.nameRefs.size > 0) { linked = true; break; }
       }
       if (linked) continue;
@@ -3140,12 +3149,13 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     plan.hidden = hidden;
 
     const found: RenamePlan['willChange'] = [];
+    const pageSets: PageNameSets = {};
     for (const name of openable) {
       const page = await pages.getPage(name, context);
       const content = page?.content ?? '';
       if (!content) continue;
       plan.scanned.add(name);
-      const links = await this.linksOfPage(target, name, content, context);
+      const links = await this.linksOfPage(target, name, content, context, pageSets);
       if (links.byId) plan.idLinked.add(name);
       if (links.refs.size > 0) found.push({ name, content, metadata: page?.metadata ?? {}, refs: links.refs });
     }
