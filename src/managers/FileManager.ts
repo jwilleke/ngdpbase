@@ -656,13 +656,15 @@ class FileManager extends BaseManager {
 
   /**
    * Whether `id` is a file kept as a record that `ctx` may open (#3276): false with `ngdpbase.files.storage` at
-   * `legacy`, for an id the old pool owns, and for a record `ctx` may not open. The rename route asks it to pick
-   * the door; the decision to rename stays in {@link rename}.
+   * `legacy`, for an id the old pool owns, and for a record `ctx` may not read, so the caller gets the old path's
+   * answer and not one that tells the record is there. The read is the page walk's `view` decision on the record's
+   * front matter (no bytes, no audit entry). The rename route asks it to pick the door; the decision to rename
+   * stays in {@link rename}.
    */
   async hasRecord(id: string, ctx: ActorContext): Promise<boolean> {
     if (!this.filesAreRecords()) return false;
     const pages = this.engine.getManager<PageManager>('PageManager');
-    return !!ctx && !!pages && pages.hasFileRecord(id, ctx);
+    return !!ctx && !!pages && pages.mayActOnFileRecord(id, 'view', ctx, undefined, false);
   }
 
   /**
