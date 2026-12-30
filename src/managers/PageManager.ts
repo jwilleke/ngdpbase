@@ -7,6 +7,7 @@ import type RoleManager from './RoleManager.js';
 import fse from 'fs-extra';
 import matter from 'gray-matter';
 import { parsePageFrontmatter, privateAsBoolean } from '../utils/pageFrontmatter.js';
+import { checkPageFilesCompliance, parseRawFrontmatter, type PageComplianceInput, type PageComplianceResult } from '../utils/pageCompliance.js';
 import { addonAudienceSlugs, audiencePrincipals } from '../utils/frontmatterAccess.js';
 import { shippedPageState, keptInputs, pageSourceHash, REQUIRED_SOURCE_HASH_KEY, REQUIRED_SOURCE_RELEASE_KEY, releaseText, ADDON_SOURCE_RELEASE_KEY, KEPT_EDITED_KEY, KEPT_SHIPPED_HASH_KEY, KEPT_WORKING_PARTS_KEY } from '../utils/addonPageSync.js';
 import { workingParts } from '../utils/pluginCalls.js';
@@ -4123,6 +4124,116 @@ class PageManager extends BaseManager implements CatalogSource {
       ],
       fixes: fixed.changes
     };
+  }
+
+  /**
+   * Report-only page-file compliance check for App Health (#1494).
+   *
+   * Admin-only (`admin-system`). Scans configured pages and required-pages
+   * directories plus only the caller's own private pages, reusing the shared
+   * compliance rules from `src/utils/pageCompliance.ts` and the same NCM fix
+   * dry-run as `normalizePageContent`. Never writes anything.
+   *
+   * @param ctx - Requester context; non-admins receive `null`
+   * @returns Non-compliant page entries visible to this admin, or `null` if not permitted
+   */
+  async checkPageCompliance(ctx: ActorContext): Promise<PageComplianceResult[] | null> {
+    if (!(await subjectMayDo(this.engine, ctx, 'admin-system'))) {
+      return null;
+    }
+
+    const callerUsername = actorOf(ctx).user;
+    const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    const pagesDir = configManager?.getResolvedDataPath?.(
+      'ngdpbase.page.provider.filesystem.storagedir',
+      './data/pages'
+    ) ?? path.resolve(process.cwd(), './data/pages');
+    const reqCfgRaw = configManager?.getProperty?.(
+      'ngdpbase.page.provider.filesystem.requiredpagesdir',
+      './required-pages'
+    );
+    const reqCfg = typeof reqCfgRaw === 'string' && reqCfgRaw.trim().length > 0 ? reqCfgRaw : './required-pages';
+    const requiredPagesDir = path.isAbsolute(reqCfg)
+      ? reqCfg
+      : path.resolve(process.cwd(), reqCfg);
+
+    const inputs: PageComplianceInput[] = [];
+    const seenPublicFiles = new Set<string>();
+    const seenPrivateUuids = new Set<string>();
+
+    const scanDir = async (dirPath: string, directory: string, skipSeen: boolean): Promise<void> => {
+      if (!(await fse.pathExists(dirPath))) return;
+      const entries = await fse.readdir(dirPath);
+      for (const file of entries) {
+        if (!file.endsWith('.md')) continue;
+        if (skipSeen && seenPublicFiles.has(file)) continue;
+        const filePath = path.join(dirPath, file);
+        const stat = await fse.stat(filePath).catch(() => null);
+        if (!stat?.isFile()) continue;
+        const rawContent = await fse.readFile(filePath, 'utf8');
+        const parsed = parseRawFrontmatter(rawContent);
+        const data = parsed.ok ? parsed.data : {};
+        const isPriv = data.private === true || (typeof data.private === 'string' && data.private.trim().toLowerCase() === 'true');
+        const owner = typeof data.author === 'string' ? data.author : undefined;
+        // Private pages are listed only to their owner (#1494).
+        if (isPriv) {
+          if (!callerUsername || !owner || !sameUsername(owner, callerUsername)) continue;
+          if (typeof data.uuid === 'string') seenPrivateUuids.add(data.uuid.toLowerCase());
+        } else if (!skipSeen) {
+          seenPublicFiles.add(file);
+        }
+        inputs.push({
+          fileName: file,
+          rawContent,
+          directory: isPriv ? 'private' : directory,
+          relativePath: `${directory}/${file}`,
+          isPrivate: isPriv,
+          owner
+        });
+      }
+    };
+
+    await scanDir(pagesDir, 'pages', false);
+    if (path.resolve(requiredPagesDir) !== path.resolve(pagesDir)) {
+      await scanDir(requiredPagesDir, 'required-pages', true);
+    }
+
+    // Include caller's own private/vault pages when the provider is initialized.
+    if (callerUsername && this.#provider) {
+      const infos = await this.#provider.getAllPageInfo().catch(() => []);
+      for (const info of infos) {
+        const meta = info.metadata;
+        const isPriv = meta?.private === true;
+        const owner = typeof meta?.author === 'string' ? meta.author : undefined;
+        if (!isPriv || !owner || !sameUsername(owner, callerUsername)) continue;
+        const uuid = typeof info.uuid === 'string' ? info.uuid : (typeof meta?.uuid === 'string' ? meta.uuid : undefined);
+        if (uuid && seenPrivateUuids.has(uuid.toLowerCase())) continue;
+        const read = await this.readPage(info.title, ctx).catch(() => null);
+        if (!read || !read.ok) continue;
+        const fileName = uuid ? `${uuid}.md` : `${info.title}.md`;
+        const rawContent = matter.stringify(read.value.content, read.value.metadata ?? {});
+        inputs.push({
+          fileName,
+          rawContent,
+          directory: 'private',
+          relativePath: `private/${callerUsername}/${fileName}`,
+          isPrivate: true,
+          owner: callerUsername
+        });
+      }
+    }
+
+    const results = checkPageFilesCompliance(inputs, {
+      checkNcm: (raw) => {
+        const parsed = parsePageFrontmatter(raw);
+        const fixed = this.normalizePageContent(parsed.content);
+        return { changed: fixed.changes.length > 0, fixes: fixed.changes };
+      }
+    });
+
+    return results
+      .filter((r) => !r.compliant)
+      .sort((a, b) => a.pageName.localeCompare(b.pageName));
   }
 
   /**
