@@ -433,6 +433,8 @@ interface IUserManager {
   /** Whether the account has a password of its own (#1524); getUser() strips the hash. */
   hasPassword(username: string): Promise<boolean>;
   getUsers(): Promise<UserContext[]>;
+  /** #1628: accounts still on a legacy password hash; names only, never the hash. */
+  accountsWithLegacyPassword?(): Promise<Array<{ username: string; displayName: string }>>;
   // #1204: the actor is recorded at the manager door. Optional until #1179
   // makes the context positional and mandatory.
   createUser(data: unknown, ctx: ActorContext): Promise<unknown>;
@@ -14935,7 +14937,11 @@ ${panes}
         upgradeVersion: this.upgradeVersion(),
         upgradeNotice,
         // #1878: which of the site name, icon and address still hold the shipped value.
-        defaultIdentityGaps: this.defaultIdentityGaps()
+        defaultIdentityGaps: this.defaultIdentityGaps(),
+        // #1628: accounts whose password is still a legacy hash. Names only, never a hash.
+        legacyPasswordAccounts: typeof userManager.accountsWithLegacyPassword === 'function'
+          ? await userManager.accountsWithLegacyPassword()
+          : []
       };
 
       res.render('admin-dashboard', templateData);

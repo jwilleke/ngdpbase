@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#1628__: the admin dashboard shows "N accounts still use an old password format" while any account's password is still a legacy hash from before #1042, and lists those accounts, each linking to its edit page. Nothing is reset: an account leaves the list when it next signs in and its hash is upgraded. The notice is left out when none remain, and no password hash is shown.
+
 - __#3343__: a signed-in owner whose encrypted store is locked sees a "Vault locked" button in the header bar, beside the notifications bell. It opens the password unlock and returns to the page they were on after a correct password. The unlock page opens by saying the vault is locked and asking for the password; the recovery words stay as the second option.
 
 - __#1925__: make a new set of recovery words while signed in, from `/my/vaults` or the recovery words banner: the owner's password, a fresh sign-in on both steps, the 12 words typed back with the #1928 tick; only the recovery wrap is replaced, on the key file as it is then, and recorded first as `vault-recovery-words-replace`.

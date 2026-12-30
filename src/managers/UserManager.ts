@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import logger from '../utils/logger.js';
 import { IDENTITY_ID_PREFIX, isReservedUsername, normalizeUsername, sameUsername } from '../utils/username.js';
 import { KeyedSerial } from '../utils/keyedSerial.js';
-import { hashPassword, verifyPassword } from '../utils/passwordHash.js';
+import { hashPassword, verifyPassword, isLegacyHash } from '../utils/passwordHash.js';
 import LocaleUtils from '../utils/LocaleUtils.js';
 import { WikiEngine } from '../types/WikiEngine.js';
 import { UserProvider, ProviderInfo } from '../types/Provider.js';
@@ -960,6 +960,22 @@ class UserManager extends BaseManager {
     if (!this.provider) throw new Error('Provider not initialized');
     if (!(await this.patchAccount(username, (user) => { user.password = newHash; }))) return;
     logger.info(`🔐 Upgraded stored password hash for "${username}" (${legacy ? 'legacy SHA-256 → scrypt' : 'scrypt parameters raised'}) (#1042)`);
+  }
+
+  /**
+   * The accounts whose stored password is still a pre-#1042 legacy hash (#1628),
+   * for the admin notice. Only the username and display name are returned; the
+   * hash never leaves this manager. An account with no password (external, or
+   * invited and not yet set up) is not counted. An account drops off the list
+   * when it next signs in and `PasswordAuthProvider` upgrades its hash.
+   */
+  async accountsWithLegacyPassword(): Promise<Array<{ username: string; displayName: string }>> {
+    if (!this.provider) return [];
+    const all = await this.provider.getAllUsers();
+    return Array.from(all.values())
+      .filter((user): user is User => user != null && typeof user.password === 'string' && isLegacyHash(user.password))
+      .map((user) => ({ username: user.username, displayName: user.displayName || user.username }))
+      .sort((a, b) => a.username.localeCompare(b.username));
   }
 
   /** Count a completed sign-in on the account: last sign-in and sign-in count (#1758; AuthManager calls it for a sign-in, never a re-check). */
