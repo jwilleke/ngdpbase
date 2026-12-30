@@ -67,7 +67,11 @@ describe('serving the bytes of a file record (#3276)', () => {
     const sent: Sent = { status: 200, body: undefined, headers: {} };
     const res = {
       status: (s: number) => { sent.status = s; return res; },
-      setHeader: (k: string, v: string) => { sent.headers[k.toLowerCase()] = v; },
+      // Node's own rule: a header value may hold only tab, printable ASCII and Latin-1 (ERR_INVALID_CHAR).
+      setHeader: (k: string, v: string) => {
+        if (/[^\t\x20-\x7e\x80-\xff]/.test(v)) throw Object.assign(new TypeError(`Invalid character in header content ["${k}"]`), { code: 'ERR_INVALID_CHAR' });
+        sent.headers[k.toLowerCase()] = v;
+      },
       set: (k: string, v: string) => { sent.headers[k.toLowerCase()] = v; },
       send: (b: unknown) => { sent.body = b; return res; },
       render: (_view: string, locals: unknown) => { sent.body = locals; return res; },
@@ -196,5 +200,16 @@ describe('serving the bytes of a file record (#3276)', () => {
     expect(out.status).toBe(404);
     expect(oldPool.mayReadAttachment).toHaveBeenCalled();
     expect(out.body).toBe('Attachment not found');
+  });
+
+  test('a record named outside Latin-1 is served: an ASCII filename and the UTF-8 form of the name', async () => {
+    const bytes = png();
+    const id = await put({ kind: 'public' }, 'Hafen 港.png', bytes);
+    for (const [route, params] of [['serveAttachment', { attachmentId: id }], ['serveFileById', { id }]] as const) {
+      const out = await call(route, EVE, params);
+      expect(out.status).toBe(200);
+      expect(Buffer.isBuffer(out.body) && (out.body).equals(bytes)).toBe(true);
+      expect(out.headers['content-disposition']).toBe('inline; filename="Hafen _.png"; filename*=UTF-8\'\'Hafen%20%E6%B8%AF.png');
+    }
   });
 });
