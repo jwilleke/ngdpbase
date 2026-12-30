@@ -147,6 +147,12 @@ describe('#3319 orphan files', () => {
     expect(await orphans()).toEqual(['shadow.txt']);
   });
 
+  test('#3421 a name written decomposed (NFD) in a page still links the file stored with the composed (NFC) name', async () => {
+    await upload('caf\u00e9.txt', 'one');
+    pageText.set('Garden', 'See [cafe\u0301.txt]');
+    expect(await orphans()).toEqual([]);
+  });
+
   test('a file whose own text links itself is still an orphan', async () => {
     // The markup is in the file's own bytes; no page holds it.
     await upload('selfref.txt', "[{Image src='selfref.txt'}]");
@@ -195,5 +201,29 @@ describe('#3319 orphan files', () => {
     await upl('vault-loose.txt');
     pageText.set(DIARY, "[{Image src='vault-linked.txt'}]");
     expect(await orphans()).toEqual(['vault-loose.txt']);
+  });
+});
+
+describe('#3421 name-link extraction cost', () => {
+  const timed = (text: string) => {
+    const start = performance.now();
+    AttachmentManager.extractNameLinkRefs(text);
+    return performance.now() - start;
+  };
+
+  test.each([
+    ['unclosed [', '['.repeat(100000)],
+    ['unclosed [{', '[{'.repeat(50000)],
+    ['unclosed [x](', '[x]('.repeat(25000)],
+    ['unclosed {{{', '{{{'.repeat(33333)]
+  ])('a crafted 100 KB page (%s) is read in under 1000 ms', (_label, text) => {
+    expect(timed(text)).toBeLessThan(1000);
+  });
+
+  test('a link with a 255 character target and a plugin body of a few thousand characters still extract', () => {
+    const long = `${'a'.repeat(251)}.txt`;
+    const body = `[{Image src='x.png' caption='${'c'.repeat(3000)}'}]`;
+    const refs = AttachmentManager.extractNameLinkRefs(`${body} [see](${long}) [${long}] [short.txt]`);
+    expect([...refs].sort()).toEqual([long, 'short.txt'].sort());
   });
 });
