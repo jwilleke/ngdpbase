@@ -3349,7 +3349,7 @@
     {
       "id": "editor-permissions",
       "name": "Editor Permissions",
-      "description": "Can create, edit, delete, and rename pages plus manage assets",
+      "description": "Can create, edit, delete, and rename pages plus manage assets. Deleting a file is decided by the file itself, as for a page (#3317)",
       "effect": "allow",
       "subjects": [
         {
@@ -3370,7 +3370,6 @@
         "asset-read",
         "media-read",
         "asset-upload",
-        "asset-delete",
         "share-create",
         "share-extend",
         "share-revoke",

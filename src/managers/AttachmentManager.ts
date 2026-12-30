@@ -2696,7 +2696,23 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    */
   private async mayChangeSharedFile(context: ActorContext, attachmentId: string): Promise<boolean> {
     if (await this.checkPermission('asset-delete', context)) return true;
-    if (!context || isJobContext(context) || carriesCeiling(context)) return false;
+    if (!context) return false;
+
+    // The record of THIS file, read now: ids are content hashes, so owning another file proves nothing here.
+    let meta: Awaited<ReturnType<AttachmentManager['getAttachmentMetadata']>>;
+    try {
+      meta = await this.getAttachmentMetadata(attachmentId);
+    } catch {
+      return false;
+    }
+
+    // #3317: a legacy attachment has no category and no links decide for it: it is walked as a file of the
+    // default category, so an editor holds the delete a general page gives it, and no broader grant is asked.
+    const files = this.engine.getManager<FileManager>('FileManager');
+    if (typeof meta?.filename === 'string' && meta.filename && files
+      && await files.mayActOnLegacyFile(context, meta.filename, 'delete')) return true;
+
+    if (!meta || isJobContext(context) || carriesCeiling(context)) return false;
     const username = typeof context.username === 'string' ? context.username.trim() : '';
     if (!username || username === ANONYMOUS_USERNAME || context.isAuthenticated !== true) return false;
 
@@ -2706,13 +2722,18 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     const decision = await pdp.decide(context, { action: 'asset-delete' });
     if (decision.permit || decision.applicable || decision.reason !== NO_POLICY_REASON) return false;
 
-    // The record of THIS file, read now: ids are content hashes, so owning another file proves nothing here.
-    let uploadedBy: unknown;
+    const uploadedBy: unknown = meta?.uploadedBy;
+    if (await this.uploaderIs(context, uploadedBy, username)) return true;
+    // #3317: no recorded owner (or one the owner-map names) is the default owner's, as the migration decides it.
     try {
-      uploadedBy = (await this.getAttachmentMetadata(attachmentId))?.uploadedBy;
+      return !!files && username === await files.legacyOwnerName(uploadedBy);
     } catch {
       return false;
     }
+  }
+
+  /** Does the file's record name `username` as its uploader? An unreadable identity store says no. */
+  private async uploaderIs(context: ActorContext, uploadedBy: unknown, username: string): Promise<boolean> {
     const identities = this.engine.getManager<IdentityManager>('IdentityManager');
     if (typeof identities?.refersTo !== 'function') {
       // No identity store at all: only a record that still holds the plain username can match.
@@ -2757,6 +2778,14 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     if (!this.attachmentProvider) {
       throw new Error('Attachment provider not initialized');
     }
+
+    // #3317: a file that is a record is decided by the same walk as its button, here at the door, so no
+    // broader grant answers for it. Recorded as a refusal, since this is the door.
+    const asRecord = await this.decideAsRecord(context, attachmentId, 'delete', true);
+    if (asRecord === false) throw new Error('Permission denied: You do not have permission to delete attachments');
+    // Allowed, but this door deletes legacy files only: a record is deleted through FileManager (#3276), so
+    // there is nothing here to destroy and nothing to record.
+    if (asRecord === true) return false;
 
     // #1539: a file in the requester's own vault is asked with that vault —
     // vault-owner decides; anything else, site-wide.
