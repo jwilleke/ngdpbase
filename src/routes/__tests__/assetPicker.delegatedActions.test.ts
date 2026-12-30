@@ -82,7 +82,7 @@ async function openPicker(opts: { mode?: 'page' | 'modal'; insert?: boolean; vie
   };
 }
 
-const click = (p: Picker, el: Element | null) => {
+const click = (p: Picker, el: unknown) => {
   expect(el).not.toBeNull();
   (el as HTMLElement).dispatchEvent(new (p.w.MouseEvent as typeof MouseEvent)('click', { bubbles: true, cancelable: true }));
 };

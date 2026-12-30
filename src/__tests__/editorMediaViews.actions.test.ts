@@ -69,10 +69,10 @@ function open(html: string, url = 'https://wiki.example.org/page'): Opened {
   return { w, calls, navigations, errors };
 }
 
-function click(w: W, el: Element | null): MouseEvent {
+function click(w: W, el: unknown): MouseEvent {
   expect(el).not.toBeNull();
   const event = new w.MouseEvent('click', { bubbles: true, cancelable: true });
-  (el as Element).dispatchEvent(event);
+  (el as HTMLElement).dispatchEvent(event);
   return event;
 }
 

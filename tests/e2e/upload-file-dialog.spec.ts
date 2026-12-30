@@ -103,7 +103,7 @@ test.describe('Upload file dialog (#2149)', () => {
     // A new page's editor; nothing is saved.
     await page.goto(`/edit/${encodeURIComponent(`${TEST_PAGE_PREFIX}-UploadDialog-${Date.now()}`)}`);
     await page.locator('textarea[name="content"]').fill('Before. ');
-    await page.locator('button[onclick="showUploadFile()"]').click();
+    await page.locator('[data-testid="editor-upload"]').click();
     await expect(page.locator('#uploadFilePlace')).toBeEnabled();
     const name = `e2e-upload-${randomUUID().slice(0, 8)}.txt`;
     await page.locator('#uploadFileInput').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`plain text ${name}`) });

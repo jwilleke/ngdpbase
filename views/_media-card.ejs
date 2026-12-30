@@ -55,7 +55,7 @@
                 alt="<%= item.filename %>"
                 style="object-fit:contain; height:<%= _imgHeight %>px; background:#f8f9fa;"
                 loading="lazy"
-                onerror="this.style.display='none';this.nextElementSibling.style.display='flex';"
+                data-img-fallback
             >
             <div class="d-none align-items-center justify-content-center bg-body-secondary" style="height:<%= _imgHeight %>px;">
                 <i class="fas <%= _icon %> fa-3x text-muted"></i>

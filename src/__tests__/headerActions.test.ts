@@ -365,7 +365,6 @@ interface Probe {
   navigations: unknown[];
 }
 
-interface ImageFacts { complete?: boolean; naturalWidth?: number; decode?: 'ok' | 'fail' | 'absent' }
 
 /**
  * A page at `url` with the listener loaded. Images say what the browser would

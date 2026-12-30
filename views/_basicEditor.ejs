@@ -267,7 +267,7 @@ const jsValue = (v) => JSON.stringify(String(v ?? '')).replace(/</g, '\\u003C');
                                     <span>Edit Content</span>
                                     <button type="button" class="btn btn-outline-secondary btn-sm"
                                             title="Insert emoji (:shortcode: or type : in editor)"
-                                            onclick="openEmojiPicker()">
+                                            data-action="openEmojiPicker">
                                         <i class="fas fa-smile"></i>
                                     </button>
                                 </div>
@@ -302,10 +302,10 @@ const jsValue = (v) => JSON.stringify(String(v ?? '')).replace(/</g, '\\u003C');
                             <span class="badge bg-secondary"><%= typeof pageAttachments !== 'undefined' ? pageAttachments.length : 0 %></span>
                         </label>
                         <div class="btn-group btn-group-sm">
-                            <button type="button" class="btn btn-outline-primary" onclick="showUploadFile()">
+                            <button type="button" class="btn btn-outline-primary" data-action="showUploadFile" data-testid="editor-upload">
                                 <i class="fas fa-upload"></i> Upload
                             </button>
-                            <button type="button" class="btn btn-outline-secondary" onclick="openBrowseFiles(); return false;">
+                            <button type="button" class="btn btn-outline-secondary" data-action="openBrowseFiles" data-prevent-default>
                                 <i class="fas fa-photo-video"></i> Browse files
                             </button>
                         </div>

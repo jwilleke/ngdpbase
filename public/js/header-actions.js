@@ -8,8 +8,14 @@
  *
  *   data-pin-url, data-pin-title, data-pin-page   addPinnedItem / removePinnedItem
  *   data-copy                                     copyText
+ *   data-copy-path                                copyText of the page origin plus this path (one `/`, not `//`)
  *   data-prevent-default                          stop the link navigating (it used `return false`)
  *   data-hide-offcanvas                           hide the enclosing offcanvas after the action
+ *
+ * Two more kinds of control (#1704 step 4):
+ *
+ *   <select data-change-action="navigateToValue">   goes to the chosen option's value when it is on this origin
+ *   <img data-img-fallback>                         on a load error hides the image and shows the next element
  *
  * This replaces inline `onclick=` handlers, which a strict script-src blocks
  * (#1489). Loaded by the page layout (header.ejs) as a same-origin file with
@@ -30,6 +36,7 @@
       var tm = window.themeManager;
       return tm && typeof tm.cycleTheme === 'function' ? function () { tm.cycleTheme(); } : null;
     },
+    openEmojiPicker: plain('openEmojiPicker'),
     showUploadFile: plain('showUploadFile'),
     toggleLeftMenu: plain('toggleLeftMenu'),
     saveEditForm: plain('saveEditForm'),
@@ -41,7 +48,12 @@
     openBrowseFiles: plain('openBrowseFiles'),
     ngdpNcmConvertOpen: plain('ngdpNcmConvertOpen'),
     copyPageInfo: plain('copyPageInfo'),
-    copyText: withArgs('copyText', function (el) { return [el.getAttribute('data-copy')]; }),
+    copyText: withArgs('copyText', function (el) {
+      if (!el.hasAttribute('data-copy-path')) return [el.getAttribute('data-copy')];
+      var path = el.getAttribute('data-copy-path');
+      // One leading slash only: `//host` and `/\host` are not paths on this site.
+      return /^\/(?![\/\\])/.test(path) ? [window.location.origin + path] : null;
+    }),
     removePinnedItem: withArgs('removePinnedItem', function (el) { return [el.getAttribute('data-pin-url')]; }),
     addPinnedItem: withArgs('addPinnedItem', function (el) {
       var args = [el.getAttribute('data-pin-url'), el.getAttribute('data-pin-title')];
@@ -65,7 +77,8 @@
   function withArgs(name, argsOf) {
     return function (el) {
       var fn = lookup(name);
-      return fn ? function () { fn.apply(window, argsOf(el)); } : null;
+      var args = fn ? argsOf(el) : null;
+      return args ? function () { fn.apply(window, args); } : null;
     };
   }
 
@@ -91,4 +104,67 @@
     run();
     if (el.hasAttribute('data-hide-offcanvas')) hideOffcanvas(el);
   });
+
+  // A sort menu: each option's value is an address. Resolve it against this page and
+  // go only to http(s) on this origin, so a `javascript:` or other-site value does nothing.
+  var CHANGE_ACTIONS = {
+    navigateToValue: function (el) {
+      var target;
+      try {
+        target = new URL(el.value, window.location.href);
+      } catch (e) {
+        return;
+      }
+      if (target.protocol !== 'http:' && target.protocol !== 'https:') return;
+      if (target.origin !== window.location.origin) return;
+      window.location.href = target.href;
+    }
+  };
+
+  document.addEventListener('change', function (event) {
+    var start = event.target;
+    if (!start || !start.closest) return;
+    var el = start.closest('[data-change-action]');
+    if (!el) return;
+    var name = el.getAttribute('data-change-action');
+    if (!Object.prototype.hasOwnProperty.call(CHANGE_ACTIONS, name)) return;
+    CHANGE_ACTIONS[name](el);
+  });
+
+  // A card image that fails to load shows the icon after it. An error event does not
+  // bubble, so this listens in the capture phase.
+  function showFallback(img) {
+    img.style.display = 'none';
+    var next = img.nextElementSibling;
+    if (next) next.style.display = 'flex';
+  }
+
+  document.addEventListener('error', function (event) {
+    var img = event.target;
+    if (img && img.tagName === 'IMG' && img.hasAttribute('data-img-fallback')) showFallback(img);
+  }, true);
+
+  function isSvg(img) {
+    var src = img.getAttribute('src') || '';
+    return /^data:image\/svg/i.test(src) || /\.svg($|[?#])/i.test(src);
+  }
+
+  // This file is deferred, so an image can have failed before the listener existed.
+  // For one already complete, decode() tells a broken image from a good one. A valid
+  // SVG with no intrinsic size also has naturalWidth 0, so that test alone is not used
+  // when decode() is missing and the source is an SVG.
+  function sweep() {
+    var imgs = document.querySelectorAll('img[data-img-fallback]');
+    for (var i = 0; i < imgs.length; i++) {
+      (function (img) {
+        if (!img.complete) return;
+        if (typeof img.decode === 'function') {
+          img.decode().catch(function () { showFallback(img); });
+        } else if (img.naturalWidth === 0 && !isSvg(img)) {
+          showFallback(img);
+        }
+      })(imgs[i]);
+    }
+  }
+  sweep();
 })();
