@@ -31,6 +31,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.68.0] - 2026-12-30
+
+### Added
+
+- __#3343 (#3347)__: a signed-in owner whose encrypted store is locked sees a "Vault locked" button in the header, which opens the password unlock and returns to the page they were on.
+- __#3318 (#3352)__: every page and file delete button asks who links to the page or file first, and a native dialog lists them when any do.
+- __#3319 (#3359)__: App Health lists orphan files beside orphan pages, with a Delete button on the files the viewer may delete.
+- __#3276 (#3349, #3350)__: with `ngdpbase.files.storage=records`, `FileManager` gets history, rename, replace by name and delete of a file record.
+- __#2256 (#3331)__: `PolicyInformationPoint.rolesFor(subject)`; nothing calls it yet, so no decision changes.
+
+### Changed
+
+- __#3317 (#3351)__: `asset-delete` is taken off `editor-permissions`, so a file's own category decides who may delete it, as for a page.
+
 ## [5.67.0] - 2026-12-29
 
 ### Added
