@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#1675__: `create:addon --repo` generates type imports from `@jwilleke/ngdpbase-types`, pinned exactly to `ngdpbase.minVersion`, and a standalone `tsconfig.json`, so a new addon in its own repository typechecks without an ngdpbase checkout. The bundled scaffold keeps its relative type imports.
+
 - __#3276__: with `ngdpbase.files.storage=records`, a bracket link such as `[labs.pdf]` on a page in a person's vault finds that vault's file by name, and a vault file beats a public file of the same name on that page. Another reader and every public page see public names only. The default `legacy` setting is unchanged.
 
 - __#1704__: the page editor, the asset picker, a media item, the files and shared-folder pages, the media sort lists, media cards and the shared album page no longer use inline `onclick=`, `onchange=` or `onerror=` handlers, which a strict script-src blocks. Their buttons name an action and one delegated listener runs it; a broken thumbnail still shows its icon, and a sort list only follows a link on the same site. Step 4 of 6.
