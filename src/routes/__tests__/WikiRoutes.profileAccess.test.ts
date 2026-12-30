@@ -14,11 +14,13 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import request from 'supertest';
 import WikiRoutes from '../WikiRoutes';
 import FileAuditProvider from '../../providers/FileAuditProvider';
+import logger from '../../utils/logger';
 
 describe('/profile/access (#1825)', () => {
   let dir: string;
   let provider: FileAuditProvider;
   let app: express.Application;
+  let managers: Record<string, unknown>;
   let askedAs: Array<{ person: string; options: Record<string, unknown>; caller: { username?: string } }>;
 
   const log = (extra: Record<string, unknown>) =>
@@ -45,7 +47,7 @@ describe('/profile/access (#1825)', () => {
         return provider.searchEntriesAbout(person, options);
       }
     };
-    const managers: Record<string, unknown> = { AuditManager: audit };
+    managers = { AuditManager: audit };
     const routes = new WikiRoutes({ getManager: (n: string) => managers[n] ?? null });
     vi.spyOn(routes, 'createWikiContext').mockImplementation((req: Request) => {
       const userContext = req.userContext as unknown as { username: string };
@@ -113,5 +115,47 @@ describe('/profile/access (#1825)', () => {
     const two = await request(app).get('/profile/access?page=2').expect(200);
     expect(two.body).toMatchObject({ total: 30, from: 26, to: 30, nextHref: null, prevHref: '/profile/access' });
     expect(two.body.rows).toHaveLength(5);
+  });
+
+  describe('an add-on\'s words (#1825 slice 3)', () => {
+    /** User B was refused one of jim's records; the refusal is recorded against the add-on's resource type. */
+    const seedRefusal = async () => {
+      await log({ eventType: 'authorization-deny', action: 'phr-read', result: 'deny', reason: 'not permitted', user: 'bob', resource: '8f3a', resourceType: 'phr-record', metadata: { owner: 'jim', ownerUser: 'jim' } });
+      await provider.flush();
+    };
+    const whatOf = (res: request.Response): string[] => res.body.rows.map((r: { what: string }) => r.what);
+
+    test('a running add-on\'s words are used for the row, asked for the signed-in person', async () => {
+      await seedRefusal();
+      const accessWordsFor = vi.fn(async () => new Map([['phr-record', 'a lab result']]));
+      managers.AddonsManager = { accessWordsFor };
+      const res = await request(app).get('/profile/access').expect(200);
+      expect(whatOf(res)).toEqual(['tried to open a lab result']);
+      expect(res.body.rows[0]).toMatchObject({ who: 'bob', refused: true, reason: 'not permitted' });
+      expect(accessWordsFor).toHaveBeenCalledWith(expect.objectContaining({ username: 'jim' }));
+    });
+
+    test('with the add-on off or not loaded, the same row has core\'s generic words and the page is 200', async () => {
+      await seedRefusal();
+      managers.AddonsManager = { accessWordsFor: async () => new Map() };
+      const res = await request(app).get('/profile/access').expect(200);
+      expect(whatOf(res)).toEqual(['tried to open 8f3a']);
+    });
+
+    test('with no add-ons manager at all the page is still 200 with core\'s words', async () => {
+      await seedRefusal();
+      const res = await request(app).get('/profile/access').expect(200);
+      expect(whatOf(res)).toEqual(['tried to open 8f3a']);
+    });
+
+    test('words that cannot be read are logged and the page is still 200 with core\'s words', async () => {
+      await seedRefusal();
+      managers.AddonsManager = { accessWordsFor: async () => { throw new Error('boom'); } };
+      const warn = logger.warn as unknown as ReturnType<typeof vi.fn>;
+      warn.mockClear();
+      const res = await request(app).get('/profile/access').expect(200);
+      expect(whatOf(res)).toEqual(['tried to open 8f3a']);
+      expect(warn.mock.calls.map((c) => String(c[0]))).toContain('[profile] access words unavailable for jim: boom');
+    });
   });
 });

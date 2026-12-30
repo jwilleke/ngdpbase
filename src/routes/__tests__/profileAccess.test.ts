@@ -62,6 +62,51 @@ describe('describeAccess', () => {
   });
 });
 
+describe('describeAccess with an add-on\'s words (#1825 slice 3)', () => {
+  const words = new Map([
+    ['phr-record-read', 'viewed a lab result'],
+    ['phr-record', 'a lab result'],
+    ['page-read', 'did something harmless'],
+    ['authorization-deny', 'viewed']
+  ]);
+  const own = (extra: Record<string, unknown>) => row({ eventType: 'phr-record-read', resource: '8f3a', resourceType: 'phr-record', user: 'ann', ...extra });
+
+  test('an add-on event type reads in the add-on\'s words, not the generic fallback', () => {
+    expect(describeAccess(own({}), 'jim', words)).toMatchObject({ who: 'ann', what: 'viewed a lab result', refused: false });
+  });
+
+  test('a refusal on the add-on\'s record is core\'s verb and the add-on\'s name for the record', () => {
+    expect(describeAccess(own({ eventType: 'authorization-deny', result: 'deny', reason: 'not permitted' }), 'jim', words))
+      .toMatchObject({ what: 'tried to open a lab result', refused: true, reason: 'not permitted' });
+  });
+
+  test('an add-on\'s own event that was refused never reads as a view', () => {
+    const what = describeAccess(own({ result: 'deny' }), 'jim', words).what;
+    expect(what).not.toContain('viewed');
+    expect(what).toBe('phr record read (refused) on phr-record 8f3a');
+  });
+
+  test('core\'s words for a core event type win over an add-on key of the same name', () => {
+    expect(describeAccess(row({ user: 'ann' }), 'jim', words).what).toBe('viewed Lab results');
+    expect(describeAccess(row({ user: 'ann', eventType: 'authorization-deny', result: 'deny' }), 'jim', words).what).toBe('tried to open Lab results');
+  });
+
+  test('a type the add-on declared no words for keeps the generic fallback', () => {
+    expect(describeAccess(own({ eventType: 'phr-export' }), 'jim', words).what).toBe('phr export on phr-record 8f3a');
+  });
+
+  test('no words at all leaves every row as it was', () => {
+    expect(describeAccess(own({}), 'jim').what).toBe('phr record read on phr-record 8f3a');
+    expect(describeAccess(own({ eventType: 'authorization-deny', result: 'deny' }), 'jim').what).toBe('tried to open 8f3a');
+    expect(describeAccess(own({}), 'jim', new Map()).what).toBe('phr record read on phr-record 8f3a');
+  });
+
+  test('accessPageData passes the words to each row', () => {
+    const page = accessPageData('jim', { results: [own({})], total: 1, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'normal', words);
+    expect(page.rows[0].what).toBe('viewed a lab result');
+  });
+});
+
 describe('accessPageData', () => {
   test('counts the rows shown and offers next and previous only where there are some', () => {
     const results = [row({ user: 'ann' }), row({ user: 'bob' })];
@@ -106,6 +151,15 @@ describe('views/profile-access.ejs (#1825)', () => {
     const doc = await render(accessPageData('jim', { results: [], total: 0, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'all'));
     expect(doc.querySelector('table')).toBeNull();
     expect(doc.body.textContent).toContain('Nothing recorded yet');
+  });
+
+  test('an add-on\'s words are escaped, not run', async () => {
+    const words = new Map([['phr-record-read', '<img src=x onerror=alert(1)> <script>alert(2)</script>']]);
+    const page = accessPageData('jim', { results: [row({ user: 'ann', eventType: 'phr-record-read', resourceType: 'phr-record', resource: '8f3a' })], total: 1, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'normal', words);
+    const doc = await render(page);
+    expect(doc.querySelector('tbody img')).toBeNull();
+    expect(doc.querySelector('tbody script')).toBeNull();
+    expect(doc.querySelector('tbody')?.textContent).toContain('<script>alert(2)</script>');
   });
 
   test('a row\'s text is escaped, not run', async () => {
