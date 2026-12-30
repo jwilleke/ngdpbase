@@ -68,7 +68,7 @@ describe('FileSystemProvider.restore path containment (#3294)', () => {
     const entries = [...UNSAFE, 'valid.md'].map((relativePath) => ({ relativePath, content: 'body' }));
     (backup as Record<string, unknown>)[key] = entries;
 
-    await makeProvider(pagesDir, requiredDir).restore(backup as never);
+    await makeProvider(pagesDir, requiredDir).restore(backup);
 
     await expectNothingEscaped();
     const root = key === 'pages' ? pagesDir : requiredDir;
