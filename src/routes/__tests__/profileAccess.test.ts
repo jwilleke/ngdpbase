@@ -117,6 +117,14 @@ describe('accessPageData', () => {
     expect(second).toMatchObject({ from: ACCESS_PAGE_SIZE + 1, prevHref: '/profile/access?view=all', nextHref: null, otherViewHref: '/profile/access' });
   });
 
+  test('a page past the last one offers the first page, in the same view; an empty log offers nothing', () => {
+    const past = (view: 'normal' | 'all', total: number) => accessPageData('jim', { results: [], total, limit: ACCESS_PAGE_SIZE, offset: 40 * ACCESS_PAGE_SIZE, hasMore: false }, view);
+    expect(past('normal', 30).firstHref).toBe('/profile/access');
+    expect(past('all', 30).firstHref).toBe('/profile/access?view=all');
+    expect(past('normal', 0).firstHref).toBeNull();
+    expect(accessPageData('jim', { results: [row({})], total: 30, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: true }, 'normal').firstHref).toBeNull();
+  });
+
   test('no rows is an empty page with nothing to count', () => {
     expect(accessPageData('jim', { results: [], total: 0, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'normal'))
       .toMatchObject({ rows: [], total: 0, from: 0, to: 0, prevHref: null, nextHref: null });
@@ -151,6 +159,15 @@ describe('views/profile-access.ejs (#1825)', () => {
     const doc = await render(accessPageData('jim', { results: [], total: 0, limit: ACCESS_PAGE_SIZE, offset: 0, hasMore: false }, 'all'));
     expect(doc.querySelector('table')).toBeNull();
     expect(doc.body.textContent).toContain('Nothing recorded yet');
+  });
+
+  test('a page past the last one links back to the first page; it does not claim nothing was recorded', async () => {
+    const doc = await render(accessPageData('jim', { results: [], total: 30, limit: ACCESS_PAGE_SIZE, offset: 40 * ACCESS_PAGE_SIZE, hasMore: false }, 'all'));
+    expect(doc.body.textContent).not.toContain('Nothing recorded yet');
+    expect(doc.body.textContent).toContain('No more entries on this page');
+    const back = doc.querySelector('a[href="/profile/access?view=all"]');
+    expect(back?.textContent).toContain('Back to the first page');
+    expect((back as HTMLElement).style.minHeight).toBe('44px');
   });
 
   test('an add-on\'s words are escaped, not run', async () => {
