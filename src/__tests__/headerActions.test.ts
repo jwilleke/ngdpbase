@@ -194,6 +194,20 @@ async function render(locals: Record<string, unknown>): Promise<string> {
 
 const can = (perm: string): boolean => ['page-create', 'page-edit'].includes(perm);
 
+/** The markup with every script element removed, so inline-handler checks skip script bodies. */
+function withoutScripts(html: string): string {
+  return html.replace(/<script[\s\S]*?<\/script>/g, '');
+}
+
+describe('withoutScripts (#3302)', () => {
+  test('removes every script element, whatever its case or odd nesting, and keeps the other markup', () => {
+    const out = withoutScripts('<SCRIPT onclick="x()">a</SCRIPT><scr<script></script>ipt>b</script><p onclick="y()">');
+    const doc = new JSDOM(out).window.document;
+    expect(doc.querySelectorAll('script')).toHaveLength(0);
+    expect(Array.from(doc.querySelectorAll('[onclick]')).map((el) => el.getAttribute('onclick'))).toEqual(['y()']);
+  });
+});
+
 describe('header.ejs carries data-action, not inline handlers (#1704)', () => {
   test('loads header-actions.js from the same origin, deferred, next to confirm-submit.js', async () => {
     const html = await render({ currentUser: EDITOR });
@@ -203,7 +217,7 @@ describe('header.ejs carries data-action, not inline handlers (#1704)', () => {
 
   test('the rendered header has no inline handler and no javascript: URL, signed in with a page and edit rights', async () => {
     const html = await render({ currentUser: EDITOR, can, canCreatePage: true, canEdit: true, title: 'Edit Main' });
-    expect(inlineHandlers(html.replace(/<script[\s\S]*?<\/script>/g, ''))).toEqual([]);
+    expect(inlineHandlers(withoutScripts(html))).toEqual([]);
   });
 
   test('every control the old header gave an onclick now has a data-action from the table', async () => {
@@ -329,6 +343,6 @@ describe('the page-info dialog\'s script-built copy buttons (#1704)', () => {
   test('the Copy Information button is a data-action, not a handler', async () => {
     const html = await render({ currentUser: EDITOR });
     expect(html).toContain('data-action="copyPageInfo"');
-    expect(inlineHandlers(html.replace(/<script[\s\S]*?<\/script>/g, ''))).toEqual([]);
+    expect(inlineHandlers(withoutScripts(html))).toEqual([]);
   });
 });
