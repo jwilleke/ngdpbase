@@ -630,6 +630,9 @@ class CatalogManager extends BaseManager {
     const livePath = this.keywordStorePath();
     if (!livePath) return;
     const live = path.resolve(livePath);
+    // A partial configuration manager cannot locate the site restore manifest.
+    const cfg = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    if (typeof cfg?.getResolvedDataPath !== 'function') return;
     const { applyStagedPartAtStart } = await import('./BackupManager.js');
     const outcome = applyStagedPartAtStart(this.engine, 'CatalogManager', {
       allowed: (swap) => path.resolve(swap.live) === live,

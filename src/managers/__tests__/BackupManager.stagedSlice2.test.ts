@@ -10,7 +10,9 @@ import path from 'node:path';
 vi.unmock('../../providers/FileUserProvider');
 const { default: FileUserProvider } = await vi.importActual<{ default: typeof import('../../providers/FileUserProvider').default }>('../../providers/FileUserProvider');
 import CatalogManager from '../CatalogManager';
-import { beginSiteRestore, commitSiteRestore, stagingFor, readSiteRestore } from '../../utils/siteRestore';
+vi.unmock('../SearchManager');
+const { default: SearchManager } = await vi.importActual<{ default: typeof import('../SearchManager').default }>('../SearchManager');
+import { beginSiteRestore, commitSiteRestore, stagingFor } from '../../utils/siteRestore';
 import { applyStagedCustomConfigAtStart, siteRestoreFileAtBoot } from '../../utils/instanceEnvBackup';
 import { siteRestoreManagerAppliedThisStart } from '../BackupManager';
 
@@ -40,7 +42,7 @@ describe('staged restore of users, settings and keywords (#3400)', () => {
     const engine = {
       getManager: (name: string) => (name === 'ConfigurationManager'
         ? {
-          getResolvedDataPath: (key: string, fallback: unknown) => key === 'ngdpbase.backup.restore-manifest' ? manifest : usersDir,
+          getResolvedDataPath: (key: string) => key === 'ngdpbase.backup.restore-manifest' ? manifest : usersDir,
           getProperty: (key: string, fallback: unknown) =>
             key === 'ngdpbase.user.provider.files.users' ? 'users.json'
               : key === 'ngdpbase.user.provider.files.sessions' ? 'sessions.json'
@@ -54,20 +56,16 @@ describe('staged restore of users, settings and keywords (#3400)', () => {
     writeFileSync(path.join(usersDir, 'users.json'), JSON.stringify({ alice: { username: 'alice', displayName: 'Alice' } }));
     const backup = { users: { alice: { username: 'alice', displayName: 'Alice' } } };
     writeFileSync(path.join(usersDir, 'users.json'), JSON.stringify({ alice: { username: 'alice', displayName: 'Alice' }, bob: { username: 'bob', displayName: 'Bob' } }));
-    const sessionsBefore = existsSync(path.join(usersDir, 'sessions.json'))
-      ? readFileSync(path.join(usersDir, 'sessions.json'), 'utf8')
-      : null;
     writeFileSync(path.join(usersDir, 'sessions.json'), JSON.stringify({ live: true }));
 
     begin(manifest);
-    await provider.stageRestore(backup as unknown as Record<string, unknown>, stagingFor(manifest, 'UserManager'));
+    await provider.stageRestore(backup, stagingFor(manifest, 'UserManager'));
     commitSiteRestore(manifest);
 
     const live = JSON.parse(readFileSync(path.join(usersDir, 'users.json'), 'utf8')) as Record<string, unknown>;
     expect(Object.keys(live).sort()).toEqual(['alice', 'bob']);
     expect(existsSync(path.join(usersDir, 'users.json.staged'))).toBe(true);
     expect(existsSync(path.join(usersDir, 'sessions.json.staged'))).toBe(false);
-    expect(sessionsBefore === null || true).toBe(true);
 
     const restarted = new FileUserProvider(engine);
     await restarted.initialize();
@@ -121,7 +119,7 @@ describe('staged restore of users, settings and keywords (#3400)', () => {
     const backup = { users: { alice: { username: 'alice', displayName: 'Alice' } } };
     writeFileSync(path.join(usersDir, 'users.json'), JSON.stringify({ alice: { username: 'alice', displayName: 'Alice' }, bob: { username: 'bob', displayName: 'Bob' } }));
     begin(manifest);
-    await provider.stageRestore(backup as unknown as Record<string, unknown>, stagingFor(manifest, 'UserManager'));
+    await provider.stageRestore(backup, stagingFor(manifest, 'UserManager'));
     commitSiteRestore(manifest);
     rmSync(path.join(usersDir, 'users.json.staged'));
 
@@ -129,7 +127,6 @@ describe('staged restore of users, settings and keywords (#3400)', () => {
     await restarted.initialize();
     const live = JSON.parse(readFileSync(path.join(usersDir, 'users.json'), 'utf8')) as Record<string, unknown>;
     expect(Object.keys(live).sort()).toEqual(['alice', 'bob']);
-    const recorded = readSiteRestore(manifest);
     expect(existsSync(path.join(usersDir, 'users.json.pre-restore'))).toBe(false);
   });
 
@@ -208,3 +205,72 @@ describe('staged restore of users, settings and keywords (#3400)', () => {
     expect(siteRestoreFileAtBoot(root).startsWith(root) || siteRestoreFileAtBoot(root).includes('site-restore.json')).toBe(true);
   });
 });
+
+describe('starting without getResolvedDataPath on the configuration (#3400)', () => {
+  let root: string;
+  beforeEach(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'ngdp-3400-start-')); });
+  afterEach(async () => { await fs.remove(root); });
+
+  function engineOf() {
+    const config = {
+      getInstanceDataFolder: () => root,
+      getProperty: (_key: string, fallback: unknown) => fallback
+    };
+    return { getManager: (name: string) => (name === 'ConfigurationManager' ? config : null) } as never;
+  }
+
+  test('the restore check returns false instead of throwing', () => {
+    expect(siteRestoreManagerAppliedThisStart(engineOf(), 'PageManager')).toBe(false);
+  });
+
+  test('SearchManager starts', async () => {
+    const search = new SearchManager(engineOf());
+    const build = vi.spyOn(search, 'buildSearchIndex').mockResolvedValue();
+    const rebuild = vi.spyOn(search, 'rebuildFromDisk').mockResolvedValue();
+    await expect(search.initialize()).resolves.toBeUndefined();
+    expect(build).toHaveBeenCalled();
+    expect(rebuild).not.toHaveBeenCalled();
+  });
+
+  test('CatalogManager starts', async () => {
+    await expect(new CatalogManager(engineOf()).initialize()).resolves.toBeUndefined();
+  });
+});
+
+describe('staged user record keys (#3400)', () => {
+  test('keeps the keys of backup records that have no username', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ngdp-3400-keys-'));
+    try {
+      const usersDir = path.join(root, 'users');
+      const manifest = path.join(root, 'site-restore.json');
+      const engine = {
+        getManager: (name: string) => (name === 'ConfigurationManager'
+          ? {
+            getResolvedDataPath: (key: string) => key === 'ngdpbase.backup.restore-manifest' ? manifest : usersDir,
+            getProperty: (_key: string, fallback: unknown) => fallback
+          }
+          : null)
+      } as never;
+      const provider = new FileUserProvider(engine);
+      await provider.initialize();
+      const users = {
+        alice: { displayName: 'Alice' },
+        bob: { displayName: 'Bob' },
+        carol: { username: 'carol', displayName: 'Carol' }
+      };
+      begin(manifest);
+      await provider.stageRestore({ users }, stagingFor(manifest, 'UserManager'));
+      commitSiteRestore(manifest);
+      expect(JSON.parse(readFileSync(path.join(usersDir, 'users.json.staged'), 'utf8'))).toEqual(users);
+
+      const restarted = new FileUserProvider(engine);
+      await restarted.initialize();
+      expect(JSON.parse(readFileSync(path.join(usersDir, 'users.json'), 'utf8'))).toEqual(users);
+      const backup = await restarted.backup();
+      expect(Object.keys(backup.users).sort()).toEqual(['alice', 'bob', 'carol']);
+    } finally {
+      await fs.remove(root);
+    }
+  });
+});
+

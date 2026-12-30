@@ -330,15 +330,14 @@ export interface SiteRestorePartAtStart {
   settle(status: 'applied' | 'set-aside', note?: string): void;
 }
 
-/** BackupManager's start-time gate on `manager`'s part of a staged site restore (#1986): see {@link SiteRestorePartAtStart}. */
 /**
  * Whether this start applied manager's part of a staged site restore (#3400).
  * Read while the manifest is still in place, before the end of the start
  * finishes it. Used to rebuild derived indexes from the restored pages.
  */
 export function siteRestoreManagerAppliedThisStart(engine: WikiEngine, manager: string): boolean {
-  const file = manifestFileOf(engine);
   try {
+    const file = manifestFileOf(engine);
     const manifest = readSiteRestore(file);
     return Boolean(manifest?.parts.some((part) => part.manager === manager && part.status === 'applied'));
   } catch {
@@ -346,6 +345,7 @@ export function siteRestoreManagerAppliedThisStart(engine: WikiEngine, manager: 
   }
 }
 
+/** BackupManager's start-time gate on `manager`'s part of a staged site restore (#1986): see {@link SiteRestorePartAtStart}. */
 export function siteRestorePartAtStart(engine: WikiEngine, manager: string): SiteRestorePartAtStart {
   const file = manifestFileOf(engine);
   const gate = gatePart(file, manager);

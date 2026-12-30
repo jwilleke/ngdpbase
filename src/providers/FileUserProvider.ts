@@ -441,10 +441,9 @@ class FileUserProvider extends BaseUserProvider {
     const staged = siteRestore.stagedPathFor(live);
     try {
       rmSync(staged, { force: true });
-      const record = Object.fromEntries(
-        Object.values(users as Record<string, User>).map((u) => [u.username, u])
-      );
-      writeFileSync(staged, JSON.stringify(record, null, 2), { encoding: 'utf8', mode: secretFileMode() });
+      // Keep the backup's own keys, as the live restore does: a record with
+      // no username is read under its stored name (#1436).
+      writeFileSync(staged, JSON.stringify(users, null, 2), { encoding: 'utf8', mode: secretFileMode() });
       shareWithGroup(staged, 'file');
       siteRestore.record([{ live, staged }]);
     } catch (err) {
@@ -458,7 +457,7 @@ class FileUserProvider extends BaseUserProvider {
     if (!this.usersDirectory || !this.usersFile) return;
     const live = path.resolve(this.usersFilePath());
     const { applyStagedPartAtStart } = await import('../managers/BackupManager.js');
-    const outcome = applyStagedPartAtStart(this.engine as unknown as import('../types/WikiEngine.js').WikiEngine, 'UserManager', {
+    const outcome = applyStagedPartAtStart(this.engine, 'UserManager', {
       allowed: (swap) => path.resolve(swap.live) === live,
       mayBeStaged: () => [live]
     });
