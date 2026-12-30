@@ -210,14 +210,14 @@
                                     <input type="tel" class="form-control" name="contactPhone">
                                 </div>
                                 <div class="col-md-1 d-flex align-items-end">
-                                    <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeContactPoint(this)">
+                                    <button type="button" class="btn btn-sm btn-outline-danger" data-action="removeContactPoint">
                                         <i class="fas fa-trash"></i>
                                     </button>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addContactPoint()">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="addContactPoint">
                         <i class="fas fa-plus"></i> Add Contact Point
                     </button>
 
@@ -324,7 +324,7 @@
                     <div id="editContactPointsContainer">
                         <!-- Rows are cloned from the create modal's template at populate time -->
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="addEditContactPoint()">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-action="addEditContactPoint">
                         <i class="fas fa-plus"></i> Add Contact Point
                     </button>
 
@@ -361,7 +361,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary" onclick="copySchema()">
+                <button type="button" class="btn btn-primary" data-action="copySchema">
                     <i class="fas fa-copy"></i> Copy Schema
                 </button>
             </div>
@@ -369,6 +369,7 @@
     </div>
 </div>
 
+<script src="/js/admin-actions.js" data-page="organizations" defer></script>
 <script nonce="<%= locals.cspNonce %>">
 // Organization management JavaScript
 function addContactPoint() {
@@ -454,7 +455,7 @@ function buildContactPointRow(cp = {}) {
                 <input type="tel" class="form-control" name="contactPhone">
             </div>
             <div class="col-md-1 d-flex align-items-end">
-                <button type="button" class="btn btn-sm btn-outline-danger" onclick="this.closest('.contact-point-item').remove()">
+                <button type="button" class="btn btn-sm btn-outline-danger" data-action="removeContactPointRow">
                     <i class="fas fa-trash"></i>
                 </button>
             </div>

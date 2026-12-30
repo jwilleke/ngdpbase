@@ -36,11 +36,11 @@
                         <div class="d-flex gap-2">
                             <div class="btn-group" role="group" aria-label="Diff format">
                                 <button type="button" class="btn btn-sm btn-outline-secondary active"
-                                        id="btnUnified" onclick="switchFormat('line-by-line')">
+                                        id="btnUnified" data-action="switchFormat" data-arg="line-by-line">
                                     <i class="fas fa-align-left me-1"></i>Unified
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary"
-                                        id="btnSideBySide" onclick="switchFormat('side-by-side')">
+                                        id="btnSideBySide" data-action="switchFormat" data-arg="side-by-side">
                                     <i class="fas fa-columns me-1"></i>Side-by-side
                                 </button>
                             </div>
@@ -65,6 +65,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/diff2html@3.4.56/bundles/js/diff2html.min.js"></script>
+<script src="/js/admin-actions.js" data-page="diff" defer></script>
 <script nonce="<%= locals.cspNonce %>">
 const diffString = <%- jsonForScript(diffString) %>;
 let currentFormat = 'line-by-line';
