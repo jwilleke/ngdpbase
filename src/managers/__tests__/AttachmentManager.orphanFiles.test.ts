@@ -143,13 +143,14 @@ describe('#3319 orphan files', () => {
     expect(await orphans()).toEqual([]);
   });
 
-  test('#3364 a file linked as [name] or [text](name) is not listed, and a name that links nothing real is', async () => {
+  test('#3364 a file linked as [name] or [text|name] is not listed, and a name that links nothing real is, a markdown link included', async () => {
     await upload('bare.txt', 'one');
-    await upload('md.txt', 'two');
+    await upload('pipe.txt', 'two');
+    await upload('md.txt', 'five');
     await upload('prose.txt', 'three');
     await upload('coded.txt', 'four');
-    pageText.set('Garden', 'See [bare.txt] and [the file](md.txt) and prose.txt and `[coded.txt]` and [missing.txt] and [v1.2]');
-    expect(await orphans()).toEqual(['coded.txt', 'prose.txt']);
+    pageText.set('Garden', 'See [bare.txt] and [the file|pipe.txt] and [the file](md.txt) and ![a pic](md.txt) and prose.txt and `[coded.txt]` and [missing.txt] and [v1.2]');
+    expect(await orphans()).toEqual(['coded.txt', 'md.txt', 'prose.txt']);
   });
 
   test('#3364 a page named like the file wins over the file, so [name] is not a file link', async () => {
@@ -164,6 +165,13 @@ describe('#3319 orphan files', () => {
     pageText.set('notes.txt', 'a page');
     pageText.set('Garden', 'See [Notes.txt]');
     expect(await orphans()).toEqual([]);
+  });
+
+  test('#3364 a former page title is matched trimmed and in lower case, as in the renderer', async () => {
+    await upload('Old.txt', 'one');
+    formerTitles = ['  OLD.txt '];
+    pageText.set('Garden', 'See [Old.txt]');
+    expect(await orphans()).toEqual(['Old.txt']);
   });
 
   test('#3364 a former page title wins over the file, as in the renderer', async () => {
@@ -270,9 +278,7 @@ describe('#3425 label of any length still counts as a file link', () => {
 
   test.each([
     ['a bracket link with a pipe label', `[${label}|hidden.txt]`],
-    ['a markdown link', `[${label}](hidden.txt)`],
     ['a plain bracket link', '[hidden.txt]'],
-    ['a short markdown link', '[text](hidden.txt)'],
     ['a short pipe link', '[text|hidden.txt]']
   ])('%s gives hidden.txt', (_name, text) => {
     expect([...AttachmentManager.extractNameLinkRefs(text)]).toEqual(['hidden.txt']);
@@ -289,10 +295,25 @@ describe('#3364 the link syntax is the renderer\'s', () => {
   const refs = (text: string) => [...AttachmentManager.extractNameLinkRefs(text)];
 
   test.each([
+    ['a media:// target', '[a.txt|media://a.txt]'],
+    ['an http target', '[a.txt|http://example.com/a.txt]'],
+    ['an https bracket link', '[https://example.com/a.txt]'],
+    ['an absolute path', '[the file|/files/a.txt]'],
+    ['a target that is only a fragment', '[the file|#a.txt]'],
+    ['a plugin call', "[{Image src='a.txt'}] [{ATTACH src='a.txt'}]"],
+    ['a nowiki block', '{{{ [a.txt] }}}'],
+    ['a code fence', '```\n[a.txt]\n```'],
+    ['a code span', 'see `[a.txt]`'],
+    ['a markdown link, which the renderer leaves as a relative link', '[the file](a.txt)'],
+    ['a markdown image', '![a pic](a.txt)']
+  ])('%s is not a link to a.txt', (_name, text) => {
+    expect(refs(text)).toEqual([]);
+  });
+
+  test.each([
     ['an escaped literal [[name]]', '[[a.txt]]'],
     ['an escaped bracket \\[name]', 'see \\[a.txt] here'],
     ['a pipe with no opening bracket', 'x |a.txt] y'],
-    ['a markdown target with no opening bracket', 'see ](a.txt) here'],
     ['a link whose first field is the file and second a page', '[a.txt|label]']
   ])('%s is not a link to a.txt', (_name, text) => {
     expect(refs(text)).toEqual([]);
@@ -302,7 +323,6 @@ describe('#3364 the link syntax is the renderer\'s', () => {
     ['a label, the file and attributes', '[the file|a.txt|class=\'x\']'],
     ['an even run of backslashes before the bracket', 'see \\\\[a.txt]'],
     ['a fragment on a bracket link', '[a.txt#top]'],
-    ['a fragment on a markdown link', '[the file](a.txt#top)'],
     ['a fragment on a label and file link', '[the file|a.txt#top]']
   ])('%s gives a.txt', (_name, text) => {
     expect(refs(text)).toEqual(['a.txt']);
