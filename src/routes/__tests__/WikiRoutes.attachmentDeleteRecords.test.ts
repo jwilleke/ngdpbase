@@ -192,6 +192,27 @@ describe('DELETE /attachments/:id on a file record (#3276 part 9)', () => {
     expect(await onDisk(vaultDir())).toHaveLength(2);
   });
 
+  test("a locked sealed vault's file answers as an id that never existed, and nothing is removed or recorded", async () => {
+    const created = await createUserKeys('pw', { kdf: TEST_PRIVATE_STORE_KDF });
+    const record = createEncryptedStore(created.kek);
+    await fs.ensureDir(path.dirname(privateUserKeysPath(site.pagesDir, 'molly')));
+    await fs.writeJson(privateUserKeysPath(site.pagesDir, 'molly'), created.envelope);
+    await fs.ensureDir(path.dirname(storeMetaPath(site.pagesDir, 'molly', STORE)));
+    await fs.writeJson(storeMetaPath(site.pagesDir, 'molly', STORE), record);
+    unlockPrivateStores('sid-molly', 'molly', created.kek);
+    setUnlockedDek('sid-molly', STORE, unwrapDek(created.kek, record));
+    const id = await put(MOLLY, MOLLYS, 'Secret Name.png');
+    clearUnlockedPrivateStores();
+    logAuditEvent.mockClear();
+    oldPool.deleteAttachment.mockResolvedValue(false);
+    const locked = await call(MOLLY, id);
+    const never = await call(MOLLY, NOT_THERE);
+    expect(locked.status).toBe(never.status);
+    expect(locked.body).toEqual(never.body);
+    expect(await onDisk(vaultDir())).toHaveLength(2);
+    expect(deletes()).toEqual([]);
+  });
+
   test('a file removed between the check and the delete: 404, and no "audit overstates" error line', async () => {
     const id = await put(MOLLY, PUBLIC, 'Harbour.png');
     vi.spyOn(files, 'delete').mockResolvedValue(false);
