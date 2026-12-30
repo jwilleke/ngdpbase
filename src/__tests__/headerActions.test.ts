@@ -196,9 +196,9 @@ const can = (perm: string): boolean => ['page-create', 'page-edit'].includes(per
 
 /** The markup with every script element removed, so inline-handler checks skip script bodies. */
 function withoutScripts(html: string): string {
-  const { document } = new JSDOM(html).window;
-  document.querySelectorAll('script').forEach((el) => el.remove());
-  return document.head.innerHTML + document.body.innerHTML;
+  const dom = new JSDOM(html);
+  dom.window.document.querySelectorAll('script').forEach((el) => el.remove());
+  return dom.serialize();
 }
 
 describe('withoutScripts (#3302)', () => {
