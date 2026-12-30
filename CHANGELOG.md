@@ -49,6 +49,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.2] - 2026-12-30
+
+### Added
+
+- __#3029 (#3422)__: requests can be routed, assigned and forwarded (RequestManager slice 3 of #2227). Each request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`: a permission, an email group named there, or code the add-on registers with `host.registerRouteHandler`. `assign` moves a request to `assigned` and `forward` hands it to another handler; both are asked of the PDP by the request's permission and write one history row with from, to and time. `listQueue` follows the current handler, so a forwarded request leaves the previous handler's queue. Requests with no routing behave as before. New audit events `review-assigned` and `review-forwarded`; database migration `20261230120000` runs at the first start on this release.
+- __#3399 (#3405)__: pages (including version history, public trash, private vaults, shared folders and public file records) take part in BackupManager's staged site restore and swap in at the next start, all or nothing, with strict path containment and sealed-vault checks. Slice 1 of #3398.
+
+### Changed
+
+- __#1704 (#3417)__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen. Nothing changes on screen.
+
+### Fixed
+
+- __#3139 (#3413)__: `/profile/access` with a page number past the last page says "No more entries on this page." with a "Back to the first page" link that keeps the current view, in place of "Nothing recorded yet."
+
 ## [5.70.0] - 2026-12-30
 
 ### Added
