@@ -280,3 +280,27 @@ describe('#3425 label of any length still counts as a file link', () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
 });
+
+describe('#3364 the link syntax is the renderer\'s', () => {
+  const refs = (text: string) => [...AttachmentManager.extractNameLinkRefs(text)];
+
+  test.each([
+    ['an escaped literal [[name]]', '[[a.txt]]'],
+    ['an escaped bracket \\[name]', 'see \\[a.txt] here'],
+    ['a pipe with no opening bracket', 'x |a.txt] y'],
+    ['a markdown target with no opening bracket', 'see ](a.txt) here'],
+    ['a link whose first field is the file and second a page', '[a.txt|label]']
+  ])('%s is not a link to a.txt', (_name, text) => {
+    expect(refs(text)).toEqual([]);
+  });
+
+  test.each([
+    ['a label, the file and attributes', '[the file|a.txt|class=\'x\']'],
+    ['an even run of backslashes before the bracket', 'see \\\\[a.txt]'],
+    ['a fragment on a bracket link', '[a.txt#top]'],
+    ['a fragment on a markdown link', '[the file](a.txt#top)'],
+    ['a fragment on a label and file link', '[the file|a.txt#top]']
+  ])('%s gives a.txt', (_name, text) => {
+    expect(refs(text)).toEqual(['a.txt']);
+  });
+});
