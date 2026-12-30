@@ -253,7 +253,7 @@ import type { ReviewRequest } from '../types/Request.js';
 /** A request id as RequestManager makes them (a UUID); anything else is never put in a URL (#2072). */
 const REVIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 import { ContactDetailsInvalidError, ContactLinkRefused } from '../managers/IdentityManager.js';
-import { ACCESS_PAGE_SIZE, accessOffsetOf, accessPageData, accessViewOf } from './profileAccess.js';
+import { ACCESS_PAGE_SIZE, accessOffsetOf, accessPageData, accessViewOf, type AccessWords } from './profileAccess.js';
 import { signInActivityPage, signInOffsetOf } from './signInActivity.js';
 import { contactDetailField, contactDetailLabel, contactDetailsCard, contactDetailsCardFromForm, contactDetailsFromForm, type ContactDetailsCard } from './profileContactDetails.js';
 import { isEmail, isUuid } from '../types/guards.js';
@@ -8198,9 +8198,17 @@ ${panes}
       } | null;
       if (!audit) throw new Error('The audit log is not running');
       const found = await audit.searchEntriesAbout(user.username, { limit: ACCESS_PAGE_SIZE, offset, view }, user);
+      // #1825 slice 3: the plain words running add-ons declared for their rows. Without them a row keeps core's words.
+      let addonWords: AccessWords | undefined;
+      try {
+        const addons = this.engine.getManager('AddonsManager') as { accessWordsFor?: (ctx: unknown) => Promise<AccessWords> } | null;
+        addonWords = await addons?.accessWordsFor?.(user);
+      } catch (err) {
+        logger.warn(`[profile] access words unavailable for ${user.username}: ${err instanceof Error ? err.message : String(err)}`);
+      }
       const commonData = await this.getCommonTemplateData(req);
       res.set('Cache-Control', 'no-store');
-      res.render('profile-access', { ...commonData, title: 'Who has read or changed your data', ...accessPageData(user.username, found, view) });
+      res.render('profile-access', { ...commonData, title: 'Who has read or changed your data', ...accessPageData(user.username, found, view, addonWords) });
     } catch (err) {
       if (err instanceof AuditQueryForbiddenError) {
         await this.renderError(req, res, 403, 'Access Denied', 'You do not have permission to see this.');

@@ -72,6 +72,7 @@ import { DataSourceRegistry } from '../utils/dataSources.js';
 import { ConsentRequiredError } from '../types/Consent.js';
 import { addonProblemSubject, FACTORS_KEY, PERMISSIONS_KEY, ROLES_KEY, SITE_OWNED_AUTH_KEYS } from '../utils/addonConfigLayer.js';
 import { clipNames } from '../utils/pageWritePolicies.js';
+import { readAccessWords } from '../utils/addonAccessWords.js';
 import { releaseText } from '../utils/addonPageSync.js';
 import { addonAuthor, sameUsername } from '../utils/username.js';
 import type NotificationManager from './NotificationManager.js';
@@ -470,6 +471,9 @@ interface AddonEntry {
 
   /** Its `dataPath` and the folders it declares, as read when it was loaded (#1985): what BackupManager backs up for it. */
   backupFolders?: { dataPath: string | null; folders: BackupFolder[] };
+
+  /** The words it declares for a person's access view, read once it loaded (#1825); unset until it has. */
+  accessWords?: ReadonlyMap<string, string>;
 }
 
 /** The pages an add-on's card can be shown on: `/admin` (the default) and the Executive Hub, `/executive` (#2093). */
@@ -2003,6 +2007,8 @@ class AddonsManager extends BaseManager {
 
       addon.loaded = true;
       addon.error = null;
+      // #1825: only a running add-on's words are offered; no add-on code is called for them.
+      addon.accessWords = readAccessWords(addonName, configManager?.getAddonDeclaredDefaults?.(addonName) ?? {}, [...this.addons.keys()]);
 
       logger.info(
         `✅ Add-on loaded: ${addonName} v${addon.module.version || 'unknown'}`
@@ -2402,6 +2408,31 @@ class AddonsManager extends BaseManager {
     if (!user || user.isActive === false) return [];
     const preferences = (user.preferences ?? {}) as Record<string, unknown>;
     return slugs.filter((slug) => preferences[personSwitchKey(slug)] === true);
+  }
+
+  /**
+   * The words the running add-ons declared for a person's access view (#1825),
+   * by event type or resource type, for `ctx`. A per-person add-on's words are
+   * included only when `ctx` has it turned on ({@link enabledAddonsFor}). An
+   * add-on that is disabled, failed to load or is not installed has none.
+   * Reads what was declared in each add-on's `config/default-config.json`
+   * when it loaded; no add-on code is called.
+   *
+   * @param ctx - Whose access view it is
+   * @returns Name to words; empty when no add-on declares any
+   */
+  async accessWordsFor(ctx: ActorContext): Promise<ReadonlyMap<string, string>> {
+    const words = new Map<string, string>();
+    let viewerHas: Set<string> | null = null;
+    for (const [slug, addon] of this.addons) {
+      if (!addon.loaded || !addon.accessWords || addon.accessWords.size === 0) continue;
+      if (addon.manifest?.perPerson === true) {
+        viewerHas ??= new Set(await this.enabledAddonsFor(ctx));
+        if (!viewerHas.has(slug)) continue;
+      }
+      for (const [name, text] of addon.accessWords) if (!words.has(name)) words.set(name, text);
+    }
+    return words;
   }
 
   /**
