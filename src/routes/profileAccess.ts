@@ -2,7 +2,9 @@
  * The /profile/access page (#1825): who read or changed what a person owns,
  * rendered from core's audit log, not a second log. The words for a row come
  * from the table below, keyed by event type, with a generic fallback for the
- * types it does not know (an add-on's, until add-ons can register their own).
+ * types it does not know. An add-on's own types read in the plain words it
+ * declared (`ngdpbase.addons.<slug>.access-words`, see addonAccessWords.ts),
+ * when it is running; core's verbs for core event types always win.
  * Which rows are the person's is the provider's question
  * (`searchEntriesAbout`); this only says them and pages them.
  */
@@ -71,6 +73,9 @@ const WORDS: Record<string, { done: string; refused: string }> = {
   'authorization-deny': { done: 'tried to open', refused: 'tried to open' }
 };
 
+/** An add-on's declared words, by event type or resource type, as `AddonsManager.accessWordsFor` offers them. */
+export type AccessWords = ReadonlyMap<string, string>;
+
 /** `all` only when the query says exactly that: a missing or odd value is Normal. */
 export function accessViewOf(query: unknown): AccessView {
   return query === 'all' ? 'all' : 'normal';
@@ -104,34 +109,38 @@ function whoOf(entry: AuditEvent, person: string): string {
   return user || 'Someone';
 }
 
-function whatOf(entry: AuditEvent, refused: boolean): string {
+function whatOf(entry: AuditEvent, refused: boolean, addonWords?: AccessWords): string {
   const type = asText(entry.eventType);
   const resource = asText(entry.resource);
   const resourceType = asText(entry.resourceType);
   const words = WORDS[type];
-  if (words) return `${refused ? words.refused : words.done} ${resource || resourceType || 'a record'}`;
-  // An event type the table does not know, an add-on's for one: its own name and what it was on.
+  // Core's verb for a core event type; an add-on names the record, never the verb.
+  if (words) return `${refused ? words.refused : words.done} ${addonWords?.get(resourceType) ?? (resource || resourceType || 'a record')}`;
+  // An add-on's own event type, in its own words; a refused one is never read as the thing it was not allowed.
+  const own = addonWords?.get(type);
+  if (own && !refused) return own;
+  // An event type nothing knows: its own name and what it was on.
   const name = type.replace(/-/g, ' ') || 'did something';
   const on = [resourceType, resource].filter(Boolean).join(' ');
   return `${refused ? `${name} (refused)` : name}${on ? ` on ${on}` : ''}`;
 }
 
 /** One entry, in words, for the person whose page it is. */
-export function describeAccess(entry: AuditEvent, person: string): AccessRow {
+export function describeAccess(entry: AuditEvent, person: string, addonWords?: AccessWords): AccessRow {
   const refused = entry.result === 'deny' || entry.eventType === 'authorization-deny';
   const reason = asText(entry.reason);
   return {
     when: asText((entry as unknown as { timestamp?: unknown }).timestamp),
     who: whoOf(entry, person),
-    what: whatOf(entry, refused),
+    what: whatOf(entry, refused, addonWords),
     refused,
     ...(refused && reason ? { reason } : {})
   };
 }
 
 /** A page of `searchEntriesAbout` as the template renders it. */
-export function accessPageData(person: string, found: AccessResults, view: AccessView): AccessPageData {
-  const rows = found.results.map((entry) => describeAccess(entry, person));
+export function accessPageData(person: string, found: AccessResults, view: AccessView, addonWords?: AccessWords): AccessPageData {
+  const rows = found.results.map((entry) => describeAccess(entry, person, addonWords));
   const next = found.offset + found.limit;
   return {
     view,
