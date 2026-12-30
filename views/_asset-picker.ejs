@@ -325,6 +325,23 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
         return el ? Array.prototype.map.call(el.selectedOptions, function (o) { return o.value; }) : [];
     }
     var resEl        = document.getElementById('ap-results');
+    // Insert, Copy and Delete buttons are drawn into the results container, so one
+    // delegated listener runs them. The flag keeps a second run of this script
+    // (picker reopened) from attaching a second listener (#1704).
+    if (resEl && !resEl.hasAttribute('data-ap-bound')) {
+        resEl.setAttribute('data-ap-bound', '');
+        resEl.addEventListener('click', function (ev) {
+            var t = ev.target;
+            var btn = t && t.closest ? t.closest('[data-ap-action]') : null;
+            if (!btn || !resEl.contains(btn)) return;
+            var raw = btn.getAttribute('data-ap-idx');
+            if (!/^\d+$/.test(raw || '')) return;
+            var idx = parseInt(raw, 10);
+            var kind = btn.getAttribute('data-ap-action');
+            if (kind === 'act') window.apAction(idx);
+            else if (kind === 'delete') window.apDelete(idx);
+        });
+    }
     var cntEl        = document.getElementById('ap-count');
     var pagEl        = document.getElementById('ap-pagination');
     var listBtn      = document.getElementById('ap-view-list');
@@ -744,8 +761,8 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
             : '';
 
         var actionBtn = _apInsert
-            ? '<button type="button" class="btn btn-sm btn-primary" onclick="apAction(' + idx + ')" title="' + _esc(asset.insertSnippet) + '"><i class="fas fa-code"></i> Insert</button>'
-            : '<button type="button" class="btn btn-sm btn-outline-secondary" onclick="apAction(' + idx + ')" title="Copy wiki syntax"><i class="fas fa-copy"></i> Copy</button>';
+            ? '<button type="button" class="btn btn-sm btn-primary" data-ap-action="act" data-ap-idx="' + idx + '" title="' + _esc(asset.insertSnippet) + '"><i class="fas fa-code"></i> Insert</button>'
+            : '<button type="button" class="btn btn-sm btn-outline-secondary" data-ap-action="act" data-ap-idx="' + idx + '" title="Copy wiki syntax"><i class="fas fa-copy"></i> Copy</button>';
 
         // #2534: Delete, only on a local file the server says this person may delete.
         var delBtn = _apDeleteButton(asset, idx, false);
@@ -767,7 +784,7 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
         if (asset.providerId !== 'local' || asset.canDelete !== true) return '';
         var name = asset.description || asset.filename || asset.id;
         return '<button type="button" class="btn btn-sm btn-outline-danger' + (block ? ' w-100 mt-1' : '') + '" ' +
-            'onclick="apDelete(' + idx + ')" title="Delete this file" aria-label="Delete ' + _esc(name) + '">' +
+            'data-ap-action="delete" data-ap-idx="' + idx + '" title="Delete this file" aria-label="Delete ' + _esc(name) + '">' +
             '<i class="fas fa-trash"></i> Delete</button>';
     }
 
@@ -847,10 +864,10 @@ var _apBar = _apMode === 'page' && typeof assetPickerBar !== 'undefined' && asse
 
         var actionBtn;
         if (_apInsert) {
-            actionBtn = '<button type="button" class="btn btn-sm btn-primary w-100" onclick="apAction(' + idx + ')" title="' + _esc(asset.insertSnippet) + '">' +
+            actionBtn = '<button type="button" class="btn btn-sm btn-primary w-100" data-ap-action="act" data-ap-idx="' + idx + '" title="' + _esc(asset.insertSnippet) + '">' +
                 '<i class="fas fa-code"></i> Insert</button>';
         } else {
-            actionBtn = '<button type="button" class="btn btn-sm btn-outline-secondary w-100" onclick="apAction(' + idx + ')" title="Copy wiki syntax">' +
+            actionBtn = '<button type="button" class="btn btn-sm btn-outline-secondary w-100" data-ap-action="act" data-ap-idx="' + idx + '" title="Copy wiki syntax">' +
                 '<i class="fas fa-copy"></i> Copy</button>';
         }
 

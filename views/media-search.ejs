@@ -47,7 +47,7 @@
                             { s: 'caption', o: 'desc', label: 'Caption Z–A' }
                           ];
                         %>
-                        <select class="form-select form-select-sm" style="width:auto;" aria-label="Sort" onchange="window.location.href=this.value">
+                        <select class="form-select form-select-sm" style="width:auto;" aria-label="Sort" data-change-action="navigateToValue">
                             <% sorts.forEach(function(opt) { %>
                                 <option value="/media/search?q=<%= encodeURIComponent(query) %>&sort=<%= opt.s %>&order=<%= opt.o %>"
                                         <%= (sort === opt.s && order === opt.o) ? 'selected' : '' %>>

@@ -35,7 +35,7 @@ interface W {
 }
 
 const NO_ARGS = [
-  'showUploadFile', 'toggleLeftMenu', 'saveEditForm', 'deletePageFromNavbar', 'showPageInfo',
+  'openEmojiPicker', 'showUploadFile', 'toggleLeftMenu', 'saveEditForm', 'deletePageFromNavbar', 'showPageInfo',
   'showPageHistory', 'showPageSource', 'showPageStats', 'openBrowseFiles', 'ngdpNcmConvertOpen', 'copyPageInfo'
 ];
 
@@ -351,5 +351,203 @@ describe('the page-info dialog\'s script-built copy buttons (#1704)', () => {
     const html = await render({ currentUser: EDITOR });
     expect(html).toContain('data-action="copyPageInfo"');
     expect(inlineHandlers(withoutScripts(html))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #1704 step 4: copy-from-path, sort selects and the image fallback.
+
+interface Probe {
+  w: W;
+  calls: Calls;
+  errors: unknown[];
+  /** Navigations jsdom was asked to make (it cannot make them). */
+  navigations: unknown[];
+}
+
+
+/**
+ * A page at `url` with the listener loaded. Images say what the browser would
+ * about them through data-t-* attributes, read by getters installed before the
+ * script runs (jsdom loads no images).
+ */
+function pageAt(body: string, url = 'https://wiki.example.org/media/year/2024'): Probe {
+  const errors: unknown[] = [];
+  const navigations: unknown[] = [];
+  const vc = new VirtualConsole();
+  vc.on('jsdomError', (e: { message?: string }) => {
+    if (/navigation/i.test(String(e.message))) navigations.push(e);
+    else errors.push(e);
+  });
+  const dom = new JSDOM(`<!doctype html><body>${body}</body>`, { url, runScripts: 'outside-only', virtualConsole: vc });
+  const w = dom.window as unknown as W;
+  const calls: Calls = [];
+  for (const name of ['copyText', 'openEmojiPicker']) {
+    w[name] = (...args: unknown[]) => { calls.push([name, args]); };
+  }
+  const proto = (w as unknown as { HTMLImageElement: { prototype: object } }).HTMLImageElement.prototype;
+  const dataOf = (el: Element, key: string) => el.getAttribute(`data-t-${key}`);
+  Object.defineProperty(proto, 'complete', { configurable: true, get() { return dataOf(this as Element, 'complete') === '1'; } });
+  Object.defineProperty(proto, 'naturalWidth', { configurable: true, get() { return Number(dataOf(this as Element, 'nw') ?? 0); } });
+  Object.defineProperty(proto, 'decode', {
+    configurable: true,
+    get() {
+      const mode = dataOf(this as Element, 'decode');
+      if (mode === 'absent') return undefined;
+      return () => (mode === 'fail' ? Promise.reject(new Error('EncodingError')) : Promise.resolve());
+    }
+  });
+  w.eval(SCRIPT);
+  return { w, calls, errors, navigations };
+}
+
+const later = () => new Promise<void>(resolve => setTimeout(resolve, 5));
+
+function pick(w: W, selector: string, value: string): void {
+  const select = w.document.querySelector(selector) as HTMLSelectElement;
+  select.innerHTML = '';
+  const option = w.document.createElement('option');
+  option.value = value;
+  select.appendChild(option);
+  select.value = value;
+  select.dispatchEvent(new (w as unknown as { Event: typeof Event }).Event('change', { bubbles: true }));
+}
+
+describe('copyText from a path (#1704 step 4)', () => {
+  const button = (path: string) => `<button id="b" data-action="copyText" data-copy-path="${path}">x</button>`;
+
+  test('copies the page origin plus the path', () => {
+    const { w, calls } = pageAt(button('/media/item/abc123'), 'https://wiki.example.org/media/item/abc123');
+    click(w, '#b');
+    expect(calls).toEqual([['copyText', ['https://wiki.example.org/media/item/abc123']]]);
+  });
+
+  test.each(['//evil.example/x', 'https://evil.example/x', 'media/item/1', '/\\\\evil.example', '', 'javascript:alert(1)'])(
+    'copies nothing for the path %j',
+    (path) => {
+      const { w, calls, errors } = pageAt(button(path));
+      click(w, '#b');
+      expect(calls).toEqual([]);
+      expect(errors).toEqual([]);
+    }
+  );
+
+  test('data-copy still copies its value as it is', () => {
+    const { w, calls } = pageAt('<button id="b" data-action="copyText" data-copy="[{X}]">x</button>');
+    click(w, '#b');
+    expect(calls).toEqual([['copyText', ['[{X}]']]]);
+  });
+});
+
+describe('data-change-action="navigateToValue" (#1704 step 4)', () => {
+  const sort = '<select id="s" data-change-action="navigateToValue"><option></option></select>';
+
+  test('goes to a relative ?sort= value, which keeps working', () => {
+    const { w, navigations } = pageAt(sort);
+    pick(w, '#s', '?sort=name&order=asc');
+    expect(navigations).toHaveLength(1);
+  });
+
+  test('goes to a same-origin path and to a same-origin absolute URL', () => {
+    const { w, navigations } = pageAt(sort);
+    pick(w, '#s', '/media/year/2024?sort=date&order=desc');
+    pick(w, '#s', 'https://wiki.example.org/media/year/2023');
+    expect(navigations).toHaveLength(2);
+  });
+
+  test('resolves the value against the page: a hash value lands on this page', () => {
+    const { w } = pageAt(sort);
+    pick(w, '#s', '#bottom');
+    expect((w as unknown as { location: Location }).location.href).toBe('https://wiki.example.org/media/year/2024#bottom');
+  });
+
+  test.each(['javascript:alert(1)', '//evil.example/x', 'https://evil.example/x', 'data:text/html,x', 'http://wiki.example.org/x'])(
+    'does nothing for %j',
+    (value) => {
+      const { w, navigations, errors } = pageAt(sort);
+      pick(w, '#s', value);
+      expect(navigations).toEqual([]);
+      expect(errors).toEqual([]);
+    }
+  );
+
+  test('an unknown data-change-action, or none, does nothing', () => {
+    const { w, navigations } = pageAt('<select id="a" data-change-action="evil"><option></option></select><select id="b"><option></option></select>');
+    pick(w, '#a', '/x');
+    pick(w, '#b', '/x');
+    expect(navigations).toEqual([]);
+  });
+});
+
+describe('image fallback, data-img-fallback (#1704 step 4)', () => {
+  const img = (facts = '') => `<span id="box"><img id="i" src="/media/thumb/1" data-img-fallback ${facts}><div id="icon" class="d-none"></div></span>`;
+  const fail = (w: W) => (w.document.querySelector('#i') as HTMLElement).dispatchEvent(new (w as unknown as { Event: typeof Event }).Event('error'));
+
+  test('an image that fails to load is hidden and the next sibling shown as flex', () => {
+    const { w } = pageAt(img());
+    fail(w);
+    expect((w.document.querySelector('#i') as HTMLElement).style.display).toBe('none');
+    expect((w.document.querySelector('#icon') as HTMLElement).style.display).toBe('flex');
+  });
+
+  test('an image without data-img-fallback is left alone', () => {
+    const { w } = pageAt('<img id="i" src="/x"><div id="icon"></div>');
+    fail(w);
+    expect((w.document.querySelector('#i') as HTMLElement).style.display).toBe('');
+    expect((w.document.querySelector('#icon') as HTMLElement).style.display).toBe('');
+  });
+
+  test('with no next sibling nothing is shown and nothing throws', () => {
+    const { w, errors } = pageAt('<img id="i" src="/x" data-img-fallback>');
+    fail(w);
+    expect(errors).toEqual([]);
+    expect((w.document.querySelector('#i') as HTMLElement).style.display).toBe('none');
+  });
+
+  test('an image that failed before the script ran is found by the sweep', async () => {
+    const { w } = pageAt(img('data-t-complete="1" data-t-nw="0" data-t-decode="fail"'));
+    await later();
+    expect((w.document.querySelector('#i') as HTMLElement).style.display).toBe('none');
+    expect((w.document.querySelector('#icon') as HTMLElement).style.display).toBe('flex');
+  });
+
+  test('an image that loaded fine is not hidden by the sweep', async () => {
+    const { w } = pageAt(img('data-t-complete="1" data-t-nw="300" data-t-decode="ok"'));
+    await later();
+    expect((w.document.querySelector('#i') as HTMLElement).style.display).toBe('');
+    expect((w.document.querySelector('#icon') as HTMLElement).style.display).toBe('');
+  });
+
+  test('a loaded SVG with no intrinsic size (naturalWidth 0) is not hidden by the sweep', async () => {
+    const { w } = pageAt('<img id="i" src="/media/thumb/1.svg" data-img-fallback data-t-complete="1" data-t-nw="0" data-t-decode="ok"><div id="icon"></div>');
+    await later();
+    expect((w.document.querySelector('#i') as HTMLElement).style.display).toBe('');
+  });
+
+  test('where decode() is missing, an SVG at naturalWidth 0 is kept and another image is hidden', async () => {
+    const { w } = pageAt(
+      '<img id="s" src="/a.svg?x=1" data-img-fallback data-t-complete="1" data-t-nw="0" data-t-decode="absent"><div></div>' +
+      '<img id="p" src="/a.png" data-img-fallback data-t-complete="1" data-t-nw="0" data-t-decode="absent"><div></div>'
+    );
+    await later();
+    expect((w.document.querySelector('#s') as HTMLElement).style.display).toBe('');
+    expect((w.document.querySelector('#p') as HTMLElement).style.display).toBe('none');
+  });
+
+  test('an image still loading is left to its error event', async () => {
+    const { w } = pageAt(img('data-t-complete="0" data-t-nw="0" data-t-decode="fail"'));
+    await later();
+    expect((w.document.querySelector('#i') as HTMLElement).style.display).toBe('');
+  });
+});
+
+describe('the step 4 actions do not run what is not in the table (#1704 step 4)', () => {
+  test('a data-action outside the table still calls nothing, and an undefined openEmojiPicker does not throw', () => {
+    const { w, calls, errors } = pageAt('<button id="a" data-action="openEmojiPickerX">x</button><button id="b" data-action="openEmojiPicker">x</button>');
+    delete w.openEmojiPicker;
+    click(w, '#a');
+    click(w, '#b');
+    expect(calls).toEqual([]);
+    expect(errors).toEqual([]);
   });
 });

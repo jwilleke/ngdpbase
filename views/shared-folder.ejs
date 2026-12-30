@@ -32,7 +32,7 @@
         <span data-testid="shared-folder-new"><a class="btn btn-primary btn-sm" href="/create?folder=<%= encodeURIComponent(folder) %>"><i class="fas fa-plus"></i> New page</a></span>
         <% } %>
         <% if (locals.mayUpload) { %>
-        <button type="button" class="btn btn-primary btn-sm" onclick="showUploadFile(); return false;" data-testid="shared-folder-upload"><i class="fas fa-upload"></i> Upload file</button>
+        <button type="button" class="btn btn-primary btn-sm" data-action="showUploadFile" data-prevent-default data-testid="shared-folder-upload"><i class="fas fa-upload"></i> Upload file</button>
         <% } %>
     </p>
     <% } %>
