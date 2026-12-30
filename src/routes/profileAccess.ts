@@ -41,6 +41,8 @@ export interface AccessPageData {
   to: number;
   prevHref: string | null;
   nextHref: string | null;
+  /** The first page, when the page asked for is past the last one; else null. */
+  firstHref: string | null;
   /** The other view's first page, for the toggle. */
   otherViewHref: string;
 }
@@ -150,6 +152,7 @@ export function accessPageData(person: string, found: AccessResults, view: Acces
     to: rows.length ? found.offset + rows.length : 0,
     prevHref: found.offset > 0 ? accessHref(view, Math.max(0, found.offset - ACCESS_PAGE_SIZE)) : null,
     nextHref: found.hasMore ? accessHref(view, next) : null,
+    firstHref: !rows.length && found.total > 0 ? accessHref(view, 0) : null,
     otherViewHref: accessHref(view === 'all' ? 'normal' : 'all', 0)
   };
 }
