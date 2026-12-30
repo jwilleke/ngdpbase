@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#2363__: an account with no password, signed in by email link, no longer sees "with a password alone" in the red enrol banner or the step-down banner; they say "with your current sign-in" and "as you are now". The banner and `/auth/reauth` now take what an account can add from one shared helper, so both give the same advice.
+
 - __#3399__: pages (including version history, public trash, private vaults, shared folders, and public file records) now participate in BackupManager's staged site restore and swap in at the next start, all or nothing, with strict path containment and sealed-vault checks. Slice 1 of #3398.
 
 - __#1675__: `create:addon --repo` generates type imports from `@jwilleke/ngdpbase-types`, pinned exactly to `ngdpbase.minVersion`, and a standalone `tsconfig.json`, so a new addon in its own repository typechecks without an ngdpbase checkout. The bundled scaffold keeps its relative type imports.
