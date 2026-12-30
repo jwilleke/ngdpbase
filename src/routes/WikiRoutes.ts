@@ -6544,6 +6544,62 @@ ${panes}
     }
   }
 
+  /**
+   * POST /files/replace — put new bytes in the file a place holds under the
+   * uploaded file's name, as a new version of the same id (#3276, #1855). The
+   * place is a key the upload dialog was offered, so a place the person was not
+   * offered (another person's vault, an unknown key) is refused as an upload
+   * is. `FileManager.replace` asks the page walk and has ICE vet the file. A
+   * person who may not open the file gets the 404 an unknown name gets. With
+   * the flag at `legacy` it replaces nothing.
+   */
+  async replaceFile(req: Request, res: Response) {
+    const wikiContext = this.createWikiContext(req);
+    const refused = (status: number, error: string, code?: string) => {
+      logger.info(`[files] file.replace.refused status=${status}`);
+      refusedOnPurpose(req, `file replace refused: ${status}`);
+      return res.status(status).json({ success: false, error, ...(code ? { code } : {}) });
+    };
+    const denied = () => {
+      logger.info('[files] file.replace.refused status=403');
+      return this.refuse(wikiContext, req, res, 'json', 'asset-edit');
+    };
+    try {
+      if (this.isSignedOut(wikiContext)) return await this.refuse(wikiContext, req, res, 'json', 'asset-edit');
+      const files = this.engine.getManager<FileManager>('FileManager');
+      if (!files) return res.status(503).json({ success: false, error: 'Files are not available right now' });
+      if (!req.file) return res.status(400).json({ success: false, error: 'No file was sent' });
+      const records = files.filesAreRecords();
+      logger.info(`[files] file.replace.requested store=${records ? 'records' : 'legacy'}`);
+      if (!records) return refused(409, 'Replacing a file needs file records to be turned on for this site. Upload the file under a new name instead.', 'NOT_RECORDS');
+      const place = await files.placeForKey(wikiContext.userContext, typeof req.body.place === 'string' ? req.body.place : '');
+      if (!place) return denied();
+      const stored = await files.replace(
+        wikiContext.userContext,
+        place,
+        { bytes: req.file.buffer, info: { originalName: req.file.originalname, mimeType: req.file.mimetype, size: req.file.size } },
+        { wikiContext }
+      );
+      logger.info('[files] file.replace.responded status=200');
+      return res.json({
+        success: true,
+        attachmentId: stored.identifier,
+        name: typeof stored.name === 'string' ? stored.name : req.file.originalname,
+        url: stored.url,
+        encodingFormat: stored.encodingFormat,
+        cleaned: stored.cleaned ?? []
+      });
+    } catch (err: unknown) {
+      if (err instanceof IceVetRefused) return refused(422, err.message);
+      const message = getErrorMessage(err) || 'Error replacing file';
+      if (message.startsWith('Permission denied')) return denied();
+      if (message.startsWith('Not found')) return refused(404, message, 'NOT_FOUND');
+      if (/^File (is empty|too large|type )/.test(message)) return refused(400, message);
+      logger.error('Error replacing a file:', err);
+      return res.status(500).json({ success: false, error: plainRouteError(req, err, 'The file could not be replaced. Try again in a moment.') });
+    }
+  }
+
   // ---------------------------------------------------------------------
   // #881 — browser bookmarklet capture (URL + title + selection → page)
   // ---------------------------------------------------------------------
@@ -21592,6 +21648,20 @@ ${panes}
           return;
         }
         void this.uploadFile(req, res);
+      });
+    });
+
+    // #3276: replace a file kept as a record, by name, as a new version of the same id. Sign-in is asked before multer reads the body, as for an upload.
+    app.post('/files/replace', (req: Request, res: Response) => {
+      const replaceContext = this.createWikiContext(req);
+      if (this.isSignedOut(replaceContext)) { void this.refuse(replaceContext, req, res, 'json', 'asset-edit'); return; }
+      attachmentUpload.single('file')(req, res, (err: unknown) => {
+        if (err) {
+          const tooLarge = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+          res.status(400).json({ success: false, error: tooLarge ? 'The file is larger than this site takes' : 'The file could not be read' });
+          return;
+        }
+        void this.replaceFile(req, res);
       });
     });
 

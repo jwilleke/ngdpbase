@@ -150,6 +150,7 @@
   "POST /export/page/:page",
   "POST /export/search",
   "POST /export/source/:source",
+  "POST /files/replace",
   "POST /files/upload",
   "POST /import",
   "POST /install",
