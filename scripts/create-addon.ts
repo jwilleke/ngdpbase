@@ -149,6 +149,7 @@ function packageJson(o: ScaffoldOptions): string {
     // it only appears to work inside a checkout that already has them. CI in
     // the template repo caught exactly that.
     devDependencies: {
+      ...(o.repo ? { '@jwilleke/ngdpbase-types': ngdpbaseVersion() } : {}),
       '@types/node': '^24.0.0',
       typescript: '^5.0.0'
     },
@@ -303,7 +304,7 @@ function indexSource(o: ScaffoldOptions): string {
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type { Router } from 'express';
-import type { AddonHost } from '../../dist/src/utils/addonHost.js';
+import type { AddonHost } from '${o.repo ? '@jwilleke/ngdpbase-types' : '../../dist/src/utils/addonHost.js'}';
 import apiRoutes from './routes/api.js';
 ${managerImports}
 ${pluginImports}
@@ -481,7 +482,7 @@ function routesSource(o: ScaffoldOptions): string {
  * and \`npm run lint:addons\` refuses a value import of it (#1861).
  */
 import type { Router, Request, Response } from 'express';
-import type { AddonHost } from '../../../dist/src/utils/addonHost.js';
+import type { AddonHost } from '${o.repo ? '@jwilleke/ngdpbase-types' : '../../../dist/src/utils/addonHost.js'}';
 ${manager ? `import type ${manager}Manager from '../managers/${manager}Manager.js';\n` : ''}
 interface Engine {
   getManager<T = unknown>(name: string): T | null;
@@ -642,6 +643,34 @@ package to npm and name it in the site's \`ngdpbase.addons.install\` (see
 `;
 }
 
+/** Standalone compiler settings for an addon in its own repository (#1675). */
+function repoTsconfig(): string {
+  return JSON.stringify({
+    compilerOptions: {
+      target: 'ES2022',
+      lib: ['ES2022'],
+      module: 'NodeNext',
+      moduleResolution: 'NodeNext',
+      rootDir: '.',
+      outDir: '.',
+      importHelpers: false,
+      esModuleInterop: true,
+      allowSyntheticDefaultImports: true,
+      forceConsistentCasingInFileNames: true,
+      strict: true,
+      noImplicitReturns: true,
+      noFallthroughCasesInSwitch: true,
+      noUnusedLocals: true,
+      noUnusedParameters: true,
+      skipLibCheck: true,
+      resolveJsonModule: true,
+      types: ['node']
+    },
+    include: ['**/*.ts'],
+    exclude: ['node_modules', 'dist', '**/*.test.ts', '**/__tests__/**']
+  }, null, 2) + '\n';
+}
+
 // ---------------------------------------------------------------------------
 // Repository templates (--repo)
 // ---------------------------------------------------------------------------
@@ -679,13 +708,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # Typechecked INSIDE the ngdpbase image rather than standalone.
-      #
-      # A guarded addon imports core's types — AddonHost, ApiContext —
-      # through \`dist/\` (its values come from \`host\`), and takes express
-      # from the instance. None of that exists in a bare checkout, so a standalone
-      # \`npm install typescript @types/node && tsc\` could only ever check an
-      # addon that reached for nothing.
+      # Typechecked INSIDE the ngdpbase image, with the version of
+      # @jwilleke/ngdpbase-types the addon declares. Its values come from
+      # host, and express comes from the instance.
       #
       # The \`-devtools\` tag is the runtime image with npm retained, so the
       # toolchain installs into a scratch directory and the @types are copied
@@ -697,17 +722,16 @@ jobs:
           # claims to support, so the claim and the check cannot drift apart.
           NGDPBASE_VERSION=$(node -p "require('./${dir}/package.json').ngdpbase.minVersion")
           echo "Checking against ngdpbase \${NGDPBASE_VERSION}"
-          docker run --rm -v "$PWD/${dir}:/app/${dir}:ro" \\
+          export TYPES_VERSION=$(node -p "require('./${dir}/package.json').devDependencies['@jwilleke/ngdpbase-types']")
+          docker run --rm -e TYPES_VERSION -v "$PWD/${dir}:/app/${dir}:ro" \\
             --entrypoint sh "ghcr.io/jwilleke/ngdpbase:\${NGDPBASE_VERSION}-devtools" -c '
               set -e
               cd /tmp && npm init -y >/dev/null
-              npm install --no-save typescript@^5 @types/node@^24 @types/express@^5 @types/express-session@^1 @types/multer@^2 >/dev/null
+              npm install --no-save typescript@^5 @types/node@^24 @types/express@^5 @types/express-session@^1 @types/multer@^2 "@jwilleke/ngdpbase-types@\${TYPES_VERSION}" >/dev/null
+              mkdir -p /app/node_modules/@jwilleke && ln -sfn /tmp/node_modules/@jwilleke/ngdpbase-types /app/node_modules/@jwilleke/ngdpbase-types
               mkdir -p /app/node_modules/@types && cp -r /tmp/node_modules/@types/. /app/node_modules/@types/
               cd /app
-              /tmp/node_modules/.bin/tsc --noEmit --strict --skipLibCheck \\
-                --module nodenext --target es2022 --moduleResolution nodenext \\
-                ${dir}/index.ts ${dir}/managers/*.ts \\
-                ${dir}/plugins/*.ts ${dir}/routes/*.ts
+              /tmp/node_modules/.bin/tsc --noEmit -p ${dir}/tsconfig.json
             '
 
       # Every audit event this addon declares is emitted, every name it emits
@@ -1127,6 +1151,17 @@ Against a local ngdpbase checkout, point the instance at this repository's
 Restart the instance. The addon registers, its seed page appears, and
 \`[{${o.plugins[0] ?? toPascalCase(o.id)}}]\` renders on any page.
 
+## Typecheck
+
+Run these from the repository root to check the addon without an ngdpbase
+checkout:
+
+\`\`\`bash
+cd addons/${o.id}
+npm install
+./node_modules/.bin/tsc --noEmit
+\`\`\`
+
 ## Deploy it
 
 This repository holds the addon and nothing deployment-specific. The Dockerfile
@@ -1262,6 +1297,7 @@ export async function scaffoldAddon(o: ScaffoldOptions): Promise<ScaffoldResult>
   for (const p of o.plugins) files.push([`plugins/${p}Plugin.ts`, pluginSource(p, o)]);
 
   if (o.repo) {
+    files.push(['tsconfig.json', repoTsconfig()]);
     for (const f of files) f[0] = path.join('addons', o.id, f[0]);
     files.push(
       ['renovate.json', renovateJson()],
