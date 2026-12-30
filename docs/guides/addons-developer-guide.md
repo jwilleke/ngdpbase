@@ -189,12 +189,32 @@ Keys for this addon are `ngdpbase.addons.<slug>.*`. `<slug>` is the canonical id
 | `ngdpbase.addons.journal.defaultAuthorLock` | `config.defaultAuthorLock` |
 | `ngdpbase.addons.journal.streakEnabled` | `config.streakEnabled` |
 | `ngdpbase.addons.demo.admin-account.password` | `config['admin-account'].password` |
+| `ngdpbase.addons.phr.access-words` | `config['access-words']`; core also reads it for [a person's access view](#words-for-a-persons-access-view) |
 
 ### Defaults the addon ships
 
 `addons/<slug>/config/default-config.json` holds fully qualified keys. `npm run create:addon` writes it, with or without `--repo`. Writing the file by hand is the same shape. A key whose name starts with `_` is a comment and is dropped.
 
 The file is a merge layer, and only once the addon is enabled. Maps merge per entry. An array of objects that each have an `id` merges by that id, so the file can add `ngdpbase.permissions.definitions` and `ngdpbase.access.policies` without replacing the catalogs. A plain array replaces wholesale. The operator file still wins over the addon file. The permission recipe is [Permissions](#permissions).
+
+### Words for a person's access view
+
+`/profile/access` lists who read or changed what a person owns ([#1825](https://github.com/jwilleke/ngdpbase/issues/1825)). For an event type core does not know, a row reads as the type's own name and the resource: `phr record read on phr-record 8f3a`. Your add-on gives those rows plain words by declaring them in its `config/default-config.json`, keyed by name:
+
+```json
+"ngdpbase.addons.phr.access-words": {
+  "phr-record-read": "viewed a lab result",
+  "phr-record": "a lab result"
+}
+```
+
+- A name that is an event type you record: the text is the whole phrase for that row, past tense ("viewed a lab result").
+- A name that is a resource type of yours: the text names the record ("a lab result"). A refusal of one of your records is core's `authorization-deny` event on that resource type, so the row reads "tried to open a lab result", with core's verb. A refusal never reads as a view.
+- Every name starts `<slug>-`. A name that does not, or that belongs to another add-on whose slug extends yours (`phr-x-…` is `phr-x`'s, not `phr`'s), is ignored and logged. Core's own event types keep core's words, whatever you declare.
+- Only text is taken. Core removes control characters and line breaks, squeezes spaces, and cuts a value at 120 characters. Anything else (a number, a map, an empty string) is refused and logged. The page escapes every value.
+- No code of yours runs, so the words cannot say anything about one record ("from Licking Memorial"). Put no personal or record detail in them: they are in a file that ships with the add-on, and the same words show for every record.
+- The words are offered only while the add-on is running. An add-on that is turned off, failed to load or is not installed contributes none, and its rows keep core's generic words. A [per-user](#per-user-add-ons-and-their-switch) add-on's words show only to a person who has it on.
+- Logs: `access words loaded: addon=<slug> count=<n>` (info) when the add-on loads, and `access words refused` or `access words cut` (warn) with the add-on, the name and why.
 
 ### Where the operator overrides it
 
