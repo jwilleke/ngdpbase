@@ -23,12 +23,12 @@ const ALICE = { username: 'alice', isAuthenticated: true, roles: [] };
 const BOB = { username: 'bob', isAuthenticated: true, roles: [] };
 const VAULT_PAGE = 'vaults/alice/health/Notes';
 
-async function init(files: Rec[], records = true, vaultReadFails = false) {
+async function init(files: Rec[], records = true, vaultReadFails: boolean | string = false) {
   const fileManager = {
     filesAreRecords: vi.fn(() => records),
     list: vi.fn(async (ctx: { username: string }, filter: { place?: Place } = {}) => {
       if (filter.place?.kind === 'vault') {
-        if (vaultReadFails) throw new Error('vault is locked');
+        if (vaultReadFails) throw new Error(typeof vaultReadFails === 'string' ? vaultReadFails : 'vault is locked');
         const { owner, vault } = filter.place;
         if (ctx?.username !== owner) return [];
         return files.filter((f) => f.place.kind === 'vault' && f.place.owner === owner && f.place.vault === vault);
@@ -86,6 +86,14 @@ describe('a link by name on a vault page (#3276 part 8)', () => {
     const warned = (logger.warn as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
     expect(warned.filter((m) => m.startsWith('file.link.vault_names.failed'))).toHaveLength(1);
     expect(warned.join('\n')).not.toContain('labs.pdf');
+  });
+
+  test('a vault read whose error text holds a file name logs no file name', async () => {
+    const { handler } = await init([PUBLIC_LABS, VAULT_LABS], true, 'bad front matter near title: scan.pdf');
+    await link(handler, 'labs.pdf', VAULT_PAGE, ALICE);
+    const warned = (logger.warn as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
+    expect(warned.filter((m) => m.startsWith('file.link.vault_names.failed'))).toHaveLength(1);
+    expect(warned.join('\n')).not.toContain('scan.pdf');
   });
 
   test('a lookup logs the vault and the count, not a name', async () => {
