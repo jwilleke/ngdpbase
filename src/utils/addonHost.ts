@@ -67,7 +67,7 @@ import logger from './logger.js';
 import { plainRouteError } from './plainRouteError.js';
 import type { IceExportSource, IceReceiver, IceShim } from '../ice/types.js';
 import type { AddonDataSource, DataSourceRegistry } from './dataSources.js';
-import type { AddonReviews, ReviewHandler } from '../types/Request.js';
+import type { AddonReviews, RequestRouteHandler, ReviewHandler } from '../types/Request.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import type { JobDefinition, JobRunContext } from '../managers/BackgroundJobManager.js';
 import { declareAddonSignedOutWrite, RESERVED_ADDON_SLUGS, type SignedOutWriteRoute } from '../security/signedOutWrites.js';
@@ -166,6 +166,13 @@ export interface AddonHost {
    */
   readonly registerReviewHandler: (handlerId: string, handler: ReviewHandler) => void;
   /**
+   * #3029: register code that takes requests routed to it, as `<slug>.<name>`
+   * (named in routing configuration as `{ "code": "<slug>.<name>" }`, or
+   * forwarded to); any other prefix throws. Called with the request and the
+   * context of whoever routed it.
+   */
+  readonly registerRouteHandler: (handlerId: string, handler: RequestRouteHandler) => void;
+  /**
    * #2298: every request but GET, HEAD and OPTIONS from someone who is not
    * signed in is refused before your route runs. A route that signed-out people must
    * reach (a public form) is declared here, in `register()`, with the reason:
@@ -262,6 +269,7 @@ export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'e
 /** RequestManager, as the host reaches it (#2072). */
 interface ReviewDoor extends AddonReviews {
   registerHandler(owner: string, handlerId: string, handler: ReviewHandler): void;
+  registerRouteHandler(owner: string, handlerId: string, handler: RequestRouteHandler): void;
 }
 
 /** The engine's registry, as the host reaches it. */
@@ -372,7 +380,10 @@ export function buildAddonHost(
     transitionStatus: async (ctx, id, toStatus, options) => reviewDoor().transitionStatus(ctx, id, toStatus, options),
     addNote: async (ctx, id, note, actionType) => reviewDoor().addNote(ctx, id, note, actionType),
     escalate: async (ctx, id, note) => reviewDoor().escalate(ctx, id, note),
-    withdraw: async (ctx, id, note) => reviewDoor().withdraw(ctx, id, note)
+    withdraw: async (ctx, id, note) => reviewDoor().withdraw(ctx, id, note),
+    listQueue: async (ctx) => reviewDoor().listQueue(ctx),
+    assign: async (ctx, id, to) => reviewDoor().assign(ctx, id, to),
+    forward: async (ctx, id, to, note) => reviewDoor().forward(ctx, id, to, note)
   };
   Object.freeze(reviews);
 
@@ -509,6 +520,7 @@ export function buildAddonHost(
     keyedSerial: () => new KeyedSerial(),
     reviews,
     registerReviewHandler: (handlerId: string, handler: ReviewHandler) => reviewDoor().registerHandler(slug, handlerId, handler),
+    registerRouteHandler: (handlerId: string, handler: RequestRouteHandler) => reviewDoor().registerRouteHandler(slug, handlerId, handler),
     allowSignedOutWrite: (route: SignedOutWriteRoute) => declareAddonSignedOutWrite(slug, route),
     declareProtectedResource: (route: ProtectedResourceRoute) => declareAddonProtectedResource(slug, route),
     access

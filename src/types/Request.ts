@@ -78,7 +78,39 @@ export interface RequestHistoryEntry {
   at: string;
   /** Optional note, response, outcome, or failure reason; kept only in the encrypted database. */
   note: string | null;
+  /** The handler before this step (#3029): set on `AssignAction` and `TransferAction` rows, otherwise null. */
+  fromHandler: RequestRoute | null;
+  /** The handler after this step (#3029): set on `CreateAction`, `AssignAction` and `TransferAction` rows, otherwise null. */
+  toHandler: RequestRoute | null;
 }
+
+/**
+ * The three kinds of request handler (#3029):
+ * - `permission`: the holders of a grantable permission (a group), found with `PolicyDecisionPoint.usersHolding()`;
+ * - `email-group`: an email address named in the add-on's routing configuration, the only way to route to one person;
+ * - `code`: a route handler an add-on registered with `host.registerRouteHandler` (`<slug>.<name>`).
+ */
+export type RequestRouteKind = 'permission' | 'email-group' | 'code';
+
+/** Where a request is routed now (#3029): a handler kind and its permission, address or handler id. */
+export interface RequestRoute {
+  kind: RequestRouteKind;
+  target: string;
+}
+
+/**
+ * How a routing entry, `assign` or `forward` names a handler (#3029), one key each:
+ * `{ permission: 'maintenance-handle' }`, `{ 'email-group': 'board@example.org' }` or `{ code: 'maintenance.pest' }`.
+ */
+export type RequestHandlerRef = { permission: string } | { 'email-group': string } | { code: string };
+
+/**
+ * Code an add-on registers to take requests routed to it (#3029). Called with
+ * the request and the context of whoever routed it (the filer, or the person
+ * who assigned or forwarded it). It may act through `host.reviews`. A throw
+ * is logged; the request stays routed to it.
+ */
+export type RequestRouteHandler = (request: ReviewRequest, ctx: ActorContext) => Promise<void> | void;
 
 /** The two answers a reviewer gives on `/reviews`. */
 export type ReviewDecision = 'approve' | 'reject';
@@ -115,6 +147,8 @@ export interface ReviewRequest {
   priority: RequestPriority;
   /** True once escalated; escalation is a flag and history event, never a status. */
   escalated: boolean;
+  /** Its current handler (#3029). Unrouted requests are routed to the holders of `decidePermission`. */
+  routedTo: RequestRoute;
   /** ISO 8601, UTC. A screen shows it in the viewer's local time. */
   filedAt: string;
   /** The username of whoever filed it (`anonymous` for a public form). */
@@ -163,4 +197,10 @@ export interface AddonReviews {
   addNote(ctx: ActorContext, id: string, note: string, actionType?: 'CommentAction' | 'AssignAction' | 'TransferAction'): Promise<RequestHistoryEntry>;
   escalate(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest>;
   withdraw(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest>;
+  /** The open requests routed to `ctx` that `ctx` may act on (#3029). */
+  listQueue(ctx: ActorContext): Promise<ReviewRequest[]>;
+  /** Move a request to `assigned`, to `to` or its current handler (#3029). */
+  assign(ctx: ActorContext, id: string, to?: RequestHandlerRef): Promise<ReviewRequest>;
+  /** Hand an open request to another handler without changing its status (#3029). */
+  forward(ctx: ActorContext, id: string, to: RequestHandlerRef, note?: string): Promise<ReviewRequest>;
 }

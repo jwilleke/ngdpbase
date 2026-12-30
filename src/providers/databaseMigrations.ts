@@ -166,6 +166,18 @@ const DATABASE_MIGRATIONS: Migration[] = [
       )`);
       db.exec('CREATE INDEX review_request_history_by_request ON review_request_history (request_id, at)');
     }
+  },
+  {
+    // #3029 (slice 3 of #2227): a request's current handler (`<kind>:<target>`,
+    // null for rows filed before routing: those stay with their decide
+    // permission), and the handler before and after each assign or forward.
+    id: '20261230120000',
+    description: 'reviews: routed_to and history from_handler / to_handler',
+    up: (db) => {
+      db.exec('ALTER TABLE review_requests ADD COLUMN routed_to TEXT');
+      db.exec('ALTER TABLE review_request_history ADD COLUMN from_handler TEXT');
+      db.exec('ALTER TABLE review_request_history ADD COLUMN to_handler TEXT');
+    }
   }
 ];
 
