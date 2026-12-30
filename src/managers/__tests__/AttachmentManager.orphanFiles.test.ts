@@ -253,6 +253,10 @@ describe('#3421 name-link extraction cost', () => {
     expect(timed(text)).toBeLessThan(5000);
   });
 
+  test('a 1 MB page of unclosed [{ is read in under 2000 ms', () => {
+    expect(timed('[{'.repeat(500000))).toBeLessThan(2000);
+  });
+
   test('a link with a 255 character target and a plugin body of a few thousand characters still extract', () => {
     const long = `${'a'.repeat(251)}.txt`;
     const body = `[{Image src='x.png' caption='${'c'.repeat(3000)}'}]`;
