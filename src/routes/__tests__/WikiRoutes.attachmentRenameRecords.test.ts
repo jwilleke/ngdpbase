@@ -17,12 +17,14 @@ import FileManager from '../../managers/FileManager';
 import logger from '../../utils/logger';
 import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/recordSite';
 import { coreVetting } from '../../test-support/filesDoor';
+import { AttachmentRenameError } from '../../utils/attachmentRename';
 import type { ActorContext } from '../../context/ActorContext';
 import type { Request } from 'express';
 
 const user = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true }) as never;
 const MOLLY = user('molly', ['rd', 'wr', 'up']);
 const READER = user('rita', ['rd']);
+const NO_READ = user('nina', ['up']);
 const ANON = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
 
 const pair = (id: string, role: string, verbs: string[]) => ({
@@ -125,6 +127,17 @@ describe('POST /attachments/api/:id/rename on a file record (#3276)', () => {
     const out = await call(READER, id, { name: 'Quay.png', apply: true });
     expect(out.status).toBe(403);
     expect(out.body).toMatchObject({ success: false, code: 'FORBIDDEN' });
+    expect((await files.get(id, MOLLY))?.filename).toBe('Harbour.png');
+  });
+
+  test("a record the caller cannot open gets the old path's 404, and the existence is not told", async () => {
+    const id = await put('Harbour.png');
+    oldPool.reviewRename.mockRejectedValue(new AttachmentRenameError('NOT_FOUND', 'That file was not found.'));
+    const out = await call(NO_READ, id, { name: 'Quay.png' });
+    expect(out.status).toBe(404);
+    expect(out.body).toMatchObject({ success: false, code: 'NOT_FOUND' });
+    expect(oldPool.reviewRename).toHaveBeenCalledWith(id, 'Quay.png', NO_READ);
+    expect(infoLines().some(l => l.includes('attachment.rename.requested') && l.includes(`id=${id}`) && l.includes('store=legacy'))).toBe(true);
     expect((await files.get(id, MOLLY))?.filename).toBe('Harbour.png');
   });
 
