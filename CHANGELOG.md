@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#1494__: App Health (`[{AppHealthPlugin}]`) gains an admin-only (`admin-system`) report-only __Page file compliance__ check reusing shared rules in `src/utils/pageCompliance.ts` (and bringing `scripts/check-metadata-compliance.ts` into `tsconfig.json`). Admins can select rows or __Select all__, preview per-page fixes in a native `<dialog>`, and bulk __Convert to NCM__ via `POST /admin/convert/bulk/preview` and `POST /admin/convert/bulk/execute` with image localization off and one audited version per page; private pages are listed and converted only in their owner's session. Non-admins see neither the check nor the action.
+
 - __#3343__: a signed-in owner whose encrypted store is locked sees a "Vault locked" button in the header bar, beside the notifications bell. It opens the password unlock and returns to the page they were on after a correct password. The unlock page opens by saying the vault is locked and asking for the password; the recovery words stay as the second option.
 
 - __#1925__: make a new set of recovery words while signed in, from `/my/vaults` or the recovery words banner: the owner's password, a fresh sign-in on both steps, the 12 words typed back with the #1928 tick; only the recovery wrap is replaced, on the key file as it is then, and recorded first as `vault-recovery-words-replace`.

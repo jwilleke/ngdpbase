@@ -20073,6 +20073,161 @@ ${panes}
     }
   }
 
+
+  /**
+   * Bulk NCM conversion preview for App Health (#1494).
+   *
+   * Admin-only (`admin-system`). Runs each selected page through
+   * `PageManager.convertPageToNcm` + `completeNcmConversion` with
+   * `dryRun: true, localizeImages: false`. Never writes. Private pages are
+   * previewed only in their owner's session.
+   */
+  async adminConvertBulkPreview(req: Request, res: Response) {
+    return this.runBulkNcmConversion(req, res, true);
+  }
+
+  /**
+   * Bulk NCM conversion apply for App Health (#1494).
+   *
+   * Admin-only (`admin-system`). Runs each selected page through
+   * `PageManager.convertPageToNcm` + `completeNcmConversion` with
+   * `localizeImages: false` and saves through `PageManager.savePage` as the
+   * admin (one new version per page, audited). Private pages are converted
+   * only in their owner's session.
+   */
+  async adminConvertBulkExecute(req: Request, res: Response) {
+    return this.runBulkNcmConversion(req, res, false);
+  }
+
+  private async runBulkNcmConversion(req: Request, res: Response, isPreview: boolean) {
+    try {
+      const signedOutCtx = this.createWikiContext(req);
+      if (this.isSignedOut(signedOutCtx)) {
+        return await this.refuse(signedOutCtx, req, res, 'json', 'admin-system');
+      }
+      if (!(await signedOutCtx.hasPermission('admin-system'))) {
+        return res.status(403).json({ success: false, error: 'Requires the admin-system permission' });
+      }
+      const rawPages = (req.body as { pages?: unknown })?.pages;
+      if (!Array.isArray(rawPages)) {
+        return res.status(400).json({ success: false, error: 'pages must be an array of page names' });
+      }
+      const pages = Array.from(
+        new Set(
+          rawPages
+            .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+            .map((p) => p.trim())
+        )
+      );
+      if (pages.length === 0) {
+        return res.status(400).json({ success: false, error: 'Select at least one page to convert' });
+      }
+      const pageManager = this.engine.getManager<import('../managers/PageManager.js').default>('PageManager');
+      if (!pageManager) {
+        return res.status(500).json({ success: false, error: 'PageManager not available' });
+      }
+      const caller = signedOutCtx.userContext;
+      if (!caller) {
+        return await this.refuse(signedOutCtx, req, res, 'json', 'admin-system');
+      }
+
+      const results: Array<{
+        page: string;
+        status: 'would-change' | 'converted' | 'unchanged' | 'forbidden' | 'not-found' | 'error';
+        changed: boolean;
+        fixes: Array<{ step: string; summary: string }>;
+        warnings: string[];
+        error?: string;
+      }> = [];
+
+      for (const pageName of pages) {
+        try {
+          // page-door-ignore: admin-system gated bulk convert (#1494) — private-owner and page-edit ACL checks run below.
+          const page = await pageManager.getPage(pageName, caller);
+          if (!page) {
+            results.push({ page: pageName, status: 'not-found', changed: false, fixes: [], warnings: [], error: 'Page not found' });
+            continue;
+          }
+          const meta = page.metadata as Record<string, unknown> | undefined;
+          const isPrivate = meta?.private === true || (typeof meta?.private === 'string' && meta.private.trim().toLowerCase() === 'true');
+          const owner = typeof meta?.author === 'string' ? meta.author : undefined;
+          if (isPrivate && (!caller.username || !owner || owner.toLowerCase() !== caller.username.toLowerCase())) {
+            results.push({
+              page: pageName,
+              status: 'forbidden',
+              changed: false,
+              fixes: [],
+              warnings: [],
+              error: 'Private pages can only be converted in their owner session'
+            });
+            continue;
+          }
+          const editCtx = await this.convertEditContext(req, pageName, page);
+          if (!editCtx || !editCtx.userContext) {
+            results.push({
+              page: pageName,
+              status: 'forbidden',
+              changed: false,
+              fixes: [],
+              warnings: [],
+              error: 'You do not have permission to convert this page'
+            });
+            continue;
+          }
+          const original = matter.stringify(page.content, page.metadata);
+          const ncm = pageManager.convertPageToNcm(original);
+          // #1494: image localization stays off in bulk, matching the CLI migration.
+          const fn = await pageManager.completeNcmConversion(
+            ncm.content,
+            { pageName, uuid: page.metadata?.uuid },
+            editCtx.userContext,
+            { dryRun: isPreview, localizeImages: false }
+          );
+          const warnings = [...ncm.warnings.map((w) => `${w.kind}: ${w.detail}`), ...fn.warnings];
+          const fixes = (ncm.fixes ?? []).map((f) => ({ step: f.step, summary: f.summary }));
+          const changed = fn.content !== original;
+          if (isPreview) {
+            results.push({
+              page: pageName,
+              status: changed ? 'would-change' : 'unchanged',
+              changed,
+              fixes,
+              warnings
+            });
+          } else if (!changed) {
+            results.push({ page: pageName, status: 'unchanged', changed: false, fixes, warnings });
+          } else {
+            const split = matter(fn.content, {});
+            await pageManager.savePage(
+              pageName,
+              split.content,
+              split.data,
+              editCtx.userContext,
+              { audit: { ipAddress: req.ip } }
+            );
+            results.push({ page: pageName, status: 'converted', changed: true, fixes, warnings });
+          }
+        } catch (err: unknown) {
+          results.push({
+            page: pageName,
+            status: 'error',
+            changed: false,
+            fixes: [],
+            warnings: [],
+            error: plainRouteError(req, err, 'Could not convert this page.')
+          });
+        }
+      }
+
+      return res.json({ success: true, dryRun: isPreview, results });
+    } catch (err: unknown) {
+      return res.status(500).json({
+        success: false,
+        error: plainRouteError(req, err, isPreview ? 'Could not build bulk conversion preview.' : 'Could not apply bulk conversion.')
+      });
+    }
+  }
+
   /**
    * The answer for a convert request naming a page that is not there (#2359). Someone the permission check
    * refuses gets the same 403 as for a page that exists, so the answer does not say which it is. Only a
@@ -21614,6 +21769,8 @@ ${panes}
     app.get('/admin/convert', (req: Request, res: Response) => void this.adminConvert(req, res));
     app.post('/admin/convert/preview', (req: Request, res: Response) => void this.adminConvertPreview(req, res));
     app.post('/admin/convert/execute', (req: Request, res: Response) => void this.adminConvertExecute(req, res));
+    app.post('/admin/convert/bulk/preview', (req: Request, res: Response) => void this.adminConvertBulkPreview(req, res));
+    app.post('/admin/convert/bulk/execute', (req: Request, res: Response) => void this.adminConvertBulkExecute(req, res));
 
     // Non-admin attachment browser (editor/contributor access)
     // #696: /attachments/browse is now an alias for /search (asset-picker UI

@@ -50,6 +50,8 @@
   "POST /admin/contacts",
   "POST /admin/contacts/delete",
   "POST /admin/contacts/link",
+  "POST /admin/convert/bulk/execute",
+  "POST /admin/convert/bulk/preview",
   "POST /admin/convert/execute",
   "POST /admin/convert/preview",
   "POST /admin/edit-raw/:page",
