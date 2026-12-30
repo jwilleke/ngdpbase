@@ -3071,7 +3071,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const content = await contentOf(name);
       const names = new Set<string>();
       for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) { names.add(ref); names.add(AttachmentManager.basenameOf(ref)); }
-      for (const ref of AttachmentManager.extractNameLinkRefs(content)) names.add(ref);
+      for (const ref of AttachmentManager.extractNameLinkRefs(content)) names.add(ref.normalize('NFC'));
       return { ids: AttachmentManager.extractAttachmentIdRefs(content), names };
     });
     const shared: RenamePages = {
@@ -3100,7 +3100,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       let linked = false;
       for (const name of openable) {
         const refs = await refsOf(name);
-        if (!refs.ids.has(id) && !refs.names.has(target.from)) continue;
+        if (!refs.ids.has(id) && !refs.names.has(target.from) && !refs.names.has(target.from.normalize('NFC'))) continue;
         const links = await this.linksOfPage(target, name, await contentOf(name), context);
         if (links.byId || links.refs.size > 0 || links.nameRefs.size > 0) { linked = true; break; }
       }
@@ -3757,20 +3757,35 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * for the caller to resolve.
    */
   static extractNameLinkRefs(content: string): Set<string> {
-    const text = content
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/\{\{\{[\s\S]*?\}\}\}/g, ' ')
+    // Every class is bounded: a link target or label is at most 255 chars and a plugin body a few
+    // thousand, so a page of unclosed openers costs linear time, not quadratic (#3421).
+    const text = AttachmentManager.stripBlocks(AttachmentManager.stripBlocks(content, '```', '```'), '{{{', '}}}')
       .replace(/`[^`\n]*`/g, ' ')
-      .replace(/\[\{[^}]*\}\]/g, ' ');
+      .replace(/\[\{[^}]{0,2000}\}\]/g, ' ');
     const refs = new Set<string>();
     const add = (raw: string): void => {
       const target = raw.trim();
       if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/') || target.startsWith('#')) return;
       if (looksLikeFileName(target)) refs.add(target);
     };
-    for (const m of text.matchAll(/\[[^\]\n]*\]\(([^)\s]+)\)/g)) add(m[1]);
-    for (const m of text.replace(/\[[^\]\n]*\]\([^)\s]*\)/g, ' ').matchAll(/\[([^[\]\n]+)\]/g)) add(m[1].split('|').pop() ?? '');
+    for (const m of text.matchAll(/\[[^\]\n]{0,255}\]\(([^)\s]{1,255})\)/g)) add(m[1]);
+    for (const m of text.replace(/\[[^\]\n]{0,255}\]\([^)\s]{0,255}\)/g, ' ').matchAll(/\[([^[\]\n]{1,255})\]/g)) add(m[1].split('|').pop() ?? '');
     return refs;
+  }
+
+  /** `text` with every `open … close` block replaced by a space; an unclosed opener stays. Linear: a search that finds no closer ends the scan. */
+  private static stripBlocks(text: string, open: string, close: string): string {
+    let out = '';
+    let at = 0;
+    for (;;) {
+      const start = text.indexOf(open, at);
+      if (start < 0) break;
+      const end = text.indexOf(close, start + open.length);
+      if (end < 0) break;
+      out += text.slice(at, start) + ' ';
+      at = end + close.length;
+    }
+    return out + text.slice(at);
   }
 
   /**
