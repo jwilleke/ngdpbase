@@ -176,6 +176,26 @@ describe('restore() puts the private tree back (#1387)', () => {
     }
   });
 
+  test.each(['pages', 'requiredPages'] as const)('an entry of `%s` that climbs out of its directory is refused, and the rest is restored (#3294)', async (list) => {
+    const backup = await makeProvider(pagesDir, requiredDir).backup();
+    const entry = { ...backup.pages[0]!, content: 'nope' };
+    backup[list] = [{ ...entry, relativePath: '../escaped.md' }, { ...entry, relativePath: 'sub/../../escaped.md' }, { ...entry, relativePath: 'sub/kept.md' }];
+
+    const fresh = await fs.mkdtemp(path.join(os.tmpdir(), 'fsp-restore-escape-'));
+    try {
+      const target = path.join(fresh, 'pages');
+      const required = path.join(fresh, 'required-pages');
+      await fs.ensureDir(target);
+      await fs.ensureDir(required);
+      await makeProvider(target, required).restore(backup);
+
+      expect(await fs.pathExists(path.join(fresh, 'escaped.md'))).toBe(false);
+      expect(await fs.pathExists(path.join(list === 'pages' ? target : required, 'sub', 'kept.md'))).toBe(true);
+    } finally {
+      await fs.remove(fresh);
+    }
+  });
+
   test('a backup that carried no private stores says so, rather than restoring silence', async () => {
     const backup = await makeProvider(pagesDir, requiredDir).backup();
     delete backup.privateFiles;

@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
 
+### Fixed
+
+- __#3294__: restoring a backup no longer writes a page or a required page outside its folder when the path in the backup leads out of it. The entry is skipped and named in the server log, as already happened for private files.
+
 ### Added
 
 - __#3343__: a signed-in owner whose encrypted store is locked sees a "Vault locked" button in the header bar, beside the notifications bell. It opens the password unlock and returns to the page they were on after a correct password. The unlock page opens by saying the vault is locked and asking for the password; the recovery words stay as the second option.

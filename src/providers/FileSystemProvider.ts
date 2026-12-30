@@ -2529,6 +2529,18 @@ class FileSystemProvider extends BasePageProvider {
   }
 
   /**
+   * Where a backup's file goes under `dir`, or null, with an error in the log,
+   * when its path leads out of it (#3294). A backup is an operator's own file,
+   * but a relative path from one is still data.
+   */
+  private restoreTarget(dir: string, relativePath: string): string | null {
+    const target = path.resolve(dir, relativePath);
+    if (target.startsWith(path.resolve(dir) + path.sep)) return target;
+    logger.error(`[FileSystemProvider] Refusing to restore a file outside ${dir}: ${relativePath}`);
+    return null;
+  }
+
+  /**
    * Restore pages from backup data
    *
    * Recreates all page files from the backup data.
@@ -2562,7 +2574,8 @@ class FileSystemProvider extends BasePageProvider {
       if (backupData.pages && Array.isArray(backupData.pages)) {
         for (const page of backupData.pages) {
           try {
-            const targetPath = path.join(this.pagesDirectory, page.relativePath);
+            const targetPath = this.restoreTarget(this.pagesDirectory, page.relativePath);
+            if (!targetPath) continue;
             const targetDir = path.dirname(targetPath);
             // A page entry is text: never written into a sealed vault (#1836).
             const vault = vaultOfFile(this.pagesDirectory, targetPath, this.privateStoreLayout);
@@ -2587,7 +2600,8 @@ class FileSystemProvider extends BasePageProvider {
       if (backupData.requiredPages && Array.isArray(backupData.requiredPages)) {
         for (const page of backupData.requiredPages) {
           try {
-            const targetPath = path.join(this.requiredPagesDirectory, page.relativePath);
+            const targetPath = this.restoreTarget(this.requiredPagesDirectory, page.relativePath);
+            if (!targetPath) continue;
             const targetDir = path.dirname(targetPath);
 
             // Ensure directory exists
@@ -2625,13 +2639,8 @@ class FileSystemProvider extends BasePageProvider {
       if (Array.isArray(backupData.privateFiles)) {
         for (const file of backupData.privateFiles) {
           try {
-            // A backup is an operator's own file, but a relative path from one
-            // is still data: join it and check it stayed inside the tree.
-            const targetPath = path.resolve(this.pagesDirectory, file.relativePath);
-            if (!targetPath.startsWith(path.resolve(this.pagesDirectory) + path.sep)) {
-              logger.error(`[FileSystemProvider] Refusing private file outside the pages directory: ${file.relativePath}`);
-              continue;
-            }
+            const targetPath = this.restoreTarget(this.pagesDirectory, file.relativePath);
+            if (!targetPath) continue;
             const bytes = Buffer.from(file.base64, 'base64');
             // #1836: a backup is written back as it was taken. One taken
             // before its vault was sealed is plaintext; written into the
