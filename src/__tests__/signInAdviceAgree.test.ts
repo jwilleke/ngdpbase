@@ -26,7 +26,9 @@ describe('#2363 banner and reauth agree for an account with no password', () => 
     });
     const banner = norm(new JSDOM(header).window.document.querySelector('[data-aal-enrol-nag]')?.textContent);
     const reauth = norm(new JSDOM(ejs.render(REAUTH, {
-      signInAddWays, next: '/profile', prompt: '', needsPasskey: true, ways, hasPasskey: false, hasPassword: false, hasTotp: false, csrfToken: 'tok'
+      // As the route renders it for this account: no password and no passkey caps its level at 1, so the
+      // route passes needsPasskey false; the banner's locals (aalEnrolNag) reach the page as well.
+      signInAddWays, next: '/profile', prompt: '', needsPasskey: false, aalEnrolNag: { roles: ['admin'], ways }, ways, hasPasskey: false, hasPassword: false, hasTotp: false, csrfToken: 'tok'
     })).window.document.body.textContent);
     expect(banner).toMatch(/Ask an administrator\./);
     expect(banner).not.toMatch(/password alone/i);
