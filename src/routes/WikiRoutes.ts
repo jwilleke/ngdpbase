@@ -24841,11 +24841,21 @@ ${description}
     if (typeof body.name !== 'string' || body.name.trim() === '') {
       return res.status(400).json({ success: false, error: 'Enter the new name for the file, then try again.' });
     }
-    if (apply && (typeof body.token !== 'string' || body.token === '')) {
+    const files = this.engine.getManager<FileManager>('FileManager');
+    // #3276: a file kept as a record renames through FileManager in one step (no review or token yet).
+    const asRecord = !!files && await files.hasRecord(id, userContext);
+    if (!asRecord && apply && (typeof body.token !== 'string' || body.token === '')) {
       return res.status(400).json({ success: false, error: 'Review the change first, then confirm it with the token the review gave.' });
     }
-    logger.info(`[attachments] attachment.rename.requested id=${id} apply=${apply}`);
+    logger.info(`[attachments] attachment.rename.requested id=${id} apply=${apply} store=${asRecord ? 'records' : 'legacy'}`);
+    if (asRecord && !apply) {
+      return res.status(400).json({ success: false, error: 'This file is renamed in one step: send the new name with apply set to true.' });
+    }
     try {
+      if (asRecord && files) {
+        const result = await files.rename(id, body.name, userContext, wikiContext);
+        return res.json({ success: true, applied: true, ...result });
+      }
       if (!apply) {
         const review = await attachmentManager.reviewRename(id, body.name, userContext);
         return res.json({ success: true, applied: false, ...review });
