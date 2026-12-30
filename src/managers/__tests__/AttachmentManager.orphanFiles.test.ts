@@ -227,3 +227,23 @@ describe('#3421 name-link extraction cost', () => {
     expect([...refs].sort()).toEqual([long, 'short.txt'].sort());
   });
 });
+
+describe('#3425 label of any length still counts as a file link', () => {
+  const label = 'l'.repeat(300);
+
+  test.each([
+    ['a bracket link with a pipe label', `[${label}|hidden.txt]`],
+    ['a markdown link', `[${label}](hidden.txt)`],
+    ['a plain bracket link', '[hidden.txt]'],
+    ['a short markdown link', '[text](hidden.txt)'],
+    ['a short pipe link', '[text|hidden.txt]']
+  ])('%s gives hidden.txt', (_name, text) => {
+    expect([...AttachmentManager.extractNameLinkRefs(text)]).toEqual(['hidden.txt']);
+  });
+
+  test('a 300 character label and an unclosed-opener page are still read in under 1000 ms', () => {
+    const start = performance.now();
+    AttachmentManager.extractNameLinkRefs(`[${label}|hidden.txt] ${'['.repeat(50000)} ${'[x]('.repeat(10000)}`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
