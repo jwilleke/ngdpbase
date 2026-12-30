@@ -385,7 +385,12 @@ describe('FileManager history, rename and replace on records (#3276)', () => {
     test('a person who may not change the file is refused, and the bytes stay', async () => {
       const first = png(16);
       const stored = await put(MOLLY, PUBLIC, 'Harbour.png', first);
-      for (const ctx of [EVE, NOBODY, ANON]) await expect(replace(ctx, PUBLIC, 'Harbour.png', png(99))).rejects.toThrow(/Permission denied/);
+      for (const ctx of [EVE, ANON]) await expect(replace(ctx, PUBLIC, 'Harbour.png', png(99))).rejects.toThrow(/Permission denied/);
+      // A person who may not even open the file is told what an unknown name is told.
+      const hidden = await replace(NOBODY, PUBLIC, 'Harbour.png', png(99)).then(() => null, (e: Error) => e.message);
+      const unknown = await replace(NOBODY, PUBLIC, 'No Such File.png', png(99)).then(() => null, (e: Error) => e.message);
+      expect(hidden).toMatch(/^Not found/);
+      expect(hidden).toBe(unknown);
       expect(await bytesOf(stored.identifier)).toEqual(first);
       expect(await files.history(stored.identifier, EVE)).toHaveLength(1);
     });

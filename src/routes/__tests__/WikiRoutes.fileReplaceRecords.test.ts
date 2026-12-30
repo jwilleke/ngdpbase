@@ -132,7 +132,7 @@ describe('POST /files/replace on a file record (#3276)', () => {
     expect(two.body).toMatchObject({ success: true, attachmentId: id, name: 'Harbour.png' });
     expect(Buffer.compare((await bytesOf(id)) as Buffer, second)).toBe(0);
     expect((await files.history(id, MOLLY)).map(h => h.kind)).toEqual(['upload', 'replace', 'replace']);
-    expect((await files.list(MOLLY)).filter(f => f.name === 'Harbour.png')).toHaveLength(1);
+    expect((await files.list(MOLLY)).filter(f => f.filename === 'Harbour.png')).toHaveLength(1);
     expect(storeInPlace).not.toHaveBeenCalled();
     expect(infoLines().some(l => l.includes('file.replace.requested') && l.includes('store=records'))).toBe(true);
   });
@@ -142,7 +142,7 @@ describe('POST /files/replace on a file record (#3276)', () => {
     const out = await call(MOLLY, 'public', 'Quay.png', png());
     expect(out.status).toBe(404);
     expect(out.body).toMatchObject({ success: false });
-    expect((await files.list(MOLLY)).map(f => f.name)).toEqual(['Harbour.png']);
+    expect((await files.list(MOLLY)).map(f => f.filename)).toEqual(['Harbour.png']);
     expect(infoLines().some(l => l.includes('file.replace.refused') && l.includes('status=404'))).toBe(true);
   });
 
@@ -175,12 +175,16 @@ describe('POST /files/replace on a file record (#3276)', () => {
 
   test('with the flag legacy it answers 409 and replaces nothing', async () => {
     const id = await put(MOLLY, PUBLIC, 'Harbour.png');
-    (site.managers.ConfigurationManager as { getProperty: unknown }).getProperty = (k: string, d: unknown) => (k === 'ngdpbase.files.storage' ? 'legacy' : d);
     const before = (await bytesOf(id)) as Buffer;
+    const config = site.managers.ConfigurationManager as { getProperty: (k: string, d: unknown) => unknown };
+    const records = config.getProperty;
+    config.getProperty = (k: string, d: unknown) => (k === 'ngdpbase.files.storage' ? 'legacy' : records(k, d));
     const out = await call(MOLLY, 'public', 'Harbour.png', png());
+    config.getProperty = records;
     expect(out.status).toBe(409);
     expect(String(out.body.error)).toMatch(/file records/i);
     expect(Buffer.compare((await bytesOf(id)) as Buffer, before)).toBe(0);
+    expect((await files.history(id, MOLLY)).map(h => h.kind)).toEqual(['upload']);
     expect(storeInPlace).not.toHaveBeenCalled();
   });
 
@@ -236,7 +240,7 @@ describe('POST /files/replace on a file record (#3276)', () => {
       const sealed = await fs.readFile(path.join(dir, bin));
       clearUnlockedPrivateStores();
       const out = await call(MOLLY, `vault:${STORE}`, 'Secret.png', png());
-      expect([403, 404]).toContain(out.status);
+      expect(out.status).toBe(403);
       expect(JSON.stringify(out.body)).not.toContain('Secret');
       expect(Buffer.compare(await fs.readFile(path.join(dir, bin)), sealed)).toBe(0);
     });
