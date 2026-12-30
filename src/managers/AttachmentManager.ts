@@ -58,6 +58,7 @@ import { ATTACHMENT_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import { keepAllowsInto } from '../ice/originalKeep.js';
 import type { OriginalKeep } from '../ice/types.js';
 import type FileManager from './FileManager.js';
+import { looksLikeFileName, resolvePublicFileNames } from '../parsers/publicFileNames.js';
 import type { FilePlace } from '../types/File.js';
 import type { FileVersionEntry } from '../types/Version.js';
 import { fileHistory } from '../utils/fileVersions.js';
@@ -2973,14 +2974,35 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * link or embedded image), and by the file name in an Image or ATTACH reference, kept only when
    * the resolver the page itself uses lands on this file, so a same-named file elsewhere is not it.
    */
-  private async linksOfPage(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<{ byId: boolean; refs: Set<string> }> {
+  private async linksOfPage(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<{ byId: boolean; refs: Set<string>; nameRefs: Set<string> }> {
     const refs = new Set<string>();
     for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) {
       if (ref !== target.from && AttachmentManager.basenameOf(ref) !== target.from) continue;
       const resolved = await this.resolveAttachmentSrc(ref, name, context);
       if (resolved?.url?.includes(target.id)) refs.add(ref);
     }
-    return { byId: AttachmentManager.extractAttachmentIdRefs(content).has(target.id), refs };
+    return { byId: AttachmentManager.extractAttachmentIdRefs(content).has(target.id), refs, nameRefs: await this.nameLinksTo(target, name, content, context) };
+  }
+
+  /**
+   * The `[name]` and `[text](name)` links of a page that the renderer draws as a link to `target`
+   * (#3364). Kept apart from `refs`: a rename rewrites Image and ATTACH references only, so these
+   * count for the orphan list and the link warning but never enter the rename plan. A name counts
+   * when no page answers to it and the public file names resolve it to this file, the order the
+   * renderer uses.
+   */
+  private async nameLinksTo(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<Set<string>> {
+    const found = new Set<string>();
+    const from = target.from.normalize('NFC');
+    const candidates = [...AttachmentManager.extractNameLinkRefs(content)].filter((n) => n.normalize('NFC') === from);
+    if (candidates.length === 0) return found;
+    const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
+    for (const candidate of candidates) {
+      if (pages && await pages.getPage(candidate, context)) continue;
+      const names = await resolvePublicFileNames(this.engine, { userContext: context, pageName: name });
+      if (names?.get(from) === target.id) found.add(candidate);
+    }
+    return found;
   }
 
   /**
@@ -3007,7 +3029,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const content = (await pages.getPage(name, context))?.content ?? '';
       if (!content) continue;
       const links = await this.linksOfPage(target, name, content, context);
-      if (links.byId || links.refs.size > 0) linking.push(name);
+      if (links.byId || links.refs.size > 0 || links.nameRefs.size > 0) linking.push(name);
     }
     return { pages: linking, hidden };
   }
@@ -3049,6 +3071,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const content = await contentOf(name);
       const names = new Set<string>();
       for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) { names.add(ref); names.add(AttachmentManager.basenameOf(ref)); }
+      for (const ref of AttachmentManager.extractNameLinkRefs(content)) names.add(ref);
       return { ids: AttachmentManager.extractAttachmentIdRefs(content), names };
     });
     const shared: RenamePages = {
@@ -3079,7 +3102,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
         const refs = await refsOf(name);
         if (!refs.ids.has(id) && !refs.names.has(target.from)) continue;
         const links = await this.linksOfPage(target, name, await contentOf(name), context);
-        if (links.byId || links.refs.size > 0) { linked = true; break; }
+        if (links.byId || links.refs.size > 0 || links.nameRefs.size > 0) { linked = true; break; }
       }
       if (linked) continue;
       if (target.own) {
@@ -3724,6 +3747,29 @@ class AttachmentManager extends BaseManager implements CatalogSource {
           src.startsWith('https://') || src.startsWith('/')) continue;
       refs.add(src);
     }
+    return refs;
+  }
+
+  /**
+   * File names written as a link in page text (#3364): `[name]`, `[text|name]` and `[text](name)`.
+   * Only a target that looks like a file name counts; web, `media://` and absolute targets, plugin
+   * syntax (`[{…}]`), code spans and nowiki blocks are skipped. Whether a name really is a file is
+   * for the caller to resolve.
+   */
+  static extractNameLinkRefs(content: string): Set<string> {
+    const text = content
+      .replace(/```[\s\S]*?```/g, ' ')
+      .replace(/\{\{\{[\s\S]*?\}\}\}/g, ' ')
+      .replace(/`[^`\n]*`/g, ' ')
+      .replace(/\[\{[^}]*\}\]/g, ' ');
+    const refs = new Set<string>();
+    const add = (raw: string): void => {
+      const target = raw.trim();
+      if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/') || target.startsWith('#')) return;
+      if (looksLikeFileName(target)) refs.add(target);
+    };
+    for (const m of text.matchAll(/\[[^\]\n]*\]\(([^)\s]+)\)/g)) add(m[1]);
+    for (const m of text.replace(/\[[^\]\n]*\]\([^)\s]*\)/g, ' ').matchAll(/\[([^[\]\n]+)\]/g)) add(m[1].split('|').pop() ?? '');
     return refs;
   }
 
