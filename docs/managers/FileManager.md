@@ -80,6 +80,7 @@ What a viewer sees is decided by the existing rules: the public place needs `ass
 
 `FileManager.openForOperator()` opens a read-only door from the command line: the real `ConfigurationManager` and an `AttachmentManager` whose provider is opened `{ readOnly: true }` (index loaded; no restore applied, no folder created, no start-up migration). Only that instance answers `inventory(ctx)` and `migrationDryRun(ctx)`, and only for an operator context (`jobContextFromOperator`). The engine's own instance refuses them, so no route reaches them.
 
+- `readBytes(id, ctx)` (#3276): with `ngdpbase.files.storage=records`, a record's name, type and bytes when the page walk lets `ctx` view it, else null (absent, refused, locked vault and another person's vault are one answer). `/attachments/:id`, `/files/public/:name`, `/files/vault/...` and `/view/files/:id` (a public file's search hit) read a record through it, and answer a record the walk refuses as a file that does not exist; with `legacy` they ask the old pool as before. Logs `file.read.served` and `file.read.refused` with `store=records|legacy`.
 - `inventory(ctx)`: the public files in full, and each vault as counts (files, bytes, how many clash renames), never its names. A sealed vault is counted on disk; its clashes are unknown without the owner's key.
 - `migrationDryRun(ctx)`: the inventory planned by `planFileMigration` (`src/utils/fileMigrationPlan.ts`) with the configured values.
 

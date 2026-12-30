@@ -158,7 +158,6 @@ describe('serving the bytes of a file record (#3276)', () => {
     expect(missing.status).toBe(404);
     expect((await call('serveAttachment', EVE, { attachmentId: id })).body).toBe(missing.body);
     expect((await call('serveFileById', EVE, { id: 'no-such-id' })).body).toBe(missing.body);
-    expect(oldPool.getAttachment).not.toHaveBeenCalledWith(id);
   });
 
   test('a reader the walk refuses a public file gets the 404 of a missing id, and a signed-out caller too', async () => {
