@@ -53,7 +53,9 @@ const MIGRATED_CORE_VIEWS = [
   'admin-required-pages', 'admin-dashboard', 'admin-audit', 'admin-configuration', 'admin-shared-folders', 'my-list',
   // slice 4: the editor and media screens (header-actions.js), and the asset picker's result buttons
   '_basicEditor', '_asset-picker', 'media-item', 'files', 'shared-folder', 'media-keyword', 'media-search', 'media-year',
-  '_media-card', 'share-album'
+  '_media-card', 'share-album',
+  // step 5: the admin screens (organizations, users, calendar, convert, diff, attachments, logs)
+  'admin-organizations', 'admin-users', 'admin-calendar', 'admin-convert', 'admin-diff', 'admin-attachments', 'admin-logs'
 ].map((name) => path.join(ROOT, 'views', `${name}.ejs`));
 
 describe('inline scripts carry the response nonce (#1703)', () => {

@@ -54,7 +54,7 @@
             </a>
             <% if (section.workflow === 'managed') { %>
               <button class="btn btn-sm btn-success"
-                      onclick="calAdmin.openCreateModal('<%= section.calendarId %>')"
+                      data-action="calAdmin.openCreateModal" data-calendar-id="<%= section.calendarId %>"
                       title="Create new event">
                 <i class="fas fa-plus"></i> New Event
               </button>
@@ -107,13 +107,13 @@
                     <td>
                       <% if (section.workflow === 'managed') { %>
                         <button class="btn btn-xs btn-outline-primary me-1"
-                                onclick="calAdmin.openEditModal('<%= event.id %>')"
+                                data-action="calAdmin.openEditModal" data-event-id="<%= event.id %>"
                                 title="Edit">
                           <i class="fas fa-pencil-alt"></i>
                         </button>
                       <% } %>
                       <button class="btn btn-xs btn-outline-danger"
-                              onclick="calAdmin.deleteEvent('<%= event.id %>', '<%= section.workflow %>')"
+                              data-action="calAdmin.deleteEvent" data-event-id="<%= event.id %>" data-workflow="<%= section.workflow %>"
                               title="<%= section.workflow === 'reservation' ? 'Cancel reservation' : 'Delete event' %>">
                         <i class="fas fa-trash-alt"></i>
                       </button>
@@ -183,6 +183,7 @@
   </div>
 </div>
 
+<script src="/js/admin-actions.js" data-page="calendar" defer></script>
 <script nonce="<%= locals.cspNonce %>">
 const calAdmin = (function () {
   const modal = new bootstrap.Modal(document.getElementById('calEventModal'));
@@ -294,6 +295,8 @@ const calAdmin = (function () {
 
   return { openCreateModal, openEditModal, deleteEvent };
 }());
+// admin-actions.js looks calAdmin up on window; a top-level const is not a property of it.
+window.calAdmin = calAdmin;
 </script>
 
 <%- include('footer') %>
