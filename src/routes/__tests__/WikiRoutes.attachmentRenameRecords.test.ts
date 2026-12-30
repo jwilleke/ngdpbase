@@ -106,7 +106,7 @@ describe('POST /attachments/api/:id/rename on a file record (#3276)', () => {
     expect(out.body).toMatchObject({ success: true, applied: true, id, from: 'Harbour.png', to: 'Quay.png' });
     expect(oldPool.reviewRename).not.toHaveBeenCalled();
     expect(oldPool.renameAttachment).not.toHaveBeenCalled();
-    expect((await files.get(id, MOLLY))?.name).toBe('Quay.png');
+    expect((await files.get(id, MOLLY))?.filename).toBe('Quay.png');
     expect((await site.pm.getPage('Trip', MOLLY))?.content).toContain('[Quay.png]');
     expect(infoLines().some(l => l.includes('attachment.rename.requested') && l.includes(`id=${id}`) && l.includes('store=records'))).toBe(true);
   });
@@ -117,7 +117,7 @@ describe('POST /attachments/api/:id/rename on a file record (#3276)', () => {
     expect(out.status).toBe(400);
     expect(out.body).toMatchObject({ success: false });
     expect(String(out.body.error)).toMatch(/apply/i);
-    expect((await files.get(id, MOLLY))?.name).toBe('Harbour.png');
+    expect((await files.get(id, MOLLY))?.filename).toBe('Harbour.png');
   });
 
   test('a reader who may not change the file gets 403 and the name stays', async () => {
@@ -125,7 +125,7 @@ describe('POST /attachments/api/:id/rename on a file record (#3276)', () => {
     const out = await call(READER, id, { name: 'Quay.png', apply: true });
     expect(out.status).toBe(403);
     expect(out.body).toMatchObject({ success: false, code: 'FORBIDDEN' });
-    expect((await files.get(id, MOLLY))?.name).toBe('Harbour.png');
+    expect((await files.get(id, MOLLY))?.filename).toBe('Harbour.png');
   });
 
   test('a name already taken in the place is 409', async () => {

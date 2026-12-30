@@ -655,6 +655,17 @@ class FileManager extends BaseManager {
   }
 
   /**
+   * Whether `id` is a file kept as a record that `ctx` may open (#3276): false with `ngdpbase.files.storage` at
+   * `legacy`, for an id the old pool owns, and for a record `ctx` may not open. The rename route asks it to pick
+   * the door; the decision to rename stays in {@link rename}.
+   */
+  async hasRecord(id: string, ctx: ActorContext): Promise<boolean> {
+    if (!this.filesAreRecords()) return false;
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    return !!ctx && !!pages && pages.hasFileRecord(id, ctx);
+  }
+
+  /**
    * Rename a file kept as a record (#3276, #3217): the same uuid, a new name, one history entry, and the by-name
    * links in the pages of the same place rewritten. The page walk decides, asked `asset-edit`, as for a page: a
    * record that is absent, refused or in a locked vault is one `FORBIDDEN`, and nothing is read or changed.
