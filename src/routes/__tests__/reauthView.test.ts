@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ejs from 'ejs';
+import { signInAddWays } from '../../utils/signInAddWays.js';
 
 const VIEW = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../views/reauth.ejs');
 
@@ -18,7 +19,7 @@ const TEMPLATE = fs.readFileSync(VIEW, 'utf8').replace(/<%- include\('(header|fo
 const PROMPT = '0123456789abcdef0123456789abcdef';
 
 function render(prompt: string): string {
-  return ejs.render(TEMPLATE, { next: '/view/Ledger', prompt, needsPasskey: false, hasPasskey: true, hasPassword: true, csrfToken: 'tok' });
+  return ejs.render(TEMPLATE, { signInAddWays, next: '/view/Ledger', prompt, needsPasskey: false, hasPasskey: true, hasPassword: true, csrfToken: 'tok' });
 }
 
 describe('reauth view (#2193)', () => {
@@ -38,7 +39,7 @@ describe('reauth view (#2193)', () => {
   });
 
   test('#421 slice 2c: an enrolled app is offered; at AAL2 with the password, below it alone', () => {
-    const at = (needsPasskey: boolean) => ejs.render(TEMPLATE, { next: '/profile', prompt: '', needsPasskey, hasPasskey: false, hasPassword: true, hasTotp: true, csrfToken: 'tok' });
+    const at = (needsPasskey: boolean) => ejs.render(TEMPLATE, { signInAddWays, next: '/profile', prompt: '', needsPasskey, hasPasskey: false, hasPassword: true, hasTotp: true, csrfToken: 'tok' });
     const aal2 = at(true);
     expect(aal2).toMatch(/<form method="POST" action="\/auth\/reauth\/totp"[\s\S]*name="password"[\s\S]*name="code"/);
     expect(aal2).not.toContain('has no way to confirm');
@@ -49,7 +50,7 @@ describe('reauth view (#2193)', () => {
   });
 
   test('#2345: where passkeys cannot work, the note names the app and password, not a passkey', () => {
-    const at = (passkeysAvailable: boolean) => ejs.render(TEMPLATE, { next: '/profile', prompt: '', needsPasskey: true, ways: { addPasskey: passkeysAvailable }, hasPasskey: false, hasPassword: true, hasTotp: true, csrfToken: 'tok' });
+    const at = (passkeysAvailable: boolean) => ejs.render(TEMPLATE, { signInAddWays, next: '/profile', prompt: '', needsPasskey: true, ways: { addPasskey: passkeysAvailable }, hasPasskey: false, hasPassword: true, hasTotp: true, csrfToken: 'tok' });
     const off = at(false);
     expect(off).toContain('Your role needs your password with your authenticator app');
     expect(off).not.toMatch(/passkey/i);
@@ -57,7 +58,7 @@ describe('reauth view (#2193)', () => {
   });
 
   test('#2345: the no-way-to-confirm fallback names a passkey only where one can be added', () => {
-    const at = (passkeysAvailable: boolean, needsPasskey: boolean) => ejs.render(TEMPLATE, { next: '/profile', prompt: '', needsPasskey, ways: { addPasskey: passkeysAvailable, addTotp: true }, hasPasskey: false, hasPassword: needsPasskey, hasTotp: false, csrfToken: 'tok' });
+    const at = (passkeysAvailable: boolean, needsPasskey: boolean) => ejs.render(TEMPLATE, { signInAddWays, next: '/profile', prompt: '', needsPasskey, ways: { addPasskey: passkeysAvailable, addTotp: true }, hasPasskey: false, hasPassword: needsPasskey, hasTotp: false, csrfToken: 'tok' });
     for (const needsPasskey of [false, true]) {
       const off = at(false, needsPasskey);
       expect(off).toContain('Add an authenticator app on your <a href="/profile">profile</a>, or ask an administrator.');
@@ -68,7 +69,7 @@ describe('reauth view (#2193)', () => {
 
   test('#2356: the fallback names only what this account can add, else an administrator', () => {
     const at = (ways: Record<string, unknown>, needsPasskey = true, hasPassword = true) =>
-      ejs.render(TEMPLATE, { next: '/profile', prompt: '', needsPasskey, ways, hasPasskey: false, hasPassword, hasTotp: false, csrfToken: 'tok' });
+      ejs.render(TEMPLATE, { signInAddWays, next: '/profile', prompt: '', needsPasskey, ways, hasPasskey: false, hasPassword, hasTotp: false, csrfToken: 'tok' });
     // Allowed methods exclude passkeys and the app: nothing to add, no passkey, no app.
     const none = at({ addPasskey: false, addTotp: false, outside: [] });
     expect(none).toContain('This account has no way to confirm here that reaches the level your role needs.');
@@ -85,7 +86,7 @@ describe('reauth view (#2193)', () => {
 });
 
 describe('reauth view banner (#2445)', () => {
-  const html = (next: string, prompt = '') => ejs.render(TEMPLATE, { next, prompt, needsPasskey: false, hasPasskey: true, hasPassword: true, csrfToken: 'tok', cspNonce: 'n' });
+  const html = (next: string, prompt = '') => ejs.render(TEMPLATE, { signInAddWays, next, prompt, needsPasskey: false, hasPasskey: true, hasPassword: true, csrfToken: 'tok', cspNonce: 'n' });
 
   test('says in plain words that it has been a while since the last sign-in, at the top', () => {
     const out = html('/profile');
@@ -106,7 +107,7 @@ describe('reauth view banner (#2445)', () => {
 
   test('#2485: a redone request that holds nothing typed (Revoke) does not promise to keep it; one that holds entries still does', () => {
     const keptHidden = /data-reauth-kept[^>]*hidden/;
-    const out = (typed: boolean) => ejs.render(TEMPLATE, { next: '/auth/reauth/continue?replay=abc', prompt: '', typed, needsPasskey: false, hasPasskey: true, hasPassword: true, csrfToken: 'tok', cspNonce: 'n' });
+    const out = (typed: boolean) => ejs.render(TEMPLATE, { signInAddWays, next: '/auth/reauth/continue?replay=abc', prompt: '', typed, needsPasskey: false, hasPasskey: true, hasPassword: true, csrfToken: 'tok', cspNonce: 'n' });
     expect(out(false)).toMatch(keptHidden);
     expect(out(false)).not.toMatch(/<div[^>]*data-reauth-expired[^>]*hidden/);
     expect(out(true)).not.toMatch(keptHidden);
