@@ -11,6 +11,7 @@
  *   - orphans  : existing pages with no inbound page-link
  *   - broken   : linked-to page titles that don't exist (red-links / missing-entity)
  *   - stale    : existing pages not modified within `staleDays`
+ *   - files    : orphan files, the files the viewer may read that no page they may open links (#3319)
  *
  * Syntax:
  *   [{AppHealthPlugin}]
@@ -20,11 +21,11 @@
  *   [{AppHealthPlugin exclude='^(Main|LeftMenu)$'}]
  *
  * Parameters:
- *   checks    - csv subset of orphans,broken,stale (default: all three)
+ *   checks    - csv subset of orphans,broken,stale,files (default: all four)
  *   staleDays - age threshold in days for the stale check (default: 365; 0 disables)
  *   max       - per-section cap (default: 50; 0 = unlimited)
- *   include   - regex; only report page names matching it
- *   exclude   - regex; drop page names matching it
+ *   include   - regex; only report page and file names matching it
+ *   exclude   - regex; drop page and file names matching it
  *   format    - 'sections' (default) | 'count' (one-line summary)
  */
 
@@ -52,7 +53,19 @@ interface PageManager {
 
 type LinkGraph = Record<string, string[]>;
 
-const ALL_CHECKS = ['orphans', 'broken', 'stale'] as const;
+/** An orphan file as AttachmentManager.orphanFilesFor lists it (#3319). */
+interface OrphanFile {
+  id: string;
+  name: string;
+  url: string;
+  canDelete: boolean;
+}
+
+interface AttachmentLister {
+  orphanFilesFor?(ctx: unknown): Promise<OrphanFile[]>;
+}
+
+const ALL_CHECKS = ['orphans', 'broken', 'stale', 'files'] as const;
 type Check = (typeof ALL_CHECKS)[number];
 
 function makeFilter(
@@ -101,9 +114,36 @@ function section(f: PluginFormatters, title: string, pages: string[], hrefBase: 
   return html;
 }
 
+/**
+ * The "Orphan files" section (#3319). A file name links to the file and is marked "File" so it is
+ * never read as a page. A Delete button is there only where the manager said the viewer may delete;
+ * it carries data attributes and no handler, and `public/js/orphan-files.js` asks the link warning
+ * (#3318) before the normal file delete. Nothing is deleted by listing.
+ */
+function filesSection(f: PluginFormatters, files: OrphanFile[], max: number): string {
+  const { escapeHtml, formatAsCount } = f;
+  const total = files.length;
+  let html = `<div class="app-health-section app-health-files"><h4>Orphan files (${formatAsCount(total)})</h4>`;
+  if (total === 0) return `${html}<p class="text-muted">None.</p></div>`;
+  const shown = max > 0 ? files.slice(0, max) : files;
+  html += '<ul class="app-health-list app-health-file-list" data-orphan-files>';
+  for (const file of shown) {
+    html += '<li class="app-health-file">'
+      + '<span class="app-health-kind">File</span> '
+      + `<a href="${escapeHtml(file.url)}">${escapeHtml(file.name)}</a>`;
+    if (file.canDelete) {
+      html += ` <button type="button" class="btn btn-sm btn-outline-danger orphan-file-delete" data-orphan-file-id="${escapeHtml(file.id)}" data-orphan-file-name="${escapeHtml(file.name)}">Delete</button>`;
+    }
+    html += '</li>';
+  }
+  html += '</ul>';
+  if (shown.length < total) html += `<p class="text-muted">… and ${formatAsCount(total - shown.length)} more</p>`;
+  return `${html}</div>`;
+}
+
 const AppHealthPlugin: SimplePlugin = {
   name: 'AppHealthPlugin',
-  description: 'Deterministic app-health audit: orphan pages, broken links, stale pages',
+  description: 'Deterministic app-health audit: orphan pages, orphan files, broken links, stale pages',
   author: 'ngdpbase',
   version: '1.0.0',
 
@@ -125,7 +165,7 @@ const AppHealthPlugin: SimplePlugin = {
           .filter((c): c is Check => (ALL_CHECKS as readonly string[]).includes(c))
         : [...ALL_CHECKS];
       if (selected.length === 0) {
-        return '<p class="error">No valid checks selected (use: orphans,broken,stale)</p>';
+        return '<p class="error">No valid checks selected (use: orphans,broken,stale,files)</p>';
       }
 
       const filter = makeFilter(context.formatters, opts.include, opts.exclude);
@@ -137,7 +177,7 @@ const AppHealthPlugin: SimplePlugin = {
       const pageSet = new Set(allPages.map((p) => p.toLowerCase()));
       const linkGraph = (context.linkGraph ?? {}) as LinkGraph;
 
-      const results: Record<Check, string[]> = { orphans: [], broken: [], stale: [] };
+      const results: Record<Check, string[]> = { orphans: [], broken: [], stale: [], files: [] };
 
       if (selected.includes('broken')) {
         // Linked-to titles that don't exist (red-links / missing-entity).
@@ -181,6 +221,20 @@ const AppHealthPlugin: SimplePlugin = {
         );
       }
 
+      // #3319: files nothing links to, as this viewer may see them. A manager that is not there leaves the
+      // section out; a lookup that fails is shown as a failure, never as an empty list.
+      let orphanFiles: OrphanFile[] = [];
+      let filesError = false;
+      const attachments = context.engine?.getManager?.('AttachmentManager') as AttachmentLister | null | undefined;
+      const filesAvailable = selected.includes('files') && typeof attachments?.orphanFilesFor === 'function';
+      if (filesAvailable) {
+        try {
+          orphanFiles = (await attachments.orphanFilesFor!(userContext)).filter((file) => filter.ok(file.name));
+        } catch {
+          filesError = true;
+        }
+      }
+
       let staleSkipped = false;
       const staleDays = parseMaxParam(opts.staleDays, 365);
       if (selected.includes('stale')) {
@@ -203,6 +257,7 @@ const AppHealthPlugin: SimplePlugin = {
       if (String(opts.format ?? 'sections').toLowerCase() === 'count') {
         const parts: string[] = [];
         if (selected.includes('orphans')) parts.push(`Orphans: ${formatAsCount(results.orphans.length)}`);
+        if (filesAvailable) parts.push(filesError ? 'Orphan files: n/a' : `Orphan files: ${formatAsCount(orphanFiles.length)}`);
         if (selected.includes('broken')) parts.push(`Broken links: ${formatAsCount(results.broken.length)}`);
         if (selected.includes('stale')) {
           parts.push(staleSkipped ? 'Stale: n/a' : `Stale: ${formatAsCount(results.stale.length)}`);
@@ -213,6 +268,12 @@ const AppHealthPlugin: SimplePlugin = {
       let html = '<div class="app-health-plugin">';
       if (selected.includes('orphans')) {
         html += section(context.formatters, 'Orphan pages', results.orphans, '/view', max);
+      }
+      if (filesAvailable) {
+        html += filesError
+          ? '<div class="app-health-section app-health-files"><h4>Orphan files</h4>'
+            + '<p class="error">Could not list orphan files. Nothing was changed. Reload the page to try again.</p></div>'
+          : filesSection(context.formatters, orphanFiles, max);
       }
       if (selected.includes('broken')) {
         // Broken targets render as create-links (red-link convention, matches
