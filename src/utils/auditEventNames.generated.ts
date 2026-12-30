@@ -185,10 +185,14 @@ export const AUDIT_EVENT = {
   RECOVERY_WORDS_EXPORT: 'recovery-words-export',
   /** A request was approved and the add-on's handler carried it out (#2072): who decided, its id, kind and handler; never the note, summary or details */
   REVIEW_APPROVED: 'review-approved',
+  /** A request was assigned (#3029): who assigned it, its id, kind, handler, permission and the kind of handler it is routed to; never the note, summary, details or an email address */
+  REVIEW_ASSIGNED: 'review-assigned',
   /** A request was approved but the add-on's handler did not carry it out, so it stays open (#2072): who approved it, its id, kind and handler */
   REVIEW_FAILED: 'review-failed',
   /** A request was filed for review (#2072): who filed it, its id, kind, the add-on handler and the permission whose holders decide; never its summary or details */
   REVIEW_FILED: 'review-filed',
+  /** A request was forwarded to another handler (#3029): who forwarded it, its id, kind, handler, permission and the kind of handler it went to; never the note, summary, details or an email address */
+  REVIEW_FORWARDED: 'review-forwarded',
   /** A request was rejected (#2072): who decided, its id, kind and handler; never the note, summary or details */
   REVIEW_REJECTED: 'review-rejected',
   /** Page search; not recorded, read volume */

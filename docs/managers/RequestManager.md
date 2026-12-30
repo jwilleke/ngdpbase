@@ -30,12 +30,36 @@ It asks for everything else:
 | `listOpen(ctx)` | anyone; returns only what `ctx` may decide | Open requests, oldest first, at most `ngdpbase.reviews.list-limit` |
 | `get(ctx, id)` | a holder of the request's permission | One request, open or decided; `ReviewRefusedError` otherwise |
 | `decide(ctx, id, 'approve' \| 'reject', note?)` | a holder of the request's permission (`pdp.decide`, so step-up applies) | Reject closes it; approve runs the handler with `ctx`, then marks it approved |
+| `listQueue(ctx)` | anyone; returns only requests routed to `ctx` that `ctx` may decide | Open requests whose current handler is `ctx` ([Routing](#routing-assignment-and-forwarding)), oldest first |
+| `assign(ctx, id, to?)` | a holder of the request's permission (`pdp.decide`) | Moves it to `assigned`, routed to `to` or its current handler; one `AssignAction` row; records `review-assigned` |
+| `forward(ctx, id, to, note?)` | a holder of the request's permission (`pdp.decide`) | Hands it to another handler, status unchanged; one `TransferAction` row; records `review-forwarded` |
+| `registerRouteHandler(owner, handlerId, fn)` | core, for an add-on, through `host.registerRouteHandler` | Code that takes requests routed to it; `handlerId` must be `<owner>.<name>` |
 | `registerHandler(owner, handlerId, fn)` | core, for an add-on, through `host.registerReviewHandler` | `handlerId` must be `<owner>.<name>` |
 
 - `kind` and `handlerId` start with the filing add-on's slug (`accommodation.new-owner`); `host.reviews.fileRequest` holds an add-on to its own slug, and the manager holds a request's `kind` to its handler's add-on.
 - `decidePermission` must be declared in `ngdpbase.permissions.definitions` and grantable; anything else is refused at filing (`ReviewInputError`), since nobody could decide it.
 - `subject` (200 characters) and `summary` (500) are one line each; `details` is label and value pairs, at most `ngdpbase.reviews.details-max-bytes` as JSON.
 - Filing asks no permission: only add-on code reaches it, and only for its own registered handler. A route that lets users file (a form) asks its own permission first (`form-submit`).
+
+## Routing, assignment and forwarding
+
+[#3029](https://github.com/jwilleke/ngdpbase/issues/3029), slice 3 of [#2227](https://github.com/jwilleke/ngdpbase/issues/2227). A request type's handler is set in its add-on's configuration, `ngdpbase.addons.<slug>.routing`, keyed by the part of `kind` after the slug, with an optional `default`:
+
+```json
+"ngdpbase.addons.request-response.routing": {
+  "repair":      { "handler": { "permission": "maintenance-handle" } },
+  "pest-control": { "handler": { "code": "request-response.pest" } },
+  "default":     { "handler": { "email-group": "board@example.org" } }
+}
+```
+
+- A handler is one of three kinds: a __permission__ (a group; its holders are found with `PolicyDecisionPoint.usersHolding()` and get the generic in-app notice), an __email group__ named in that routing configuration (one generic email to the address; the only way to route to one person), or __code__ an add-on registered with `host.registerRouteHandler('<slug>.<name>', fn)` (called with the request and the router's context).
+- No entry, no `default`, or an entry naming something the site cannot route to (an ungrantable permission, unregistered code): the request goes to the holders of its `decidePermission`, as before, and a bad entry is logged.
+- `assign` and `forward` take a handler as `{ permission }`, `{ 'email-group' }` or `{ code }`. An email group must be one set in the add-on's routing configuration, so an address cannot be typed in. Forwarding to the current handler is refused.
+- Who may assign or forward is always asked of the PDP by the request's `decidePermission`; no usernames or roles are named. Being the handler does not give the right to decide.
+- Each assignment and forward writes one history row (`AssignAction`, `TransferAction`) with `fromHandler`, `toHandler`, the actor and the time. `CreateAction` rows carry the first handler as `toHandler`.
+- `listQueue(ctx)` follows the current handler: a permission `ctx` holds, or an email group equal to `ctx`'s account email; code is in no person's queue. A forwarded request leaves the previous handler's queue. `listOpen` (the `/reviews` list) is unchanged.
+- Notices and emails name only the request's kind. The route is kept in `review_requests.routed_to` and the history's `from_handler` and `to_handler` (migration `20261230120000`); rows filed before it stay with their decide permission.
 
 ## Complete or not
 
@@ -66,7 +90,7 @@ It is backed up and restored with the application database by DatabaseManager; R
 
 ## Audit
 
-Four events, each `grantable: false` and on-failure `continue`, recorded by this manager with `actorOf(ctx)`: `review-filed`, `review-approved`, `review-rejected` and `review-failed` (approved, not carried out; `result: failure`). Each carries the request's id as `resource` and its kind, handler and permission; never its subject, summary, details, note or the handler's failure text, which may name someone. The add-on's own actions (the account it creates, the invitation) are recorded by their own doors.
+Six events, each `grantable: false` and on-failure `continue`, recorded by this manager with `actorOf(ctx)`: `review-filed`, `review-approved`, `review-rejected`, `review-failed` (approved, not carried out; `result: failure`), `review-assigned` and `review-forwarded` (with the kind of handler it went to, never an email address). Each carries the request's id as `resource` and its kind, handler and permission; never its subject, summary, details, note or the handler's failure text, which may name someone. The add-on's own actions (the account it creates, the invitation) are recorded by their own doors.
 
 ## The reviewer screen
 
