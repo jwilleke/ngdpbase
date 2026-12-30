@@ -5,7 +5,6 @@
  * password is still a pre-#1042 hash, and never hands out the hash itself.
  * The admin dashboard shows them and drops the notice once none remain.
  */
-import { createHash } from 'crypto';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +16,9 @@ import { hashPassword } from '../../utils/passwordHash';
 import WikiRoutes from '../../routes/WikiRoutes';
 
 const LEGACY_SALT = 'amdwiki-salt';
-const legacyHash = (password: string): string =>
-  createHash('sha256').update(password + LEGACY_SALT).digest('hex');
+// A pre-#1042 stored value: SHA-256 of 'pw-one' plus the legacy instance salt, computed once
+// outside the test so the test itself does not hash a password with SHA-256.
+const LEGACY_PW_ONE = 'e4a07f3ba4790218994a8af36f679acb132a70df081de5d4969cfad0ad89eb3b';
 
 interface StoredUser {
   username: string;
@@ -54,7 +54,7 @@ beforeEach(() => vi.clearAllMocks());
 describe('UserManager.accountsWithLegacyPassword (#1628)', () => {
   test('names only the accounts whose stored password is a legacy hash', async () => {
     const { manager } = makeStore({
-      olduser: { username: 'olduser', displayName: 'Old User', password: legacyHash('pw-one'), isActive: true },
+      olduser: { username: 'olduser', displayName: 'Old User', password: LEGACY_PW_ONE, isActive: true },
       newuser: { username: 'newuser', displayName: 'New User', password: await hashPassword('pw-two'), isActive: true },
       sso: { username: 'sso', displayName: 'SSO User', password: '', isActive: true, isExternal: true },
       invited: { username: 'invited', isActive: true }
@@ -64,7 +64,7 @@ describe('UserManager.accountsWithLegacyPassword (#1628)', () => {
   });
 
   test('never returns the stored hash', async () => {
-    const hash = legacyHash('pw-one');
+    const hash = LEGACY_PW_ONE;
     const { manager } = makeStore({
       olduser: { username: 'olduser', password: hash, isActive: true }
     });
@@ -77,7 +77,7 @@ describe('UserManager.accountsWithLegacyPassword (#1628)', () => {
 
   test('clears once the legacy account signs in and its hash is upgraded', async () => {
     const { manager, signIn } = makeStore({
-      olduser: { username: 'olduser', displayName: 'Old User', password: legacyHash('pw-one'), isActive: true }
+      olduser: { username: 'olduser', displayName: 'Old User', password: LEGACY_PW_ONE, isActive: true }
     });
 
     expect(await manager.accountsWithLegacyPassword()).toHaveLength(1);
