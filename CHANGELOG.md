@@ -37,6 +37,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.69.0] - 2026-12-30
+
+### Added
+
+- __#3276 (#3366, #3369, #3375, #3377)__: with `ngdpbase.files.storage=records`, the rename route renames a file record through `FileManager.rename`; the route that sends bytes serves a record through `FileManager`, with the page walk deciding, and `/view/files/{uuid}` opens a public file from a search hit (#3308); `POST /files/replace` puts new bytes in the file a place holds under that name as a new version of the same id; and a bracket link such as `[labs.pdf]` on a page in a person's vault finds that vault's file by name. The default `legacy` setting is unchanged.
+
+### Changed
+
+- __#1704 (#3370, #3378)__: the dashboard, audit log and required-pages screens, the page editor, asset picker, media views, files and shared-folder pages, and the shared album page no longer use inline `onclick=`, `onchange=`, `onsubmit=` or `onerror=` handlers, which a strict script policy blocks. Their buttons name an action and one delegated listener runs it, and the confirm prompts use `data-confirm`. Steps 3 and 4 of 6; nothing changes on screen.
+
+### Fixed
+
+- __#3382 (#3383)__: scheduled feed fetches were refused since v5.65.0, so feeds never refreshed and a site showed "Stale data feed". The feeds scheduler now hands the import the job context core gave it, with the per-fetch reason added by a new host function that keeps core's mark. A context an add-on builds by hand is still refused.
+- __#3371 (#3372)__: the lockfile's `minimatch` is raised to 11.0.31, past GHSA-p9q2-3w37-w9wr, so the `Lockfile audit` check passes again.
+- __#3302 (#3362)__: the `headerActions` test strips script blocks with a JSDOM parse instead of a regexp, closing code scanning alerts 401 to 404. Test only.
+- __#3363__: `tar` raised from 8.2.1 to 8.2.2.
+
 ## [5.68.0] - 2026-12-30
 
 ### Added
