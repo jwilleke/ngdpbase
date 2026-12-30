@@ -550,3 +550,163 @@ describe('admin-required-pages.ejs (#1704)', () => {
     expect(addonRows().every((cb) => cb.checked)).toBe(true);
   });
 });
+
+const BAD = `a"b'c"><img src=x onerror=alert(1)>`;
+const ownScripts = (html: string): string => html.replace(/<script nonce[^>]*>[\s\S]*?<\/script>/g, '');
+
+function renderAdmin(name: string, locals: Record<string, unknown> = {}): string {
+  const file = path.join(VIEWS, `${name}.ejs`);
+  const template = fs.readFileSync(file, 'utf8').replace(/<%- include\('(header|footer)'[^%]*%>/g, '');
+  return ejs.render(template, {
+    cspNonce: 'n', csrfToken: 'c', lockedUnless: () => '', jsonForScript: (v: unknown) => JSON.stringify(v), ...locals
+  }, { filename: file });
+}
+
+const calendarHtml = () => renderAdmin('admin-calendar', {
+  successMessage: null, errorMessage: null,
+  calendarSections: [{
+    calendarId: BAD, workflow: 'managed', visibility: 'public', eventCount: 1,
+    events: [{ id: BAD, title: 't', start: 's', status: 'CONFIRMED' }]
+  }]
+});
+const usersHtml = () => renderAdmin('admin-users', {
+  successMessage: null, errorMessage: null, statFiltersHtml: '', roles: [], roleGrants: [],
+  users: [{ username: 'a', displayName: 'A', email: 'a@x', roles: ['admin'], isActive: true, isSystem: false }]
+});
+const orgsHtml = () => renderAdmin('admin-organizations', { organizations: [] });
+const diffHtml = () => renderAdmin('admin-diff', { titleA: 'a', titleB: 'b', diffString: '' });
+
+describe('admin views with their handlers moved (#1704 step 5)', () => {
+  test.each([
+    ['admin-organizations', orgsHtml, 'organizations'],
+    ['admin-users', usersHtml, 'users'],
+    ['admin-calendar', calendarHtml, 'calendar'],
+    ['admin-convert', () => renderAdmin('admin-convert'), 'convert'],
+    ['admin-diff', diffHtml, 'diff'],
+    ['admin-attachments', () => renderAdmin('admin-attachments', { attachments: [] }), 'attachments'],
+    ['admin-logs', () => renderAdmin('admin-logs', { logFiles: [], selectedFile: null, logContent: '' }), 'logs']
+  ])('%s has no inline handler and loads admin-actions.js for page %s', (_name, html, page) => {
+    const out = html();
+    expect(inlineHandlers(out)).toEqual([]);
+    const { w } = load(ownScripts(out), { files: [] });
+    const tags = Array.from(w.document.querySelectorAll('script[src="/js/admin-actions.js"]'));
+    expect(tags).toHaveLength(1);
+    expect(tags[0].hasAttribute('defer')).toBe(true);
+    expect(tags[0].getAttribute('data-page')).toBe(page);
+  });
+
+  test('calendar: New Event, Edit and Delete reach calAdmin with the ids as the same strings, even with quotes and markup', () => {
+    const { w } = load(ownScripts(calendarHtml()));
+    const calls: unknown[][] = [];
+    w.calAdmin = {
+      openCreateModal: (...a: unknown[]) => calls.push(['create', ...a]),
+      openEditModal: (...a: unknown[]) => calls.push(['edit', ...a]),
+      deleteEvent: (...a: unknown[]) => calls.push(['delete', ...a]),
+      save: (...a: unknown[]) => calls.push(['save', ...a])
+    };
+    click(w, '[data-action="calAdmin.openCreateModal"]');
+    click(w, '[data-action="calAdmin.openEditModal"]');
+    click(w, '[data-action="calAdmin.deleteEvent"]');
+    expect(calls).toEqual([['create', BAD], ['edit', BAD], ['delete', BAD, 'managed']]);
+    expect(w.document.querySelectorAll('img[src="x"]')).toHaveLength(0);
+  });
+
+  test('calendar: a calAdmin method that is not one of the three does nothing, and a missing calAdmin does not throw', () => {
+    const { w, errors } = load(`<button id="a" data-action="calAdmin.save">x</button><button id="b" data-action="calAdmin.openEditModal">x</button><button id="c" data-action="calAdmin.constructor">x</button>
+      <script src="/js/admin-actions.js" data-page="calendar" defer></script>`);
+    const calls: string[] = [];
+    click(w, '#b');
+    w.calAdmin = { save: () => calls.push('save'), constructor: () => calls.push('ctor'), openEditModal: () => calls.push('edit') };
+    click(w, '#a');
+    click(w, '#c');
+    expect(calls).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('users: typing in the search box and changing either select filters; Clear clears', () => {
+    const { w, calls } = load(ownScripts(usersHtml()), { stubs: ['filterUsers', 'clearUserFilters'] });
+    (w.document.getElementById('userSearchInput') as HTMLElement).dispatchEvent(new w.Event('input', { bubbles: true }));
+    (w.document.getElementById('userRoleFilter') as HTMLElement).dispatchEvent(new w.Event('change', { bubbles: true }));
+    (w.document.getElementById('userStatusFilter') as HTMLElement).dispatchEvent(new w.Event('change', { bubbles: true }));
+    click(w, '[data-action="clearUserFilters"]');
+    expect(calls).toEqual([['filterUsers', []], ['filterUsers', []], ['filterUsers', []], ['clearUserFilters', []]]);
+  });
+
+  test('users: an input event does not run a click action, nor a click an input action', () => {
+    const { w, calls } = load(`<input id="i" data-action="clearUserFilters"><button id="b" data-input-action="filterUsers">x</button>
+      <script src="/js/admin-actions.js" data-page="users" defer></script>`, { stubs: ['filterUsers', 'clearUserFilters'] });
+    (w.document.getElementById('i') as HTMLElement).dispatchEvent(new w.Event('input', { bubbles: true }));
+    click(w, '#b');
+    expect(calls).toEqual([]);
+  });
+
+  test('convert: both forms refuse the native submit, with an empty page name too', () => {
+    const { w } = load(renderAdmin('admin-convert'));
+    for (const id of ['convert-form', 'convert-apply-form']) {
+      expect(submit(w, w.document.getElementById(id) as HTMLElement), `${id} must not submit natively`).toBe(false);
+    }
+  });
+
+  test('diff: the two format buttons pass their format', () => {
+    const { w, calls } = load(ownScripts(diffHtml()), { stubs: ['switchFormat'] });
+    click(w, '#btnUnified');
+    click(w, '#btnSideBySide');
+    expect(calls).toEqual([['switchFormat', ['line-by-line']], ['switchFormat', ['side-by-side']]]);
+  });
+
+  test('attachments: Rebuild runs rebuildAttachments', () => {
+    const { w, calls } = load(ownScripts(renderAdmin('admin-attachments', { attachments: [] })), { stubs: ['rebuildAttachments'] });
+    click(w, '#rebuild-attachments-btn');
+    expect(calls).toEqual([['rebuildAttachments', []]]);
+  });
+
+  test('logs: Refresh Logs reloads the page', () => {
+    const { w, errors } = load(renderAdmin('admin-logs', { logFiles: [], selectedFile: null, logContent: '' }));
+    click(w, '[data-action="reload"]');
+    expect(errors.map((e) => String((e as Error).message))).toEqual(['Not implemented: navigation (except hash changes)']);
+  });
+
+  test('organizations: Add, Add (edit), Copy schema run their functions; Remove passes the button', () => {
+    const { w, calls } = load(ownScripts(orgsHtml()), { stubs: ['addContactPoint', 'addEditContactPoint', 'copySchema', 'removeContactPoint'] });
+    for (const name of ['addContactPoint', 'addEditContactPoint', 'copySchema']) click(w, `[data-action="${name}"]`);
+    click(w, '[data-action="removeContactPoint"]');
+    expect(calls.map(([n]) => n)).toEqual(['addContactPoint', 'addEditContactPoint', 'copySchema', 'removeContactPoint']);
+    const button = calls[3][1][0] as HTMLElement;
+    expect(button.getAttribute('data-action')).toBe('removeContactPoint');
+  });
+
+  test('organizations: the last contact point stays; with two, Remove drops one', () => {
+    const { w } = load(orgsHtml());
+    const container = w.document.getElementById('contactPointsContainer') as HTMLElement;
+    expect(container.children).toHaveLength(1);
+    click(w, '[data-action="removeContactPoint"]');
+    expect(container.children).toHaveLength(1);
+    click(w, '[data-action="addContactPoint"]');
+    expect(container.children).toHaveLength(2);
+    click(w, '#contactPointsContainer .contact-point-item:last-child [data-action="removeContactPoint"]');
+    expect(container.children).toHaveLength(1);
+  });
+
+  test('organizations: a row built into the edit modal after load removes itself', () => {
+    const { w } = load(orgsHtml());
+    const host = w.document.createElement('div');
+    host.innerHTML = '<div class="contact-point-item"><button id="r" data-action="removeContactPointRow"><i id="ic"></i></button></div>';
+    w.document.body.appendChild(host);
+    click(w, '#ic');
+    expect(w.document.getElementById('r')).toBeNull();
+  });
+
+  test('the new names run only on their own page', () => {
+    const cases: Array<[string, string]> = [
+      ['dashboard', 'calAdmin.deleteEvent'], ['audit', 'reload'], ['requiredPages', 'removeContactPointRow'],
+      ['calendar', 'reload'], ['logs', 'calAdmin.deleteEvent'], ['users', 'switchFormat'], ['diff', 'filterUsers'], ['organizations', 'rebuildAttachments']
+    ];
+    for (const [page, name] of cases) {
+      const { w, calls, errors } = load(`<button id="b" data-action="${name}">x</button>${tag(page)}`, { stubs: [name] });
+      w.calAdmin = { deleteEvent: () => calls.push(['calAdmin', []]) };
+      click(w, '#b');
+      expect(calls, `${page} must not run ${name}`).toEqual([]);
+      expect(errors.map((e) => String((e as Error).message)), page).toEqual([]);
+    }
+  });
+});
