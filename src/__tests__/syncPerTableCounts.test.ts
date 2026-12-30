@@ -10,13 +10,32 @@
  * Renders the real page (header and footer stubbed) and runs its own script.
  */
 import ejs from 'ejs';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { JSDOM } from 'jsdom';
+import { JSDOM as BaseJSDOM, type ConstructorOptions } from 'jsdom';
 import WikiRoutes from '../routes/WikiRoutes';
 import { syncRowState, type ShippedPageStateName } from '../utils/addonPageSync';
 
 const VIEWS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../views');
+
+/**
+ * The page's buttons run through public/js/admin-actions.js (#1704), which a
+ * browser loads from the page's own script tag, deferred. A page that runs its
+ * scripts here gets that file the same way, with the tag's attributes.
+ */
+class JSDOM extends BaseJSDOM {
+  constructor(html: string, options?: ConstructorOptions) {
+    super(html, options);
+    if (options?.runScripts !== 'dangerously') return;
+    const document = this.window.document;
+    const named = document.querySelector('script[src="/js/admin-actions.js"]');
+    const script = document.createElement('script');
+    for (const attr of Array.from(named?.attributes ?? [])) if (attr.name !== 'src') script.setAttribute(attr.name, attr.value);
+    script.textContent = fs.readFileSync(path.join(VIEWS, '../public/js/admin-actions.js'), 'utf8');
+    document.body.appendChild(script);
+  }
+}
 const includer = (original: string): { template: string } | undefined =>
   original === 'header' || original === 'footer' ? { template: '<!-- stub -->' } : undefined;
 
