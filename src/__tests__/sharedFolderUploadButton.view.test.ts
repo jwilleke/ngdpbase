@@ -34,7 +34,8 @@ describe('the Upload file button on a shared folder page (#2164)', () => {
     const el = button(doc);
     expect(el).not.toBeNull();
     expect((el?.textContent ?? '').replace(/\s+/g, ' ').trim()).toBe('Upload file');
-    expect(el?.getAttribute('onclick')).toContain('showUploadFile()');
+    expect(el?.getAttribute('data-action')).toBe('showUploadFile');
+    expect(el?.hasAttribute('onclick')).toBe(false);
   });
 
   test('is not there when the viewer may not upload to the folder', async () => {

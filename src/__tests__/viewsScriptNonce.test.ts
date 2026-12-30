@@ -50,7 +50,10 @@ const MIGRATED_CORE_VIEWS = [
   'header',
   // slice 3: the admin dashboard, audit log and required-pages screens (public/js/admin-actions.js), and the
   // reset, shared-folder and my-list confirms (confirm-submit.js)
-  'admin-required-pages', 'admin-dashboard', 'admin-audit', 'admin-configuration', 'admin-shared-folders', 'my-list'
+  'admin-required-pages', 'admin-dashboard', 'admin-audit', 'admin-configuration', 'admin-shared-folders', 'my-list',
+  // slice 4: the editor and media screens (header-actions.js), and the asset picker's result buttons
+  '_basicEditor', '_asset-picker', 'media-item', 'files', 'shared-folder', 'media-keyword', 'media-search', 'media-year',
+  '_media-card', 'share-album'
 ].map((name) => path.join(ROOT, 'views', `${name}.ejs`));
 
 describe('inline scripts carry the response nonce (#1703)', () => {
