@@ -76,6 +76,7 @@
     "scripts/lib/pageMigration.ts",
     "scripts/strip-stray-frontmatter.ts",
     "scripts/check-duplicate-pages.ts",
+    "scripts/check-metadata-compliance.ts",
     "scripts/audit-coverage.ts",
     "scripts/backfill-page-author.ts",
     "scripts/trim-media-videocodec.ts",
