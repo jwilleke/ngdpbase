@@ -15,6 +15,20 @@ const REQUIRED_PAGES_DIR = path.join(__dirname, '../required-pages');
 const DOCS_DEVELOPER_DIR = path.join(__dirname, '../docs/developer');
 const DRY_RUN = process.argv.includes('--dry-run');
 
+interface DeveloperPage {
+  filename: string;
+  title: string;
+  uuid?: string;
+  slug?: string;
+  path: string;
+}
+
+interface OtherPage {
+  filename: string;
+  title: string;
+  category: string;
+}
+
 /**
  * Main migration function
  */
@@ -31,8 +45,8 @@ async function migrate() {
   const files = await fs.readdir(REQUIRED_PAGES_DIR);
   const mdFiles = files.filter(f => f.endsWith('.md'));
 
-  const developerPages = [];
-  const otherPages = [];
+  const developerPages: DeveloperPage[] = [];
+  const otherPages: OtherPage[] = [];
 
   // Categorize pages
   for (const file of mdFiles) {
@@ -59,7 +73,7 @@ async function migrate() {
         });
       }
     } catch (error) {
-      console.log(`⚠️  Error parsing ${file}: ${error.message}`);
+      console.log(`⚠️  Error parsing ${file}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -92,7 +106,7 @@ async function migrate() {
         await fs.move(page.path, targetPath, { overwrite: false });
         console.log(`✓ Moved: ${page.filename} → docs/developer/`);
       } catch (error) {
-        console.log(`✗ Failed to move ${page.filename}: ${error.message}`);
+        console.log(`✗ Failed to move ${page.filename}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   }
@@ -129,7 +143,7 @@ async function migrate() {
 /**
  * Generate migration report
  */
-function generateReport(developerPages, otherPages) {
+function generateReport(developerPages: DeveloperPage[], otherPages: OtherPage[]) {
   const date = new Date().toISOString();
 
   let report = '# Developer Pages Migration Report\n\n';
@@ -152,7 +166,7 @@ function generateReport(developerPages, otherPages) {
     if (!acc[cat]) acc[cat] = [];
     acc[cat].push(page);
     return acc;
-  }, {});
+  }, {} as Record<string, OtherPage[]>);
 
   Object.keys(grouped).sort().forEach(category => {
     report += `### ${category} (${grouped[category].length})\n\n`;

@@ -22,19 +22,19 @@ const DRY_RUN = process.argv.includes('--dry-run');
  * @param {string} content - File content
  * @returns {{ content: string, count: number }} Updated content and replacement count
  */
-function replaceBrTags(content) {
+function replaceBrTags(content: string) {
   let count = 0;
 
   // Pattern 1: <br> followed by newline (most common from JSPWiki import)
   // e.g., "Quote text" <br>\n-- Author
-  let result = content.replace(/<br>\s*(\r?\n)/gi, (match, newline) => {
+  let result = content.replace(/<br>\s*(\r?\n)/gi, () => {
     count++;
     return '\\\n';
   });
 
   // Pattern 2: <br> with optional space, followed by newline
   // e.g., "Quote text" <br> \n-- Author
-  result = result.replace(/<br>\s+(\r?\n)/gi, (match, newline) => {
+  result = result.replace(/<br>\s+(\r?\n)/gi, () => {
     count++;
     return '\\\n';
   });
@@ -55,7 +55,7 @@ function replaceBrTags(content) {
  * @param {string} label - Label for logging
  * @returns {Promise<{ processed: number, modified: number, totalReplacements: number }>}
  */
-async function processDirectory(dir, label) {
+async function processDirectory(dir: string, label: string) {
   const stats = { processed: 0, modified: 0, totalReplacements: 0 };
 
   if (!await fs.pathExists(dir)) {
@@ -88,7 +88,7 @@ async function processDirectory(dir, label) {
         }
       }
     } catch (error) {
-      console.log(`  ✗ Error processing ${file}: ${error.message}`);
+      console.log(`  ✗ Error processing ${file}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

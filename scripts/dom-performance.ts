@@ -6,7 +6,7 @@
  * Related: GitHub Issue #93 - Phase 1.1
  */
 
-import WikiDocument from '../src/parsers/dom/WikiDocument';
+import WikiDocument from '../src/parsers/dom/WikiDocument.js';
 
 // ANSI colors for output
 const colors = {
@@ -17,7 +17,7 @@ const colors = {
   cyan: '\x1b[36m'
 };
 
-function formatTime(ms) {
+function formatTime(ms: number) {
   if (ms < 1) {
     return `${(ms * 1000).toFixed(2)}μs`;
   } else if (ms < 1000) {
@@ -27,7 +27,7 @@ function formatTime(ms) {
   }
 }
 
-function formatSize(bytes) {
+function formatSize(bytes: number) {
   const units = ['B', 'KB', 'MB', 'GB'];
   let size = bytes;
   let unitIndex = 0;
@@ -53,7 +53,7 @@ const startMem1 = process.memoryUsage().heapUsed;
 const start1 = Date.now();
 
 for (let i = 0; i < iterations1; i++) {
-  const doc = new WikiDocument('Test content', { page: 'TestPage' });
+  new WikiDocument('Test content', { page: 'TestPage' });
 }
 
 const end1 = Date.now();
@@ -122,7 +122,7 @@ const startMem3 = process.memoryUsage().heapUsed;
 const start3 = Date.now();
 
 for (let i = 0; i < iterations3; i++) {
-  const html = doc3.toHTML();
+  doc3.toHTML();
 }
 
 const end3 = Date.now();
@@ -157,7 +157,7 @@ for (let j = 0; j < 100; j++) {
 const start4 = Date.now();
 
 for (let i = 0; i < iterations4; i++) {
-  const result = doc4.querySelector('#para-50');
+  doc4.querySelector('#para-50');
 }
 
 const end4 = Date.now();
@@ -188,7 +188,7 @@ for (let j = 0; j < 20; j++) {
 // Benchmark toJSON
 const start5a = Date.now();
 for (let i = 0; i < iterations5; i++) {
-  const json = doc5.toJSON();
+  doc5.toJSON();
 }
 const end5a = Date.now();
 const time5a = end5a - start5a;
@@ -200,7 +200,7 @@ const jsonSize = JSON.stringify(json5).length;
 
 const start5b = Date.now();
 for (let i = 0; i < iterations5; i++) {
-  const restored = WikiDocument.fromJSON(json5);
+  WikiDocument.fromJSON(json5);
 }
 const end5b = Date.now();
 const time5b = end5b - start5b;
@@ -248,7 +248,7 @@ for (let i = 0; i < iterations6; i++) {
   }
 
   // Serialize to HTML
-  const html = doc.toHTML();
+  doc.toHTML();
 }
 
 const end6 = Date.now();
