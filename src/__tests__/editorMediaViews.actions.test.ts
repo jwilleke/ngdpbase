@@ -31,7 +31,7 @@ const COMMON = {
 };
 
 const render = (view: string, data: Record<string, unknown> = {}): Promise<string> =>
-  ejs.renderFile(path.join(VIEWS, `${view}.ejs`), { ...COMMON, ...data }, { views: [VIEWS] });
+  ejs.renderFile(path.join(VIEWS, `${view}.ejs`), { ...COMMON, ...data, locals: { cspNonce: 'n', ...data } }, { views: [VIEWS] });
 
 interface W {
   document: Document;

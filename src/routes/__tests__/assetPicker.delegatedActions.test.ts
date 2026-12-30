@@ -93,7 +93,7 @@ describe('asset picker buttons are delegated (#1704 step 4)', () => {
   for (const view of ['list', 'grid'] as const) {
     it(`${view} view: no result carries an inline handler, and the buttons name their action and index`, async () => {
       const p = await openPicker({ view });
-      expect(p.results.innerHTML).not.toMatch(/\son[a-z]+\s*=/i);
+      expect(Array.from(p.results.querySelectorAll('*')).filter(el => el.getAttributeNames().some(n => /^on/i.test(n)))).toEqual([]);
       expect(p.results.querySelector('img[onerror]')).toBeNull();
       const acts = Array.from(p.results.querySelectorAll('[data-ap-action="act"]')).map(b => b.getAttribute('data-ap-idx'));
       const dels = Array.from(p.results.querySelectorAll('[data-ap-action="delete"]')).map(b => b.getAttribute('data-ap-idx'));
