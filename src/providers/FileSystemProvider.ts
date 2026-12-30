@@ -2539,15 +2539,6 @@ class FileSystemProvider extends BasePageProvider {
   }
 
   /**
-   * Restore pages from backup data
-   *
-   * Recreates all page files from the backup data.
-   * Preserves directory structure and file content.
-   *
-   * @param {BackupData} backupData - Backup data from backup() method
-   * @returns {Promise<void>}
-   */
-  /**
    * Resolve a backup-supplied relative path strictly inside `rootDir` (#3294, #3399).
    * Throws on empty strings, NUL bytes, absolute paths, or any path that escapes `rootDir`.
    */
@@ -2732,6 +2723,15 @@ class FileSystemProvider extends BasePageProvider {
     return outcome;
   }
 
+  /**
+   * Restore pages from backup data
+   *
+   * Recreates all page files from the backup data.
+   * Preserves directory structure and file content.
+   *
+   * @param {BackupData} backupData - Backup data from backup() method
+   * @returns {Promise<void>}
+   */
   async restore(backupData: BackupData): Promise<void> {
     logger.info('[FileSystemProvider] Starting restore...');
 

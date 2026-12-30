@@ -191,6 +191,38 @@ describe('PageManager staged site restore (#3399)', () => {
     expect(existsSync(`${env.pagesDir}.pre-restore`)).toBe(true);
   });
 
+  test('restores a trashed required-pages entry with its content after restart (#1693)', async () => {
+    const env = makeEnv(root, 'versioningfileprovider');
+    const provider = new VersioningFileProvider(env.engine);
+    await provider.initialize();
+    await provider.savePage('RemovedRequired', 'required page content in trash', { author: 'alice' });
+    const uuid = (await provider.getPage('RemovedRequired'))!.metadata.uuid as string;
+    await provider.deletePage('RemovedRequired', TEST_ACTOR);
+
+    const backup = JSON.parse(JSON.stringify(await provider.backup()));
+    const trash = backup.trash.find((item: { uuid: string }) => item.uuid === uuid);
+    expect(trash.content).toContain('required page content in trash');
+    trash.entry.location = 'required-pages';
+    trash.entry.deletedFrom = path.basename(trash.entry.deletedFrom);
+
+    beginSiteRestore(env.manifestPath, {
+      stagedAt: new Date().toISOString(),
+      backup: backup.timestamp,
+      source: 'test-backup.json.gz',
+      stagedBy: 'admin'
+    });
+    await provider.stageRestore(backup, stagingFor(env.manifestPath, 'PageManager'));
+    commitSiteRestore(env.manifestPath);
+
+    const restarted = new VersioningFileProvider(env.engine);
+    await restarted.initialize();
+
+    expect(restarted.getDeletedPages().map((d: { uuid: string }) => d.uuid)).toContain(uuid);
+    expect(readFileSync(path.join(env.pagesDir, 'deleted', uuid + '.md'), 'utf8')).toBe(trash.content);
+    expect(await restarted.restoreDeletedPage(uuid)).toEqual({ ok: true, title: 'RemovedRequired' });
+    expect(readFileSync(path.join(env.requiredDir, trash.entry.deletedFrom), 'utf8')).toBe(trash.content);
+  });
+
   test('rejects path traversal in pages, requiredPages, privateFiles, publicFiles, versions, and trash (all-or-nothing)', async () => {
     const env = makeEnv(root, 'versioningfileprovider');
     const provider = new VersioningFileProvider(env.engine);

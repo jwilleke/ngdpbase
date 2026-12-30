@@ -3896,11 +3896,9 @@ class VersioningFileProvider extends FileSystemProvider {
           if (entry.location === 'private') continue;
           const base = entry.location === 'required-pages' ? this.requiredPagesDirectory : this.pagesDirectory;
           const deletedFrom = this.resolveInside(base, entry.deletedFrom, 'trashed page');
-          if (entry.location !== 'required-pages') {
-            const trashDir = path.join(pagesStaged, 'deleted');
-            await fs.ensureDir(trashDir);
-            await writeFileAtomic(path.join(trashDir, `${uuid}.md`), content, 'utf8');
-          }
+          const trashDir = path.join(pagesStaged, 'deleted');
+          await fs.ensureDir(trashDir);
+          await writeFileAtomic(path.join(trashDir, `${uuid}.md`), content, 'utf8');
           deletedPages[uuid] = { ...entry, deletedFrom };
         }
       }

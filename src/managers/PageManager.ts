@@ -7080,6 +7080,11 @@ class PageManager extends BaseManager implements CatalogSource {
     }
   }
 
+  /** Pages restore staged for the next start when the active provider supports it (#3399). */
+  override restoreIsStaged(): boolean {
+    return typeof this.#provider?.stageRestore === 'function';
+  }
+
   /**
    * Restore pages from backup data
    *
@@ -7089,11 +7094,6 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param {BackupData} backupData - Backup data from backup() method
    * @returns {Promise<void>}
    */
-  /** Pages restore staged for the next start when the active provider supports it (#3399). */
-  override restoreIsStaged(): boolean {
-    return typeof this.#provider?.stageRestore === 'function';
-  }
-
   async restore(backupData: BackupData, options?: ManagerRestoreOptions): Promise<void> {
     logger.info('[PageManager] Starting restore...');
 
