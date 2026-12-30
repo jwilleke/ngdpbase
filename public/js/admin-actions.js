@@ -1,6 +1,7 @@
 /**
- * Runs the buttons and select boxes of three admin screens (#1704 slice 3):
- * the dashboard, the audit log and the required-pages sync. A control carries
+ * Runs the buttons and select boxes of ten admin screens (#1704 slices 3 and 5):
+ * the dashboard, the audit log, the required-pages sync, organizations, users,
+ * calendar, convert, diff, attachments and logs. A control carries
  * the name of its action:
  *
  *   <button data-action="clearCache">Clear Cache</button>
@@ -12,6 +13,8 @@
  *
  *   data-arg        one string argument; for selectAll it is "true" or "false"
  *   data-log-id     the audit log id (viewLogDetails)
+ *   data-calendar-id, data-event-id, data-workflow   the calendar screen's ids
+ *   data-input-action   like data-action, run on typing in the control
  *   data-prevent-default   stop a link navigating
  *
  * This replaces inline `onclick=` and `onchange=` handlers, which a strict
@@ -19,7 +22,8 @@
  * `defer`, so it needs no CSP nonce.
  *
  * Each screen has its own list of names. The page says which it is in
- * `data-page` on the script tag (dashboard, audit or requiredPages), and only
+ * `data-page` on the script tag (dashboard, audit, requiredPages, organizations,
+ * users, calendar, convert, diff, attachments or logs), and only
  * that page's names run: a name defined for one admin screen cannot be called
  * from another, even if a control carrying it got into the markup. With no
  * page, or one not listed here, nothing runs. Anything else in data-action
@@ -33,8 +37,14 @@
  * of the control that fired, so two select-all boxes on one page do not read
  * each other.
  *
+ * A name with a dot (calAdmin.openEditModal) is a method of an object the page
+ * puts on window; only the methods the table lists run. An entry that is an
+ * object with `call` runs that built-in on the control instead of a page
+ * function (reload, removing the contact-point row the control sits in).
+ *
  * Kinds: plain = no argument; arg = data-arg as a string; flag = data-arg
- * === 'true'; logId = data-log-id; checked = the control's own checked state.
+ * === 'true'; logId = data-log-id; checked = the control's own checked state;
+ * self = the control itself; calendar kinds read their ids as strings.
  */
 (function () {
   var NONE = function () { return []; };
@@ -42,6 +52,17 @@
   var FLAG = function (el) { return [el.getAttribute('data-arg') === 'true']; };
   var LOG_ID = function (el) { return [el.getAttribute('data-log-id')]; };
   var CHECKED = function (el) { return [!!el.checked]; };
+  var SELF = function (el) { return [el]; };
+  var CAL_ID = function (el) { return [el.getAttribute('data-calendar-id')]; };
+  var EVENT_ID = function (el) { return [el.getAttribute('data-event-id')]; };
+  var EVENT_WORKFLOW = function (el) { return [el.getAttribute('data-event-id'), el.getAttribute('data-workflow')]; };
+  var RELOAD = { call: function () { window.location.reload(); } };
+  var REMOVE_ROW = {
+    call: function (el) {
+      var row = el.closest('.contact-point-item');
+      if (row) row.remove();
+    }
+  };
 
   var PAGES = {
     dashboard: {
@@ -76,7 +97,34 @@
         renderModalDiff: ARG
       },
       change: { selectAll: CHECKED, selectAllAddon: CHECKED }
-    }
+    },
+    organizations: {
+      click: {
+        addContactPoint: NONE,
+        addEditContactPoint: NONE,
+        copySchema: NONE,
+        removeContactPoint: SELF,
+        removeContactPointRow: REMOVE_ROW
+      },
+      change: {}
+    },
+    users: {
+      click: { clearUserFilters: NONE },
+      change: { filterUsers: NONE },
+      input: { filterUsers: NONE }
+    },
+    calendar: {
+      click: {
+        'calAdmin.openCreateModal': CAL_ID,
+        'calAdmin.openEditModal': EVENT_ID,
+        'calAdmin.deleteEvent': EVENT_WORKFLOW
+      },
+      change: {}
+    },
+    convert: { click: {}, change: {} },
+    diff: { click: { switchFormat: ARG }, change: {} },
+    attachments: { click: { rebuildAttachments: NONE }, change: {} },
+    logs: { click: { reload: RELOAD }, change: {} }
   };
 
   var has = Object.prototype.hasOwnProperty;
@@ -98,9 +146,22 @@
     var name = el.getAttribute(attribute);
     if (!has.call(actions, name)) return;
     if (el.hasAttribute('data-prevent-default')) event.preventDefault();
-    var fn = window[name];
+    var entry = actions[name];
+    if (typeof entry !== 'function') {
+      entry.call(el);
+      return;
+    }
+    var owner = window;
+    var key = name;
+    var dot = name.indexOf('.');
+    if (dot > 0) {
+      owner = window[name.slice(0, dot)];
+      key = name.slice(dot + 1);
+      if (!owner || (typeof owner !== 'object' && typeof owner !== 'function')) return;
+    }
+    var fn = owner[key];
     if (typeof fn !== 'function') return;
-    fn.apply(window, actions[name](el));
+    fn.apply(owner, entry(el));
   }
 
   document.addEventListener('click', function (event) {
@@ -109,5 +170,9 @@
 
   document.addEventListener('change', function (event) {
     run(event, 'data-change-action', table.change);
+  });
+
+  document.addEventListener('input', function (event) {
+    run(event, 'data-input-action', table.input || {});
   });
 })();
