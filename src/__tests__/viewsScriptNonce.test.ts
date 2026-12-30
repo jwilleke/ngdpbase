@@ -47,7 +47,10 @@ const MIGRATED_CORE_VIEWS = [
   // slice 1: confirm before submit, now public/js/confirm-submit.js
   '_approved-apps', '_delegations', '_proxy-grants', '_shared-link-actions', 'admin-interwiki', 'admin-addons', 'my-shares',
   // slice 2: the header's buttons and menu items, now public/js/header-actions.js
-  'header'
+  'header',
+  // slice 3: the admin dashboard, audit log and required-pages screens (public/js/admin-actions.js), and the
+  // reset, shared-folder and my-list confirms (confirm-submit.js)
+  'admin-required-pages', 'admin-dashboard', 'admin-audit', 'admin-configuration', 'admin-shared-folders', 'my-list'
 ].map((name) => path.join(ROOT, 'views', `${name}.ejs`));
 
 describe('inline scripts carry the response nonce (#1703)', () => {
@@ -92,6 +95,15 @@ describe('add-on views have no inline handler or javascript: URL (#1706)', () =>
     expect(inlineHandlers(compliant)).toEqual([]);
     expect(javascriptUrls(compliant)).toEqual([]);
     expect(scriptsWithoutNonce(compliant)).toEqual([]);
+  });
+
+  test('a script variable or property named on…, set to a value, is not a handler; a quoted or templated one still is', () => {
+    expect(inlineHandlers('var one = chosen;')).toEqual([]);
+    expect(inlineHandlers('  onProgress = null;')).toEqual([]);
+    expect(inlineHandlers('<button onclick="go()">')).toEqual(['onclick=']);
+    expect(inlineHandlers("<button onclick='go()'>")).toEqual(['onclick=']);
+    expect(inlineHandlers('<button onclick=<%= action %>>')).toEqual(['onclick=']);
+    expect(inlineHandlers('html += \'<input oninput=\\"set(1)\\">\';')).toEqual(['oninput=']);
   });
 
   test('there are add-on views to check', () => {
