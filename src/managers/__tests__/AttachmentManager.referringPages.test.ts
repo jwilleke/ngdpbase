@@ -64,6 +64,8 @@ describe('#3318 pages that link to a file', () => {
         listPagesFor: () => Promise.resolve([...pageText.keys()].filter((n) => !hiddenPages.has(n))),
         filterPagesFor: (_c: unknown, names: string[]) => Promise.resolve(names.filter((n) => pageText.has(n) && !hiddenPages.has(n))),
         getPage: (n: string) => Promise.resolve(pageText.has(n) ? { content: pageText.get(n), metadata: {} } : null),
+        getAllPages: () => Promise.resolve([...pageText.keys()]),
+        getFormerTitleLinkNames: () => Promise.resolve([]),
         listVaultPages: () => Promise.resolve([])
       }
     };

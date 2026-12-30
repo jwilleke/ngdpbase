@@ -38,6 +38,8 @@ describe('#3319 orphan files', () => {
   let unreadable: Set<string>;
   let undeletable: Set<string>;
   let vaultPages: string[];
+  let unreadablePages: Set<string>;
+  let formerTitles: string[];
 
   const bytes = (t: string) => Buffer.from(t);
   const upload = async (name: string, text: string) =>
@@ -55,6 +57,8 @@ describe('#3319 orphan files', () => {
     unreadable = new Set();
     undeletable = new Set();
     vaultPages = [];
+    unreadablePages = new Set();
+    formerTitles = [];
     clearUnlockedPrivateStores();
     const managers: Record<string, unknown> = {
       ConfigurationManager: {
@@ -79,7 +83,15 @@ describe('#3319 orphan files', () => {
       PageManager: {
         listPagesFor: () => Promise.resolve([...pageText.keys()].filter((n) => !hiddenPages.has(n) && !vaultPages.includes(n))),
         filterPagesFor: (_c: unknown, names: string[]) => Promise.resolve(names.filter((n) => pageText.has(n) && !hiddenPages.has(n))),
-        getPage: (n: string) => Promise.resolve(pageText.has(n) ? { content: pageText.get(n), metadata: {} } : null),
+        // Like the real one, a name in another case finds the page; a page the person may not read answers null.
+        getPage: (n: string) => {
+          if (unreadablePages.has(n)) return Promise.resolve(null);
+          const found = pageText.has(n) ? n : [...pageText.keys()].find((k) => k.toLowerCase() === n.toLowerCase());
+          return Promise.resolve(found === undefined ? null : { content: pageText.get(found), metadata: {} });
+        },
+        // What the renderer reads to decide whether a page holds a name: every page, readable or not, and the former titles.
+        getAllPages: () => Promise.resolve([...pageText.keys(), ...unreadablePages]),
+        getFormerTitleLinkNames: () => Promise.resolve(formerTitles),
         listVaultPages: () => Promise.resolve(vaultPages.map((name) => ({ name })))
       }
     };
@@ -145,6 +157,27 @@ describe('#3319 orphan files', () => {
     pageText.set('shadow.txt', 'a page');
     pageText.set('Garden', 'See [shadow.txt]');
     expect(await orphans()).toEqual(['shadow.txt']);
+  });
+
+  test('#3364 a page whose name differs only in case does not hide the file: the renderer lets a page win on the exact name only', async () => {
+    await upload('Notes.txt', 'one');
+    pageText.set('notes.txt', 'a page');
+    pageText.set('Garden', 'See [Notes.txt]');
+    expect(await orphans()).toEqual([]);
+  });
+
+  test('#3364 a former page title wins over the file, as in the renderer', async () => {
+    await upload('Old.txt', 'one');
+    formerTitles = ['old.txt'];
+    pageText.set('Garden', 'See [Old.txt]');
+    expect(await orphans()).toEqual(['Old.txt']);
+  });
+
+  test('#3364 a page of that exact name the person may not read still wins over the file, as in the renderer', async () => {
+    await upload('secret.txt', 'one');
+    unreadablePages.add('secret.txt');
+    pageText.set('Garden', 'See [secret.txt]');
+    expect(await orphans()).toEqual(['secret.txt']);
   });
 
   test('#3421 a name written decomposed (NFD) in a page still links the file stored with the composed (NFC) name', async () => {
