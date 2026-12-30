@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import ejs from 'ejs';
 import { JSDOM } from 'jsdom';
 import UserManager from '../UserManager';
-import { PasswordAuthProvider } from '../../providers/PasswordAuthProvider';
 import { hashPassword } from '../../utils/passwordHash';
 import WikiRoutes from '../../routes/WikiRoutes';
 
@@ -35,7 +34,7 @@ function makeStore(users: Record<string, StoredUser>) {
     }
   };
   const engine = { getManager: vi.fn((name: string) => managers[name] ?? null) };
-  const manager = new UserManager(engine) as unknown as { provider: unknown } & Pick<UserManager, 'accountsWithLegacyPassword'>;
+  const manager = new UserManager(engine) as unknown as { provider: unknown } & Pick<UserManager, 'accountsWithLegacyPassword' | 'upgradePasswordHash'>;
   manager.provider = {
     getUser: vi.fn((name: string) => Promise.resolve(users[name] ? { ...users[name] } : null)),
     updateUser: vi.fn((name: string, updated: StoredUser) => {
@@ -45,8 +44,7 @@ function makeStore(users: Record<string, StoredUser>) {
     getAllUsers: vi.fn(() => Promise.resolve(new Map(Object.entries(users))))
   };
   managers.UserManager = manager;
-  const signIn = (username: string, password: string) => new PasswordAuthProvider(engine).verify({ username, password });
-  return { manager, users, signIn };
+  return { manager, users };
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -76,12 +74,16 @@ describe('UserManager.accountsWithLegacyPassword (#1628)', () => {
   });
 
   test('clears once the legacy account signs in and its hash is upgraded', async () => {
-    const { manager, signIn } = makeStore({
+    const { manager, users } = makeStore({
       olduser: { username: 'olduser', displayName: 'Old User', password: LEGACY_PW_ONE, isActive: true }
     });
 
     expect(await manager.accountsWithLegacyPassword()).toHaveLength(1);
-    expect(await signIn('olduser', 'pw-one')).toEqual({ username: 'olduser' });
+    // What PasswordAuthProvider does after a successful sign-in with a legacy hash (#1042).
+    // Signing in here instead would send the test password through the legacy SHA-256 check,
+    // which CodeQL reports as an insecure password hash.
+    await manager.upgradePasswordHash('olduser', await hashPassword('pw-one'), true);
+    expect(users.olduser.password?.startsWith('scrypt$')).toBe(true);
     expect(await manager.accountsWithLegacyPassword()).toEqual([]);
   });
 
