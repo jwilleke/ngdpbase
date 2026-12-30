@@ -117,6 +117,15 @@ describe('/profile/access (#1825)', () => {
     expect(two.body.rows).toHaveLength(5);
   });
 
+  test('a page past the last one carries a link to the first page (#3139)', async () => {
+    await seed();
+    const res = await request(app).get('/profile/access?page=999').expect(200);
+    expect(res.body).toMatchObject({ rows: [], from: 0, firstHref: '/profile/access' });
+    expect(res.body.total).toBeGreaterThan(0);
+    const all = await request(app).get('/profile/access?view=all&page=999').expect(200);
+    expect(all.body.firstHref).toBe('/profile/access?view=all');
+  });
+
   describe('an add-on\'s words (#1825 slice 3)', () => {
     /** User B was refused one of jim's records; the refusal is recorded against the add-on's resource type. */
     const seedRefusal = async () => {
