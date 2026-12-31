@@ -97,7 +97,7 @@ import { recordAuditEvent, type AuditResult } from '../utils/auditEvents.js';
 import { SimpleRateLimiter } from '../utils/SimpleRateLimiter.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { proxyAttribution } from '../utils/proxyClaim.js';
-import { lackingScopes, requireScopeList, VAULT_PROXY_PERMISSION } from '../utils/delegation.js';
+import { ACCOUNT_DELETE_PERMISSION, lackingScopes, requireScopeList, VAULT_PROXY_PERMISSION } from '../utils/delegation.js';
 import { AUDIT_EVENT, type AuditEventName } from '../utils/auditEventNames.js';
 import { enabledEntries, FACTOR_ALIASES } from '../utils/configFiles.js';
 import { envRefName } from '../utils/configPaths.js';
@@ -2602,6 +2602,10 @@ class AuthManager extends BaseManager {
     if (ctx.username !== owner && permissions.includes(VAULT_PROXY_PERMISSION)) {
       throw new ProxyGrantRefused('A grant made for someone else can never include access to their vaults');
     }
+    // Deleting an account is the person's own act: deleteOwnAccount refuses a proxy, so a grant carrying it promises nothing (#3155).
+    if (permissions.includes(ACCOUNT_DELETE_PERMISSION)) {
+      throw new ProxyGrantRefused(`${ACCOUNT_DELETE_PERMISSION} is never delegated: only the person deletes their own account`);
+    }
     // Nor does a proxy's, re-delegating: it would hand on the owner's vault key (#1762 slice 5).
     if (ctx.viaProxy && permissions.includes(VAULT_PROXY_PERMISSION)) {
       throw new ProxyGrantRefused(`Only ${owner} can give access to their vaults`);
@@ -2708,6 +2712,7 @@ class AuthManager extends BaseManager {
     const offered: string[] = [];
     for (const name of grantablePermissionNames(cm?.getProperty('ngdpbase.permissions.definitions', {}))) {
       if ((ctx.username !== owner || ctx.viaProxy) && name === VAULT_PROXY_PERMISSION) continue;
+      if (name === ACCOUNT_DELETE_PERMISSION) continue;
       if (await pdp.holds(ownerSubject, name)) offered.push(name);
     }
     return this.describeScopes(offered);
