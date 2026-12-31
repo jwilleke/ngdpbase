@@ -71,6 +71,8 @@
       color: #dc3545;
     }
   </style>
+  <script src="/js/header-actions.js" defer></script>
+  <script src="/js/confirm-submit.js" defer></script>
 </head>
 <body>
   <div class="container">
@@ -100,7 +102,7 @@
                 If you want to start over, you can <form method="POST" action="/install/reset" class="d-inline">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
                 <button type="submit" class="btn btn-link btn-sm p-0 text-decoration-none"
-                        onclick="return confirm('This will remove all partial installation data (backups will be created). Continue?')">
+                        data-confirm="This will remove all partial installation data (backups will be created). Continue?">
                   reset the installation</button>
                 </form>
               </small>

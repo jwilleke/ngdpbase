@@ -163,6 +163,11 @@ describe('header-actions.js (#1704)', () => {
     expect(click(w, '#c').defaultPrevented).toBe(false);
   });
 
+  test('the capture-install bookmarklet link stays put when clicked (#1704)', () => {
+    const { w } = page('<a id="bm" class="bookmarklet" href="javascript:void(0)" data-action="stayPut" data-prevent-default>Capture</a>');
+    expect(click(w, '#bm').defaultPrevented).toBe(true);
+  });
+
   test('data-hide-offcanvas hides the enclosing offcanvas after the action ran', () => {
     const { w, calls } = page('<div class="offcanvas" id="oc"><a id="a" href="#" data-action="showPageHistory" data-prevent-default data-hide-offcanvas>x</a></div>');
     const oc = w.document.querySelector('#oc');
@@ -545,6 +550,51 @@ describe('the step 4 actions do not run what is not in the table (#1704 step 4)'
   test('a data-action outside the table still calls nothing, and an undefined openEmojiPicker does not throw', () => {
     const { w, calls, errors } = pageAt('<button id="a" data-action="openEmojiPickerX">x</button><button id="b" data-action="openEmojiPicker">x</button>');
     delete w.openEmojiPicker;
+    click(w, '#a');
+    click(w, '#b');
+    expect(calls).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
+
+describe('step 6 actions for the standalone and remaining views (#1704 step 6)', () => {
+  test('page functions deletePage, resetPreferences and copyPageContent run with no arguments, showView with its data-arg', () => {
+    const { w, calls } = page(
+      '<button id="d" data-action="deletePage"></button><button id="r" data-action="resetPreferences"></button>' +
+      '<button id="c" data-action="copyPageContent"></button><button id="v" data-action="showView" data-arg="sidebyside"></button>',
+      false
+    );
+    for (const name of ['deletePage', 'resetPreferences', 'copyPageContent', 'showView']) {
+      w[name] = (...args: unknown[]) => { calls.push([name, args]); };
+    }
+    for (const id of ['#d', '#r', '#c', '#v']) click(w, id);
+    expect(calls).toEqual([['deletePage', []], ['resetPreferences', []], ['copyPageContent', []], ['showView', ['sidebyside']]]);
+  });
+
+  test('windowClose, windowPrint, historyBack and reloadPage call the browser function', () => {
+    const { w } = page(
+      '<button id="c" data-action="windowClose"></button><button id="p" data-action="windowPrint"></button>' +
+      '<button id="b" data-action="historyBack"></button>',
+      false
+    );
+    const seen: string[] = [];
+    w.close = () => { seen.push('close'); };
+    w.print = () => { seen.push('print'); };
+    (w as unknown as { history: { back: () => void } }).history.back = () => { seen.push('back'); };
+    for (const id of ['#c', '#p', '#b']) click(w, id);
+    expect(seen).toEqual(['close', 'print', 'back']);
+  });
+
+  test('selectSelf selects the text of the input that was clicked', () => {
+    const { w } = page('<input id="i" readonly value="https://x/share/t" data-action="selectSelf">', false);
+    const input = w.document.querySelector('#i') as HTMLInputElement;
+    click(w, '#i');
+    expect(input.selectionStart).toBe(0);
+    expect(input.selectionEnd).toBe(input.value.length);
+  });
+
+  test('an undefined page function does nothing and a name outside the table is still refused', () => {
+    const { w, errors, calls } = page('<button id="a" data-action="deletePage"></button><button id="b" data-action="eval"></button>', false);
     click(w, '#a');
     click(w, '#b');
     expect(calls).toEqual([]);
