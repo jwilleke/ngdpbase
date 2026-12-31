@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#3140__: when a person deletes their own account, the notifications only they were sent are deleted, a notification shared with others loses them as a recipient (one for every user stays, minus their dismissal), and their whole vaults folder is removed. Shared folders, the audit log and the pages they wrote stay. An administrator's delete is unchanged. A failure in either step is logged and counted, and never undoes the delete. Slice 4 of #2007.
 
+- __#3165__: a backup no longer carries the pending new database key (`NGDPBASE_DATABASE_KEY_NEXT`) in its copy of the instance `.env`, and a restore keeps this site's own pending key line. Part of #3165.
+
+- __#2363__: an account with no password, signed in by email link, no longer sees "with a password alone" in the red enrol banner or the step-down banner; they say "with your current sign-in" and "as you are now". The banner and `/auth/reauth` now take what an account can add from one shared helper, so both give the same advice.
+
+- __#3276__: with `ngdpbase.files.storage=records`, Delete on a file kept as a record (file picker, profile page, orphan files list) now deletes it through `FileManager` instead of answering 404 and deleting nothing. The default `legacy` setting is unchanged.
+
+- __#2620__, __#2619__: an enabled add-on whose `config/default-config.json` or `domainDefaults` sets any `ngdpbase.auth.` key (or a bare `ngdpbase.auth` entry), as `authentik-bearer.*`, `cloudflare-access.*` or `passkey.*`, is no longer loaded, and the log names the key; before, it could register a bearer sign-in provider of its own with a `default-role` of `admin`. `ngdpbase.auth.factors` in an add-on's `config/default-config.json` is still allowed. An add-on that set such a key stops loading after the upgrade: an add-on keeps the settings of a sign-in method of its own in its own namespace (`ngdpbase.addons.<slug>.*`), and the operator sets a key under `ngdpbase.auth` in their own config file, which is not checked
+
 - __#3401__: a staged whole-site restore onto a fresh install now restores vault and shared-folder attachments before those folders exist, enables SQLite when the backup has databases, and takes the database key from the backup only when this site has none. Add-on files, databases and enabled settings are restored even for add-ons that are not installed yet, and admins are told which add-ons to install and which environment variables on the host override restored settings. Slice 3 of #3398.
 
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
