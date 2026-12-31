@@ -6,7 +6,7 @@ import type FormsDataManager from '../managers/FormsDataManager.js';
 import { FormDefinitionSchema, ProvidedFormError, type FormDefinition, type FormField } from '../managers/FormsDataManager.js';
 
 export default function builderRoutes(engine: WikiEngine, host: AddonHost): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   function fdm(): FormsDataManager | undefined {
@@ -86,7 +86,7 @@ export default function builderRoutes(engine: WikiEngine, host: AddonHost): Rout
       res.render('forms-builder', { ...(await engine.templateData?.(req)), currentUser: req.userContext, form: null, isNew: true, errors: [] });
     } catch (err) {
       if (handleAuthError(err, res)) return;
-      res.status(500).send(String(err));
+      res.status(500).send(plainRouteError(req, err, 'The form builder could not be shown. Try again in a moment.'));
     }
   });
 
@@ -101,7 +101,7 @@ export default function builderRoutes(engine: WikiEngine, host: AddonHost): Rout
       res.render('forms-builder', { ...(await engine.templateData?.(req)), currentUser: req.userContext, form, isNew: false, errors: [] });
     } catch (err) {
       if (handleAuthError(err, res)) return;
-      res.status(500).send(String(err));
+      res.status(500).send(plainRouteError(req, err, 'The form builder could not be shown. Try again in a moment.'));
     }
   });
 
@@ -155,7 +155,7 @@ export default function builderRoutes(engine: WikiEngine, host: AddonHost): Rout
         res.redirect('/addons/forms?flash=saved');
       } catch (err) {
         if (handleAuthError(err, res)) return;
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The form could not be saved. Try again in a moment.'));
       }
     })();
   });
@@ -203,7 +203,7 @@ export default function builderRoutes(engine: WikiEngine, host: AddonHost): Rout
         res.redirect('/addons/forms?flash=saved');
       } catch (err) {
         if (handleAuthError(err, res)) return;
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The form could not be saved. Try again in a moment.'));
       }
     })();
   });
@@ -243,7 +243,7 @@ export default function builderRoutes(engine: WikiEngine, host: AddonHost): Rout
         res.redirect('/addons/forms?flash=deleted');
       } catch (err) {
         if (handleAuthError(err, res)) return;
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The form could not be deleted. Try again in a moment.'));
       }
     })();
   });
