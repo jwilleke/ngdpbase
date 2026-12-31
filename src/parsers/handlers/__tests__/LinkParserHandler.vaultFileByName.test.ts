@@ -19,6 +19,7 @@ interface Rec { id: string; filename: string; place: Place }
 const PUBLIC_LABS: Rec = { id: 'pub-1', filename: 'labs.pdf', place: { kind: 'public' } };
 const VAULT_LABS: Rec = { id: 'vault-1', filename: 'labs.pdf', place: { kind: 'vault', owner: 'alice', vault: 'health' } };
 const VAULT_ONLY: Rec = { id: 'vault-2', filename: 'scan.pdf', place: { kind: 'vault', owner: 'alice', vault: 'health' } };
+const VAULT_LABS_2: Rec = { id: 'vault-3', filename: 'labs.pdf', place: { kind: 'vault', owner: 'alice', vault: 'health' } };
 const VAULT_PAGE = 'vaults/alice/health/Notes';
 
 async function setup(files: Rec[], records = true) {
@@ -55,6 +56,13 @@ describe('LinkParserHandler: a link by name on a vault page (#3276 part 8)', () 
     expect(html).toContain('href="/attachments/vault-1"');
     expect(html).toContain('href="/attachments/vault-2"');
     expect(html).not.toContain('/attachments/pub-1');
+  });
+
+  test('two vault files of one name: the first listed wins', async () => {
+    const { handler } = await setup([PUBLIC_LABS, VAULT_LABS, VAULT_LABS_2]);
+    const html = await handler.process('[labs.pdf]', ctxFor('alice', VAULT_PAGE));
+    expect(html).toContain('href="/attachments/vault-1"');
+    expect(html).not.toContain('vault-3');
   });
 
   test('another reader gets the public file, never a vault file', async () => {
