@@ -287,7 +287,11 @@ export function runOffThread(job: SqliteBackupJob, timeoutMs: number): Promise<E
   const fromSource = import.meta.url.endsWith('.ts');
   const entry = new URL(fromSource ? './sqliteBackupWorker.ts' : './sqliteBackupWorker.js', import.meta.url);
   return new Promise((resolve, reject) => {
-    const driver = createRequire(import.meta.url).resolve('better-sqlite3-multiple-ciphers');
+    // Resolve through package.json: run from source by tsx, the bare package
+    // name maps to the type declarations (tsconfig paths, #1537).
+    const requireHere = createRequire(import.meta.url);
+    const driverPackage = requireHere.resolve('better-sqlite3-multiple-ciphers/package.json');
+    const driver = path.join(path.dirname(driverPackage), (requireHere(driverPackage) as { main: string }).main);
     const workerData: WorkerJob = { ...job, driver, sharedGroup: isSharedGroup() };
     const worker = new Worker(entry, { workerData, ...(fromSource ? { execArgv: ['--import', 'tsx'] } : {}) });
     let settled = false;

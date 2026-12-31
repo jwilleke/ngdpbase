@@ -2,7 +2,7 @@
 
 ## Overview
 
-A backup made from __Admin → Backup__ is a partial copy of the site. It holds most of the site's data, and __Admin → Backup can restore the whole site from it__, except pages, users and settings. A complete, restorable copy is still the data folders, copied while the server is stopped, plus the keys kept somewhere else.
+An encrypted backup made from __Admin → Backup__, together with the saved backup key, restores the whole site, including pages, users and settings. You can restore it from Admin → Backup or [onto a new host](../guides/backup-restore-guide.md#restoring-onto-a-fresh-host-from-the-command-line-3402). Only the items listed under [What is NOT in a backup](#what-is-not-in-a-backup) need separate attention.
 
 The full, current detail — every kind of data, what restores, and every known gap — is in the [backup and restore guide](../guides/backup-restore-guide.md). This page is the short version.
 
@@ -34,7 +34,7 @@ A backup is one document, `<timestamp>-ngdpbase-backup.json.gz.enc`, and the fil
 | Data | Where in the backup |
 | --- | --- |
 | Pages, their history and trash (history and trash with `versioningfileprovider`) | the document |
-| Private stores (vaults): pages, history, footnotes, comments, keys — as stored, sealed files still sealed | the document (none of it when the vaults are over 256 MB together) |
+| Private stores (vaults) and shared folders: pages, history, footnotes, comments, keys — as stored, sealed files still sealed | `<stem>.private-stores.tar`, streamed, with no size cap |
 | Attachment files in the shared pool | `<stem>.attachments.tar` |
 | Vault files (attachments on vault pages), as stored — never decrypted | `<stem>.vault-attachments.tar` |
 | Attachment metadata | the document |
@@ -58,10 +58,14 @@ A backup is one document, `<timestamp>-ngdpbase-backup.json.gz.enc`, and the fil
 | Shares, notifications | copy `$FAST_STORAGE/` |
 | Sign-in sessions | not needed: users sign in again |
 | Media files and the media index | back up your media folders at the storage level; the index is rebuilt by a rescan |
+| Agent tokens and OpenID Connect grants | create new agent tokens; applications sign in again |
+| Settings supplied through the environment, Kubernetes Secrets or the application's root `.env` | set them again on the new host |
+| Add-on programs | install the add-ons on the new host; their data is restored |
+| The shipped `required-pages` folder | install the application; the site's own copies are restored with its pages |
 
 ### What to keep safe
 
-- __The operator: the backup key.__ Every site makes one at first start; every backup, including the `.env` copy (every line but the backup key's), is encrypted under it. Admin → Backup shows its fingerprint, and the dashboard asks for it to be saved off the server until an admin confirms (showing the key needs `config-manage` and a fresh sign-in). On a new server, put the saved key in `<FAST_STORAGE>/.env` before the first start, then restore.
+- __The operator: the backup key.__ Every site makes one at first start; every backup, including the `.env` copy (every line but the backup key's), is encrypted under it. Admin → Backup shows its fingerprint, and the dashboard asks for it to be saved off the server until an admin confirms (showing the key needs `config-manage` and a fresh sign-in). On a new server, pass the saved key to the command-line restore through `NGDPBASE_BACKUP_KEY`.
 - __The operator, optionally: a copy of `.env`.__ Admin → Backup → __Download .env__ (`config-manage`, fresh sign-in). When the set of keys in `<FAST_STORAGE>/.env` changes — a key the site generates, or a hand edit — the dashboard lists Backup under "needs your attention" and admins get one notification naming the keys added or removed (names only, never values), until an admin downloads the file again and presses __I have saved .env off the server__. That press also records the backup key as saved when the file holds it. The first start with this feature records the keys already there without asking.
 - __Each user: their recovery words__, the only way into their private vaults after a forgotten password. Each user with a vault gets one reminder.
 
@@ -89,7 +93,7 @@ When `ngdpbase.database.provider` is `sqlite`, every backup also copies the appl
 
 __Admin → Backup → Restore the whole site__, on every site ([#1945](https://github.com/jwilleke/ngdpbase/issues/1945)): pick a backup stored on the server, type the site name, and restart when the notification says it is staged. It needs `config-manage` and a fresh sign-in, as the other backup actions do. The card lists what it puts back and what it does not, before you confirm.
 
-- It puts back the databases, attachment files, role membership, identity records, organizations, footnotes and comments of public pages, the credentials store, the audit log, file-based job state and add-on files, all together or none of them.
+- It puts back the pages (with history, trash, private vaults and shared folders), user accounts, settings, the keyword list, databases, attachment files, role membership, identity records, organizations, footnotes and comments of public pages, the credentials store, the audit log, file-based job state and add-on files, all together or none of them.
 - The instance `.env` (the site's keys and secrets) comes back only from an encrypted backup, and an encrypted backup needs the same backup key on this server.
 - A fresh backup of the current data is taken first; restoring it undoes the restore. Nothing changes until you restart the site, and the site never restarts by itself. The current data is kept beside the restored data as `*.pre-restore`.
 - A staged restore is shown there and can be cancelled or replaced (with the same typed confirmation); a second restore is never started over it silently.
@@ -104,14 +108,16 @@ On a site that keeps databases, __Restore the databases only__ is the second opt
 
 After any restore is put in place, admins get a __critical__ notification ("Critical: a restore did not bring everything back") listing what it did not bring back. The list is known before a restore too:
 
-- shares and notifications (they stay as they are), sign-in sessions, the backup key and database key (the site keeps its own), TLS certificate files, the media library and its index — no backup holds them;
-- pages, user accounts and settings: they have no staged restore yet, so a whole-site restore leaves them as they are;
+- shares and notifications (they stay as they are), sign-in sessions, TLS certificate files, the media library and its index, agent tokens and OpenID Connect grants;
+- the backup key, which the site keeps itself; the database key also stays as it is unless the new site has none, in which case it comes from the encrypted backup;
 - for a databases-only restore, everything but the databases;
 - anything the backup left out, such as the credentials store of a backup taken without the key.
 
 The notification also names each scheduled job that ran between the backup and the restore, with its last run time and result. Those runs are not in the restored job history, and a restore never runs a job again: a run the backup caught in progress is closed as cut off, and each schedule goes on from the next time after the restart. Decide yourself whether any of them needs running again.
 
-To bring back pages, users and settings today: stop the server (`./server.sh stop`), put the copied `$FAST_STORAGE` and `$SLOW_STORAGE` folders back where they were, with the same `.env`, and start it again.
+### A new host (command line)
+
+Install ngdpbase on the new host and, before starting it, run the [command-line restore](../guides/backup-restore-guide.md#restoring-onto-a-fresh-host-from-the-command-line-3402) for bare metal, Docker or Kubernetes with the backup and the saved backup key. Install any missing add-ons it names, start the site, and sign in. Then restore the media library and rescan it, reinstall TLS certificates, and recreate share links and agent tokens.
 
 ---
 

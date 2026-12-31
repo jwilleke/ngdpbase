@@ -290,7 +290,12 @@ class FileSystemProvider extends BasePageProvider {
 
     // #3399: apply any staged site restore for PageManager before reading or touching pagesDirectory.
     if (!this.stagedAppliedThisStart) {
-      await this.applyStagedPagesAtStart();
+      // A versioned backup also stages the page index, which holds the trash (#3404).
+      const indexPath = configManager.getResolvedDataPath(
+        'ngdpbase.page.provider.versioning.indexfile',
+        './data/page-index.json'
+      );
+      await this.applyStagedPagesAtStart(indexPath ? [indexPath] : []);
     }
 
     // Ensure directories exist
@@ -2777,6 +2782,17 @@ class FileSystemProvider extends BasePageProvider {
     siteRestore: SiteRestoreStaging,
     reader?: PrivateArchiveReader
   ): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
+    // #3404: a fresh host starts with this provider, while the backup may come
+    // from the versioning provider. Keep that backup's history and trash.
+    const versioned = backupData as (BackupData & { versions?: unknown; trash?: unknown }) | null;
+    if (this.pagesDirectory && versioned && (Array.isArray(versioned.versions) || Array.isArray(versioned.trash))) {
+      const { stageVersionedPages } = await import('./VersioningFileProvider.js');
+      return await stageVersionedPages(
+        { engine: this.engine, pagesDirectory: this.pagesDirectory, requiredPagesDirectory: this.requiredPagesDirectory,
+          encoding: this.encoding, privateStoreLayout: this.privateStoreLayout },
+        backupData, siteRestore, reader
+      );
+    }
     if (!this.pagesDirectory) {
       throw new Error('FileSystemProvider not initialized - directories not set');
     }
