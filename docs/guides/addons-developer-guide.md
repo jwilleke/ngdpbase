@@ -2005,6 +2005,7 @@ __The schedule.__ An iCalendar recurrence rule (RFC 5545 RRULE), or one of these
 
 - An RRULE goes in as `FREQ=…`, or as `{ rrule, tz, dtstart }`. Interval rules (`every 30d`) count from `dtstart`, default `2000-01-01T00:00:00`, so their phase is the same on every start.
 - The time zone is `tz`, else the site's: `ngdpbase.default.timezone` (default `UTC`), which `jobManager.scheduleTimeZone()` returns. Leave `tz` out so the job runs in the site's zone. Daylight saving does what a user expects: a time skipped in spring runs at the next valid instant; a time repeated in autumn runs once.
+- The site's default currency is `ngdpbase.default.currency` (default `USD`), an ISO 4217 code of three uppercase letters. An add-on that records or shows money reads `getProperty('ngdpbase.default.currency')` and does not define or ship a currency default of its own.
 - A date that does not exist is skipped, as RFC 5545 says: `BYMONTHDAY=31` skips short months. The last day of a month is `BYMONTHDAY=-1`.
 - `FREQ=SECONDLY` and slots closer than `ngdpbase.jobs.min-interval-ms` (default 60 s) are refused. A schedule that does not compile throws from `registerJob`, naming the job: it is your error at start, never a job that silently never runs.
 - Cron is not accepted.

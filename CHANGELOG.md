@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#1711__: the site-wide default currency is `ngdpbase.default.currency`, an ISO 4217 code shipped as `USD`. Add-ons read this one setting. Startup logs an error when the value is not three uppercase letters.
+
 - __#3029__: requests can be routed, assigned and forwarded (RequestManager slice 3 of #2227). Each request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`: a permission, an email group named there, or code the add-on registers with `host.registerRouteHandler`. `assign` moves a request to `assigned` and `forward` hands it to another handler; both are asked of the PDP by the request's permission and write one history row with from, to and time. `listQueue` follows the current handler, so a forwarded request leaves the previous handler's queue. Notices stay generic. Requests with no routing behave as before. New audit events `review-assigned` and `review-forwarded`; migration `20261230120000`.
 
 - __#1494__: App Health (`[{AppHealthPlugin}]`) gains an admin-only (`admin-system`) report-only __Page file compliance__ check reusing shared rules in `src/utils/pageCompliance.ts` (and bringing `scripts/check-metadata-compliance.ts` into `tsconfig.json`). Admins can select rows or __Select all__, preview per-page fixes in a native `<dialog>`, and bulk __Convert to NCM__ via `POST /admin/convert/bulk/preview` and `POST /admin/convert/bulk/execute` with image localization off and one audited version per page; private pages are listed and converted only in their owner's session. Non-admins see neither the check nor the action.
