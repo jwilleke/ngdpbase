@@ -15,6 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 const roles = Object.keys(shipped['ngdpbase.roles.definitions'] as Record<string, unknown>);
@@ -31,7 +32,7 @@ const pdp = (() => {
   managers.PolicyDecisionPoint = decider;
   return decider;
 })();
-const as = (role: string) => ({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' }) as never;
+const as = (role: string) => (markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' })) as never;
 
 const READS = ['page-read', 'asset-read', 'media-read', 'search-page', 'page-export', 'identity-read', 'user-read', 'search-user', 'executive-read'];
 

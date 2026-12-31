@@ -18,6 +18,7 @@ import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import RegionCache from '../../cache/RegionCache';
 import NodeCacheAdapter from '../../cache/NodeCacheAdapter';
 import InsertPlugin from '../InsertPlugin';
+import { markSubject } from '../../context/coreMint';
 
 type Meta = Record<string, unknown>;
 
@@ -34,10 +35,10 @@ const CONTENT: Record<string, string> = {
   Buyers: 'BUYER-TEXT'
 };
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false };
-const admin = { username: 'root', roles: ['admin', 'Authenticated', 'All'], isAuthenticated: true };
-const noRole = { username: 'dana', roles: ['Authenticated', 'All'], isAuthenticated: true };
-const member = { username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false });
+const admin = markSubject({ username: 'root', roles: ['admin', 'Authenticated', 'All'], isAuthenticated: true });
+const noRole = markSubject({ username: 'dana', roles: ['Authenticated', 'All'], isAuthenticated: true });
+const member = markSubject({ username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true });
 
 describe('Insert show=\'signedout\' (#2574)', () => {
   let adapter: NodeCacheAdapter;

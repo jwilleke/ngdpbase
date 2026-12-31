@@ -14,6 +14,7 @@
 vi.unmock('../UserManager');
 
 import { ANONYMOUS_SUBJECT } from '../UserManager';
+import { markSubject } from '../../context/coreMint';
 import { makeDecider } from './__fixtures__/decider';
 import type { PermissionSubject } from '../UserManager';
 import type { ShareGrant } from '../../types/Share';
@@ -51,7 +52,7 @@ const grant: ShareGrant = {
 };
 
 /** The subject a share visit carries: nobody, bearing what jim delegated. */
-const viaShare: PermissionSubject = { ...ANONYMOUS_SUBJECT, viaShare: grant };
+const viaShare: PermissionSubject = markSubject({ ...ANONYMOUS_SUBJECT, viaShare: grant });
 
 beforeEach(() => {
   issuerRoles = ['editor'];
@@ -89,7 +90,7 @@ describe('#1222 — the issuer\'s live authority bounds the share', () => {
 
   test('an issuer who no longer exists holds nothing', async () => {
     const m = makeManager();
-    const orphan: PermissionSubject = { ...ANONYMOUS_SUBJECT, viaShare: { ...grant, issuer: 'gone' } };
+    const orphan: PermissionSubject = markSubject({ ...ANONYMOUS_SUBJECT, viaShare: { ...grant, issuer: 'gone' } });
     expect(await m.permits(orphan, 'page-read')).toBe(false);
   });
 
@@ -103,7 +104,7 @@ describe('#1222 — the issuer\'s live authority bounds the share', () => {
     // Sabotage: a record edited on disk to delegate page-delete. The issuer
     // check refuses it regardless of what the record claims.
     const m = makeManager();
-    const forged: PermissionSubject = { ...ANONYMOUS_SUBJECT, viaShare: { ...grant, actions: ['page-delete'] } };
+    const forged: PermissionSubject = markSubject({ ...ANONYMOUS_SUBJECT, viaShare: { ...grant, actions: ['page-delete'] } });
     expect(await m.permits(forged, 'page-delete')).toBe(false);
   });
 });
@@ -111,26 +112,26 @@ describe('#1222 — the issuer\'s live authority bounds the share', () => {
 describe('#1222 — expiry is re-read at every decision', () => {
   test('an expired share is refused', async () => {
     const m = makeManager();
-    const expired: PermissionSubject = {
+    const expired: PermissionSubject = markSubject({
       ...ANONYMOUS_SUBJECT,
       viaShare: { ...grant, expiresAt: new Date(Date.now() - 1000).toISOString() }
-    };
+    });
     expect(await m.permits(expired, 'page-read')).toBe(false);
   });
 
   test('a share still in its window is allowed', async () => {
     const m = makeManager();
-    const live: PermissionSubject = {
+    const live: PermissionSubject = markSubject({
       ...ANONYMOUS_SUBJECT,
       viaShare: { ...grant, expiresAt: new Date(Date.now() + 60_000).toISOString() }
-    };
+    });
     expect(await m.permits(live, 'page-read')).toBe(true);
   });
 });
 
 describe('#1539 — a vault link is bounded by what its issuer holds IN the vault', () => {
   const vaultGrant: ShareGrant = { ...grant, resources: [{ type: 'page', pattern: 'vault:jim/default' }] };
-  const vaultVisit: PermissionSubject = { ...ANONYMOUS_SUBJECT, viaShare: vaultGrant };
+  const vaultVisit: PermissionSubject = markSubject({ ...ANONYMOUS_SUBJECT, viaShare: vaultGrant });
 
   test('an issuer holding vault-owner keeps the link working', async () => {
     issuerRoles = ['reader', 'vault-owner'];

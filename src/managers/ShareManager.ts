@@ -50,6 +50,7 @@ import type ValidationManager from './ValidationManager.js';
 import { DEFAULT_SHARE_MAX_DAYS } from './ValidationManager.js';
 import { formatPrivatePageName, isValidStoreId, parsePrivatePageName, privateStoreLayoutFromConfig } from '../utils/privateStorePath.js';
 import { permitsInVault, type VaultDecider } from '../utils/privateStoreAccess.js';
+import { markSubject } from '../context/coreMint.js';
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { kindIsSealed, readStoreMeta } from '../utils/privateStoreMeta.js';
 import { isLockbox, sealForLink, type LinkPublicKey, type Lockbox } from '../utils/shareLockbox.js';
@@ -439,7 +440,7 @@ export default class ShareManager extends BaseManager {
     // permission-subject-ignore: the anonymous subject plus the share it
     // bears. Copied from the constant rather than built, so the only thing
     // this site adds is `viaShare` — the ceiling, not a widening.
-    return { ...ANONYMOUS_SUBJECT, roles: [...(ANONYMOUS_SUBJECT.roles ?? [])], viaShare };
+    return markSubject({ ...ANONYMOUS_SUBJECT, roles: [...(ANONYMOUS_SUBJECT.roles ?? [])], viaShare });
   }
 
   /** The record behind a token, or null when it must not open anything. */
@@ -782,7 +783,7 @@ export default class ShareManager extends BaseManager {
     const subject = this.subjectFor(record.token);
     const page = pageManager ? await pageManager.getPage(pageName, ownerCtx) : null;
     if (!page?.uuid || !renderingManager || !subject) return;
-    const wikiContext = new WikiContext(this.engine, { context: WikiContext.CONTEXT.VIEW, pageName, userContext: { ...subject } });
+    const wikiContext = new WikiContext(this.engine, { context: WikiContext.CONTEXT.VIEW, pageName, userContext: markSubject({ ...subject }) });
     let html = await renderingManager.textToHTML(wikiContext, page.content ?? '');
 
     // The page's pictures and attachments: from this vault only, locked for the link,

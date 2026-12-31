@@ -15,6 +15,7 @@ import type CalendarDataManager from '../managers/CalendarDataManager';
 import { buildAddonHost } from '../../../dist/src/utils/addonHost.js';
 import { mergeConfigWithAddons } from '../../../dist/src/utils/addonConfigLayer.js';
 import { pdpOver } from '../../../dist/src/test-support/policyDecisionPoint.js';
+import { markSubject } from '../../../dist/src/context/coreMint.js';
 
 const repoRoot = path.resolve(__dirname, '../../..');
 const shipped = JSON.parse(fs.readFileSync(path.join(repoRoot, 'config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
@@ -26,10 +27,10 @@ const CALENDARS = {
   open:                 { workflow: 'managed', visibility: 'public', enabled: true, label: 'Open' }
 };
 
-const reader = { username: 'ann', roles: ['reader'], isAuthenticated: true };
-const poster = { username: 'pat', roles: ['reader', 'poster'], isAuthenticated: true };
-const admin = { username: 'root', roles: ['admin'], isAuthenticated: true };
-const anonymous = { username: null, roles: ['Anonymous'], isAuthenticated: false };
+const reader = markSubject({ username: 'ann', roles: ['reader'], isAuthenticated: true });
+const poster = markSubject({ username: 'pat', roles: ['reader', 'poster'], isAuthenticated: true });
+const admin = markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true });
+const anonymous = markSubject({ username: null, roles: ['Anonymous'], isAuthenticated: false });
 
 type Plugin = { execute(context: unknown, params: Record<string, unknown>): Promise<string> | string };
 

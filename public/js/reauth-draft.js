@@ -11,7 +11,7 @@
  *   ...
  *   reauthDraft.restore('my-form', form, { press: 'Save' });
  *
- * Restoring only fills the fields and shows a note; it never sends. The person
+ * Restoring only fills the fields, opens what hid the form and shows a note; it never sends. The person
  * presses the button again, so the action is still theirs and still passes the
  * sign-in check.
  *
@@ -115,11 +115,48 @@
     return true;
   }
 
+  /** Open what hides `root`: a collapsed details, tab pane or collapse panel, or a d-none, then scroll to it. */
+  function reveal(root) {
+    var chain = [];
+    for (var n = root; n && n.nodeType === 1; n = n.parentElement) chain.push(n);
+    chain.reverse().forEach(function (n) {
+      if (n.classList.contains('d-none')) n.classList.remove('d-none');
+      if (n.tagName === 'DETAILS') n.open = true;
+      if (n.classList.contains('tab-pane') && n.id) {
+        var tab = document.getElementById(n.id + '-tab') ||
+          document.querySelector('[data-bs-target="#' + n.id + '"], [href="#' + n.id + '"]');
+        if (tab && window.bootstrap && window.bootstrap.Tab) window.bootstrap.Tab.getOrCreateInstance(tab).show();
+        else if (!n.classList.contains('active')) n.classList.add('active', 'show');
+      } else if (n.classList.contains('collapse') && !n.classList.contains('show')) {
+        n.classList.add('show');
+        if (n.id) {
+          var toggler = document.querySelector('[data-bs-target="#' + n.id + '"], [href="#' + n.id + '"]');
+          if (toggler) toggler.setAttribute('aria-expanded', 'true');
+        }
+      }
+    });
+    if (root.scrollIntoView) root.scrollIntoView({ block: 'center' });
+  }
+
+  /** The one note at the top of the page; a second restore on the same page adds nothing. */
+  function banner(o) {
+    if (document.querySelector('[data-draft-note]')) return;
+    var note = document.createElement('div');
+    note.className = 'alert alert-info py-2 small mb-2';
+    note.setAttribute('role', 'status');
+    note.setAttribute('data-draft-note', '');
+    note.textContent = 'What you typed' + (o.label ? ' for ' + o.label : '') + ' has been put back. Nothing has been sent yet.' +
+      (o.press ? ' Press ' + o.press + ' again to finish.' : '');
+    var top = document.querySelector('main') || document.querySelector('.container') || document.body;
+    top.insertBefore(note, top.firstChild);
+  }
+
   /**
    * Fill `root` from the draft under `key`, once. Returns true when a field was
-   * filled. `opts.press` names the button to press again; `opts.noteIn` is the
-   * element the note goes at the top of (default `root`), or `opts.noteAfter` the field it goes just below; `opts.label` says what it was for;
-   * `opts.onRestore(root)` runs after a fill (to show a hidden form or its tab); `opts.skip` as for `keep`.
+   * filled. `opts.press` names the button to press again; `opts.label` says what
+   * it was for; `opts.skip` as for `keep`. A fill opens whatever hides the form
+   * (details, tab, collapse panel, d-none), scrolls to it and shows one banner
+   * at the top of the page (#3150), so a page needs no restore glue of its own.
    */
   function restore(key, root, opts) {
     var o = opts || {};
@@ -150,20 +187,8 @@
     });
     if (!filled) return false;
 
-    var note = document.createElement('div');
-    note.className = 'alert alert-info py-2 small mb-2';
-    note.setAttribute('role', 'status');
-    note.setAttribute('data-draft-note', '');
-    note.textContent = 'What you typed' + (o.label ? ' for ' + o.label : '') + ' has been put back. Nothing has been sent yet.' +
-      (o.press ? ' Press ' + o.press + ' again to finish.' : '');
-    if (o.noteAfter && o.noteAfter.parentNode) {
-      note.className = 'alert alert-info py-2 small mt-2 mb-0';
-      o.noteAfter.parentNode.insertBefore(note, o.noteAfter.nextSibling);
-    } else {
-      var target = o.noteIn || root;
-      target.insertBefore(note, target.firstChild);
-    }
-    if (typeof o.onRestore === 'function') o.onRestore(root);
+    reveal(root);
+    banner(o);
     return true;
   }
 

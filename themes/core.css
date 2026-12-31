@@ -1987,6 +1987,7 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
   padding: 10px 0;
 }
 .request-detail button,
+.request-detail input:not([type="hidden"]),
 .request-detail textarea {
   font-size: 16px;
   max-width: 100%;
@@ -1994,6 +1995,9 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
 .request-detail summary {
   padding: 10px 0;
   cursor: pointer;
+}
+.request-detail input:not([type="hidden"]) {
+  min-height: 44px;
 }
 .request-detail .request-text {
   white-space: pre-line;
