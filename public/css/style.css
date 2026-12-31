@@ -1807,3 +1807,8 @@ table[data-zebra] tbody tr.zebra-hover,
   font-weight: 600;
 }
 
+
+/* #3479: the left menu's "My Private Pages" entry, easy to tap on a phone. */
+.my-private-pages-link {
+  min-height: 44px;
+}

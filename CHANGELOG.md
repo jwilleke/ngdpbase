@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3479__: the left menu shows one "My Private Pages" entry, linking to `/my/vaults`, for a signed-in person who has a vault of their own or may open a shared folder. It is hidden for anonymous visitors, for a person with neither, and while acting for someone else, and it shows in the phone menu too. It is a block in the header below the left menu content, so no site's LeftMenu page needs editing.
+
 - __#2363__: an account with no password, signed in by email link, no longer sees "with a password alone" in the red enrol banner or the step-down banner; they say "with your current sign-in" and "as you are now". The banner and `/auth/reauth` now take what an account can add from one shared helper, so both give the same advice.
 
 - __#3401__: a staged whole-site restore onto a fresh install now restores vault and shared-folder attachments before those folders exist, enables SQLite when the backup has databases, and takes the database key from the backup only when this site has none. Add-on files, databases and enabled settings are restored even for add-ons that are not installed yet, and admins are told which add-ons to install and which environment variables on the host override restored settings. Slice 3 of #3398.
