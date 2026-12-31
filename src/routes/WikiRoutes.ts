@@ -11771,7 +11771,7 @@ ${panes}
         await this.adoptSealedPages(state.username, handle);
         this.startCleanupAfterUnlock(req, state.username, handle);
         await this.auditAuthentication(req, state.username, 'success', 'private store unlocked with recovery words');
-        return res.redirect(next);
+        return req.session.save(() => res.redirect(next));
       }
 
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -11789,7 +11789,7 @@ ${panes}
       await this.adoptSealedPages(state.username, handle);
       this.startCleanupAfterUnlock(req, state.username, handle);
       await this.auditAuthentication(req, state.username, 'success', 'private store unlocked');
-      return res.redirect(next);
+      return req.session.save(() => res.redirect(next));
     } catch (err) {
       logger.error('[private-store] unlock failed:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store could not be unlocked. Nothing was changed.');
