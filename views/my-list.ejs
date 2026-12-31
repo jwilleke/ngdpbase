@@ -21,9 +21,6 @@
                 <i class="fas <%= listAction.icon %>"></i> <%= listAction.label %>
               </a>
             <% } %>
-            <a href="/profile" class="btn btn-sm btn-outline-secondary">
-              <i class="fas fa-arrow-left"></i> Back to Profile
-            </a>
           </div>
         </div>
         <div class="card-body">
@@ -54,8 +51,18 @@
                 and one button on each vault that is not encrypted. %>
             <% items.forEach(function(vault) { %>
               <section class="mb-4" data-vault="<%= vault.id %>">
-                <h5 class="d-flex align-items-center gap-2">
-                  <i class="fas fa-box-archive"></i> <%= vault.id %>
+                <%
+                  const _addHref = (typeof vaultAdd !== 'undefined' && vaultAdd && Object.prototype.hasOwnProperty.call(vaultAdd, vault.id))
+                    ? vaultAdd[vault.id] : '/create?vault=' + encodeURIComponent(vault.id);
+                  const _unlockHref = '/private-store/unlock?next=' + encodeURIComponent(_addHref);
+                  const _locked = !vault.readable && vault.state === 'sealed';
+                  const _addLink = _locked ? _unlockHref
+                    : (vault.state === 'unopened' ? '/stores/' + encodeURIComponent(vault.id)
+                      : vault.state === 'mismatch' ? '/stores/' + encodeURIComponent(vault.id) + '?encrypt=1' : _addHref);
+                %>
+                <h5 class="d-flex flex-wrap align-items-center gap-2">
+                  <i class="fas fa-box-archive" aria-hidden="true"></i>
+                  <a class="d-inline-flex align-items-center" style="min-height: 44px; overflow-wrap: anywhere;" data-vault-link href="/stores/<%= encodeURIComponent(vault.id) %>"><%= vault.id %></a>
                   <% if (vault.state === 'sealed') { %>
                     <span class="badge bg-success" data-vault-badge="encrypted"><i class="fas fa-lock"></i> Encrypted</span>
                   <% } else if (vault.state === 'plain') { %>
@@ -63,11 +70,14 @@
                   <% } else { %>
                     <span class="badge bg-warning text-dark" data-vault-badge="needs-attention"><i class="fas fa-triangle-exclamation"></i> Needs attention</span>
                   <% } %>
-                  <% if (vault.state === 'unopened') { %>
-                    <a class="btn btn-sm btn-outline-primary ms-auto" data-vault-encrypt href="/stores/<%= encodeURIComponent(vault.id) %>">Open and encrypt</a>
-                  <% } else if (vault.state !== 'sealed') { %>
-                    <a class="btn btn-sm btn-outline-primary ms-auto" data-vault-encrypt href="/stores/<%= encodeURIComponent(vault.id) %>?encrypt=1">Encrypt this vault</a>
-                  <% } %>
+                  <span class="d-flex flex-wrap align-items-center gap-2 ms-auto">
+                    <% if (vault.state === 'unopened') { %>
+                      <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center" style="min-height: 44px;" data-vault-encrypt href="/stores/<%= encodeURIComponent(vault.id) %>">Open and encrypt</a>
+                    <% } else if (vault.state !== 'sealed') { %>
+                      <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center" style="min-height: 44px;" data-vault-encrypt href="/stores/<%= encodeURIComponent(vault.id) %>?encrypt=1">Encrypt this vault</a>
+                    <% } %>
+                    <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center" style="min-height: 44px; min-width: 44px;" data-vault-add href="<%= _addLink %>" aria-label="Add an entry to <%= vault.id %>">+ Add</a>
+                  </span>
                 </h5>
                 <% if (vault.state === 'unopened') { %>
                   <div class="alert alert-warning py-2 small" data-vault-warning>
@@ -81,7 +91,7 @@
                   </div>
                 <% } %>
                 <% if (!vault.readable && vault.state === 'sealed') { %>
-                  <p class="text-muted small mb-0">Locked. Unlock it to see its pages.</p>
+                  <p class="text-muted small mb-0">Locked. <a href="<%= _unlockHref %>" class="d-inline-flex align-items-center" style="min-height: 44px;">Unlock this vault</a> to see its pages and continue to a new entry.</p>
                 <% } else if (!vault.readable) { %>
                   <p class="text-muted small mb-0">Its pages can&#39;t be shown until this is resolved.</p>
                 <% } else if (vault.pages.length === 0) { %>
@@ -291,6 +301,23 @@
             <a href="/import?receiver=core.private-store" class="btn btn-sm btn-primary">
               <i class="fas fa-upload"></i> Import a download
             </a>
+          <% } %>
+          <% if (listKind === 'vaults' && typeof sharedFolders !== 'undefined' && sharedFolders && sharedFolders.length > 0) { %>
+            <section class="mt-4" data-shared-folders aria-labelledby="my-shared-folders">
+              <h5 id="my-shared-folders" class="mb-3"><i class="fas fa-folder-open" aria-hidden="true"></i> Shared folders</h5>
+              <ul class="list-group">
+                <% sharedFolders.forEach(function(folder) { %>
+                  <li class="list-group-item d-flex flex-wrap align-items-center justify-content-between gap-2" data-shared-folder="<%= folder.name %>">
+                    <a class="d-inline-flex align-items-center" style="min-height: 44px; overflow-wrap: anywhere;" href="/shared/<%= encodeURIComponent(folder.name) %>"><%= folder.name %></a>
+                    <% if (folder.mayFile) { %>
+                      <a class="btn btn-sm btn-outline-primary d-inline-flex align-items-center" style="min-height: 44px; min-width: 44px;" data-shared-folder-add href="/create?folder=<%= encodeURIComponent(folder.name) %>" aria-label="Add an entry to <%= folder.name %>">+ Add</a>
+                    <% } %>
+                  </li>
+                <% }); %>
+              </ul>
+            </section>
+          <% } else if (listKind === 'vaults' && typeof sharedFoldersUnavailable !== 'undefined' && sharedFoldersUnavailable) { %>
+            <p class="alert alert-warning mt-4">Shared folders could not be loaded here. <a href="/shared">Open Shared folders</a> to try again.</p>
           <% } %>
           <%# #1302: all five of the "my" lists render through this view, so one
               control here covers pages, journal entries and links alike. %>

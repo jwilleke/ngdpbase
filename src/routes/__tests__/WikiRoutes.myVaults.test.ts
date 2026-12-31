@@ -100,7 +100,7 @@ describe('my-list.ejs, listKind vaults (#2245)', () => {
     ]);
     expect(links('journal')).toEqual([['2026-09-22-1-journal-molly', '/vaults/molly/journal/2026-09-22-1-journal-molly']]);
     // A locked vault says so rather than claiming to be empty.
-    expect(doc.querySelector('section[data-vault="phr"]')?.textContent).toContain('Locked. Unlock it to see its pages.');
+    expect(doc.querySelector('section[data-vault="phr"]')?.textContent).toContain('Locked. Unlock this vault to see its pages');
     // One its kind refuses to open is not "locked": unlocking would not help.
     expect(doc.querySelector('section[data-vault="medical"]')?.textContent).toContain('Its pages can\'t be shown until this is resolved.');
     expect(doc.querySelector('section[data-vault="medical"]')?.textContent).not.toContain('Locked');
