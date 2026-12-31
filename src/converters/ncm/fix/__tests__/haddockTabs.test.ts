@@ -1,0 +1,47 @@
+/**
+ * #1344 — Haddock %%tabbedSection becomes [{Tabs}] / [{Tab}] blocks.
+ */
+import { describe, it, expect } from 'vitest';
+import { haddockTabbedSection } from '../haddockTabbedSection.js';
+import { FIX_STEPS, runFixes } from '../index.js';
+
+const apply = (md: string) => haddockTabbedSection.apply(md);
+
+describe('haddock-tabbed-section', () => {
+  it('turns tab panes into Tab blocks inside a Tabs block', () => {
+    const r = apply('Intro\n%%tabbedSection\n%%tab-Usage\nUse it.\n/%\n%%tab-Notes\nA note.\n\nMore.\n/%\n/%\nAfter');
+    expect(r.content).toBe("Intro\n[{Tabs}]\n[{Tab name='Usage'}]\nUse it.\n[{/Tab}]\n[{Tab name='Notes'}]\nA note.\n\nMore.\n[{/Tab}]\n[{/Tabs}]\nAfter");
+    expect(r.lines).toEqual([2, 3, 5, 6, 10, 11]);
+  });
+
+  it('keeps a nested style block inside a pane', () => {
+    const r = apply('%%tabbedSection\n%%tab-A\n%%information\nHi\n/%\n/%\n/%');
+    expect(r.content).toBe("[{Tabs}]\n[{Tab name='A'}]\n%%information\nHi\n/%\n[{/Tab}]\n[{/Tabs}]");
+  });
+
+  it('leaves an unbalanced block alone', () => {
+    const md = '%%tabbedSection\n%%tab-A\ntext\n/%';
+    expect(apply(md)).toEqual({ content: md, lines: [] });
+  });
+
+  it('leaves a block with no tab pane alone', () => {
+    const md = '%%tabbedSection\njust text\n/%';
+    expect(apply(md)).toEqual({ content: md, lines: [] });
+  });
+
+  it('never edits code', () => {
+    const md = '```\n%%tabbedSection\n%%tab-A\nx\n/%\n/%\n```';
+    expect(apply(md)).toEqual({ content: md, lines: [] });
+  });
+
+  it('is idempotent and registered', () => {
+    const once = apply('%%tabbedSection\n%%tab-A\nx\n/%\n/%').content;
+    expect(apply(once).lines).toEqual([]);
+    expect(FIX_STEPS.map(s => s.id)).toContain('haddock-tabbed-section');
+  });
+
+  it('runs after bare closers are normalised', () => {
+    const r = runFixes('%%tabbedSection\n%%tab-A\nx\n%%\n%%');
+    expect(r.content).toBe("[{Tabs}]\n[{Tab name='A'}]\nx\n[{/Tab}]\n[{/Tabs}]");
+  });
+});
