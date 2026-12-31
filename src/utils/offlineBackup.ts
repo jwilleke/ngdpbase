@@ -9,6 +9,7 @@ import { decryptStream, fileIsEncrypted, isEncryptedBackup } from './backupCrypt
 import { readBackupDocument, type BackupDocument } from './backupDocument.js';
 import { backupKeyFingerprint, currentBackupKey, BACKUP_KEY_ENV } from './backupKey.js';
 import { listTreeArchive } from './treeArchive.js';
+import { secretFileMode } from './secretFileMode.js';
 import { isAddonRestoreSlug, resolveAddonLocation } from './addonRestore.js';
 
 export interface VerifiedOfflineBackup {
@@ -65,7 +66,7 @@ export async function openOfflineBackup(input: string, fast: string, slow: strin
           if (!bareName(entry.path) || !['File', 'OldFile', 'ContiguousFile'].includes(entry.type) || entry.invalid) {
             throw new Error('Unsafe entry in the backup archive: ' + JSON.stringify(entry.path) + ' (' + entry.type + '). The archive must hold only the backup document and the files beside it');
           }
-          await pipeline(Readable.fromWeb(entry.body as import('node:stream/web').ReadableStream), fs.createWriteStream(path.join(dir, entry.path), { flags: 'wx', mode: 0o600 }));
+          await pipeline(Readable.fromWeb(entry.body as import('node:stream/web').ReadableStream), fs.createWriteStream(path.join(dir, entry.path), { flags: 'wx', mode: secretFileMode() }));
         }
       } finally {
         stream.destroy();
