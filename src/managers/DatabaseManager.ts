@@ -803,7 +803,13 @@ class DatabaseManager extends BaseManager {
       await this.notify('error', 'A database restore was not applied', `${outcome.refused}. The site started on its current databases.`);
       return;
     }
-    await this.notify('success', 'A database restore was applied', `Restored at start: ${outcome.applied.map((a) => a.name).join(', ')}. The previous files are kept as *.pre-restore.`);
+    const names = outcome.applied.map((a) => a.name).join(', ');
+    if (this.replaced?.keyChanged) {
+      // #3165: after a leaked .env, the old keys still open the kept files and the older backups. Names variables and files only, never a key or fingerprint.
+      await this.notify('success', 'A database key change was applied', `The databases ${names} are now under the new database key. Remove ${DATABASE_KEY_NEXT_ENV} from <FAST_STORAGE>/.env. The previous files are kept as *.pre-restore, under the old key: delete the *.pre-restore files once the site is checked. If the old key leaked, change ${BACKUP_KEY_ENV} too and take a fresh backup: backups taken before the change are under the old keys.`);
+      return;
+    }
+    await this.notify('success', 'A database restore was applied', `Restored at start: ${names}. The previous files are kept as *.pre-restore.`);
   }
 
   /**
