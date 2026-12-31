@@ -9,6 +9,11 @@
  *   a real FileManager.uploadPlaces answers with `folder:<folder>` selected for
  *   a viewer who can upload there, so the server needs no change for it.
  */
+import ejs from 'ejs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { JSDOM, VirtualConsole } from 'jsdom';
+import logger from '../../utils/logger.js';
 import request from 'supertest';
 import WikiRoutes from '../WikiRoutes';
 import FileManager from '../../managers/FileManager';
@@ -84,6 +89,34 @@ describe('shared folder page: mayUpload (#2164)', () => {
     expect((await rendered('finance')).mayUpload).toBe(false);
   });
 
+  test('still renders the shared folder without the Upload file button when placesWritableBy fails', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
+    placesWritableBy.mockRejectedValueOnce(new Error('places unavailable'));
+    try {
+      const data = await rendered('finance');
+      expect(data.mayUpload).toBe(false);
+      expect(data.folder).toBe('finance');
+      expect(data.mayFile).toBe(true);
+      const views = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../views');
+      const html = await ejs.renderFile(path.join(views, 'shared-folder.ejs'), {
+        pageName: '', jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => '/view/' + n,
+        lockedUnless: () => '', can: () => true, canViewAdmin: false, currentUser: ann, user: ann, userContext: ann,
+        ...data
+      });
+      const dom = new JSDOM(html);
+      try {
+        const doc = dom.window.document;
+        expect(doc.querySelector('[data-testid="shared-folder-page"]')?.textContent).toContain('finance');
+        expect(doc.querySelector('[data-testid="shared-folder-upload"]')).toBeNull();
+      } finally {
+        dom.window.close();
+      }
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test('the list of places does not go to the view', async () => {
     const data = await rendered('finance');
     expect(Object.keys(data)).not.toContain('places');
@@ -125,4 +158,55 @@ describe('GET /files/places for a shared folder page (#2164)', () => {
     const res = await request(appFor()).get('/files/places').query({ path: '/shared/finance' }).expect(200);
     expect(res.body.defaultKey).toBe('public');
   });
+  test.each(['Board minutes', 'Réunion', '会議室', 'R&D + 100%', 'literal%20name'])(
+    'the Upload file dialog preselects the encoded folder %s',
+    async (folder) => {
+      writable = [PUBLIC, OTHER, { kind: 'shared-folder', folder }];
+      const app = appFor();
+      const views = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../views');
+      const html = await ejs.renderFile(path.join(views, 'header.ejs'), {
+        pageName: '', csrfToken: 't', jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => '/view/' + n,
+        lockedUnless: () => '', currentUser: ann
+      });
+      const url = 'https://wiki.example.org/shared/' + encodeURIComponent(folder);
+      const dom = new JSDOM(html, { url, runScripts: 'dangerously', virtualConsole: new VirtualConsole() });
+      try {
+        const win = dom.window as unknown as Record<string, unknown> & { document: Document; location: Location };
+        const fetched: Promise<void>[] = [];
+        const paths: string[] = [];
+        win.bootstrap = { Modal: class { show(): void { /* no-op */ } hide(): void { /* no-op */ } } };
+        win.fetch = async (input: string) => {
+          const parsed = new URL(String(input), url);
+          if (parsed.pathname !== '/files/places') throw new Error('unexpected fetch ' + input);
+          paths.push(parsed.searchParams.get('path') ?? '');
+          let body: unknown;
+          const done = (async () => {
+            const res = await request(app).get(parsed.pathname + parsed.search).expect(200);
+            body = res.body;
+          })();
+          fetched.push(done);
+          await done;
+          return { json: async () => body };
+        };
+        (win.showUploadFile as () => void)();
+        await vi.waitFor(() => {
+          const select = win.document.getElementById('uploadFilePlace');
+          expect(select?.hasAttribute('disabled')).toBe(false);
+        });
+        await Promise.all(fetched);
+        expect(paths).toEqual(['/shared/' + encodeURIComponent(folder)]);
+        expect((win.document.getElementById('uploadFilePlace') as HTMLSelectElement).value).toBe('folder:' + folder);
+      } finally {
+        dom.window.close();
+      }
+    }
+  );
+
+  test('does not preselect an encoded folder for a viewer who cannot upload there', async () => {
+    writable = [PUBLIC, FINANCE];
+    const res = await request(appFor()).get('/files/places').query({ path: '/shared/' + encodeURIComponent('Réunion') }).expect(200);
+    expect(res.body.defaultKey).toBe('public');
+    expect(res.body.places.map((p: { key: string }) => p.key)).toEqual(['public', 'folder:finance']);
+  });
+
 });
