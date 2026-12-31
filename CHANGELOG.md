@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
+- __#3488__: added a planning paper, [Formal verification for permissions, vault keys and restore](docs/planning/formal-verification.md), proposing a pilot on page and file permissions with Lean 4 and tests, followed by TLA+ models of vault keys and restore. No change to how the site runs.
+
 ### Changed
 
 - __#3257__: the JSPWiki-style form handler (`WikiFormHandler`, for `[{FormOpen}]`, `[{FormInput}]` and `[{FormClose}]`) is retired, along with its `ngdpbase.markup.handlers.form.*` settings and `public/js/wiki-form-validate.js`. It never rendered on a real page, because those names are read as plugin calls first, so a page that still holds the syntax shows `Plugin 'FormOpen' not found` before and after. Use the forms add-on (`[{Form id='...'}]`) to put a form on a page. A site config that still sets the removed keys starts as before.
