@@ -72,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- __#3487__: Browse files outside the editor and the old /attachments/browse address open the Files page. The editor still opens its file picker. Search shows Upload file to people who can upload somewhere.
+
 - __#3505__: the release-update-sites tests create unsigned fixture tags even when the developer git configuration signs tags. No change to how the site runs.
 
 - __#3203__: a shared folder page still opens when the places available for uploads cannot be read; only its Upload file button is hidden. Adds tests for preselecting shared folders whose names are percent-encoded in the URL.
