@@ -24,11 +24,12 @@
  * `<store>/attachments.staged` and `<store>/files-index.json.staged`. A
  * vault whose files are not all sealed bytes is refused when the vault on
  * this site must be sealed (#1836): a restore never puts plaintext into a
- * sealed vault. A vault the backup has but this site no longer has is not
- * staged, and is named. The next start swaps each staged path in, before
- * the provider reads its metadata.
+ * sealed vault. A vault or shared folder the backup has but this site does
+ * not have yet is staged too (#3401): the pages part puts the restored
+ * folders in place first and carries the staged files over, then each
+ * staged path swaps in, before the provider reads its metadata.
  */
-import { existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import logger from '../utils/logger.js';
 import { extractTreeArchive, listTreeArchive, readHead, vanishedDuringBackup, vanishedNote, writeTreeArchive } from '../utils/treeArchive.js';
@@ -181,7 +182,7 @@ async function plaintextFiles(paths: string[]): Promise<string[]> {
  * the part in the site restore. All or nothing: on any failure every staged
  * path is removed and nothing is recorded.
  *
- * @returns the vaults the backup holds that this site doesn't have (not staged).
+ * @returns the vaults left out: none since #3401; kept for callers.
  */
 export async function stageAttachmentFiles(
   places: AttachmentFilePlaces,
@@ -196,6 +197,7 @@ export async function stageAttachmentFiles(
   const backupKey = poolArchive.backupKey;
   const swaps: StagedSwap[] = [];
   const skippedVaults: string[] = [];
+  const createdDirectories: string[] = [];
   try {
     // The shared pool, with its metadata from the document.
     const poolStaged = siteRestore.stagedPathFor(places.pool);
@@ -218,9 +220,25 @@ export async function stageAttachmentFiles(
     const stores = places.pagesDirectory ? await storesInArchive(vaultArchive.path, places.layout, backupKey) : [];
     for (const { owner, store } of stores) {
       const pagesDirectory = places.pagesDirectory!;
-      if (!existsSync(privateStoreRoot(pagesDirectory, owner, store, places.layout))) {
-        skippedVaults.push(`${owner}/${store}`);
-        continue;
+      const storeRoot = privateStoreRoot(pagesDirectory, owner, store, places.layout);
+      const missing = !existsSync(storeRoot);
+      if (missing) {
+        // #3401: stage it for the vault the pages part creates. Only real folders on the way down.
+        let current = path.resolve(pagesDirectory);
+        if (!existsSync(current)) {
+          mkdirSync(current, { recursive: true });
+          createdDirectories.push(current);
+        }
+        for (const step of [places.layout.privateRoot, owner, store]) {
+          current = path.join(current, step);
+          const st = lstatSync(current, { throwIfNoEntry: false });
+          if (!st) {
+            mkdirSync(current);
+            createdDirectories.push(current);
+          } else if (!st.isDirectory() || st.isSymbolicLink()) {
+            throw new Error('vault ' + owner + '/' + store + ' cannot be staged: ' + path.relative(path.resolve(pagesDirectory), current) + ' is not a folder');
+          }
+        }
       }
       const dir = privateStoreAttachmentsDir(pagesDirectory, owner, store, places.layout);
       const index = storeFileIndexPath(pagesDirectory, owner, store, places.layout);
@@ -244,17 +262,24 @@ export async function stageAttachmentFiles(
         swaps.push({ live: index, staged: indexStaged });
         staged.push(indexStaged);
       }
-      if (await vaultMustBeSealed(pagesDirectory, owner, store, places.layout)) {
+      // #3401: a vault this site did not have is the one the staged pages bring back.
+      const restoredPages = siteRestore.stagedPathFor(pagesDirectory);
+      const sealFrom = missing && existsSync(privateStoreRoot(restoredPages, owner, store, places.layout)) ? restoredPages : pagesDirectory;
+      if (await vaultMustBeSealed(sealFrom, owner, store, places.layout)) {
         const plain = await plaintextFiles(staged);
         if (plain.length > 0) {
           throw new Error(`vault ${owner}/${store} must be sealed, but its files in the backup are not (${plain.slice(0, 5).join(', ')}): a restore never puts plaintext into a sealed vault (#1836)`);
         }
       }
     }
-    siteRestore.record(swaps);
+    if (createdDirectories.length > 0) siteRestore.record(swaps, { createdDirectories });
+    else siteRestore.record(swaps);
     return { skippedVaults };
   } catch (err) {
     for (const s of swaps) rmSync(s.staged, { recursive: true, force: true });
+    for (const dir of [...createdDirectories].reverse()) {
+      try { rmdirSync(dir); } catch { /* gone, or no longer empty */ }
+    }
     throw new Error(`The attachment files were not staged: ${(err as Error).message}`, { cause: err });
   }
 }

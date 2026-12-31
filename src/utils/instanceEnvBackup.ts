@@ -90,9 +90,12 @@ export function envForBackup(content: string): string {
  * then the live file's lines for them (a name the live file does not set
  * stays unset).
  */
-export function mergeRestoredEnv(restored: string, live: string): string {
-  const kept = live.split('\n').filter((line) => assigns(line, KEPT_ON_RESTORE));
-  const body = withoutAssignments(restored, KEPT_ON_RESTORE).replace(/\n*$/, '\n');
+export function mergeRestoredEnv(restored: string, live: string, restoreDatabaseKey = false): string {
+  // #3401: a site with no database key of its own takes the backup's.
+  const takeDatabaseKey = restoreDatabaseKey && !dotenv.parse(live)[DATABASE_KEY_ENV] && Boolean(dotenv.parse(restored)[DATABASE_KEY_ENV]);
+  const keeping = takeDatabaseKey ? KEPT_ON_RESTORE.filter((name) => name !== DATABASE_KEY_ENV) : KEPT_ON_RESTORE;
+  const kept = live.split('\n').filter((line) => assigns(line, keeping));
+  const body = withoutAssignments(restored, keeping).replace(/\n*$/, '\n');
   return kept.length === 0 ? body : `${body}# Kept from this site when a backup was restored (#1876): the backup key, and the database key the restored databases were staged under.\n${kept.join('\n')}\n`;
 }
 
@@ -117,9 +120,11 @@ export function siteRestoreFileAtBoot(instanceDataDir: string, env: Record<strin
   return resolved.includes('${') ? path.join(instanceDataDir, path.basename(resolved)) : resolved;
 }
 
+export { recordEnvOverridesAtStart } from './siteRestore.js';
+
 export interface EnvRestoreOutcome {
   /** The file before and after, when the restore was applied: the boot reloads the environment from them. */
-  applied?: { before: string; after: string };
+  applied?: { before: string; after: string; restored?: string };
   refused?: string;
 }
 
@@ -134,8 +139,10 @@ export function applyInstanceEnvAtStart(instanceDataDir: string, siteFile: strin
   const staged = stagedPathFor(live);
   const gate = gatePart(siteFile, INSTANCE_ENV_PART);
   const before = existsSync(live) ? readFileSync(live, 'utf8') : '';
+  let restoredFromBackup: string | undefined;
   if (gate.decision === 'apply' && gate.part.swaps.length === 1 && path.resolve(gate.part.swaps[0].live) === path.resolve(live) && existsSync(staged)) {
-    writeFileSync(staged, mergeRestoredEnv(readFileSync(staged, 'utf8'), before), { mode: secretFileMode() });
+    restoredFromBackup = readFileSync(staged, 'utf8');
+    writeFileSync(staged, mergeRestoredEnv(restoredFromBackup, before, gate.manifest.restoreDatabaseKey === true), { mode: secretFileMode() });
     shareWithGroup(staged, 'file');
   }
   const outcome = applyPartAtStart(siteFile, INSTANCE_ENV_PART, {
@@ -144,7 +151,7 @@ export function applyInstanceEnvAtStart(instanceDataDir: string, siteFile: strin
   });
   if (!outcome) return null;
   if (outcome.refused) return { refused: outcome.refused };
-  return { applied: { before, after: existsSync(live) ? readFileSync(live, 'utf8') : '' } };
+  return { applied: { before, after: existsSync(live) ? readFileSync(live, 'utf8') : '', restored: restoredFromBackup } };
 }
 
 /**
@@ -160,4 +167,25 @@ export function applyStagedCustomConfigAtStart(customConfigPath: string, siteFil
     allowed: (swap) => path.resolve(swap.live) === live,
     strays: () => (existsSync(staged) ? [staged] : [])
   });
+}
+
+/**
+ * #3401: the names whose restored values the host overrides. The ambient
+ * environment (Kubernetes Secrets, or values a launcher exported, including
+ * root .env values server.sh sourced) wins over the instance .env. Only names
+ * are returned, each with where it comes from; never a value.
+ */
+export function envOverrides(restored: string, effective: Record<string, string | undefined>, ambientNames: ReadonlySet<string>, rootEnv: Record<string, string> = {}): string[] {
+  const out: string[] = [];
+  for (const [name, value] of Object.entries(dotenv.parse(restored)).sort(([a], [b]) => a.localeCompare(b))) {
+    // The backup key is this site's own and is never in a backup.
+    if (name === BACKUP_KEY_ENV) continue;
+    if (ambientNames.has(name)) {
+      if (effective[name] !== value) {
+        const fromRoot = Object.hasOwn(rootEnv, name) && rootEnv[name] === effective[name];
+        out.push(name + (fromRoot ? ' (root .env)' : ' (process environment)'));
+      }
+    }
+  }
+  return out;
 }

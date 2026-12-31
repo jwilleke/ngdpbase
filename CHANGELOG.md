@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3401__: a staged whole-site restore onto a fresh install now restores vault and shared-folder attachments before those folders exist, enables SQLite when the backup has databases, and takes the database key from the backup only when this site has none. Add-on files, databases and enabled settings are restored even for add-ons that are not installed yet, and admins are told which add-ons to install and which environment variables on the host override restored settings. Slice 3 of #3398.
+
 - __#3167__: ingest and the MCP create and update tools accept `format: 'jspwiki'` to convert JSPWiki lists, `~` escapes and numbered footnotes. Convert to NCM does the same for an older page imported from JSPWiki, or when the editor ticks `Convert as JSPWiki` in the preview. The converted page records `jspwikiConverted: true` so a later conversion keeps its Markdown. Without a declared source, nothing changes.
 
 - __#3400__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.

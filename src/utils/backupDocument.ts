@@ -12,6 +12,7 @@ import zlib from 'node:zlib';
 import { Worker } from 'node:worker_threads';
 import { decryptBuffer, isEncryptedBackup } from './backupCrypto.js';
 import { BACKUP_KEY_ENV } from './backupKey.js';
+import type { AddonLocation } from './addonRestore.js';
 
 const gunzip = promisify(zlib.gunzip);
 
@@ -21,6 +22,8 @@ export interface BackupDocument {
   timestamp: string;
   application: string;
   managers: Record<string, unknown>;
+  /** #3401: where each add-on's files are, relative to storage. Kept outside the manager entries, which keep their shape for older sites. */
+  addonLocations?: Record<string, Record<string, AddonLocation>>;
 }
 
 /** Throws, naming what is missing, when `doc` is not a backup document. */

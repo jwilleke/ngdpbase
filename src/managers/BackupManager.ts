@@ -18,7 +18,7 @@ import type BaseBackupProvider from '../providers/BaseBackupProvider.js';
 import { recordAuditEvent } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import {
-  applyPartAtStart, beginSiteRestore, commitSiteRestore, discardSiteRestore, finishSiteRestoreAtBoot, gatePart, markPart, readSiteRestore, siteRestoreFile,
+  applyPartAtStart, beginSiteRestore, commitSiteRestore, discardSiteRestore, markDatabaseKeyRestored, updateSiteRestoreStaging, finishSiteRestoreAtBoot, gatePart, markPart, readSiteRestore, siteRestoreFile,
   stagedPathFor, stagingFor,
   type SiteRestoreManifest
 } from '../utils/siteRestore.js';
@@ -28,15 +28,19 @@ import { BACKUP_KEY_ENV, backupKeyFingerprint, currentBackupKey, isLeftOutForNoK
 import { currentSharedFoldersKey, SHARED_FOLDERS_KEY_ENV, sharedFoldersKeyFingerprint } from '../utils/sharedFoldersKey.js';
 import { sharedFoldersEnabled } from '../utils/sharedFoldersEnabled.js';
 import {
-  applyDeclaredPartsAtStart, archiveReader, archiveTarget, archiveWriter, backupDeclaredParts, placePartRecords, stageDeclaredParts, stageFilePart,
+  applyDeclaredPartsAtStart, archiveReader, archiveTarget, isPartRecord, readBackupEnv, archiveWriter, backupDeclaredParts, placePartRecords, stageDeclaredParts, stageFilePart,
   type DirectoryBackupData
 } from '../utils/directoryBackup.js';
 import { writeTreeArchive } from '../utils/treeArchive.js';
-import { envFileLine, envForBackup, envKeyNames, envKeyNamesFingerprint, INSTANCE_ENV_PART, instanceEnvPath } from '../utils/instanceEnvBackup.js';
+import { envFileLine, envForBackup, envKeyNames, envKeyNamesFingerprint, envOverrides, INSTANCE_ENV_PART, instanceEnvPath, withoutAssignments } from '../utils/instanceEnvBackup.js';
+import dotenv from 'dotenv';
+import { getAmbientEnvNames } from '../utils/ambientEnv.js';
+import { DATABASE_KEY_ENV } from '../utils/databaseKey.js';
+import { assertNoAddonSymlinks, isAddonRestoreSlug, locateAddonPath, overlaps, resolveAddonLocation, within, type AddonLocation } from '../utils/addonRestore.js';
 import { readEnvLine } from '../utils/instanceEnvSecret.js';
 import { systemContext } from '../context/bootActions.js';
 import type { JobRunSince } from './BackgroundJobManager.js';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile as readFileAsync, writeFile as writeFileAsync } from 'node:fs/promises';
 import type NotificationManager from './NotificationManager.js';
 import { BackupFolderError, ensureBackupFolder, isSystemError, runningAccount } from '../utils/backupFolder.js';
@@ -72,6 +76,8 @@ export type RestoreScope = 'site' | 'databases';
 export interface RestoreOptions {
   skipValidation?: boolean;
   managerFilter?: string[];
+  /** #3401: the whole-site restore from Admin → Backup: also the add-ons in the backup that this site has not loaded. */
+  includeUnloadedAddons?: boolean;
   /** Replace a database restore staged earlier and not applied yet (#1723, D5); refused without it. */
   replaceStaged?: boolean;
 }
@@ -1014,6 +1020,24 @@ class BackupManager extends BaseManager {
             : { managerName, timestamp: new Date().toISOString(), data: null };
           if (parts.length > 0) managerBackup = placePartRecords(managerBackup, parts, await backupDeclaredParts(managerName, parts, managerOptions));
 
+          // #3401: remember where each add-on folder is, relative to storage, for a host that has not installed the add-on.
+          if (parts.length > 0 && this.addonParts().some((a) => a.entry === managerName)) {
+            const storage = this.addonStorage();
+            if (storage) {
+              const locations: Record<string, AddonLocation> = {};
+              for (const a of this.addonParts().filter((x) => x.entry === managerName)) {
+                for (const f of a.folders) {
+                  const live = 'file' in f ? f.file : f.folder;
+                  const loc = live ? locateAddonPath(live, 'file' in f ? 'file' : 'folder', storage.fast, storage.slow) : null;
+                  if (loc) locations[f.part] = loc;
+                }
+              }
+              if (Object.keys(locations).length > 0) {
+                backupData.addonLocations = { ...(backupData.addonLocations ?? {}), [managerName]: locations };
+              }
+            }
+          }
+
           backupData.managers[managerName] = managerBackup;
           for (const warning of managerBackup?.warnings ?? []) {
             if (!backupKey && isLeftOutForNoKey(warning)) leftOutForNoKey.push(`${managerName}: ${warning}`);
@@ -1819,11 +1843,18 @@ class BackupManager extends BaseManager {
       const hasDatabases = Array.isArray(databaseList) && databaseList.length > 0;
       // #1876: every manager whose restore is staged goes in one site restore,
       // all or nothing, when any besides the databases is asked for.
-      const filtered = (name: string): boolean => !options.managerFilter || options.managerFilter.includes(name);
-      const stagedNames = managerNames.filter((name) => filtered(name) && this.restoresStaged(name));
-      const siteRestore = stagedNames.some((name) => name !== 'DatabaseManager');
+      const filtered = (name: string): boolean => !options.managerFilter || options.managerFilter.includes(name)
+        || (options.includeUnloadedAddons === true && (name === 'AddonsManager' || this.unloadedAddonSlug(name, backupData) !== null));
+      const stagedNames = managerNames.filter((name) => filtered(name)
+        && (this.restoresStaged(name) || this.unloadedAddonSlug(name, backupData) !== null
+          || (name === 'AddonsManager' && Boolean(this.managerFor('AddonsManager')))));
+      const wholeSite = stagedNames.some((name) => name !== 'DatabaseManager');
+      // #3401: a databases-only restore onto a site that needs SQLite turned on, or the backup's database key,
+      // is staged with just those settings so they apply together.
+      const databaseOnlyFresh = !wholeSite && hasDatabases && filtered('DatabaseManager') && this.databaseRestoreNeedsFreshSettings(backupData);
+      const siteRestore = wholeSite || databaseOnlyFresh;
       if (siteRestore) {
-        await this.stageSiteRestore(ctx, backupPath, backupData, directory, stagedNames, options);
+        await this.stageSiteRestore(ctx, backupPath, backupData, directory, databaseOnlyFresh ? ['DatabaseManager'] : stagedNames, options, databaseOnlyFresh);
         results.success.push(...stagedNames);
       } else if (hasDatabases && filtered('DatabaseManager')) {
         const databaseManager = this.engine.getManager<DatabaseManager>('DatabaseManager');
@@ -1938,6 +1969,7 @@ class BackupManager extends BaseManager {
 
   /** Whether this site's manager of that name stages its restore (#1876), or its entry is declared folders (#1985). */
   private restoresStaged(name: string): boolean {
+    if (name === 'AddonsManager' && this.managerFor(name)) return true;
     if (this.declaredFor(name).length > 0) return true;
     const manager = this.managerFor(name);
     return typeof manager?.restoreIsStaged === 'function' && manager.restoreIsStaged();
@@ -2012,6 +2044,246 @@ class BackupManager extends BaseManager {
     if (staged) throw new Error(`A site restore from ${staged.source || staged.backup} is staged; it includes the databases. Cancel it first; nothing was restored`);
   }
 
+  /** #3401: the add-on behind a backup entry when that add-on is not loaded here and the entry holds its files. */
+  private unloadedAddonSlug(entry: string, backupData: BackupData): string | null {
+    const legacy = Object.entries(ADDON_ENTRY_NAMES).find(([, e]) => e === entry)?.[0];
+    const slug = entry.startsWith('addon:') ? entry.slice('addon:'.length) : legacy;
+    if (slug === undefined) return null;
+    if (this.declaredFor(entry).length > 0) return null;
+    if (!entry.startsWith('addon:')) {
+      const manager = this.managerFor(entry);
+      if (manager && (typeof manager.restore === 'function')) return null;
+    }
+    if (!isAddonRestoreSlug(slug)) {
+      if (entry.startsWith('addon:')) throw new Error("The backup names an add-on '" + slug + "' that is not a safe name; nothing was restored");
+      return null;
+    }
+    const slot = backupData.managers[entry] as BaseBackupData | { error?: string } | undefined;
+    if (slot && typeof (slot as { error?: unknown }).error === 'string') return slug;
+    const data = (slot as BaseBackupData | undefined)?.data;
+    if (isPartRecord(data)) return slug;
+    if (data && typeof data === 'object' && Object.values(data as Record<string, unknown>).some(isPartRecord)) return slug;
+    return null;
+  }
+
+  private addonStorage(): { fast: string; slow: string } | null {
+    const fast = this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getInstanceDataFolder?.();
+    if (!fast) return null;
+    return { fast: path.resolve(fast), slow: path.resolve(process.env.SLOW_STORAGE || fast) };
+  }
+
+  private addonsRestoreInfo(slug: string): { installed: boolean; loaded: boolean; folders: BackupFolder[] | null } | null {
+    const addons = this.engine.getManager<{ addonRestoreInfo?(slug: string): { installed: boolean; loaded: boolean; folders: BackupFolder[] | null } }>('AddonsManager');
+    return typeof addons?.addonRestoreInfo === 'function' ? addons.addonRestoreInfo(slug) : null;
+  }
+
+  /** #3401: core data an add-on's restored files must never replace. */
+  private coreRestorePaths(): string[] {
+    const out: string[] = [];
+    const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    const storage = this.addonStorage();
+    if (!config || !storage) return out;
+    for (const name of ['.env', 'config', 'users', 'addons', 'tokens', 'sessions', 'site-restore.json', 'ngdpbase.db']) out.push(path.join(storage.fast, name));
+    const keys: Array<[string, string]> = [
+      ['ngdpbase.page.provider.filesystem.storagedir', './data/pages'],
+      ['ngdpbase.database.file', './data/ngdpbase.db'],
+      ['ngdpbase.user.provider.storagedir', './data/users'],
+      ['ngdpbase.auth.credentials.file', './data/users/credentials.json'],
+      ['ngdpbase.attachment.provider.basic.storagedir', './data/attachments'],
+      ['ngdpbase.shared-folders.storagedir', './data/shared-folders']
+    ];
+    for (const [key, def] of keys) {
+      const value = config.getResolvedDataPath?.(key, def);
+      if (typeof value === 'string' && value) out.push(path.resolve(value));
+    }
+    if (typeof config.getCustomConfigPath === 'function') out.push(path.resolve(config.getCustomConfigPath()));
+    out.push(path.resolve(this.siteRestorePath()));
+    if (this.backupDirectory) out.push(path.resolve(this.backupDirectory));
+    for (const name of this.registeredEntries()) {
+      const manager = this.managerFor(name);
+      try {
+        const own = typeof manager?.backupFolders === 'function' ? manager.backupFolders() : [];
+        for (const part of own) {
+          const live = 'file' in part ? part.file : part.folder;
+          if (live) out.push(path.resolve(live));
+        }
+      } catch { /* declaredFor logs it */ }
+    }
+    // A mock or an unusual setting may name a storage root; the root itself is refused separately.
+    return out.filter((p) => p !== storage.fast && p !== storage.slow);
+  }
+
+  private checkUnloadedAddonTarget(slug: string, file: string): void {
+    const storage = this.addonStorage();
+    const abs = path.resolve(file);
+    const bad = (): Error => new Error('The add-on ' + slug + ' cannot be restored to ' + abs + ': that would replace core data of the site; nothing was staged');
+    if (!storage) throw bad();
+    for (const root of [storage.fast, storage.slow]) if (within(abs, root)) throw bad();
+    for (const core of this.coreRestorePaths()) if (overlaps(abs, core)) throw bad();
+    assertNoAddonSymlinks(abs, [storage.fast, storage.slow]);
+  }
+
+  /** #3401: the folders an add-on that is not loaded gets its files back in. */
+  private unloadedAddonFolders(entry: string, slug: string, backupData: BackupData, restoredConfig: Record<string, unknown> | null): { folders: BackupFolder[]; held: string[] } {
+    const storage = this.addonStorage();
+    if (!storage) throw new Error('The add-on ' + slug + " cannot be restored: this site's data folder is not known");
+    const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    const slot = backupData.managers[entry] as BaseBackupData;
+    const data = slot?.data;
+    const records: Array<[string, unknown]> = isPartRecord(data)
+      ? [[slug, data]]
+      : data && typeof data === 'object' ? Object.entries(data as Record<string, unknown>).filter(([, v]) => isPartRecord(v)) : [];
+    const allLocations = backupData.addonLocations;
+    const entryLocations = allLocations && typeof allLocations === 'object' && Object.hasOwn(allLocations, entry) ? allLocations[entry] : undefined;
+    const recorded = (entryLocations && typeof entryLocations === 'object' ? entryLocations : {}) as Record<string, unknown>;
+    const installed = this.addonsRestoreInfo(slug)?.folders ?? [];
+    const folders: BackupFolder[] = [];
+    const held: string[] = [];
+
+    for (const [part] of records) {
+      if (!isAddonRestoreSlug(part)) throw new Error("The backup names an unsafe part '" + part + "' of add-on " + slug + '; nothing was staged');
+      const own = installed.find((f) => f.part === part);
+      let folder: BackupFolder;
+      if (own) {
+        folder = { ...own, optional: true };
+      } else if (part === slug) {
+        const key = 'ngdpbase.addons.' + slug + '.dataPath';
+        const fromBackup = restoredConfig?.[key];
+        const current = config?.getProperty?.(key, null);
+        let live: string;
+        if (typeof fromBackup === 'string' && fromBackup && config && typeof config.resolveTypedPath === 'function') {
+          live = path.resolve(config.resolveTypedPath(fromBackup, key));
+        } else if (Object.hasOwn(recorded, part)) {
+          live = resolveAddonLocation(recorded[part], storage.fast, storage.slow).file;
+        } else if (typeof current === 'string' && current) {
+          live = path.resolve(config && typeof config.resolveTypedPath === 'function' ? config.resolveTypedPath(current, key) : current);
+        } else {
+          live = path.join(storage.fast, slug);
+        }
+        folder = { part, folder: live, optional: true };
+      } else if (Object.hasOwn(recorded, part)) {
+        const loc = resolveAddonLocation(recorded[part], storage.fast, storage.slow);
+        folder = loc.kind === 'file'
+          ? { part, file: loc.file, what: part, whenAbsent: '', optional: true }
+          : { part, folder: loc.file, optional: true };
+      } else {
+        // An older backup, or a folder outside the storage roots: keep the files on disk and say where.
+        const keep = path.join(storage.fast, 'restored-addons', slug, part);
+        held.push(keep);
+        folder = { part, folder: keep, optional: true };
+      }
+      const live = 'file' in folder ? folder.file : folder.folder;
+      if (!live) throw new Error('The add-on ' + slug + ' has no folder for ' + part + '; nothing was staged');
+      this.checkUnloadedAddonTarget(slug, live);
+      for (const addon of this.addonParts()) {
+        for (const other of addon.folders) {
+          const p = 'file' in other ? other.file : other.folder;
+          if (p && overlaps(live, p)) throw new Error('The add-on ' + slug + ' cannot be restored to ' + live + ': it overlaps ' + restoreLabel(addon.entry) + '; nothing was staged');
+        }
+      }
+      for (const other of folders) {
+        const p = 'file' in other ? other.file : other.folder;
+        if (p && overlaps(live, p)) throw new Error('The add-on ' + slug + ' has overlapping restore folders; nothing was staged');
+      }
+      folders.push(folder);
+    }
+    return { folders, held };
+  }
+
+  /** #3401: whether this site has a database key of its own, in the environment or its instance .env. */
+  private hasOwnDatabaseKey(): boolean {
+    if (process.env[DATABASE_KEY_ENV]) return true;
+    const file = this.instanceEnvFile();
+    try {
+      return Boolean(file && existsSync(file) && dotenv.parse(readFileSync(file, 'utf8'))[DATABASE_KEY_ENV]);
+    } catch {
+      return false;
+    }
+  }
+
+  private backupDatabaseEnv(backupData: BackupData): DirectoryBackupData | null {
+    return (backupData.managers.BackupManager as { data?: { env?: DirectoryBackupData | null } } | undefined)?.data?.env ?? null;
+  }
+
+  /** #3401: a databases-only restore that needs a staged setting or key to work on this site. */
+  private databaseRestoreNeedsFreshSettings(backupData: BackupData): boolean {
+    const db = this.engine.getManager<DatabaseManager>('DatabaseManager');
+    if (!db) return false;
+    if (typeof db.databasesDisabled === 'function' && db.databasesDisabled()) return true;
+    return !this.hasOwnDatabaseKey() && Boolean(this.instanceEnvFile()) && Boolean(this.backupDatabaseEnv(backupData));
+  }
+
+  /** #3401: merge values into the staged custom config, staging the live one when settings themselves are not restored. */
+  private patchStagedConfig(siteFile: string, values: Record<string, unknown>): void {
+    const entries = Object.entries(values);
+    if (entries.length === 0) return;
+    const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    const manifest = readSiteRestore(siteFile);
+    const part = manifest?.parts.find((p) => p.manager === 'ConfigurationManager');
+    const live = part?.swaps[0]?.live
+      ?? (typeof config?.getCustomConfigPath === 'function' ? path.resolve(config.getCustomConfigPath()) : null);
+    if (!live) throw new Error("This site's custom configuration file is not known, so the restore cannot change its settings");
+    const staged = part?.swaps[0]?.staged ?? stagedPathFor(live);
+    const source = part ? staged : live;
+    const current = existsSync(source) ? JSON.parse(readFileSync(source, 'utf8')) as Record<string, unknown> : {};
+    if (!current || typeof current !== 'object' || Array.isArray(current)) throw new Error("This site's custom configuration is not an object, so the restore cannot change its settings");
+    let changed = false;
+    for (const [key, value] of entries) {
+      if (current[key] !== value) {
+        Object.defineProperty(current, key, { value, enumerable: true, writable: true, configurable: true });
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    mkdirSync(path.dirname(staged), { recursive: true });
+    writeFileSync(staged, JSON.stringify(current, null, 2), { encoding: 'utf8', mode: secretFileMode() });
+    if (!part) stagingFor(siteFile, 'ConfigurationManager').record([{ live, staged }]);
+  }
+
+  /** #3401: names of host environment variables that override a restored instance .env, known while staging. */
+  private stagingEnvOverrides(restored: string): string[] {
+    const ambient = getAmbientEnvNames();
+    let rootEnv: Record<string, string> = {};
+    try { rootEnv = dotenv.parse(readFileSync(path.join(process.cwd(), '.env'))); } catch { /* no root .env */ }
+    if (ambient) return envOverrides(restored, process.env, ambient, rootEnv);
+    return [];
+  }
+
+  /** #3401: put in place the files of add-ons that did not load at this start, before the restore is finished. */
+  private applyUnloadedAddonsAtStart(siteFile: string): void {
+    let manifest: SiteRestoreManifest | null;
+    try {
+      manifest = readSiteRestore(siteFile);
+    } catch {
+      return; // finishSiteRestoreAtBoot reports it
+    }
+    for (const [entry, info] of Object.entries(manifest?.unloadedAddons ?? {})) {
+      const part = readSiteRestore(siteFile)?.parts.find((p) => p.manager === entry);
+      if (!part || part.status) continue;
+      const allowed = new Set<string>();
+      const storage = this.addonStorage();
+      try {
+        if (!storage || !isAddonRestoreSlug(info.slug) || addonEntryName(info.slug) !== entry) throw new Error('unknown add-on');
+        for (const loc of Object.values(info.locations ?? {})) {
+          const { file } = resolveAddonLocation(loc, storage.fast, storage.slow);
+          this.checkUnloadedAddonTarget(info.slug, file);
+          allowed.add(path.resolve(file));
+        }
+        // An installed add-on's own declaration may name a folder outside the storage roots.
+        for (const f of [...(this.addonsRestoreInfo(info.slug)?.folders ?? []), ...this.declaredFor(entry)]) {
+          const live = 'file' in f ? f.file : f.folder;
+          if (live) allowed.add(path.resolve(live));
+        }
+      } catch (err) {
+        logger.error('[BackupManager] The restored files of add-on ' + info?.slug + ' could not be checked: ' + (err as Error).message);
+        allowed.clear();
+      }
+      const outcome = applyPartAtStart(siteFile, entry, { allowed: (swap) => allowed.has(path.resolve(swap.live)) });
+      if (outcome?.refused) logger.error('[' + entry + '] A staged restore was NOT applied: ' + outcome.refused + ' (#3401)');
+      for (const a of outcome?.applied ?? []) logger.warn('[' + entry + '] Restore applied: ' + a.live + ' (the add-on is not loaded; its data is kept on disk) (#3401)');
+    }
+  }
+
   /**
    * Stage a whole-site restore (#1876): every manager in `names` stages its
    * part for the next start, after a complete backup of the live data, under
@@ -2020,7 +2292,7 @@ class BackupManager extends BaseManager {
    * touched. The next start applies every part or none
    * (`src/utils/siteRestore.ts`).
    */
-  private async stageSiteRestore(ctx: ActorContext, backupPath: string, backupData: BackupData, directory: string, names: string[], options: RestoreOptions): Promise<void> {
+  private async stageSiteRestore(ctx: ActorContext, backupPath: string, backupData: BackupData, directory: string, names: string[], options: RestoreOptions, databasesOnly = false): Promise<void> {
     const siteFile = this.siteRestorePath();
     let existing: SiteRestoreManifest | null;
     try {
@@ -2055,13 +2327,76 @@ class BackupManager extends BaseManager {
     });
     // The databases first, as before (#1723); then the rest in registration order.
     const ordered = [...names].sort((a, b) => Number(b === 'DatabaseManager') - Number(a === 'DatabaseManager'));
+    // #3401: pages are staged before attachments, so a vault this site does not have is checked against the restored one.
+    const pageAt = ordered.indexOf('PageManager');
+    const attachmentAt = ordered.indexOf('AttachmentManager');
+    if (pageAt > attachmentAt && attachmentAt >= 0) {
+      ordered.splice(pageAt, 1);
+      ordered.splice(attachmentAt, 0, 'PageManager');
+    }
+    const notices: string[] = [];
     try {
+      // #3401: no database key of its own: take the backup's.
+      let restoredDatabaseKey: string | undefined;
+      const backupEnv = this.backupDatabaseEnv(backupData);
+      if (backupEnv && this.instanceEnvFile() && !this.hasOwnDatabaseKey()) {
+        const content = await readBackupEnv(backupEnv, directory);
+        restoredDatabaseKey = dotenv.parse(content)[DATABASE_KEY_ENV] || undefined;
+      }
+      let enableSqliteAt: string | undefined;
+      const dbData = (backupData.managers.DatabaseManager as BaseBackupData | undefined)?.data as { databases?: unknown } | null | undefined;
+      if (ordered.includes('DatabaseManager') && Array.isArray(dbData?.databases) && dbData.databases.length > 0
+        && databaseManager && typeof databaseManager.databasesDisabled === 'function' && databaseManager.databasesDisabled()) {
+        const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+        enableSqliteAt = path.resolve(config?.getResolvedDataPath('ngdpbase.database.file', './data/ngdpbase.db') ?? './data/ngdpbase.db');
+      }
+      const restoredConfigRaw = !databasesOnly && ordered.includes('ConfigurationManager')
+        ? (backupData.managers.ConfigurationManager as { customConfig?: unknown } | undefined)?.customConfig : null;
+      const restoredConfig = restoredConfigRaw && typeof restoredConfigRaw === 'object' ? restoredConfigRaw as Record<string, unknown> : null;
+      if (enableSqliteAt && restoredConfig && typeof restoredConfig['ngdpbase.database.file'] === 'string' && restoredConfig['ngdpbase.database.file']) {
+        const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+        if (config && typeof config.resolveTypedPath === 'function') {
+          enableSqliteAt = path.resolve(config.resolveTypedPath(restoredConfig['ngdpbase.database.file'], 'ngdpbase.database.file'));
+        }
+      }
+
       for (const name of ordered) {
         logger.info(`📦 Staging ${name}...`);
         const restoreOptions = {
           ctx, directory, source: path.basename(backupPath), safetyBackup: before, siteRestore: stagingFor(siteFile, name),
-          replaceStaged: options.replaceStaged || Boolean(databaseStaged), readArchive: archiveReader(directory)
+          replaceStaged: options.replaceStaged || Boolean(databaseStaged), readArchive: archiveReader(directory),
+          ...(name === 'DatabaseManager' && restoredDatabaseKey ? { restoredDatabaseKey } : {}),
+          ...(name === 'DatabaseManager' && enableSqliteAt ? { enableSqliteAt } : {})
         };
+        // #3401: the enabled add-on list is written into the staged settings below.
+        if (name === 'AddonsManager' && this.declaredFor(name).length === 0) continue;
+        // #3401: an add-on this site has not loaded: keep its files on disk for when it is installed.
+        const unloaded = this.unloadedAddonSlug(name, backupData);
+        if (unloaded !== null) {
+          const { folders, held } = this.unloadedAddonFolders(name, unloaded, backupData, restoredConfig);
+          const existing = readSiteRestore(siteFile)?.parts.flatMap((p) => p.swaps) ?? [];
+          for (const f of folders) {
+            const live = ('file' in f ? f.file : f.folder) as string;
+            const clash = existing.find((s) => overlaps(s.live, live));
+            if (clash) throw new Error('The add-on ' + unloaded + ' cannot be restored to ' + live + ': it overlaps ' + clash.live + ', another part of this restore; nothing was staged');
+          }
+          if (folders.length > 0) await stageDeclaredParts(name, folders, backupData.managers[name] as BaseBackupData, restoreOptions);
+          const storage = this.addonStorage()!;
+          const locations: Record<string, AddonLocation> = {};
+          for (const f of folders) {
+            const live = 'file' in f ? f.file : f.folder;
+            const loc = live ? locateAddonPath(live, 'file' in f ? 'file' : 'folder', storage.fast, storage.slow) : null;
+            if (loc) locations[f.part] = loc;
+            else if (!this.addonsRestoreInfo(unloaded)?.folders?.some((own) => own.part === f.part)) {
+              throw new Error('The add-on ' + unloaded + ' cannot be restored to ' + String(live) + ": it is outside this site's storage; nothing was staged");
+            }
+          }
+          updateSiteRestoreStaging(siteFile, (m) => {
+            m.unloadedAddons = { ...(m.unloadedAddons ?? {}), [name]: { slug: unloaded, locations } };
+          });
+          if (held.length > 0) notices.push('The backup does not say where some files of the add-on ' + unloaded + ' belong, so they are kept on disk in ' + held.join(', ') + '.');
+          continue;
+        }
         // #1985: declared folders and files are staged here; the manager writes no restore code for them.
         const declared = this.declaredFor(name);
         if (declared.length > 0) {
@@ -2073,21 +2408,91 @@ class BackupManager extends BaseManager {
       // #1876: the instance .env, BackupManager's own part; applied at the very start of the process.
       const env = (backupData.managers.BackupManager as { data?: { env?: DirectoryBackupData | null } } | undefined)?.data?.env;
       const envFile = this.instanceEnvFile();
-      if (env && envFile) {
+      if (env && envFile && !databasesOnly) {
         logger.info('📦 Staging the instance .env...');
         await stageFilePart(INSTANCE_ENV_PART, envFile, env, { ctx, directory, siteRestore: stagingFor(siteFile, INSTANCE_ENV_PART) }, { whenAbsent: '' });
+        if (restoredDatabaseKey) markDatabaseKeyRestored(siteFile);
+        const overrides = this.stagingEnvOverrides(readFileSync(stagedPathFor(envFile), 'utf8'));
+        if (overrides.length > 0) notices.push('Environment variables on this host override values restored into the instance .env: ' + overrides.join(', ') + '.');
+      } else if (env && envFile && databasesOnly && restoredDatabaseKey) {
+        // #3401: databases only — keep this site's instance .env and add just the database key.
+        const staged = stagedPathFor(envFile);
+        const live = existsSync(envFile) ? withoutAssignments(readFileSync(envFile, 'utf8'), [DATABASE_KEY_ENV]) : '';
+        const body = live && !live.endsWith('\n') ? live + '\n' : live;
+        writeFileSync(staged, body + envFileLine(DATABASE_KEY_ENV, restoredDatabaseKey) + '\n', { mode: secretFileMode() });
+        shareWithGroup(staged, 'file');
+        stagingFor(siteFile, INSTANCE_ENV_PART).record([{ live: envFile, staged }]);
+        markDatabaseKeyRestored(siteFile);
       }
+
+      // #3401: settings the restore itself needs, applied before the configuration is read.
+      const settings: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+      if (enableSqliteAt && readSiteRestore(siteFile)?.parts.some((p) => p.manager === 'DatabaseManager')) {
+        settings['ngdpbase.database.provider'] = 'sqlite';
+        notices.push('SQLite will be enabled at the next start for the restored databases.');
+      }
+      let addonsRestored = false;
+      if (!databasesOnly && ordered.includes('AddonsManager')) {
+        const states = (backupData.managers.AddonsManager as { data?: { addonStates?: Record<string, { enabled?: unknown }> } } | undefined)?.data?.addonStates;
+        if (states && typeof states === 'object') {
+          const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+          const configSwap = readSiteRestore(siteFile)?.parts.find((p) => p.manager === 'ConfigurationManager')?.swaps[0];
+          const stagedConfig = configSwap ? JSON.parse(readFileSync(configSwap.staged, 'utf8')) as Record<string, unknown> : null;
+          for (const [slug, state] of Object.entries(states)) {
+            if (!isAddonRestoreSlug(slug)) throw new Error("The backup names an add-on '" + slug + "' that is not a safe name; nothing was staged");
+            if (typeof state?.enabled === 'boolean') {
+              const key = 'ngdpbase.addons.' + slug + '.enabled';
+              const current = stagedConfig && Object.hasOwn(stagedConfig, key)
+                ? stagedConfig[key]
+                : config?.getProperty(key, false);
+              // Leave a setting that already matches alone, so an existing site keeps its configuration.
+              if (current !== state.enabled) settings[key] = state.enabled;
+            }
+          }
+          addonsRestored = true;
+        }
+      }
+      this.patchStagedConfig(siteFile, { ...settings });
+
+      // #3401: which add-ons the restored site uses, to name those still to install.
+      if (!databasesOnly) {
+        const used = new Set<string>();
+        const states = ordered.includes('AddonsManager')
+          ? (backupData.managers.AddonsManager as { data?: { addonStates?: Record<string, { enabled?: unknown }> } } | undefined)?.data?.addonStates : undefined;
+        if (states && typeof states === 'object') {
+          for (const [slug, state] of Object.entries(states)) if (state?.enabled === true && isAddonRestoreSlug(slug)) used.add(slug);
+        }
+        for (const info of Object.values(readSiteRestore(siteFile)?.unloadedAddons ?? {})) used.add(info.slug);
+        if (readSiteRestore(siteFile)?.parts.some((p) => p.manager === 'DatabaseManager') && Array.isArray(dbData?.databases)) {
+          for (const d of dbData.databases as Array<{ name?: unknown }>) {
+            if (typeof d?.name === 'string' && d.name.startsWith('addon-')) {
+              const owner = d.name.slice('addon-'.length);
+              const declarers = (this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getAddonDatabaseDeclarations?.() ?? [])
+                .filter((decl) => decl.owner === owner).map((decl) => decl.declaredBy);
+              if (declarers.length === 0) used.add(owner);
+            }
+          }
+        }
+        const tracked = [...used].sort();
+        updateSiteRestoreStaging(siteFile, (m) => { if (tracked.length > 0) m.restoredAddons = tracked; });
+        const missingAddons = tracked.filter((slug) => this.addonsRestoreInfo(slug)?.installed === false);
+        if (missingAddons.length > 0) notices.push('Install these add-ons to use their restored data, which is kept on disk: ' + missingAddons.join(', ') + '.');
+      }
+
+      if (notices.length > 0) updateSiteRestoreStaging(siteFile, (m) => { m.notices = notices; });
       const committed = commitSiteRestore(siteFile);
       // #1876: every part of the backup that is not in the restore — no staged
       // restore here, or a staged one that found nothing to stage.
       const recorded = new Set(committed.parts.map((p) => p.manager));
+      if (addonsRestored) recorded.add('AddonsManager');
       await this.writeRestoreReport(backupPath, backupData, Object.keys(backupData.managers).filter((n) => !recorded.has(n)), actorOf(ctx).user);
     } catch (err) {
       discardSiteRestore(siteFile);
       this.removeRestoreReport();
       throw new Error(`The site restore was not staged, and nothing was changed: ${(err as Error).message}`, { cause: err });
     }
-    const message = `${ordered.join(', ')} from the backup taken ${String(backupData.timestamp)} are staged. Restart the site to put them in place, all together; the current data of each is kept beside it as *.pre-restore. The current data was backed up first, as ${before}.`;
+    let message = `${ordered.join(', ')} from the backup taken ${String(backupData.timestamp)} are staged. Restart the site to put them in place, all together; the current data of each is kept beside it as *.pre-restore. The current data was backed up first, as ${before}.`;
+    if (notices.length > 0) message += ' ' + notices.join(' ');
     logger.warn(`[BackupManager] Site restore staged: ${message} (#1876)`);
     await this.notifyAdmins('warning', 'A site restore is staged', message);
   }
@@ -2154,6 +2559,7 @@ class BackupManager extends BaseManager {
    */
   async reportRestoreAtBoot(): Promise<void> {
     const siteFile = this.siteRestorePath();
+    this.applyUnloadedAddonsAtStart(siteFile);
     let finished: SiteRestoreManifest | null;
     try {
       finished = finishSiteRestoreAtBoot(siteFile);
@@ -2172,6 +2578,27 @@ class BackupManager extends BaseManager {
     }
     this.removeRestoreReport();
     if (finished) await this.reportSiteRestoreOutcome(finished);
+    if (finished && applied.length > 0) await this.reportFreshInstallNotes(finished);
+  }
+
+  /** #3401: add-ons still to install, and host environment variables that override restored values. */
+  private async reportFreshInstallNotes(finished: SiteRestoreManifest): Promise<void> {
+    const missing = (finished.restoredAddons ?? []).filter((slug) => this.addonsRestoreInfo(slug)?.installed === false);
+    if (missing.length > 0) {
+      const message = 'The restored site uses add-ons that are not installed on this host: ' + missing.join(', ')
+        + '. Their data was restored and is kept on disk. Install these add-ons and restart to use it.';
+      logger.warn('[BackupManager] ' + message + ' (#3401)');
+      await this.notifyAdmins('warning', 'Restored add-ons still need to be installed', message);
+    }
+    const held = (finished.notices ?? []).filter((n) => n.startsWith('The backup does not say where'));
+    if (held.length > 0) await this.notifyAdmins('warning', 'Some restored add-on files were kept in another folder', held.join(' '));
+    const overrides = finished.envOverrides ?? [];
+    if (overrides.length > 0 && finished.parts.some((p) => p.manager === INSTANCE_ENV_PART && p.status === 'applied')) {
+      const message = 'Environment variables on this host override values restored into the instance .env: ' + overrides.join(', ')
+        + '. The site runs with the values of this host. Change or remove them here if the restored values should be used.';
+      logger.warn('[BackupManager] ' + message + ' (#3401)');
+      await this.notifyAdmins('warning', 'This host overrides restored environment settings', message);
+    }
   }
 
   /**
@@ -2312,6 +2739,7 @@ class BackupManager extends BaseManager {
     const names = this.registeredEntries().filter((name) => this.restoresStaged(name));
     // #1985: an add-on's files under an entry no manager of that name has (`addon:<slug>`).
     for (const { entry } of this.addonParts()) if (!names.includes(entry)) names.push(entry);
+    if (this.managerFor('AddonsManager') && !names.includes('AddonsManager')) names.push('AddonsManager');
     return names;
   }
 
@@ -2326,7 +2754,7 @@ class BackupManager extends BaseManager {
   siteRestoreScope(): { restored: string[]; notRestored: string[] } {
     const databases = this.engine.getManager<DatabaseManager>('DatabaseManager');
     const restored = this.stagedManagerNames()
-      .filter((name) => name !== 'DatabaseManager' || databases?.isEnabled?.() !== false)
+      .filter((name) => name !== 'DatabaseManager' || databases?.isEnabled?.() !== false || (typeof databases?.databasesDisabled === 'function' && databases.databasesDisabled()))
       .map(restoreLabel);
     const notRestored = Object.keys(RESTORE_LABELS)
       .filter((name) => name !== 'BackupManager' && this.managerFor(name) && !this.restoresStaged(name))
@@ -2428,7 +2856,7 @@ class BackupManager extends BaseManager {
     // nothing is ever restored live from here (#1945).
     const managerFilter = scope === 'site' ? this.stagedManagerNames() : ['DatabaseManager'];
     const unchanged = scope === 'site' ? "The site's data stays as it is." : 'The current databases stay as they are.';
-    const done = this.restoreFromFile(ctx, backup.path, { managerFilter, replaceStaged: Boolean(staged) })
+    const done = this.restoreFromFile(ctx, backup.path, { managerFilter, replaceStaged: Boolean(staged), ...(scope === 'site' ? { includeUnloadedAddons: true } : {}) })
       .catch(async (err: Error) => {
         logger.error(`❌ Restore of ${filename} was not staged:`, err);
         await this.notifyAdmins('error', `Restore of ${filename} was not staged`, `${err.message}. ${unchanged}`);

@@ -177,7 +177,7 @@ export interface SiteRestoreStaging {
    * files to remove if the restore is thrown away (DatabaseManager's own
    * manifest).
    */
-  record(swaps: StagedSwap[], options?: { discard?: string[] }): void;
+  record(swaps: StagedSwap[], options?: { discard?: string[]; createdDirectories?: string[] }): void;
 }
 
 /** What a staged restore of a manager's part did at this start (#1985, #1986). */
@@ -219,6 +219,10 @@ export interface ManagerRestoreOptions {
    * stages its own files (attachments, the audit log).
    */
   readArchive?: (manager: string, archive: unknown, keyFingerprint: string | undefined) => { path: string; backupKey?: string };
+  /** #3401: the database key taken from the backup's instance .env, because this site has none of its own. */
+  restoredDatabaseKey?: string;
+  /** #3401: the database file a fresh site restore writes while databases are disabled; SQLite is enabled at the next start. */
+  enableSqliteAt?: string;
 }
 
 /**
