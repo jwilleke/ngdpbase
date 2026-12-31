@@ -210,6 +210,7 @@
   "POST /recover-password",
   "POST /register",
   "POST /reviews/:id/decide",
+  "POST /reviews/:id/resend",
   "POST /save/:page",
   "POST /shared/:folder/:title/delete",
   "POST /shared/:folder/:title/save",

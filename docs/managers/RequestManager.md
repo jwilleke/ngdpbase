@@ -33,6 +33,7 @@ It asks for everything else:
 | `listQueue(ctx)` | anyone; returns only requests routed to `ctx` that `ctx` may decide | Open requests whose current handler is `ctx` ([Routing](#routing-assignment-and-forwarding)), oldest first |
 | `assign(ctx, id, to?)` | a holder of the request's permission (`pdp.decide`) | Moves it to `assigned`, routed to `to` or its current handler; one `AssignAction` row; records `review-assigned` |
 | `forward(ctx, id, to, note?)` | a holder of the request's permission (`pdp.decide`) | Hands it to another handler, status unchanged; one `TransferAction` row; records `review-forwarded` |
+| `resendEmail(ctx, id)` | a holder of the request's permission (`pdp.decide`) | Sends the generic email notice again to the open request's current email group; one `SendAction` row; records `review-email-resent` |
 | `registerRouteHandler(owner, handlerId, fn)` | core, for an add-on, through `host.registerRouteHandler` | Code that takes requests routed to it; `handlerId` must be `<owner>.<name>` |
 | `registerHandler(owner, handlerId, fn, onStatusChange?)` | core, for an add-on, through `host.registerReviewHandler` | `handlerId` must be `<owner>.<name>`; optional `onStatusChange` hears every status change |
 
@@ -67,6 +68,14 @@ It asks for everything else:
 
 If the callback throws or rejects, the status change stands. RequestManager writes a failed `InformAction` row to the request's history and queues the BackgroundJobManager job `core.request-status-callback-retry`. That job retries at once and, if needed, every minute, up to three retries; each retry writes a history row. A retry sends the same `changeId`, so the add-on can ignore a repeat; it may arrive after a later change to the same request. Pending retries are held in memory and are lost if the server restarts; the failure stays in the request's history.
 
+## Email results and Resend
+
+[#3033](https://github.com/jwilleke/ngdpbase/issues/3033), slice 7 of [#2227](https://github.com/jwilleke/ngdpbase/issues/2227). When a request is filed, assigned or forwarded to an email group, EmailManager sends one email in the background, as before: no outbox and no automatic retry. The result is a schema.org `SendAction` row in the request's history, `CompletedActionStatus` when sent and `FailedActionStatus` when it failed or EmailManager is missing. The note is fixed text; the mail server's own error, which can name an address, is not copied into it. The email row does not change the request's status and calls no status-change callback.
+
+`resendEmail(ctx, id)`, and the __Resend email__ button on `/reviews` and the Executive Hub (`POST /reviews/:id/resend`), send the same generic notice again to the current email group of an open request, after a failure or whenever the notice is needed again (including requests filed before this version). The address must still be one of the add-on's configured email groups. Each resend writes its own row. Emails for one request are sent one after another, so their rows stay in order, without holding up other actions on the request. Every email names only the request's kind.
+
+This works with the database the site chooses; it adds no encryption requirement. RequestManager's existing requirement is tracked in [#3409](https://github.com/jwilleke/ngdpbase/issues/3409).
+
 ## Complete or not
 
 On approval the handler runs __in the decider's request, awaited__, not as a background job: the reviewer is told at once whether it was done. A handler does I/O (create an account, send an invitation), not CPU-heavy work.
@@ -96,7 +105,7 @@ It is backed up and restored with the application database by DatabaseManager; R
 
 ## Audit
 
-Six events, each `grantable: false` and on-failure `continue`, recorded by this manager with `actorOf(ctx)`: `review-filed`, `review-approved`, `review-rejected`, `review-failed` (approved, not carried out; `result: failure`), `review-assigned` and `review-forwarded` (with the kind of handler it went to, never an email address). Each carries the request's id as `resource` and its kind, handler and permission; never its subject, summary, details, note or the handler's failure text, which may name someone. The add-on's own actions (the account it creates, the invitation) are recorded by their own doors.
+Seven events, each `grantable: false` and on-failure `continue`, recorded by this manager with `actorOf(ctx)`: `review-filed`, `review-approved`, `review-rejected`, `review-failed` (approved, not carried out; `result: failure`), `review-assigned` `review-forwarded` (with the kind of handler it went to, never an email address) and `review-email-resent`. Each carries the request's id as `resource` and its kind, handler and permission; never its subject, summary, details, note or the handler's failure text, which may name someone. The add-on's own actions (the account it creates, the invitation) are recorded by their own doors.
 
 ## The reviewer screen
 
