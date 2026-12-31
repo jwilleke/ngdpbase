@@ -17,7 +17,7 @@ function makePip() {
       return undefined;
     }
   };
-  return new PolicyInformationPoint(engine as never);
+  return new PolicyInformationPoint(engine);
 }
 
 describe('subjects core builds are marked (#3116)', () => {
