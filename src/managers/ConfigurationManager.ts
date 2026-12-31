@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { WikiConfig } from '../types/Config.js';
 import logger from '../utils/logger.js';
 import { CONFIG_KEY_ALLOWLIST, isProbedKey } from '../utils/configKeyAllowlist.js';
-import BaseManager, { BackupData, type ManagerStatus } from './BaseManager.js';
+import BaseManager, { BackupData, type ManagerStatus, type ManagerRestoreOptions } from './BaseManager.js';
 import { isSet, STORAGE_ENV_NAMES } from '../utils/instanceDataLocation.js';
 import { configFilePaths, deepMergeObjects, enabledEntries, installCompletePath, isPlainObject, mergeArrays, readConfigFilesSync } from '../utils/configFiles.js';
 import {
@@ -160,6 +160,9 @@ class ConfigurationManager extends BaseManager {
   async initialize(config: Record<string, unknown> = {}): Promise<void> {
     await super.initialize(config);
     try {
+      // #3400: tests and offline starts that skip bootstrap-env still apply a
+      // staged custom config before it is read. A part already applied is a no-op.
+      await this.applyStagedCustomConfigBeforeLoad();
       await this.loadConfigurations();
       await this.assertBaseUrlConfigured();
       this.assertContactPageNotLoop();
@@ -1856,6 +1859,24 @@ class ConfigurationManager extends BaseManager {
     return { ...this.defaultConfig } as WikiConfig;
   }
 
+
+  /** Apply a staged custom config before it is read, when bootstrap did not (#3400). */
+  private async applyStagedCustomConfigBeforeLoad(): Promise<void> {
+    const { applyStagedCustomConfigAtStart, siteRestoreFileAtBoot } = await import('../utils/instanceEnvBackup.js');
+    const siteFile = siteRestoreFileAtBoot(this.getInstanceDataFolder());
+    const outcome = applyStagedCustomConfigAtStart(this.customConfigPath, siteFile);
+    if (outcome?.refused) {
+      logger.error('[ConfigurationManager] Staged settings restore refused: ' + outcome.refused);
+    } else if (outcome && outcome.applied.length > 0) {
+      logger.info('[ConfigurationManager] Applied staged settings restore (#3400)');
+    }
+  }
+
+  /** Settings restore staged for the next start (#3400). */
+  override restoreIsStaged(): boolean {
+    return true;
+  }
+
   /**
    * Backup configuration data
    *
@@ -1918,7 +1939,30 @@ class ConfigurationManager extends BaseManager {
    * @param {BackupData} backupData - Backup data from backup() method
    * @returns {Promise<void>}
    */
-  async restore(backupData: ConfigManagerBackupData): Promise<void> {
+
+  /** Write the backup's custom config beside the live file and record the swap (#3400). */
+  private async stageCustomConfig(backupData: ConfigManagerBackupData, siteRestore: NonNullable<ManagerRestoreOptions['siteRestore']>): Promise<void> {
+    const live = path.resolve(this.customConfigPath);
+    const staged = siteRestore.stagedPathFor(live);
+    const { rmSync, writeFileSync, mkdirSync } = await import('node:fs');
+    try {
+      rmSync(staged, { force: true });
+      mkdirSync(path.dirname(staged), { recursive: true });
+      const custom = backupData.customConfig && typeof backupData.customConfig === 'object' ? backupData.customConfig : {};
+      const configToSave = {
+        _comment: 'This file overrides values from app-default-config.json',
+        ...custom
+      };
+      writeFileSync(staged, JSON.stringify(configToSave, null, 2), 'utf8');
+      siteRestore.record([{ live, staged }]);
+      logger.warn('[ConfigurationManager] Settings staged - applied at the next start with the rest of the site restore (#3400)');
+    } catch (err) {
+      rmSync(staged, { force: true });
+      throw new Error('ConfigurationManager restore was not staged: ' + (err as Error).message, { cause: err });
+    }
+  }
+
+  async restore(backupData: ConfigManagerBackupData, options?: ManagerRestoreOptions): Promise<void> {
     logger.info('[ConfigurationManager] Starting restore...');
 
     if (!backupData) {
@@ -1926,6 +1970,11 @@ class ConfigurationManager extends BaseManager {
     }
 
     try {
+      if (options?.siteRestore) {
+        await this.stageCustomConfig(backupData, options.siteRestore);
+        return;
+      }
+
       // Ensure instance config directory exists
       const instanceConfigDir = path.join(this.getInstanceDataFolder(), 'config');
       await fs.ensureDir(instanceConfigDir);
