@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3165__: a backup no longer carries the pending new database key (`NGDPBASE_DATABASE_KEY_NEXT`) in its copy of the instance `.env`, and a restore keeps this site's own pending key line. Part of #3165.
+
+- __#2363__: an account with no password, signed in by email link, no longer sees "with a password alone" in the red enrol banner or the step-down banner; they say "with your current sign-in" and "as you are now". The banner and `/auth/reauth` now take what an account can add from one shared helper, so both give the same advice.
+
 - __#3401__: a staged whole-site restore onto a fresh install now restores vault and shared-folder attachments before those folders exist, enables SQLite when the backup has databases, and takes the database key from the backup only when this site has none. Add-on files, databases and enabled settings are restored even for add-ons that are not installed yet, and admins are told which add-ons to install and which environment variables on the host override restored settings. Slice 3 of #3398.
 
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
