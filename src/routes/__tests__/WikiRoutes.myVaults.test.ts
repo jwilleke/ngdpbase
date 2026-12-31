@@ -235,9 +235,9 @@ describe('admin-stores.ejs, every user\'s vaults (#3089)', () => {
     { owner: 'molly', vault: 'notes', state: 'plain' }
   ];
 
-  async function renderAdmin(currentUser: string): Promise<Document> {
+  async function renderAdmin(currentUsername: string): Promise<Document> {
     const html = await ejs.renderFile(path.join(VIEWS, 'admin-stores.ejs'), {
-      ...CHROME, title: 'Private Stores', kinds: [], vaults, currentUser
+      ...CHROME, title: 'Private Stores', kinds: [], vaults, currentUser: { username: currentUsername, isAuthenticated: true, roles: ['admin'] }, currentUsername
     });
     return new JSDOM(html).window.document;
   }
