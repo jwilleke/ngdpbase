@@ -334,11 +334,13 @@ export function applyStagedPartAtStart(engine: WikiEngine, manager: string, opti
  * - `none` — no site restore names it: the manager does as it would alone.
  * - `apply` — the whole restore is there: put it in, then `settle` it.
  * - `set-aside` — it isn't (`reason`): set the staged files aside, then `settle` it.
+ * - `wait` — the staged databases are under a key `.env` does not hold yet
+ *   (`reason`, #3430): touch nothing; the whole restore stays staged.
  */
 export interface SiteRestorePartAtStart {
-  decision: 'none' | 'apply' | 'set-aside';
+  decision: 'none' | 'apply' | 'set-aside' | 'wait';
   reason?: string;
-  /** Record what became of the part. Nothing to record for `none`, or a set-aside with no part of this manager's. */
+  /** Record what became of the part. Nothing to record for `none`, `wait`, or a set-aside with no part of this manager's. */
   settle(status: 'applied' | 'set-aside', note?: string): void;
 }
 
@@ -364,7 +366,7 @@ export function siteRestorePartAtStart(engine: WikiEngine, manager: string): Sit
   const named = gate.decision === 'apply' || (gate.decision === 'set-aside' && Boolean(gate.part));
   return {
     decision: gate.decision,
-    ...(gate.decision === 'set-aside' ? { reason: gate.reason } : {}),
+    ...(gate.decision === 'set-aside' || gate.decision === 'wait' ? { reason: gate.reason } : {}),
     settle: (status, note) => {
       if (named) markPart(file, manager, status, note);
     }
@@ -2490,7 +2492,7 @@ class BackupManager extends BaseManager {
       }
 
       if (notices.length > 0) updateSiteRestoreStaging(siteFile, (m) => { m.notices = notices; });
-      const committed = commitSiteRestore(siteFile);
+      const committed = commitSiteRestore(siteFile, ordered.includes('DatabaseManager') ? databaseManager?.getStagedRestore?.()?.targetKeyFingerprint : undefined);
       // #1876: every part of the backup that is not in the restore — no staged
       // restore here, or a staged one that found nothing to stage.
       const recorded = new Set(committed.parts.map((p) => p.manager));
@@ -2642,6 +2644,15 @@ class BackupManager extends BaseManager {
       logger.error(`❌ ${message}`);
       await this.notifyAdmins('error', 'A site restore could not be checked', message);
       return;
+    }
+    // #3430: a restore waiting on the database key was left whole; admins are told what to do.
+    let waiting: SiteRestoreManifest | null = null;
+    try {
+      waiting = readSiteRestore(siteFile);
+    } catch { /* told above or below as unreadable */ }
+    if (!finished && waiting?.waiting) {
+      logger.error(`[BackupManager] The site restore from ${waiting.source || waiting.backup} is waiting: ${waiting.waiting.reason} (#3430)`);
+      await this.notifyAdmins('error', 'A site restore is waiting for the database key', `The site restore from ${waiting.source || waiting.backup} was not applied, and all of it stays staged: ${waiting.waiting.reason}. To go on, set ${DATABASE_KEY_ENV} to the new key in ${this.instanceEnvFile() ?? 'the instance .env file'} and restart the site. To start over, cancel it in Admin → Backup (/admin/backup).`);
     }
     const databasesOnly = finished ? [] : this.engine.getManager<DatabaseManager>('DatabaseManager')?.getRestoredAtStart?.() ?? [];
     const applied = finished ? finished.parts.filter((p) => p.status === 'applied').map((p) => p.manager) : databasesOnly.length > 0 ? ['DatabaseManager'] : [];

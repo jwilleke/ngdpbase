@@ -34,7 +34,8 @@ vi.mock('../../../dist/src/context/ApiContext', async () => {
     ...real,
     ApiContext: {
       from: () => ({
-        username: 'testuser',
+        username: SUBMITTER.username,
+        isAuthenticated: SUBMITTER.isAuthenticated,
         subject: SUBMITTER,
         getActor: () => SUBMITTER,
         requirePermission: async (p: string) => { permission.asked.push(p); if (permission.refusal) throw permission.refusal; }
@@ -862,6 +863,28 @@ describe('POST /api/forms/submit/:formId — a form that needs review (#2072)', 
     expect(filed[0].ctx).toBe(SUBMITTER);
     expect(filed[0].input).toMatchObject({ kind: 'forms.submission', handlerId: 'forms.submission', decidePermission: 'user-create', subject: 'New owner' });
     expect(filed[0].input.details).toMatchObject({ Name: 'Pat Lee', 'Form id': 'review-form', 'Submission id': saved[0].id });
+  });
+
+  test.each([
+    [false, 'visitor@example.com', true],
+    [false, 'not-an-address', false],
+    [true, 'visitor@example.com', false]
+  ])('private link for a review form: signed in %s, email %s -> %s (#3451)', async (signedIn, email, linked) => {
+    const filed: Array<Record<string, unknown>> = [];
+    const { app } = reviewApp((_ctx, input) => {
+      filed.push(input);
+      return Promise.resolve({ id: 'r1' });
+    });
+    const before = { ...SUBMITTER };
+    try {
+      if (!signedIn) Object.assign(SUBMITTER, { username: 'anonymous', isAuthenticated: false });
+      const res = await request(app).post('/api/forms/submit/review-form').send({ name: 'Pat Lee', email });
+      expect(res.status).toBe(201);
+      expect(filed).toHaveLength(1);
+      expect(filed[0].outsiderEmail).toBe(linked ? email : undefined);
+    } finally {
+      Object.assign(SUBMITTER, before);
+    }
   });
 
   test('a filing that is refused answers 503 and the submission is not kept', async () => {

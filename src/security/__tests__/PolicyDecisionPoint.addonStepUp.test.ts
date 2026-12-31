@@ -23,6 +23,7 @@ import AuthManager from '../../managers/AuthManager';
 import AddonsManager from '../../managers/AddonsManager';
 import { mergeConfigWithAddons } from '../../utils/addonConfigLayer';
 import { STEP_UP_REASON } from '../../types/Policy';
+import { markSubject } from '../../context/coreMint';
 
 let root: string;
 
@@ -68,7 +69,7 @@ beforeEach(() => {
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 
 const subject = (signIn?: { factors: Array<{ amr: string[]; aal: number; at: string }> }) =>
-  ({ username: 'ann', roles: ['bookkeeper'], isAuthenticated: true, signIn }) as never;
+  (markSubject({ username: 'ann', roles: ['bookkeeper'], isAuthenticated: true, signIn })) as never;
 const factorAt = (msAgo: number) => ({ factors: [{ amr: ['pwd'], aal: 1, at: new Date(Date.now() - msAgo).toISOString() }] });
 
 describe('#2190 an add-on permission marked "step-up": true', () => {

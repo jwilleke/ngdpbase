@@ -15,6 +15,7 @@ vi.unmock('../UserManager');
 
 import { ApiContext } from '../../context/ApiContext';
 import { makeDecider } from './__fixtures__/decider';
+import { markSubject } from '../../context/coreMint';
 
 const token = { id: 'tok-1', name: 'reader', scopes: ['page-read'] };
 
@@ -38,7 +39,7 @@ describe('#1173 — ApiContext carries the token through', () => {
   test('a read-only token is refused an admin permission', async () => {
     const um = makeUserManager();
     const req = {
-      userContext: { username: 'jim', roles: ['admin', 'All'], isAuthenticated: true, viaToken: token }
+      userContext: markSubject({ username: 'jim', roles: ['admin', 'All'], isAuthenticated: true, viaToken: token })
     } as never;
     const ctx = ApiContext.from(req, makeEngine(um));
 
@@ -50,7 +51,7 @@ describe('#1173 — ApiContext carries the token through', () => {
     // Proves the refusal is the ceiling, not a broken policy engine.
     const um = makeUserManager();
     const req = {
-      userContext: { username: 'jim', roles: ['admin', 'All'], isAuthenticated: true }
+      userContext: markSubject({ username: 'jim', roles: ['admin', 'All'], isAuthenticated: true })
     } as never;
     const ctx = ApiContext.from(req, makeEngine(um));
     expect(await ctx.hasPermission('admin-system')).toBe(true);
@@ -59,7 +60,7 @@ describe('#1173 — ApiContext carries the token through', () => {
   test('a token IS allowed what it holds', async () => {
     const um = makeUserManager();
     const req = {
-      userContext: { username: 'jim', roles: ['admin', 'All'], isAuthenticated: true, viaToken: token }
+      userContext: markSubject({ username: 'jim', roles: ['admin', 'All'], isAuthenticated: true, viaToken: token })
     } as never;
     expect(await ApiContext.from(req, makeEngine(um)).hasPermission('page-read')).toBe(true);
   });
@@ -76,7 +77,7 @@ describe('#1222 — ApiContext carries a share through', () => {
     const seen: unknown[] = [];
     um.pdp.permits = async (subject: unknown) => { seen.push(subject); return true; };
     const req = {
-      userContext: { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false, viaShare: share }
+      userContext: markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false, viaShare: share })
     } as never;
     const ctx = ApiContext.from(req, makeEngine(um));
     expect(ctx.viaShare).toEqual(share);

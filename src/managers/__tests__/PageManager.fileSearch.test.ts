@@ -28,15 +28,16 @@ import { TEST_PRIVATE_STORE_KDF, createEncryptedStore, createUserKeys, unwrapDek
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import type PageManager from '../PageManager';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
-const user = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` }) as never;
+const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` })) as never;
 /** Saves the generated pages and the public files. */
 const ADMIN = user('admin', ['creator']);
 const MOLLY = user('molly', ['rd', 'wr', 'vault-owner']);
 const EVE = user('eve', ['rd', 'vault-owner']);
 /** Holds no read on the public space at all. */
 const NOBODY = user('nobody', ['vault-owner']);
-const ANON = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
+const ANON = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
 const BYTES = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x80]);
 const STORE = 'papers';
 

@@ -208,6 +208,10 @@ What a restore does not bring back, so it is known before a restore, not only af
 
 At the same start, `BackupManager` records `backup-restore-applied` (operator-approved catalog entry, on-failure continue) into the restored audit log: which backup, when it was taken, who started the restore, site or databases-only, and the parts applied. So the restored log itself says a restore happened; the `backup-restore` record of the staging is in the log it replaced (`audit.log.pre-restore/`).
 
+__Database key and the whole restore (#3430).__ When the staged databases are under a database key `NGDPBASE_DATABASE_KEY` does not hold yet (a key change staged under `NGDPBASE_DATABASE_KEY_NEXT`, #2078), the site restore record keeps the key's fingerprint (`databaseKeyFingerprint`, never the key) and `gatePart` answers `wait` to every part's owner: none is applied, set aside or settled, and the record gets a `waiting` mark with the reason. Admins get "A site restore is waiting for the database key". After `.env` is corrected and the site restarted, every part goes in together; cancelling the staged restore removes every part. A restore under the current key, and an unencrypted site, are unaffected. `.env` is applied before any database check and keeps the live database key line, so it does not change the comparison.
+
+At the start that settles a staged key change, `DatabaseManager` records one `database-key-change` event (on-failure continue): who staged it, when, and `applied` or `failed`. It holds neither key nor the key fingerprint.
+
 The record behind it is BackupManager's own file beside the manifest, `<manifest>.report.json`, written when the restore is staged and removed once read (or when the restore is cancelled).
 
 ### Everything else

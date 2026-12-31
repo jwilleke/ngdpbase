@@ -24,6 +24,7 @@ import { formatPrivatePageName, parsePrivatePageName } from '../../utils/private
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import { fakeIdentityManager } from '../../test-support/identities';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -32,7 +33,7 @@ const IDS: Record<string, string> = {
   verifyb: 'urn:uuid:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 };
 
-const verifyb = { username: 'verifyb', roles: ['reader', 'vault-owner', 'Authenticated'], isAuthenticated: true, ipAddress: '203.0.113.9' };
+const verifyb = markSubject({ username: 'verifyb', roles: ['reader', 'vault-owner', 'Authenticated'], isAuthenticated: true, ipAddress: '203.0.113.9' });
 
 const NOTES = formatPrivatePageName('verifya', 'default', 'Notes');
 const meta = (extra: Record<string, unknown> = {}) => ({ title: 'Notes', uuid: 'n1', lastModified: '', 'system-category': 'general', ...extra });
@@ -179,7 +180,7 @@ describe('a refused private or vault page names its owner on the row (#3173)', (
   test('a refusal of the owner themselves writes no owner', async () => {
     await build();
     // verifya lacks `vault-owner`: policy refuses their own vault page, as for #1539.
-    const plain = { username: 'verifya', roles: ['reader', 'Authenticated'], isAuthenticated: true };
+    const plain = markSubject({ username: 'verifya', roles: ['reader', 'Authenticated'], isAuthenticated: true });
     expect(await pip.checkPagePermissionWithContext({ pageName: NOTES, userContext: plain, pageMetadata: meta() }, 'view')).toBe(false);
     await settle(provider, 1);
     const rows = await listFor('verifya', 'all', IDS.verifya);

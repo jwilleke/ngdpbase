@@ -37,6 +37,7 @@
  *   one" went red, every shipped policy was gone after a restart.
  */
 import fs from 'node:fs';
+import { markSubject } from '../../context/coreMint';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -53,7 +54,7 @@ vi.mock('../../utils/logger', () => ({
 }));
 
 interface Subj { username: string; isAuthenticated: boolean; roles: string[] }
-const who = (username: string, roles: string[], extra: Record<string, unknown> = {}): never => ({ username, roles, isAuthenticated: true, ...extra }) as never;
+const who = (username: string, roles: string[], extra: Record<string, unknown> = {}): never => markSubject({ username, roles, isAuthenticated: true, ...extra }) as never;
 const ann = who('ann', ['admin', 'vault-owner'], { signIn: { aal: 2 } }); // #3035: shared-folder-admin applies at AAL2
 const rita = who('rita', ['editor', 'vault-owner']);
 /** Ann's agent token, scoped to both permissions: delegated, so never a fresh sign-in. */

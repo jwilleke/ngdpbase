@@ -21,6 +21,7 @@ import { jobContextFromRequest } from '../../context/JobContext';
 import { buildAddonHost } from '../../utils/addonHost';
 import type { PermissionSubject, ProxyClaim } from '../../managers/UserManager';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const ALICE = `urn:uuid:${randomUUID()}`;
 const MOM = `urn:uuid:${randomUUID()}`;
@@ -62,7 +63,7 @@ const resourceTypes = {
 interface Row { id: string; type: string; owner: string; ownerUser: string; body: string }
 
 function person(username: string, roles: string[], extra: Partial<PermissionSubject> = {}): PermissionSubject {
-  return { username, roles, isAuthenticated: true, ipAddress: '203.0.113.8', ...extra };
+  return markSubject({ username, roles, isAuthenticated: true, ipAddress: '203.0.113.8', ...extra });
 }
 
 async function build(policies: unknown[], grants: Map<string, { owner: string; proxy: string; permissions: string[] }> = new Map()) {
@@ -90,15 +91,15 @@ async function build(policies: unknown[], grants: Map<string, { owner: string; p
   const pip = new PolicyInformationPoint(engine);
   managers.PolicyInformationPoint = pip;
   pip.resolveSubjectNow = async (username: string, job?: string) => {
-    if (job) return { username: `job:${job}`, roles: [], isAuthenticated: true, job };
+    if (job) return markSubject({ username: `job:${job}`, roles: [], isAuthenticated: true, job });
     const held = roles[username];
     return held
-      ? { username, roles: held, isAuthenticated: true }
-      : { username, roles: [], isAuthenticated: false };
+      ? markSubject({ username, roles: held, isAuthenticated: true })
+      : markSubject({ username, roles: [], isAuthenticated: false });
   };
   pip.subjectFor = async (username: string) => {
     const held = roles[username];
-    return held ? { username, roles: held, isAuthenticated: true } : null;
+    return held ? markSubject({ username, roles: held, isAuthenticated: true }) : null;
   };
   const evaluator = new PolicyEvaluator(engine);
   managers.PolicyEvaluator = evaluator;
@@ -336,10 +337,10 @@ describe('PR #2324 review findings M1 to M4 (#1823)', () => {
 
   test('M4: an anonymous share carrying the capability is refused a record, and its list matches nothing', async () => {
     const { pdp } = await build([ledgerPolicy, ledgerCapability]);
-    const visitor: PermissionSubject = {
+    const visitor: PermissionSubject = markSubject({
       username: 'anonymous', roles: ['anonymous'], isAuthenticated: false,
       viaShare: { id: 's1', issuer: 'trea', actions: ['ledger-read'], resources: [{ type: 'page', pattern: '*' }], expiresAt: null }
-    };
+    });
     expect((await pdp.decideOwnedRecord(visitor, ledgerRecord('l1'))).permit).toBe(false);
     const list = await pdp.decideOwnedList(visitor, { action: 'ledger-read', resource: { type: 'ledger-entry' } });
     expect(list).toMatchObject({ decision: 'deny' });
