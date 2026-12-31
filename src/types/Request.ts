@@ -119,6 +119,22 @@ export type RequestRouteHandler = (request: ReviewRequest, ctx: ActorContext) =>
 /** The two answers a reviewer gives on `/reviews`. */
 export type ReviewDecision = 'approve' | 'reject';
 
+/** One escalation step (#3032): after counts from filing on the request's SLA clock. */
+export interface RequestEscalationStep {
+  after: string;
+  to: { permission: string } | { 'email-group': string };
+  /** Email addresses already named in the add-on's routing or SLA configuration. */
+  cc?: string[];
+}
+
+/** SLA settings one request may set when filed; each field replaces the same field of the configured rule (#3032). */
+export interface RequestSlaOverride {
+  'respond-within'?: string;
+  'resolve-within'?: string;
+  'pause-while'?: RequestStatus[];
+  escalate?: RequestEscalationStep[];
+}
+
 /** What an add-on files: `fileRequest(ctx, input)`. */
 export interface ReviewRequestInput {
   /** What kind of request this is, `<slug>.<kind>` (`accommodation.new-owner`). Starts with the filing add-on's slug. */
@@ -135,6 +151,8 @@ export interface ReviewRequestInput {
   handlerId: string;
   /** HL7 FHIR RequestPriority (`http://hl7.org/fhir/request-priority`). Defaults to `'routine'`. */
   priority?: RequestPriority;
+  /** SLA settings for this request only (#3032). Omitted fields keep the add-on's configured rule. */
+  sla?: RequestSlaOverride;
   /** For a request filed by someone without an account (#3451): the address its private link is emailed to. */
   outsiderEmail?: string;
 }

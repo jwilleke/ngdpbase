@@ -49,7 +49,7 @@ import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT, type AuditEventName } from '../utils/auditEventNames.js';
 import { isGrantable } from '../utils/permissionCatalog.js';
 import { KeyedSerial } from '../utils/keyedSerial.js';
-import { requestDueAt, type RequestSlaRule } from '../utils/requestSla.js';
+import { parseSlaDuration, requestActiveMs, requestDueAt, type RequestSlaRule } from '../utils/requestSla.js';
 import type { Decision } from '../types/Policy.js';
 import type {
   RequestActionStatus,
@@ -149,6 +149,20 @@ const CALLBACK_MAX_RETRIES = 3;
 /** `sla=due-soon`: due within the next 24 hours and not yet overdue (#3030). */
 const DUE_SOON_MS = 24 * 60 * 60 * 1000;
 
+/** BackgroundJobManager job that escalates requests by their SLA (#3032). */
+const SLA_JOB = 'core.request-sla-escalation';
+const SLA_STEP_NOTE = 'Automatic SLA escalation ';
+const SLA_DONE: readonly RequestStatus[] = ['closed', 'rejected', 'withdrawn', 'resolved'];
+
+function isSlaObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+interface EscalationStep {
+  to: RequestRoute;
+  cc: string[];
+}
+
 interface PendingCallbackRetry {
   change: RequestStatusChange;
   retries: number;
@@ -241,6 +255,7 @@ interface Statement {
 }
 interface Handle {
   prepare(sql: string): Statement;
+  exec(sql: string): unknown;
 }
 
 interface DatabaseDoor {
@@ -294,6 +309,7 @@ interface Row {
   routed_to?: string | null;
   outsider_email?: string | null;
   outsider_token_hash?: string | null;
+  sla?: string | null;
 }
 
 interface HistoryRow {
@@ -409,6 +425,7 @@ class RequestManager extends BaseManager {
   private readonly collectingChanges = new Map<string, RequestStatusChange[]>();
   private readonly pendingCallbackRetries = new Map<string, PendingCallbackRetry>();
   private retryingCallbacks = false;
+  private runningSla = false;
   private cacheBumps: Promise<void> = Promise.resolve();
   /** Code that takes requests routed to it (#3029), by `<slug>.<name>`. */
   private readonly routeHandlers = new Map<string, { owner: string; run: RequestRouteHandler }>();
@@ -464,6 +481,7 @@ class RequestManager extends BaseManager {
     this.db = database.getHandle<Handle>();
     this.unavailable = null;
     const removed = this.removeExpired();
+    this.ensureSlaJob();
     logger.info(`📝 RequestManager initialized (application database${removed > 0 ? `; ${removed} decided request(s) past retention removed` : ''})`);
   }
 
@@ -569,6 +587,7 @@ class RequestManager extends BaseManager {
       filedBy: actorName(ctx),
       decidedAt: null, decidedBy: null, note: null, outcome: null, failedAt: null, failure: null
     };
+    const sla = input.sla === undefined ? null : this.validateSlaOverride(input.sla, request.kind);
     let outsiderEmail: string | null = null;
     if (input.outsiderEmail !== undefined) {
       outsiderEmail = typeof input.outsiderEmail === 'string' ? input.outsiderEmail.trim() : '';
@@ -577,10 +596,10 @@ class RequestManager extends BaseManager {
     const linkToken = outsiderEmail ? newLinkToken() : null;
     this.removeExpired();
     db.prepare(`INSERT INTO review_requests
-      (id, kind, handler_id, decide_permission, subject, summary, details, status, priority, escalated, filed_at, filed_by, routed_to, outsider_email, outsider_token_hash)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?, ?, ?, ?)`)
+      (id, kind, handler_id, decide_permission, subject, summary, details, status, priority, escalated, filed_at, filed_by, routed_to, outsider_email, outsider_token_hash, sla)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?, ?, ?, ?, ?)`)
       .run(request.id, request.kind, request.handlerId, permission, request.subject, request.summary, detailsJson, request.priority, request.filedAt, request.filedBy,
-        encodeRoute(request.routedTo), outsiderEmail, linkToken ? linkHash(linkToken) : null);
+        encodeRoute(request.routedTo), outsiderEmail, linkToken ? linkHash(linkToken) : null, sla);
     this.appendHistory(db, {
       requestId: request.id,
       actionType: 'CreateAction',
@@ -1171,22 +1190,251 @@ class RequestManager extends BaseManager {
   }
 
   /** The SLA rule for a request: its own kind's entry, else the add-on's `default`. */
-  private slaRule(request: ReviewRequest): RequestSlaRule | null {
+  private slaRule(request: ReviewRequest, stored?: string | null): RequestSlaRule | null {
     const match = PREFIXED_ID.exec(request.kind);
     if (!match) return null;
     const value = this.settings().getProperty(`ngdpbase.addons.${match[1]}.sla`, {});
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    const entries = value as Record<string, unknown>;
+    const entries = isSlaObject(value) ? value : {};
     const entry = Object.prototype.hasOwnProperty.call(entries, match[2]) ? entries[match[2]] : entries.default;
-    return entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : null;
+    const configured = isSlaObject(entry) ? entry : null;
+    if (stored) return { ...(configured ?? {}), ...(JSON.parse(stored) as Record<string, unknown>) };
+    return configured;
   }
 
   private dueAt(db: Handle, request: ReviewRequest, now: number): string | null {
-    const rule = this.slaRule(request);
+    const row = db.prepare('SELECT sla FROM review_requests WHERE id = ?').get(request.id) as { sla: string | null } | undefined;
+    const rule = this.slaRule(request, row?.sla);
     if (!rule) return null;
-    const zone = this.settings().getProperty('ngdpbase.time-zone', 'UTC');
-    return requestDueAt(request, this.readHistory(db, request.id), rule, now, typeof zone === 'string' && zone ? zone : 'UTC');
+    return requestDueAt(request, this.readHistory(db, request.id), rule, now, this.slaZone());
   }
+
+  private slaZone(): string {
+    const zone = this.settings().getProperty('ngdpbase.time-zone', 'UTC');
+    return typeof zone === 'string' && zone ? zone : 'UTC';
+  }
+
+  /** An escalation email goes only to an address the site set in the add-on's routing or SLA configuration. */
+  private slaEmail(value: unknown, kind: string): string {
+    const address = typeof value === 'string' ? value.trim() : '';
+    const wanted = address.toLowerCase();
+    const allowed: unknown[] = Object.values(this.routingOf(kind).entries).map((entry) =>
+      isSlaObject(entry) && isSlaObject(entry.handler) ? entry.handler['email-group'] : undefined);
+    const match = PREFIXED_ID.exec(kind);
+    const sla = match ? this.settings().getProperty(`ngdpbase.addons.${match[1]}.sla`, {}) : {};
+    if (isSlaObject(sla)) {
+      for (const rule of Object.values(sla)) {
+        if (!isSlaObject(rule) || !Array.isArray(rule.escalate)) continue;
+        for (const step of rule.escalate as unknown[]) {
+          if (!isSlaObject(step)) continue;
+          if (isSlaObject(step.to)) allowed.push(step.to['email-group']);
+          if (Array.isArray(step.cc)) allowed.push(...(step.cc as unknown[]));
+        }
+      }
+    }
+    if (!isLinkEmail(address) || !allowed.some((a) => typeof a === 'string' && a.trim().toLowerCase() === wanted)) {
+      throw new ReviewInputError("An escalation email address must be one set in this add-on's routing or SLA configuration");
+    }
+    return address;
+  }
+
+  private escalationStep(value: unknown, kind: string): EscalationStep & { after: number } {
+    if (!isSlaObject(value)) throw new ReviewInputError('An escalation step needs after and to');
+    const after = parseSlaDuration(value.after);
+    if (after === null) throw new ReviewInputError("An escalation step's after is an ISO 8601 duration, such as P2D");
+    const target = value.to;
+    let to: RequestRoute;
+    if (isSlaObject(target) && Object.keys(target).length === 1 && 'email-group' in target) {
+      to = { kind: 'email-group', target: this.slaEmail(target['email-group'], kind) };
+    } else if (isSlaObject(target) && Object.keys(target).length === 1 && 'permission' in target) {
+      to = this.resolveRef(target, kind);
+    } else {
+      throw new ReviewInputError('A request is escalated to a permission or an email group');
+    }
+    const cc = value.cc ?? [];
+    if (!Array.isArray(cc)) throw new ReviewInputError("An escalation step's cc is a list of email addresses");
+    return { after, to, cc: cc.map((address: unknown) => this.slaEmail(address, kind)) };
+  }
+
+  private validateSlaOverride(value: unknown, kind: string): string {
+    if (!isSlaObject(value)) throw new ReviewInputError("A request's SLA is an object");
+    const known = ['respond-within', 'resolve-within', 'pause-while', 'escalate'];
+    for (const key of Object.keys(value)) {
+      if (!known.includes(key)) throw new ReviewInputError(`Unknown SLA field '${key}'. Use ${known.join(', ')}`);
+    }
+    for (const key of ['respond-within', 'resolve-within']) {
+      if (value[key] !== undefined && parseSlaDuration(value[key]) === null) {
+        throw new ReviewInputError(`${key} is an ISO 8601 duration, such as P2D`);
+      }
+    }
+    const pause = value['pause-while'];
+    if (pause !== undefined && (!Array.isArray(pause) || !pause.every(isRequestStatus))) {
+      throw new ReviewInputError(`pause-while is a list of request statuses: ${REQUEST_STATUSES.join(', ')}`);
+    }
+    if (value.escalate !== undefined) {
+      if (!Array.isArray(value.escalate)) throw new ReviewInputError('escalate is an ordered list of steps');
+      for (const step of value.escalate as unknown[]) this.escalationStep(step, kind);
+    }
+    return JSON.stringify(value);
+  }
+
+  // ── Automatic SLA escalation (#3032) ──────────────────────────────────
+
+  private ensureSlaJob(): void {
+    try {
+      const jobs = this.callbackJobs();
+      if (typeof jobs?.registerMaintenance !== 'function') return;
+      if (jobs.getRegisteredJobIds().includes(SLA_JOB)) return;
+      jobs.registerMaintenance({
+        id: SLA_JOB,
+        displayName: 'Requests: escalate by time limits',
+        everyMs: 5 * 60_000,
+        run: async () => this.runSlaEscalations()
+      });
+    } catch (err) {
+      logger.error(`[RequestManager] could not register the SLA job: ${messageOf(err)}`);
+    }
+  }
+
+  /** Find unfinished requests whose next escalation is due and fire each step once. */
+  private async runSlaEscalations(): Promise<string> {
+    if (this.runningSla) return 'SLA check already running';
+    if (!this.db) return 'Requests are not available';
+    this.runningSla = true;
+    let fired = 0;
+    let failed = 0;
+    try {
+      const db = this.db;
+      const rows = db.prepare(
+        "SELECT id FROM review_requests WHERE status NOT IN ('closed', 'rejected', 'withdrawn', 'resolved') ORDER BY filed_at ASC, id ASC"
+      ).all() as Array<{ id: string }>;
+      for (const { id } of rows) {
+        try {
+          fired += await this.escalateIfDue(db, id);
+        } catch (err) {
+          failed += 1;
+          logger.warn(`[RequestManager] SLA check failed for request ${id}: ${messageOf(err)}`);
+        }
+      }
+    } finally {
+      this.runningSla = false;
+    }
+    if (failed > 0) throw new Error(`${fired} escalation(s) sent; ${failed} request(s) could not be checked`);
+    return `${fired} escalation(s) sent`;
+  }
+
+  private async escalateIfDue(db: Handle, id: string): Promise<number> {
+    const saved = await this.serial.run(id, async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(id) as Row | undefined;
+      if (!row) return null;
+      const request = fromRow(row);
+      if (SLA_DONE.includes(request.status)) return null;
+      const rule = this.slaRule(request, row.sla);
+      if (!rule || !Array.isArray(rule.escalate) || rule.escalate.length === 0) return null;
+      const history = this.readHistory(db, id);
+      let elapsed: number | undefined;
+      const steps: Array<EscalationStep & { index: number }> = [];
+      for (const [index, raw] of (rule.escalate as unknown[]).entries()) {
+        if (history.some((h) => isEscalation(h) && h.note?.startsWith(`${SLA_STEP_NOTE}${index + 1}:`))) continue;
+        let step: EscalationStep & { after: number };
+        try {
+          step = this.escalationStep(raw, request.kind);
+        } catch (err) {
+          // Later steps keep their order behind a step the operator must fix.
+          logger.warn(`[RequestManager] SLA escalation step ${index + 1} for request ${id} skipped (${messageOf(err)})`);
+          break;
+        }
+        elapsed ??= requestActiveMs(request, history, rule, Date.now(), this.slaZone());
+        if (elapsed < step.after) break;
+        steps.push({ index, to: step.to, cc: step.cc });
+      }
+      if (steps.length === 0) return null;
+      const at = new Date().toISOString();
+      db.exec('SAVEPOINT request_sla');
+      try {
+        db.prepare('UPDATE review_requests SET escalated = 1 WHERE id = ?').run(id);
+        for (const step of steps) {
+          this.appendHistory(db, {
+            requestId: id,
+            actionType: 'InformAction',
+            actionStatus: 'CompletedActionStatus',
+            fromStatus: request.status,
+            toStatus: request.status,
+            actor: systemPrincipalOf(this.engine),
+            at,
+            note: `${SLA_STEP_NOTE}${step.index + 1}: escalated to ${step.to.kind} ${step.to.target}.`,
+            toHandler: step.to
+          }, false);
+        }
+        db.exec('RELEASE request_sla');
+      } catch (err) {
+        db.exec('ROLLBACK TO request_sla');
+        db.exec('RELEASE request_sla');
+        throw err;
+      }
+      return { row, request: { ...request, escalated: true }, steps };
+    });
+    if (!saved) return 0;
+    for (const step of saved.steps) await this.notifySlaEscalation(saved.row, saved.request, step);
+    return saved.steps.length;
+  }
+
+  /** Generic alerts only: the request's own words stay in the database. One attempt, as other request notices. */
+  private async notifySlaEscalation(row: Row, request: ReviewRequest, step: EscalationStep): Promise<void> {
+    const ctx = systemContext(this.engine, 'Escalate a request by its time limits') as unknown as ActorContext;
+    const configuredBase = this.settings().getProperty('ngdpbase.application.base-url', 'http://localhost:3000');
+    const base = typeof configuredBase === 'string' && (configuredBase.startsWith('http://') || configuredBase.startsWith('https://'))
+      ? configuredBase.replace(/\/+$/, '') : '';
+    const path = `/requests/${encodeURIComponent(request.id)}`;
+    const targetPath = step.to.kind === 'permission' && step.to.target === 'executive-read' ? '/executive' : path;
+    const notify = async (users: string[], title: string, message: string): Promise<void> => {
+      try {
+        if (users.length === 0) {
+          // An empty target list means every user, so nobody to tell is log-only.
+          logger.warn(`[RequestManager] nobody to notify about the escalation of request ${request.id} (${request.kind})`);
+          return;
+        }
+        const notifications = this.engine.getManager<Notifier>('NotificationManager');
+        if (!notifications) throw new Error('NotificationManager is not available');
+        await notifications.createNotification({ type: 'system', level: 'info', title, message, targetUsers: users });
+      } catch {
+        logger.warn(`[RequestManager] could not send an escalation notice for request ${request.id} (${request.kind})`);
+      }
+    };
+    const email = async (to: string, subject: string, text: string): Promise<void> => {
+      try {
+        const mail = this.engine.getManager<Mailer>('EmailManager');
+        if (!mail) throw new Error('EmailManager is not available');
+        await this.emailSerial.run(request.id, () => mail.sendTo(ctx, to, subject, text));
+      } catch {
+        logger.warn(`[RequestManager] could not send an escalation email for request ${request.id} (${request.kind})`);
+      }
+    };
+
+    const subject = `A ${request.kind} request has been escalated`;
+    if (step.to.kind === 'permission') {
+      let holders: string[] = [];
+      try {
+        holders = (await this.decider()?.usersHolding(step.to.target)) ?? [];
+      } catch {
+        logger.warn(`[RequestManager] could not find the holders of '${step.to.target}' for request ${request.id}`);
+      }
+      await notify(holders, 'A request needs your attention', `${subject}. Open the request to review it: ${targetPath}`);
+    } else {
+      await email(step.to.target, subject, `${subject}. Sign in and open the request to review it: ${base}${targetPath}`);
+    }
+    for (const address of step.cc) {
+      await email(address, subject, `${subject}. Sign in and open the request to review it: ${base}${path}`);
+    }
+
+    const generic = 'Your request is being looked at by more people.';
+    if (request.filedBy && request.filedBy.toLowerCase() !== 'anonymous') {
+      await notify([request.filedBy], 'Update on your request', `${generic} Open your request to see its progress: ${path}`);
+    } else if (row.outsider_email) {
+      await email(row.outsider_email, 'Update on your request',
+        `${generic} Open the private link from your confirmation email to see its progress. To ask for a new link, open ${base}/request-link-resend and enter this request ID: ${request.id}`);
+    }
+  }
+
 
   /**
    * The requests `ctx` filed (`requests`) or that wait on `ctx` (`queue`),
