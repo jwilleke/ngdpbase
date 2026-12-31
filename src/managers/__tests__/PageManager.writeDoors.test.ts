@@ -288,6 +288,7 @@ describe('PageManager.restoreVersion() — a restore is a save (#1462 slice 3)',
   test('reindexes the page and audits the write — the provider-level restore did neither', async () => {
     await pm.savePage('Test', 'v1', { uuid: 'restore-4' }, JIM);
     await pm.savePage('Test', 'v2', { uuid: 'restore-4' }, JIM);
+    await settle(); // the two saves' audit rows land after the save returns (#3224)
     live.search.updatePageInIndex.mockClear();
     live.rendering.updatePageInLinkGraph.mockClear();
     live.events.length = 0;

@@ -3635,9 +3635,8 @@ class PageManager extends BaseManager implements CatalogSource {
       // #1825: the row is about the vault's owner whoever acted, so their access view lists it.
       // A rename names the page where it landed, as the row does.
       const auditedName = op === 'rename' ? renamedTo : (parsePrivatePageName(saved.name) ? saved.name : pageName);
-      const pageOwner = await auditOwnerOfPage(this.engine, auditedName);
-
-      void recordAuditEvent(
+      // #3224: the owner lookup runs inside the fire-and-forget write, so a slow identity store never delays the save.
+      void auditOwnerOfPage(this.engine, auditedName).then((pageOwner) => recordAuditEvent(
         this.engine.getManager('AuditManager'),
         buildPageMutationAuditEvent({
           op,
@@ -3658,7 +3657,7 @@ class PageManager extends BaseManager implements CatalogSource {
         }),
         // #2178: named where it landed, so a private page by its owner and store.
         (err) => logger.warn(`Audit log failed for page.${op} of ${nameForLog(saved.name, { ...enrichedMetadata, uuid: saved.uuid })}:`, err)
-      );
+      )).catch((err) => logger.warn(`Audit log failed for page.${op} of ${nameForLog(saved.name, { ...enrichedMetadata, uuid: saved.uuid })}:`, err));
     }
 
     // #1964: an audience naming an add-on that can match nobody. Only once
