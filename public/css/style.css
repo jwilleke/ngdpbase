@@ -1812,3 +1812,13 @@ table[data-zebra] tbody tr.zebra-hover,
 .my-private-pages-link {
   min-height: 44px;
 }
+
+/* #3483: admin storage cards and links between storage pages. */
+.admin-storage-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  white-space: normal;
+}

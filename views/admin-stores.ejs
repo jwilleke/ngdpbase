@@ -4,6 +4,16 @@
 
     <%- include('_page-heading', { icon: 'fas fa-database', title: 'Private Stores', back: { href: '/admin', label: 'Back to Dashboard' } }) %>
 
+    <% if (locals.canSeeSharedFolders) { %>
+    <nav class="mb-3" aria-label="Other storage">
+        <span>Shared folders are another kind of store.</span>
+        <a href="/admin/shared-folders" class="btn btn-outline-info admin-storage-link ms-sm-2">Open Shared folders</a>
+    </nav>
+    <% } %>
+    <% if (locals.sharedFoldersNeedRecoveryWords) { %>
+    <%- include('_shared-folders-recovery-notice') %>
+    <% } %>
+
     <%# #1414: every store kind on this site. Read-only, and counts only —
         never anything inside a store. %>
     <p class="text-muted">
