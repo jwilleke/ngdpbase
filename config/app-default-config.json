@@ -1087,8 +1087,6 @@
   "ngdpbase.markup.handlers.plugin.priority": 90,
   "ngdpbase.markup.handlers.wikitag.enabled": true,
   "ngdpbase.markup.handlers.wikitag.priority": 95,
-  "ngdpbase.markup.handlers.form.enabled": true,
-  "ngdpbase.markup.handlers.form.priority": 85,
   "ngdpbase.markup.handlers.interwiki.enabled": true,
   "ngdpbase.markup.handlers.interwiki.priority": 80,
   "ngdpbase.markup.handlers.style.enabled": true,

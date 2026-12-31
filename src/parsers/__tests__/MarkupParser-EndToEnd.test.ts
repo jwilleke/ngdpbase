@@ -47,7 +47,6 @@ class ComprehensiveMockEngine {
           // All handlers enabled for testing
           'ngdpbase.markup.handlers.plugin.enabled': true,
           'ngdpbase.markup.handlers.wikitag.enabled': true,
-          'ngdpbase.markup.handlers.form.enabled': true,
           'ngdpbase.markup.handlers.interwiki.enabled': true,
           'ngdpbase.markup.handlers.style.enabled': true,
           
@@ -280,6 +279,13 @@ Check out [Wikipedia:Wiki] and [JSPWiki:PluginDevelopment] for more info.
       expect(result).toContain('<h1>JSPWiki Compatibility Test</h1>');
       // Content from inside wiki:If/UserCheck blocks passes through even when tag isn't evaluated
       expect(result).toContain('only visible to authenticated');
+    });
+
+    test('registers no handler for the retired [{Form...}] syntax (#3257)', () => {
+      const handlerIds = markupParser.getHandlers().map(h => h.handlerId);
+
+      expect(handlerIds).not.toContain('WikiFormHandler');
+      expect(markupParser.getHandlerTypeFromId('WikiFormHandler')).toBeNull();
     });
 
     test('should handle complex nested syntax correctly', async () => {
@@ -634,7 +640,6 @@ Valid **markdown** content.
       const requiredHandlers = [
         'PluginSyntaxHandler',    // JSPWiki Plugins
         'WikiTagHandler',         // JSPWiki Tags
-        'WikiFormHandler',        // WikiForms
         'LinkParserHandler'       // Unified link processing (replaces InterWikiLinkHandler)
       ];
 
@@ -836,7 +841,6 @@ Links: [Wikipedia:Section${i}] and [JSPWiki:Test${i}].
       const securityEngine = new ComprehensiveMockEngine();
       securityEngine.managers.get('ConfigurationManager').getProperty = (key, defaultValue) => {
         const securityConfig = {
-          'ngdpbase.markup.handlers.form.enabled': false,           // No forms
           'ngdpbase.style.security.allow-inline-css': false,         // No inline CSS
           'ngdpbase.filters.security.prevent-xss': true,     // Max security
           'ngdpbase.filters.spam.auto-block': true,          // Auto-block spam
@@ -862,7 +866,6 @@ Links: [Wikipedia:Section${i}] and [JSPWiki:Test${i}].
       expect(handlerIds).toContain('PluginSyntaxHandler');
       expect(handlerIds).toContain('WikiTagHandler');
       expect(handlerIds).toContain('LinkParserHandler');
-      expect(handlerIds).not.toContain('WikiFormHandler');      // Disabled
 
       // Security filters should be active
       const filters = securityParser.filterChain.getFilters();

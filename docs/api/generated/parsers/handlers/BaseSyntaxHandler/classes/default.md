@@ -18,7 +18,6 @@ BaseSyntaxHandler - Abstract base class for all markup syntax handlers
 - [`default`](../../LinkParserHandler/classes/default.md)
 - [`default`](../../PluginSyntaxHandler/classes/default.md)
 - [`default`](../../VariableSyntaxHandler/classes/default.md)
-- [`default`](../../WikiFormHandler/classes/default.md)
 - [`default`](../../WikiLinkHandler/classes/default.md)
 - [`default`](../../WikiStyleHandler/classes/default.md)
 - [`default`](../../WikiTableHandler/classes/default.md)
