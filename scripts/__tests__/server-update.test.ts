@@ -831,3 +831,97 @@ describe('./server.sh update takes a lock per site (#2694)', () => {
     expect(npmCalls()).toEqual(['install', 'run build']);
   }, 120000);
 });
+
+describe('./server.sh update keeps new files group-writable on a shared checkout (#3428)', () => {
+  const mode = (rel: string): number => fs.statSync(path.join(instance, rel)).mode & 0o777;
+
+  /** Publishes a version that adds a new folder and an add-on package file. */
+  function publishNewPaths(): string {
+    fs.mkdirSync(path.join(seed, 'src', 'fresh'), { recursive: true });
+    fs.writeFileSync(path.join(seed, 'src', 'fresh', 'a.ts'), 'export {};\n');
+    fs.mkdirSync(path.join(seed, 'addons', 'demo'), { recursive: true });
+    fs.writeFileSync(path.join(seed, 'addons', 'demo', 'package.json'), '{}\n');
+    return publish('1.1.0');
+  }
+
+  /** Runs the update under the given umask, as an operator's shell would. */
+  function updateUnder(mask: string): { status: number | null; out: string } {
+    const r = spawnSync('bash', ['-c', 'umask "$1"; shift; exec bash "$@"', 'bash', mask, path.join(instance, 'server.sh'), 'update'], {
+      cwd: instance,
+      encoding: 'utf8',
+      env: updateEnv('http')
+    });
+    return { status: r.status, out: [r.stdout, r.stderr].join('') };
+  }
+
+  function prependToStub(name: string, line: string): void {
+    const file = path.join(stubBin, name);
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('#!/bin/bash\n', '#!/bin/bash\n' + line + '\n'));
+  }
+
+  /** The stub npm logs its umask and rewrites addons/demo/package.json in place, as a real install can. */
+  function npmRecordsUmask(): void {
+    prependToStub('npm', 'umask >> "' + tmp + '/npm-umask.log"\nif [ "$1" = install ] && [ -f addons/demo/package.json ]; then echo "{}" > addons/demo/package.json; fi');
+  }
+
+  const npmUmasks = (): string[] => fs.readFileSync(path.join(tmp, 'npm-umask.log'), 'utf8').trim().split('\n');
+
+  it('creates new folders 770 and files 660 when core.sharedRepository is group, under umask 022', () => {
+    git(instance, 'config', 'core.sharedRepository', 'group');
+    npmRecordsUmask();
+    const newSha = publishNewPaths();
+
+    const r = updateUnder('022');
+
+    expect(r.status, r.out).toBe(0);
+    expect(git(instance, 'rev-parse', 'HEAD')).toBe(newSha);
+    expect(mode('src/fresh')).toBe(0o770);
+    expect(mode('addons/demo')).toBe(0o770);
+    expect(mode('src/fresh/a.ts')).toBe(0o660);
+    expect(mode('addons/demo/package.json')).toBe(0o660);
+    expect(mode('dist')).toBe(0o770);
+    expect(npmUmasks().every((u) => u === '0007')).toBe(true);
+  });
+
+  it('leaves an ordinary checkout at the caller umask 022', () => {
+    npmRecordsUmask();
+    publishNewPaths();
+
+    const r = updateUnder('022');
+
+    expect(r.status, r.out).toBe(0);
+    expect(mode('src/fresh')).toBe(0o755);
+    expect(mode('addons/demo/package.json')).toBe(0o644);
+    expect(npmUmasks().every((u) => u === '0022')).toBe(true);
+  });
+
+  it('stops and starts the site with the caller umask, not the update umask', () => {
+    git(instance, 'config', 'core.sharedRepository', 'group');
+    prependToStub('npx', 'echo "$3 $(umask)" >> "' + tmp + '/npx-umask.log"');
+    publishNewPaths();
+
+    const r = updateUnder('022');
+
+    expect(r.status, r.out).toBe(0);
+    const lines = fs.readFileSync(path.join(tmp, 'npx-umask.log'), 'utf8').trim().split('\n');
+    const restarts = lines.filter((l) => l.startsWith('start ') || l.startsWith('delete '));
+    expect(restarts.length).toBeGreaterThan(0);
+    expect(restarts.every((l) => l.endsWith(' 0022'))).toBe(true);
+  });
+
+  it('rolls back with the group umask after the restart', () => {
+    git(instance, 'config', 'core.sharedRepository', 'group');
+    npmRecordsUmask();
+    const oldSha = git(instance, 'rev-parse', 'HEAD');
+    fs.mkdirSync(path.join(seed, 'addons', 'demo'), { recursive: true });
+    fs.writeFileSync(path.join(seed, 'addons', 'demo', 'package.json'), '{}\n');
+    publish('1.1.0', 'BREAK_BUILD');
+
+    const r = updateUnder('022');
+
+    expect(r.status, r.out).toBe(1);
+    expect(git(instance, 'rev-parse', 'HEAD')).toBe(oldSha);
+    expect(npmUmasks().length).toBeGreaterThan(2);
+    expect(npmUmasks().every((u) => u === '0007')).toBe(true);
+  });
+});
