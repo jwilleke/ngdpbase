@@ -1,6 +1,6 @@
 /**
  * Deadlines read from an add-on's \`ngdpbase.addons.<slug>.sla\` configuration
- * (#3030). The same rules are what the SLA job (#3032) will enforce:
+ * (#3030). The same rules are what the SLA job (#3032) enforces:
  * weekday hours in the site's time zone, calendar hours for \`stat\`, and the
  * clock stopped while the request waits on its requester.
  */
@@ -13,6 +13,7 @@ export interface RequestSlaRule {
   'respond-within'?: unknown;
   'resolve-within'?: unknown;
   'pause-while'?: unknown;
+  escalate?: unknown;
 }
 
 /** ISO 8601 weeks, days, hours, minutes and seconds as milliseconds; null when it is not one. */
@@ -152,4 +153,29 @@ export function requestDueAt(request: ReviewRequest, history: RequestHistoryEntr
   };
 
   return durations.map(deadline).sort()[0];
+}
+
+/** Time on the request's SLA clock from filing until now, leaving out every paused interval (#3032). */
+export function requestActiveMs(request: ReviewRequest, history: RequestHistoryEntry[], rule: RequestSlaRule, now: number, zone: string): number {
+  let t = Date.parse(request.filedAt);
+  if (!Number.isFinite(t) || now <= t) return 0;
+  const clock: Clock = { calendar: request.priority === 'stat', zone };
+  const paused = new Set<string>(['waiting-on-requester']);
+  if (Array.isArray(rule['pause-while'])) {
+    for (const s of rule['pause-while']) if (typeof s === 'string') paused.add(s);
+  }
+  let total = 0;
+  let status = 'new';
+  for (const change of history) {
+    if (change.fromStatus === null || change.toStatus === null || change.fromStatus === change.toStatus) continue;
+    const at = Date.parse(change.at);
+    if (Number.isFinite(at) && at > now) break;
+    if (Number.isFinite(at) && at > t) {
+      if (!paused.has(status)) total += activeBetween(t, at, clock);
+      t = at;
+    }
+    status = change.toStatus;
+  }
+  if (!paused.has(status) && now > t) total += activeBetween(t, now, clock);
+  return total;
 }

@@ -199,6 +199,14 @@ const DATABASE_MIGRATIONS: Migration[] = [
       db.exec('CREATE UNIQUE INDEX review_requests_by_outsider_token ON review_requests (outsider_token_hash)');
       db.exec("CREATE TRIGGER review_requests_end_outsider_link AFTER UPDATE OF status ON review_requests WHEN NEW.status IN ('closed', 'rejected', 'withdrawn') BEGIN UPDATE review_requests SET outsider_token_hash = NULL WHERE id = NEW.id; END");
     }
+  },
+  {
+    // #3032: SLA settings given for one request when it was filed.
+    id: '20261231160000',
+    description: 'reviews: per-request SLA override',
+    up: (db) => {
+      db.exec('ALTER TABLE review_requests ADD COLUMN sla TEXT');
+    }
   }
 ];
 
