@@ -15,6 +15,7 @@ import path from 'path';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import AuthManager from '../../managers/AuthManager';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 const roles = Object.keys(shipped['ngdpbase.roles.definitions'] as Record<string, unknown>);
@@ -32,7 +33,7 @@ managers.PolicyDecisionPoint = pdp;
 const auth = new AuthManager(engine);
 managers.AuthManager = auth;
 
-const as = (role: string) => ({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous', signIn: undefined }) as never;
+const as = (role: string) => (markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous', signIn: undefined })) as never;
 const never = new Set(['anonymous', 'vault-owner', 'demo-admin', 'executive']);
 
 describe('account-delete as shipped (#2007)', () => {

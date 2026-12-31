@@ -45,6 +45,7 @@ import { permitsInVault } from '../../utils/privateStoreAccess';
 import { openedFor, permitsInSharedFolder, setSharedFolderKeySource, sharedFolderKeyFor } from '../../utils/sharedFolderAccess';
 import { dekFor } from '../../utils/privateStoreUnlock';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 const shippedPolicies = shipped['ngdpbase.access.policies'] as Array<Record<string, unknown>>;
@@ -57,8 +58,8 @@ const LEDGER = formatPrivatePageName(SHARED_FOLDER_OWNER, 'finance', 'Ledger not
 const DIARY = formatPrivatePageName('bob', 'default', 'Diary');
 const meta = (title: string) => ({ title, uuid: `u-${title}`, lastModified: '', 'system-category': 'general' });
 
-const user = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true }) as never;
-const anonymous = (): ActorContext => ({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
+const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
+const anonymous = (): ActorContext => (markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false })) as never;
 
 /** A site's own policy (the admin screen, slice 3, would write it): `board-observer` reads shared/finance, and files nowhere. */
 const observerPolicy = {
@@ -121,7 +122,7 @@ describe('shared folders answer to permission alone (#2125)', () => {
 
   test('an admin reads and files in every folder (shared-folder-admin, #2095)', async () => {
     // #3035: shared-folder-admin applies only at AAL2.
-    const admin = { ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 2 } };
+    const admin = markSubject({ ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 2 } });
     for (const page of [BOARD, LEDGER]) {
       for (const action of ['view', 'history', 'diff', 'edit', 'delete']) expect(await decide(admin, action, page)).toBe(true);
     }
@@ -134,14 +135,14 @@ describe('shared folders answer to permission alone (#2125)', () => {
     }
     // Without the shipped policy an admin is shut out like anyone else.
     policies = policies.filter((p) => p.id !== 'shared-folder-admin');
-    expect(await permitsInSharedFolder(pdp, { ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 2 } }, 'page-read', 'finance')).toBe(false);
+    expect(await permitsInSharedFolder(pdp, markSubject({ ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 2 } }), 'page-read', 'finance')).toBe(false);
     expect(await permitsInSharedFolder(pdp, user('ann', ['admin', 'vault-owner']), 'shared-folder-file', 'executive')).toBe(false);
   });
 
   test('#3035 shared-folder-admin applies only at AAL2: AAL1, no level and an Authentik bearer JWT are refused; /shared/default stays open to every account', async () => {
-    const aal1 = { ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 1 } };
-    const noLevel = { ...user('ann', ['admin', 'vault-owner']), viaToken: { id: 't', name: 'old', scopes: ['shared-folder-read', 'shared-folder-file'] } };
-    const authentik = { ...user('ann', ['admin', 'vault-owner']), bearerWithoutLevel: true };
+    const aal1 = markSubject({ ...user('ann', ['admin', 'vault-owner']), signIn: { aal: 1 } });
+    const noLevel = markSubject({ ...user('ann', ['admin', 'vault-owner']), viaToken: { id: 't', name: 'old', scopes: ['shared-folder-read', 'shared-folder-file'] } });
+    const authentik = markSubject({ ...user('ann', ['admin', 'vault-owner']), bearerWithoutLevel: true });
     for (const admin of [aal1, noLevel, authentik]) {
       for (const folder of ['executive', 'finance']) {
         expect(await permitsInSharedFolder(pdp, admin, 'shared-folder-read', folder)).toBe(false);

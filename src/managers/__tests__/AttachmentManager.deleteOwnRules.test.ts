@@ -24,10 +24,11 @@ import AttachmentManager from '../AttachmentManager';
 import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/recordSite';
 import { withFilesDoor } from '../../test-support/filesDoor';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shippedPolicies = (JSON.parse(readFileSync(path.join(process.cwd(), 'config', 'app-default-config.json'), 'utf8')) as Record<string, unknown>)['ngdpbase.access.policies'] as unknown[];
 
-const person = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true }) as never;
+const person = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
 const ERIN = person('erin', ['editor', 'vault-owner']);
 const ELI = person('eli', ['editor', 'vault-owner']);
 const ADA = person('ada', ['admin', 'vault-owner']);
