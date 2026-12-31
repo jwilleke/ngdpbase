@@ -107,7 +107,13 @@ export async function resolvePublicFileNames(
   if (!vault) return found;
   try {
     const own = await fileManager.list(reader, { place: { kind: 'vault', ...vault } });
-    for (const f of own) found.set(f.filename.normalize('NFC'), f.id);
+    const seen = new Set<string>();
+    for (const f of own) {
+      const name = f.filename.normalize('NFC');
+      if (seen.has(name)) continue;
+      seen.add(name);
+      found.set(name, f.id);
+    }
     logger.debug(`file.link.vault_names store=records vault=${vault.vault} count=${own.length}`);
   } catch (error) {
     logger.warn(`file.link.vault_names.failed store=records vault=${vault.vault} reason=${(error as Error).name}`);
