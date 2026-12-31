@@ -61,14 +61,12 @@ __Handler Components__ (priority order, highest to lowest):
    - Handles JSPWiki-style tags and markup
 3. __PluginSyntaxHandler__ (Priority: 90) - `src/parsers/handlers/PluginSyntaxHandler.js`
    - Executes plugins via `PluginManager.execute()`
-4. __WikiFormHandler__ (Priority: 85) - `src/parsers/handlers/WikiFormHandler.js`
-   - Processes form elements and input handling
-5. __InterWikiLinkHandler__ (Priority: 80) - `src/parsers/handlers/InterWikiLinkHandler.js`
+4. __InterWikiLinkHandler__ (Priority: 80) - `src/parsers/handlers/InterWikiLinkHandler.js`
    - Resolves links to external wikis
-6. __AttachmentHandler__ — __retired ([#1231](https://github.com/jwilleke/ngdpbase/issues/1231)).__ Every `[{ATTACH …}]` form is extracted by `JSPWikiPreprocessor` before Phase 2.6, and [AttachPlugin](plugins/AttachPlugin.md) renders them all; the handler never received the syntax.
-7. __WikiStyleHandler__ (Priority: 70) - `src/parsers/handlers/WikiStyleHandler.js`
+5. __AttachmentHandler__ — __retired ([#1231](https://github.com/jwilleke/ngdpbase/issues/1231)).__ Every `[{ATTACH …}]` form is extracted by `JSPWikiPreprocessor` before Phase 2.6, and [AttachPlugin](plugins/AttachPlugin.md) renders them all; the handler never received the syntax.
+6. __WikiStyleHandler__ (Priority: 70) - `src/parsers/handlers/WikiStyleHandler.js`
    - __DEPRECATED / unregistered (#907).__ Historical string-based `%%…/%` style processor. All style markup — block classes, inline `%%(css)`, `%%sup/sub/strike` — now extracts to DOM nodes in `MarkupParser` Phase 1; see [WikiDocument guide → Style syntax is DOM-native too](WikiDocument-Complete-Guide.md#style-syntax--is-dom-native-too-907). Retained for reference only; add no new style behaviour here.
-8. __WikiLinkHandler__ (Priority: 50) - `src/parsers/handlers/WikiLinkHandler.js`
+7. __WikiLinkHandler__ (Priority: 50) - `src/parsers/handlers/WikiLinkHandler.js`
    - Creates internal wiki page links
 
 ### Phase 3: Context Resolution
@@ -360,7 +358,6 @@ MarkupParser (Main Controller)
 │   ├── EscapedSyntaxHandler
 │   ├── WikiTagHandler
 │   ├── PluginSyntaxHandler → PluginManager.execute()
-│   ├── WikiFormHandler
 │   ├── InterWikiLinkHandler
 │   ├── WikiStyleHandler
 │   └── WikiLinkHandler

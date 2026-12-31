@@ -13,7 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3257__: the JSPWiki-style form handler (`WikiFormHandler`, for `[{FormOpen}]`, `[{FormInput}]` and `[{FormClose}]`) is retired, along with its `ngdpbase.markup.handlers.form.*` settings and `public/js/wiki-form-validate.js`. It never rendered on a real page, because those names are read as plugin calls first, so a page that still holds the syntax shows `Plugin 'FormOpen' not found` before and after. Use the forms add-on (`[{Form id='...'}]`) to put a form on a page. A site config that still sets the removed keys starts as before.
+
 - __#3150__: after the fresh sign-in prompt, a restored form opens whatever hid it (a collapsed section, tab or panel) and one note at the top of the page says the entries were put back and names the button to press again. The shared `reauthDraft.restore` does this itself, so a page no longer needs its own `onRestore`, `noteIn` or `noteAfter` (those options are gone; only Admin Configuration and Profile passed them, and they no longer do). Nothing is sent until the person presses the button again.
+
+- __#3479__: the left menu shows one "My Private Pages" entry, linking to `/my/vaults`, for a signed-in person who has a vault of their own or may open a shared folder. It is hidden for anonymous visitors, for a person with neither, and while acting for someone else, and it shows in the phone menu too. It is a block in the header below the left menu content, so no site's LeftMenu page needs editing.
 
 - __#3140__: when a person deletes their own account, the notifications only they were sent are deleted, a notification shared with others loses them as a recipient (one for every user stays, minus their dismissal), and their whole vaults folder is removed. Shared folders, the audit log and the pages they wrote stay. An administrator's delete is unchanged. A failure in either step is logged and counted, and never undoes the delete. Slice 4 of #2007.
 

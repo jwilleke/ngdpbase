@@ -16,7 +16,6 @@ import JSPWikiPreprocessor from './handlers/JSPWikiPreprocessor.js';
 import PluginSyntaxHandler from './handlers/PluginSyntaxHandler.js';
 import { findBodyPluginPairs } from './bodyPluginPairs.js';
 import WikiTagHandler from './handlers/WikiTagHandler.js';
-import WikiFormHandler from './handlers/WikiFormHandler.js';
 import LinkParserHandler from './handlers/LinkParserHandler.js';
 import { NOT_ALERT_MARKER, NOT_TASK_MARKER, UNESCAPED_BRACKET, insideMarkdownLinkText, markdownLinkTextRanges } from './LinkParser.js';
 
@@ -538,19 +537,6 @@ class MarkupParser extends BaseManager {
       }
     }
 
-    // Register WikiFormHandler if enabled
-    if (this.config.handlers.form.enabled) {
-      const wikiFormHandler = new WikiFormHandler(this.engine);
-      wikiFormHandler.priority = this.config.handlers.form.priority;
-
-      try {
-        await this.registerHandler(wikiFormHandler);
-        logger.debug(`📝 WikiFormHandler registered (priority: ${wikiFormHandler.priority})`);
-      } catch (error) {
-        logger.warn('⚠️  Failed to register WikiFormHandler:', getErrorMessage(error));
-      }
-    }
-
     // InterWikiLinkHandler is now replaced by unified LinkParserHandler
     // Registration moved to after WikiStyleHandler for optimal priority
 
@@ -614,7 +600,6 @@ class MarkupParser extends BaseManager {
       handlers: {
         plugin: { enabled: true, priority: 90 },
         wikitag: { enabled: true, priority: 95 },
-        form: { enabled: true, priority: 85 },
         interwiki: { enabled: true, priority: 80 },
         style: { enabled: true, priority: 70 },
         wikilink: { enabled: true, priority: 50 }, // ESSENTIAL for basic functionality
@@ -1005,7 +990,6 @@ class MarkupParser extends BaseManager {
       // Phase 2 handlers
       'PluginSyntaxHandler': 'plugin',
       'WikiTagHandler': 'wikitag',
-      'WikiFormHandler': 'form',
 
       // Phase 3 handlers (advanced) — AttachmentHandler retired (#1231)
       'WikiStyleHandler': 'style',
