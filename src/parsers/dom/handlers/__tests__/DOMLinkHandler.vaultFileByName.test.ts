@@ -19,6 +19,7 @@ interface Rec { id: string; filename: string; place: Place }
 const PUBLIC_LABS: Rec = { id: 'pub-1', filename: 'labs.pdf', place: { kind: 'public' } };
 const VAULT_LABS: Rec = { id: 'vault-1', filename: 'labs.pdf', place: { kind: 'vault', owner: 'alice', vault: 'health' } };
 const VAULT_ONLY: Rec = { id: 'vault-2', filename: 'scan.pdf', place: { kind: 'vault', owner: 'alice', vault: 'health' } };
+const VAULT_LABS_2: Rec = { id: 'vault-3', filename: 'labs.pdf', place: { kind: 'vault', owner: 'alice', vault: 'health' } };
 const ALICE = { username: 'alice', isAuthenticated: true, roles: [] };
 const BOB = { username: 'bob', isAuthenticated: true, roles: [] };
 const VAULT_PAGE = 'vaults/alice/health/Notes';
@@ -60,6 +61,12 @@ describe('a link by name on a vault page (#3276 part 8)', () => {
 
   test('the vault file wins over a public file of the same name on its page', async () => {
     const { handler } = await init([PUBLIC_LABS, VAULT_LABS]);
+    const node = await link(handler, 'labs.pdf', VAULT_PAGE, ALICE);
+    expect(node.getAttribute('href')).toBe('/attachments/vault-1');
+  });
+
+  test('two vault files of one name: the first listed wins', async () => {
+    const { handler } = await init([PUBLIC_LABS, VAULT_LABS, VAULT_LABS_2]);
     const node = await link(handler, 'labs.pdf', VAULT_PAGE, ALICE);
     expect(node.getAttribute('href')).toBe('/attachments/vault-1');
   });
