@@ -78,6 +78,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#3495__: the footer, admin dashboard and admin System Information show the build commit beside the version, linked to the commit on GitHub; GET /api/version returns the version and commit.
+
 - __#3507__: tests run the JSPWiki conversion corpus through the real file importer for both JSPWiki and Markdown files, checking the saved page body. No change to how the site runs. Slice 3 of #1340.
 
 - __#3482__: /my/vaults links each vault's name to the vault and puts a + Add button on every vault card; the journal card opens today's journal entry, and a locked vault asks the person to unlock it first. A Shared folders section lists the folders the person may open. The /my list pages and notifications no longer show a Back to Profile button.

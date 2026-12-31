@@ -2017,3 +2017,18 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
     max-width: 960px;
   }
 }
+
+/* #3495: the build commit shown beside the version */
+a.build-commit-link,
+.footer-content a.external-link[href*="/commit/"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    vertical-align: middle;
+    text-decoration: underline;
+}
+#version-badge a.build-commit-link {
+    color: inherit;
+}
