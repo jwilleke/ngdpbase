@@ -1944,7 +1944,7 @@ class BackupManager extends BaseManager {
           }
 
           logger.info(`📦 Restoring ${managerName}...`);
-          await manager.restore(managerBackupData as BaseBackupData, { ctx, directory });
+          await manager.restore(managerBackupData as BaseBackupData, { ctx, directory, readArchive: archiveReader(directory) });
 
           results.success.push(managerName);
           logger.info(`✅ ${managerName} restored successfully`);

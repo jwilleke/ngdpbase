@@ -221,7 +221,7 @@ What `{uuid}.bin` does on each storage:
 | Docker and K8s | Not providers. The data folder is one volume or PVC at `/app/data`, so `.bin` is a plain file on it, as on the filesystem. |
 | SQLite | Holds the application's own data, not pages. Not involved. |
 
-Backup and restore: a vault's `.file` and `.bin` travel in the backup's `privateFiles` as stored bytes, sealed ones still sealed, and a restore into a sealed vault refuses plaintext as before. The public space's travel in a new `publicFiles` field of the page provider's backup (base64 bytes, a bare `{uuid}.file` or `{uuid}.bin` name each), written back on restore.
+Backup and restore: a vault's `.file` and `.bin` travel in the backup's private-store archive (`privateArchive`; `privateFiles` in older backups) as stored bytes, sealed ones still sealed, and a restore into a sealed vault refuses plaintext as before. The public space's travel in a new `publicFiles` field of the page provider's backup (base64 bytes, a bare `{uuid}.file` or `{uuid}.bin` name each), written back on restore.
 
 ### What is decided for later
 
