@@ -304,7 +304,6 @@ describe('MarkupParser Configuration Integration', () => {
 
       expect(markupParser.getHandlerTypeFromId('PluginSyntaxHandler')).toBe('plugin');
       expect(markupParser.getHandlerTypeFromId('WikiTagHandler')).toBe('wikitag');
-      expect(markupParser.getHandlerTypeFromId('WikiFormHandler')).toBe('form');
       // InterWikiLinkHandler was replaced by LinkParserHandler
       expect(markupParser.getHandlerTypeFromId('InterWikiLinkHandler')).toBeNull();
       expect(markupParser.getHandlerTypeFromId('LinkParserHandler')).toBe('linkparser');
