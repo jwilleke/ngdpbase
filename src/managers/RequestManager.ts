@@ -48,6 +48,7 @@ import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
 import { AUDIT_EVENT, type AuditEventName } from '../utils/auditEventNames.js';
 import { isGrantable } from '../utils/permissionCatalog.js';
 import { KeyedSerial } from '../utils/keyedSerial.js';
+import { requestDueAt, type RequestSlaRule } from '../utils/requestSla.js';
 import type { Decision } from '../types/Policy.js';
 import type {
   RequestActionStatus,
@@ -66,7 +67,11 @@ import type {
   ReviewHandlerResult,
   ReviewRequest,
   ReviewRequestInput,
-  ReviewStatus
+  ReviewStatus,
+  PersonalRequest,
+  PersonalRequestFilter,
+  PersonalRequestList,
+  PersonalRequestView
 } from '../types/Request.js';
 import {
   ALLOWED_TRANSITIONS,
@@ -140,6 +145,8 @@ const NOTE_MAX = 2000;
 /** BackgroundJobManager job that retries failed status-change callbacks (#3031). */
 const CALLBACK_RETRY_JOB = 'core.request-status-callback-retry';
 const CALLBACK_MAX_RETRIES = 3;
+/** `sla=due-soon`: due within the next 24 hours and not yet overdue (#3030). */
+const DUE_SOON_MS = 24 * 60 * 60 * 1000;
 
 interface PendingCallbackRetry {
   change: RequestStatusChange;
@@ -286,6 +293,7 @@ interface HistoryRow {
   note: string | null;
   from_handler?: string | null;
   to_handler?: string | null;
+  shared_reply?: number | null;
 }
 
 const ROUTE_KINDS: readonly RequestRoute['kind'][] = ['permission', 'email-group', 'code'];
@@ -344,7 +352,8 @@ function fromHistoryRow(row: HistoryRow): RequestHistoryEntry {
     at: row.at,
     note: row.note,
     fromHandler: decodeRoute(row.from_handler),
-    toHandler: decodeRoute(row.to_handler)
+    toHandler: decodeRoute(row.to_handler),
+    ...(row.shared_reply ? { sharedReply: true } : {})
   };
 }
 
@@ -356,6 +365,11 @@ function label(value: unknown, field: string, max: number): string {
 
 function cleanOptionalNote(note: unknown): string | null {
   return typeof note === 'string' && note.trim() ? note.trim().slice(0, NOTE_MAX) : null;
+}
+
+/** An escalation row: InformAction that leaves the status as it was (callback results record the change they report). */
+function isEscalation(h: RequestHistoryEntry): boolean {
+  return h.actionType === 'InformAction' && h.actionStatus === 'CompletedActionStatus' && h.fromStatus === h.toStatus;
 }
 
 function actorName(ctx: ActorContext): string {
@@ -380,16 +394,34 @@ class RequestManager extends BaseManager {
   private readonly collectingChanges = new Map<string, RequestStatusChange[]>();
   private readonly pendingCallbackRetries = new Map<string, PendingCallbackRetry>();
   private retryingCallbacks = false;
+  private cacheBumps: Promise<void> = Promise.resolve();
   /** Code that takes requests routed to it (#3029), by `<slug>.<name>`. */
   private readonly routeHandlers = new Map<string, { owner: string; run: RequestRouteHandler }>();
-  private readonly serial = new KeyedSerial();
+  private readonly serial = this.requestSerial();
   /** Emails per request, one after another, apart from the request's lock: a slow email holds up no other action (#3033). */
-  private readonly emailSerial = new KeyedSerial();
+  private readonly emailSerial = this.requestSerial();
   /** Non-null when requests cannot be kept on this site; shown on the admin dashboard and thrown by every door call. */
   private unavailable: string | null = 'RequestManager has not started';
 
   constructor(engine: WikiEngine) {
     super(engine);
+  }
+
+  /** A lock whose task ends only after the page cache has heard of its writes. */
+  private requestSerial(): KeyedSerial {
+    const flush = (): Promise<void> => this.cacheBumps;
+    class RequestSerial extends KeyedSerial {
+      override run<T>(key: string, task: () => Promise<T>): Promise<T> {
+        return super.run(key, async () => {
+          try {
+            return await task();
+          } finally {
+            await flush();
+          }
+        });
+      }
+    }
+    return new RequestSerial();
   }
 
   async initialize(config: Record<string, unknown> = {}): Promise<void> {
@@ -535,6 +567,7 @@ class RequestManager extends BaseManager {
       note: null,
       toHandler: request.routedTo
     });
+    await this.cacheBumps;
     await this.record(AUDIT_EVENT.REVIEW_FILED, ctx, request, 'review-file');
     void this.notifyHandler(request, ctx);
     return request;
@@ -869,7 +902,7 @@ class RequestManager extends BaseManager {
    * @throws ReviewRefusedError when `ctx` may not decide it
    * @throws ReviewNotOpenError when it does not exist or is already terminal
    */
-  async escalate(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest> {
+  async escalate(ctx: ActorContext, id: string, note?: string, target?: RequestHandlerRef): Promise<ReviewRequest> {
     const db = this.open();
     const cleanNote = cleanOptionalNote(note);
     return this.serial.run(String(id), async () => {
@@ -878,6 +911,8 @@ class RequestManager extends BaseManager {
       await this.requireDecider(ctx, row.decide_permission);
       const current = normalizeStatus(row.status);
       if (isTerminalStatus(current)) throw new ReviewNotOpenError(`This request was ${current} already`);
+      const to = target === undefined ? null : this.resolveRef(target, row.kind);
+      if (to?.kind === 'code') throw new ReviewInputError('A request is escalated to a permission or an email group');
       db.prepare('UPDATE review_requests SET escalated = 1 WHERE id = ?').run(row.id);
       this.appendHistory(db, {
         requestId: row.id,
@@ -887,7 +922,8 @@ class RequestManager extends BaseManager {
         toStatus: current,
         actor: actorName(ctx),
         at: new Date().toISOString(),
-        note: cleanNote
+        note: cleanNote,
+        ...(to ? { toHandler: to } : {})
       });
       return fromRow({ ...row, escalated: 1 });
     });
@@ -930,13 +966,15 @@ class RequestManager extends BaseManager {
         at: now,
         note: cleanNote
       });
-      return fromRow({
+      const withdrawn = fromRow({
         ...row,
         status: 'withdrawn',
         decided_at: now,
         decided_by: actor,
         note: cleanNote ?? row.note
       });
+      await this.record(AUDIT_EVENT.REVIEW_WITHDRAWN, ctx, withdrawn, 'review-withdraw');
+      return withdrawn;
     });
   }
 
@@ -1060,6 +1098,303 @@ class RequestManager extends BaseManager {
       await this.record(AUDIT_EVENT.REVIEW_APPROVED, ctx, closed, 'review-approve');
       return closed;
     });
+  }
+
+  // ── The viewer's own requests and queue (#3030) ────────────────────────
+
+  /** The signed-in viewer these personal reads are for; null when policy does not let them read their own account. */
+  private async personalViewer(ctx: ActorContext): Promise<string | null> {
+    if (!ctx) return null;
+    if ((ctx as { viaShare?: unknown }).viaShare) return null;
+    const name = actorName(ctx);
+    if (name === 'anonymous') return null;
+    const pdp = this.decider();
+    if (!pdp) return null;
+    return (await pdp.permits(ctx, 'profile-manage')) ? name : null;
+  }
+
+  /** Whether a stored route names `ctx`: a permission it holds, or its own account email. Code is in no person's queue. */
+  private routeMatcher(ctx: ActorContext, mayAct: (permission: string) => Promise<boolean>): (route: RequestRoute) => Promise<boolean> {
+    let email: string | null | undefined;
+    return async (route: RequestRoute): Promise<boolean> => {
+      if (route.kind === 'permission') return mayAct(route.target);
+      if (route.kind !== 'email-group') return false;
+      if (email === undefined) {
+        const name = actorName(ctx);
+        const account = name === 'anonymous' ? undefined : await this.engine.getManager<UserLookup>('UserManager')?.getUser(name).catch(() => undefined);
+        email = typeof account?.email === 'string' && account.email.trim() ? account.email.trim().toLowerCase() : null;
+      }
+      return email !== null && email === route.target.toLowerCase();
+    };
+  }
+
+  /** The targets a request was escalated to, from its escalation history. */
+  private escalationTargets(db: Handle, row: Row): RequestRoute[] {
+    if (!row.escalated) return [];
+    const rows = db.prepare(
+      "SELECT to_handler FROM review_request_history WHERE request_id = ? AND action_type = 'InformAction' AND to_handler IS NOT NULL"
+    ).all(row.id) as Array<{ to_handler: string | null }>;
+    return rows.map((r) => decodeRoute(r.to_handler)).filter((r): r is RequestRoute => r !== null);
+  }
+
+  /** The SLA rule for a request: its own kind's entry, else the add-on's `default`. */
+  private slaRule(request: ReviewRequest): RequestSlaRule | null {
+    const match = PREFIXED_ID.exec(request.kind);
+    if (!match) return null;
+    const value = this.settings().getProperty(`ngdpbase.addons.${match[1]}.sla`, {});
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const entries = value as Record<string, unknown>;
+    const entry = Object.prototype.hasOwnProperty.call(entries, match[2]) ? entries[match[2]] : entries.default;
+    return entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : null;
+  }
+
+  private dueAt(db: Handle, request: ReviewRequest, now: number): string | null {
+    const rule = this.slaRule(request);
+    if (!rule) return null;
+    const zone = this.settings().getProperty('ngdpbase.time-zone', 'UTC');
+    return requestDueAt(request, this.readHistory(db, request.id), rule, now, typeof zone === 'string' && zone ? zone : 'UTC');
+  }
+
+  /**
+   * The requests `ctx` filed (`requests`) or that wait on `ctx` (`queue`),
+   * filtered and sorted (#3030). Queues follow the current handler and the
+   * targets of an escalation; every queued request still needs its
+   * `decidePermission`. Filters apply before `max`, so a later match is not
+   * cut off by earlier requests.
+   *
+   * @throws ReviewInputError for an unknown filter value
+   */
+  async listPersonal(ctx: ActorContext, view: 'requests' | 'queue', filter: PersonalRequestFilter = {}): Promise<PersonalRequestList> {
+    const empty: PersonalRequestList = { allowed: false, items: [], total: 0, summary: { open: 0, overdue: 0, dueSoon: 0, escalated: 0 } };
+    const statuses = filter.status?.length ? filter.status : ['open'];
+    for (const s of statuses) {
+      if (s !== 'open' && s !== 'all' && !isRequestStatus(s)) {
+        throw new ReviewInputError(`Unknown status '${s}'. Use open, closed, all or a comma-separated list of ${REQUEST_STATUSES.join(', ')}`);
+      }
+    }
+    for (const p of filter.priority ?? []) {
+      if (!isRequestPriority(p)) throw new ReviewInputError(`Unknown priority '${p}'. Use ${REQUEST_PRIORITIES.join(', ')}`);
+    }
+    const sla = filter.sla ?? 'any';
+    if (!['overdue', 'escalated', 'due-soon', 'any'].includes(sla)) {
+      throw new ReviewInputError(`Unknown sla '${sla}'. Use overdue, escalated, due-soon or any`);
+    }
+    const sort = filter.sort ?? '';
+    if (sort !== '' && sort !== 'due' && sort !== 'priority') throw new ReviewInputError(`Unknown sort '${sort}'. Use due or priority`);
+    const max = filter.max ?? 0;
+    if (!Number.isInteger(max) || max < 0) throw new ReviewInputError('max is a whole number of 0 or more');
+
+    const viewer = await this.personalViewer(ctx);
+    if (!viewer) return empty;
+    const db = this.open();
+    const pdp = this.decider();
+    if (!pdp) return empty;
+    const now = Date.now();
+
+    const permits = new Map<string, boolean>();
+    const mayAct = async (permission: string): Promise<boolean> => {
+      let allowed = permits.get(permission);
+      if (allowed === undefined) {
+        allowed = await pdp.permits(ctx, permission);
+        permits.set(permission, allowed);
+      }
+      return allowed;
+    };
+    const mine = this.routeMatcher(ctx, mayAct);
+    const rows = (view === 'requests'
+      ? db.prepare('SELECT * FROM review_requests WHERE filed_by = ? ORDER BY filed_at DESC, id ASC').all(viewer)
+      : db.prepare('SELECT * FROM review_requests ORDER BY filed_at ASC, id ASC').all()) as Row[];
+
+    const matchesStatus = (status: RequestStatus): boolean => statuses.some((s) =>
+      s === 'all' || (s === 'open' ? isOpenStatus(status) : s === status));
+
+    const summary = { open: 0, overdue: 0, dueSoon: 0, escalated: 0 };
+    const out: PersonalRequest[] = [];
+    for (const row of rows) {
+      const request = fromRow(row);
+      if (filter.priority?.length && !filter.priority.includes(request.priority)) continue;
+      if (filter.kind?.length && !filter.kind.includes(request.kind)) continue;
+      if (view === 'queue') {
+        let waiting = await mine(request.routedTo);
+        if (!waiting) {
+          for (const target of this.escalationTargets(db, row)) {
+            if (await mine(target)) { waiting = true; break; }
+          }
+        }
+        if (!waiting || !(await mayAct(row.decide_permission))) continue;
+      }
+      const dueAt = this.dueAt(db, request, now);
+      const due = dueAt ? Date.parse(dueAt) : null;
+      const overdue = due !== null && due < now;
+      const dueSoon = due !== null && !overdue && due - now <= DUE_SOON_MS;
+      if (isOpenStatus(request.status)) {
+        summary.open++;
+        if (overdue) summary.overdue++;
+        if (dueSoon) summary.dueSoon++;
+        if (request.escalated) summary.escalated++;
+      }
+      if (!matchesStatus(request.status)) continue;
+      if (sla === 'overdue' && !overdue) continue;
+      if (sla === 'due-soon' && !dueSoon) continue;
+      if (sla === 'escalated' && !request.escalated) continue;
+      out.push({
+        id: request.id, kind: request.kind, subject: request.subject, summary: request.summary,
+        status: request.status, priority: request.priority, escalated: request.escalated,
+        filedAt: request.filedAt, dueAt, overdue, dueSoon
+      });
+    }
+
+    const byDue = (a: PersonalRequest, b: PersonalRequest): number => {
+      if (a.dueAt === b.dueAt) return 0;
+      if (a.dueAt === null) return 1;
+      if (b.dueAt === null) return -1;
+      return Date.parse(a.dueAt) - Date.parse(b.dueAt);
+    };
+    if (sort === 'due') out.sort(byDue);
+    else if (sort === 'priority') {
+      out.sort((a, b) => (REQUEST_PRIORITIES.indexOf(b.priority) - REQUEST_PRIORITIES.indexOf(a.priority)) || byDue(a, b));
+    }
+    return { allowed: true, items: max > 0 ? out.slice(0, max) : out, total: out.length, summary };
+  }
+
+  /**
+   * Who reads a request on the core request page: its original requester, or
+   * a holder of its `decidePermission` (the PDP, so step-up applies).
+   */
+  private async personalAccess(ctx: ActorContext, row: Row): Promise<{ requester: boolean; decider: boolean }> {
+    const viewer = await this.personalViewer(ctx);
+    if (!viewer) {
+      throw new ReviewRefusedError('profile-manage', { permit: false, applicable: true, reason: 'no_policy', policyIds: [] });
+    }
+    const requester = row.filed_by !== 'anonymous' && row.filed_by === viewer;
+    const pdp = this.decider();
+    if (requester) {
+      // A requester who also decides sees what a decider sees; anyone else sees the requester's view.
+      const decider = pdp ? await pdp.permits(ctx, row.decide_permission) : false;
+      return { requester: true, decider };
+    }
+    await this.requireDecider(ctx, row.decide_permission);
+    return { requester: false, decider: true };
+  }
+
+  /**
+   * One request for the core request page (#3030). The requester sees what
+   * they filed, its status history and the replies shared with them; internal
+   * notes, failures and routing stay with the holders of `decidePermission`.
+   */
+  async viewPersonal(ctx: ActorContext, id: string): Promise<PersonalRequestView | null> {
+    const db = this.open();
+    const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+    if (!row) return null;
+    const { requester, decider } = await this.personalAccess(ctx, row);
+    const full = fromRow(row);
+    const history = this.readHistory(db, full.id);
+    const open = isOpenStatus(full.status);
+    const canDecide = decider && open && full.status !== 'resolved';
+    const dueAt = this.dueAt(db, full, Date.now());
+    const request: ReviewRequest = decider ? { ...full, history } : {
+      ...full,
+      routedTo: { kind: 'permission', target: full.decidePermission },
+      decidedBy: null,
+      note: null,
+      outcome: null,
+      failedAt: null,
+      failure: null,
+      history: history.flatMap((h): RequestHistoryEntry[] => {
+        const own = h.actor === full.filedBy;
+        if (h.actionType === 'SendAction') return [];
+        const changed = h.fromStatus !== h.toStatus || h.actionType === 'CreateAction';
+        if (!changed && !h.sharedReply && h.actionType !== 'InformAction') return [];
+        let note: string | null = own || h.sharedReply ? h.note : null;
+        if (h.actionType === 'InformAction') {
+          if (changed) return [];
+          // Only an escalation is told to the requester, and in generic words.
+          if (!isEscalation(h)) return [];
+          note = 'This request is being looked at by more people.';
+        }
+        if (h.actionType === 'ConfirmAction' && h.actionStatus === 'FailedActionStatus') return [];
+        return [{
+          ...h,
+          actor: own ? h.actor : '',
+          note: h.actionType === 'ConfirmAction' ? null : note,
+          fromHandler: null,
+          toHandler: null
+        }];
+      })
+    };
+    return {
+      request,
+      dueAt,
+      isRequester: requester,
+      isDecider: decider,
+      canReply: open,
+      canWithdraw: requester && open && canTransition(full.status, 'withdrawn'),
+      canDecide,
+      canRetry: decider && full.status === 'approved'
+    };
+  }
+
+  /**
+   * Reply on a request (#3030), as its requester or a holder of its
+   * `decidePermission`. The reply is shared with both. A requester's reply to
+   * a request waiting on them moves it back to `in-progress`.
+   */
+  async reply(ctx: ActorContext, id: string, text: string): Promise<ReviewRequest> {
+    if (typeof text !== 'string' || !text.trim()) throw new ReviewInputError('A reply cannot be empty');
+    if (text.trim().length > NOTE_MAX) throw new ReviewInputError(`A reply is at most ${NOTE_MAX} characters`);
+    const note = text.trim();
+    const db = this.open();
+    return this.withStatusChanges(String(id), async () => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      const { requester } = await this.personalAccess(ctx, row);
+      const from = normalizeStatus(row.status);
+      if (isTerminalStatus(from)) throw new ReviewNotOpenError(`This request was ${from} already`);
+      const now = new Date().toISOString();
+      const actor = actorName(ctx);
+      const entry = this.appendHistory(db, {
+        requestId: row.id,
+        actionType: 'CommentAction',
+        actionStatus: 'CompletedActionStatus',
+        fromStatus: from,
+        toStatus: from,
+        actor,
+        at: now,
+        note
+      });
+      db.prepare('UPDATE review_request_history SET shared_reply = 1 WHERE id = ?').run(entry.id);
+      let to: RequestStatus = from;
+      if (requester && from === 'waiting-on-requester' && canTransition(from, 'in-progress')) {
+        to = 'in-progress';
+        db.prepare('UPDATE review_requests SET status = ? WHERE id = ?').run(to, row.id);
+        this.appendHistory(db, {
+          requestId: row.id,
+          actionType: 'AssessAction',
+          actionStatus: 'CompletedActionStatus',
+          fromStatus: from,
+          toStatus: to,
+          actor,
+          at: now,
+          note: null
+        });
+      }
+      const updated = fromRow({ ...row, status: to });
+      await this.record(AUDIT_EVENT.REVIEW_REPLIED, ctx, updated, 'review-reply');
+      return updated;
+    });
+  }
+
+  /** The requester withdraws their own request from the core request page (#3030). */
+  async withdrawPersonal(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest> {
+    const db = this.open();
+    const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+    if (!row) throw new ReviewNotOpenError('There is no such request');
+    const viewer = await this.personalViewer(ctx);
+    if (!viewer || row.filed_by === 'anonymous' || row.filed_by !== viewer) {
+      throw new ReviewRefusedError('profile-manage', { permit: false, applicable: true, reason: 'no_policy', policyIds: [] });
+    }
+    if (typeof note === 'string' && note.trim().length > NOTE_MAX) throw new ReviewInputError(`A note is at most ${NOTE_MAX} characters`);
+    return this.withdraw(ctx, id, note);
   }
 
   // ── Status-change callbacks (#3031) ───────────────────────────────────
@@ -1299,6 +1634,7 @@ class RequestManager extends BaseManager {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(full.id, full.requestId, full.actionType, full.actionStatus, full.fromStatus, full.toStatus, full.actor, full.at, full.note,
         encodeRoute(full.fromHandler), encodeRoute(full.toHandler));
+    this.changed();
     const changes = notify ? this.collectingChanges.get(full.requestId) : undefined;
     if (changes && full.fromStatus !== null && full.toStatus !== null && full.fromStatus !== full.toStatus) {
       // Only requests whose handler registered a callback are collected.
@@ -1397,7 +1733,18 @@ class RequestManager extends BaseManager {
       delHist.run(id);
       delReq.run(id);
     }
+    this.changed();
     return expired.length;
+  }
+
+  /** Every write appends history (or removes it), so cached pages with request lists re-render (#3030). */
+  private changed(): void {
+    const cache = this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager');
+    if (!cache) return;
+    this.cacheBumps = this.cacheBumps
+      .then(() => cache.bump('RequestManager'))
+      .then(() => undefined)
+      .catch((err: unknown) => { logger.warn('[RequestManager] could not refresh cached request lists: ' + messageOf(err)); });
   }
 
   /**
