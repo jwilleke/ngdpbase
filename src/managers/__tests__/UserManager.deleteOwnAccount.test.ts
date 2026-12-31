@@ -22,6 +22,8 @@ interface Setup {
   admins?: string[];
   fresh?: boolean;
   profileFails?: boolean;
+  notificationsFail?: boolean;
+  vaultsFail?: boolean;
 }
 
 function makeManager(setup: Setup = {}) {
@@ -44,7 +46,7 @@ function makeManager(setup: Setup = {}) {
     removeAllMemberships: vi.fn(() => { order.push('memberships-removed'); admins.delete('ann'); return Promise.resolve(() => Promise.resolve()); })
   };
   const auth = { closeAccess: vi.fn((_u: string, _m: string, _c: unknown) => { order.push('access-closed'); return Promise.resolve(); }) };
-  const pages = {
+  const pages: Record<string, ReturnType<typeof vi.fn>> = {
     deleteUserProfilePages: vi.fn((_ctx: unknown, _u: string) => {
       order.push('profile-deleted');
       return setup.profileFails
@@ -52,10 +54,21 @@ function makeManager(setup: Setup = {}) {
         : Promise.resolve({ deleted: [{ title: 'Profile: ann', uuid: 'u' }], failed: [] });
     })
   };
+  const notifications = {
+    removeAccount: vi.fn((_u: string, _id: string | null) => {
+      order.push('notifications-removed');
+      return setup.notificationsFail ? Promise.reject(new Error('disk')) : Promise.resolve({ removed: 2, trimmed: 1 });
+    })
+  };
   const identities = {
+    identityIdOf: vi.fn(() => Promise.resolve('urn:uuid:ann-1')),
     getByIdentifier: vi.fn(() => Promise.resolve({ '@id': 'urn:uuid:ann-1' })),
     delete: vi.fn(() => { order.push('person-deleted'); return Promise.resolve(true); })
   };
+  pages.removeUserVaults = vi.fn((_ctx: unknown, _u: string) => {
+    order.push('vaults-removed');
+    return setup.vaultsFail ? Promise.reject(new Error('disk')) : Promise.resolve({ vaults: 2, failed: 0 });
+  });
   const pdp = { permits: vi.fn(() => Promise.resolve(setup.fresh !== false)) };
   const audit = {
     logAuditEvent: vi.fn((e: Record<string, unknown>) => { order.push('audit'); events.push(e); return Promise.resolve('id'); }),
@@ -66,13 +79,14 @@ function makeManager(setup: Setup = {}) {
     RoleManager: roleManager,
     AuthManager: auth,
     PageManager: pages,
+    NotificationManager: notifications,
     IdentityManager: identities,
     PolicyDecisionPoint: pdp,
     AuditManager: audit
   };
   const manager = new UserManager({ getManager: (n: string) => managers[n] ?? null });
   (manager as unknown as { provider: unknown }).provider = provider;
-  return { manager, order, events, store, provider, roleManager, auth, pages, identities, pdp };
+  return { manager, order, events, store, provider, roleManager, auth, pages, notifications, identities, pdp };
 }
 
 const untouched = (t: ReturnType<typeof makeManager>) => {
@@ -89,10 +103,10 @@ describe('UserManager.deleteOwnAccount (#2007)', () => {
     const t = makeManager();
     const result = await t.manager.deleteOwnAccount(ann(), 'ann');
 
-    expect(result).toEqual({ profilePages: { deleted: 1, failed: 0 } });
+    expect(result).toMatchObject({ profilePages: { deleted: 1, failed: 0 } });
     expect(t.store.has('ann')).toBe(false);
     // Roles first, the record of it before the account goes, the person record last.
-    expect(t.order).toEqual(['memberships-removed', 'audit', 'account-deleted', 'access-closed', 'profile-deleted', 'person-deleted']);
+    expect(t.order).toEqual(['memberships-removed', 'audit', 'account-deleted', 'access-closed', 'profile-deleted', 'notifications-removed', 'vaults-removed', 'person-deleted']);
     expect(t.events[0]).toMatchObject({ eventType: 'user-delete', user: 'ann', resource: 'ann', metadata: expect.objectContaining({ username: 'ann', self: true }) });
     // closeAccess runs with the person's own context, whose roles are already gone.
     expect(t.auth.closeAccess).toHaveBeenCalledWith('ann', 'delete', expect.objectContaining({ username: 'ann' }));
@@ -174,8 +188,34 @@ describe('UserManager.deleteOwnAccount (#2007)', () => {
   test('a profile page that cannot be deleted does not undo the account delete, and the person is told', async () => {
     const t = makeManager({ profileFails: true });
     const result = await t.manager.deleteOwnAccount(ann(), 'ann');
-    expect(result).toEqual({ profilePages: { deleted: 0, failed: 1 } });
+    expect(result).toMatchObject({ profilePages: { deleted: 0, failed: 1 } });
     expect(t.store.has('ann')).toBe(false);
+  });
+
+  test('removes their notifications by identity @id and their vaults, through a system job (#3140)', async () => {
+    const t = makeManager();
+    const result = await t.manager.deleteOwnAccount(ann(), 'ann');
+
+    expect(result).toMatchObject({ notifications: { removed: 2, trimmed: 1 }, vaults: { vaults: 2, failed: 0 } });
+    expect(t.notifications.removeAccount).toHaveBeenCalledWith('ann', 'urn:uuid:ann-1');
+    const [job, who] = t.pages.removeUserVaults.mock.calls[0];
+    expect(who).toBe('ann');
+    expect(job).toEqual(expect.objectContaining({ origin: 'boot', reason: expect.stringContaining('ann') }));
+  });
+
+  test('a notification or vault removal that fails does not undo the delete, and is reported', async () => {
+    const t = makeManager({ notificationsFail: true, vaultsFail: true });
+    const result = await t.manager.deleteOwnAccount(ann(), 'ann');
+    expect(t.store.has('ann')).toBe(false);
+    expect(result).toMatchObject({ notifications: { removed: 0, trimmed: 0, failed: true }, vaults: { vaults: 0, failed: 1 } });
+    expect(t.order).toContain('person-deleted');
+  });
+
+  test('an administrator deleting someone else keeps their notifications and vaults (#3140)', async () => {
+    const t = makeManager();
+    await t.manager.deleteUser('ann', { username: 'admin', isAuthenticated: true, roles: ['admin'] });
+    expect(t.notifications.removeAccount).not.toHaveBeenCalled();
+    expect(t.pages.removeUserVaults).not.toHaveBeenCalled();
   });
 
   test('an administrator deleting someone else keeps the profile page and is unchanged (Jim, 2026-12-22)', async () => {
