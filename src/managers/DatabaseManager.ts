@@ -46,6 +46,7 @@ import DATABASE_MIGRATIONS from '../providers/databaseMigrations.js';
 import type { Migration } from '../providers/sqliteMigrations.js';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
+import { systemContext } from '../context/bootActions.js';
 import { recordAuditEvent } from '../utils/auditEvents.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import type { BackupData, DegradedKind, ManagerBackupOptions, ManagerRestoreOptions } from './BaseManager.js';
@@ -191,6 +192,10 @@ class DatabaseManager extends BaseManager {
   private replaced: { backup: string; applicationKept: string | null; keyChanged: boolean } | null = null;
   /** #2078: set when the start found a staged database key change it did not apply, and `.env` already holds the new key. */
   private keyChangeNotApplied: KeyChangeNotApplied | null = null;
+  /** #3430: set when the site restore this start found waits on the database key; BackupManager tells admins, so this manager does not repeat it. */
+  private restoreWaitingOnSite = false;
+  /** #3430: how this start's staged key change ended, until `reportAtBoot` audits it. */
+  private keyChangeAtStart: { outcome: 'applied' | 'failed'; stagedBy: string; stagedAt: string; reason?: string } | null = null;
   /** Why this manager is degraded, one entry per cause, so one cause clearing leaves the others. */
   private readonly faults = new Map<Fault, { reason: string; plain: string; kind: DegradedKind }>();
   /** Why the configured application database could not be opened safely (#1892); null otherwise. */
@@ -788,10 +793,13 @@ class DatabaseManager extends BaseManager {
     }
     const keyProblem = this.provider ? this.backupKeyProblem() : null;
     if (keyProblem) await this.notify('error', 'Databases are not safely backed up', keyProblem);
+    await this.auditKeyChangeAtStart();
     const outcome = this.restoreAtStart;
     this.restoreAtStart = null;
     if (!outcome) return;
     if (outcome.refused) {
+      // #3430: a site restore waiting on the key is told once, by BackupManager; the fault and the log line stay.
+      if (this.restoreWaitingOnSite) return;
       await this.notify('error', 'A database restore was not applied', `${outcome.refused}. The site started on its current databases.`);
       return;
     }
@@ -802,6 +810,31 @@ class DatabaseManager extends BaseManager {
       return;
     }
     await this.notify('success', 'A database restore was applied', `Restored at start: ${names}. The previous files are kept as *.pre-restore.`);
+  }
+
+  /**
+   * `database-key-change` (#3430): who staged the key change, when, and
+   * whether the start applied it or it failed. Neither key and not the
+   * fingerprint (#3164); the staged manifest keeps that for the start's
+   * comparison. on-failure: continue — the start has already happened.
+   */
+  private async auditKeyChangeAtStart(): Promise<void> {
+    const change = this.keyChangeAtStart;
+    this.keyChangeAtStart = null;
+    if (!change) return;
+    const who = actorOf(systemContext(this.engine, 'a staged database key change was settled at start'));
+    const failed = change.outcome === 'failed';
+    await recordAuditEvent(this.engine.getManager('AuditManager'), {
+      eventType: AUDIT_EVENT.DATABASE_KEY_CHANGE,
+      ...who,
+      action: 'database-key-change',
+      result: failed ? 'failure' : 'success',
+      severity: 'high',
+      resource: 'database',
+      resourceType: 'database',
+      metadata: { ...who.metadata, outcome: change.outcome, stagedBy: change.stagedBy, stagedAt: change.stagedAt, ...(change.reason ? { reason: change.reason } : {}) }
+    }, (err) => logger.warn('[DatabaseManager] Audit record failed for database-key-change:', err));
+    logger[failed ? 'error' : 'warn'](`[DatabaseManager] Database key change staged by ${change.stagedBy} at ${change.stagedAt}: ${change.outcome} at start (#3430)`);
   }
 
   /** The application database and every declared add-on database (one per owner), on or off. */
@@ -836,6 +869,11 @@ class DatabaseManager extends BaseManager {
     if (gate.decision === 'set-aside') {
       outcome = setAsideStagedRestore(file, `the site restore it belongs to was not applied: ${gate.reason}`);
       gate.settle('set-aside', gate.reason);
+    } else if (gate.decision === 'wait') {
+      // #3430: the site restore this belongs to waits on the database key as a whole; nothing here is moved or settled.
+      keptStaged = true;
+      this.restoreWaitingOnSite = true;
+      outcome = { applied: [], refused: `the site restore is waiting on the database key: ${gate.reason}` };
     } else if (stagedManifest?.targetKeyFingerprint && stagedManifest.targetKeyFingerprint !== currentKeyFingerprint) {
       keptStaged = true;
       outcome = {
@@ -850,6 +888,14 @@ class DatabaseManager extends BaseManager {
     }
     if (!outcome) return;
     this.restoreAtStart = outcome;
+    // #3430: a key change's outcome is audited once the audit log is there (`reportAtBoot`): never a key, never a fingerprint.
+    if (!keptStaged && stagedManifest?.sourceKeyFingerprint !== undefined && stagedManifest.targetKeyFingerprint !== undefined
+      && stagedManifest.sourceKeyFingerprint !== stagedManifest.targetKeyFingerprint) {
+      const failed = Boolean(outcome.refused);
+      this.keyChangeAtStart = {
+        outcome: failed ? 'failed' : 'applied', stagedBy: stagedManifest.stagedBy, stagedAt: stagedManifest.stagedAt, ...(outcome.refused ? { reason: outcome.refused } : {})
+      };
+    }
     if (outcome.refused) {
       const reason = `A staged database restore was NOT applied: ${outcome.refused}. The site started on its current databases (#1723)`;
       logger.error(`[DatabaseManager] ${reason}`);

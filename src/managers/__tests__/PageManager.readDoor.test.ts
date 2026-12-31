@@ -15,6 +15,7 @@
 vi.unmock('../PageManager');
 import PageManager from '../PageManager';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
+import { markSubject } from '../../context/coreMint';
 
 type Meta = Record<string, unknown>;
 
@@ -37,8 +38,8 @@ function resolve(identifier: string): string | null {
   return null;
 }
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false };
-const reader = { username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false });
+const reader = markSubject({ username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true });
 
 function makeManager(options: { withPip?: boolean } = {}) {
   const provider = {

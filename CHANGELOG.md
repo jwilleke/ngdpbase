@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3150__: after the fresh sign-in prompt, a restored form opens whatever hid it (a collapsed section, tab or panel) and one note at the top of the page says the entries were put back and names the button to press again. The shared `reauthDraft.restore` does this itself, so a page no longer needs its own `onRestore`, `noteIn` or `noteAfter` (those options are gone; only Admin Configuration and Profile passed them, and they no longer do). Nothing is sent until the person presses the button again.
+
 - __#3140__: when a person deletes their own account, the notifications only they were sent are deleted, a notification shared with others loses them as a recipient (one for every user stays, minus their dismissal), and their whole vaults folder is removed. Shared folders, the audit log and the pages they wrote stay. An administrator's delete is unchanged. A failure in either step is logged and counted, and never undoes the delete. Slice 4 of #2007.
 
 - __#3165__: a backup no longer carries the pending new database key (`NGDPBASE_DATABASE_KEY_NEXT`) in its copy of the instance `.env`, and a restore keeps this site's own pending key line. Part of #3165.

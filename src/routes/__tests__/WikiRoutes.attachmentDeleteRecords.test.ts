@@ -23,12 +23,13 @@ import { coreVetting } from '../../test-support/filesDoor';
 import { privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
 import { TEST_PRIVATE_STORE_KDF, createEncryptedStore, createUserKeys, unwrapDek } from '../../utils/privateStoreCrypto';
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
+import { markSubject } from '../../context/coreMint';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 import type { Request } from 'express';
 
 const user = (username: string, roles: string[]): ActorContext =>
-  ({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` }) as never;
+  markSubject({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` }) as never;
 const MOLLY = user('molly', ['rd', 'wr', 'up', 'dl', 'vault-owner']);
 const EVE = user('eve', ['rd', 'vault-owner']);
 const READER = user('rita', ['rd']);

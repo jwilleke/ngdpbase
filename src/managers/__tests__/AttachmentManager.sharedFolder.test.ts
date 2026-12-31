@@ -29,9 +29,10 @@ import { permitsInSharedFolder, setSharedFolderKeySource } from '../../utils/sha
 import { isSealedBytes } from '../../utils/privateStoreCrypto';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
-const subject = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true }) as ActorContext;
+const subject = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true })) as ActorContext;
 
 describe('an upload from inside a shared folder goes into the folder (#2125)', () => {
   let tmp: string;
@@ -129,7 +130,7 @@ describe('an upload from inside a shared folder goes into the folder (#2125)', (
   });
 
   test('an admin files in every folder (#2095)', async () => {
-    const ada = { ...subject('ada', ['admin', 'vault-owner']), signIn: { aal: 2 } }; // #3035: shared-folder-admin applies at AAL2
+    const ada = markSubject({ ...subject('ada', ['admin', 'vault-owner']), signIn: { aal: 2 } }); // #3035: shared-folder-admin applies at AAL2
     for (const folder of ['executive', 'finance']) {
       expect(idOf(await upload(ada, folder))).toBeTruthy();
       expect((await folderFiles(folder)).filter((f) => f.endsWith('.txt'))).toHaveLength(1);

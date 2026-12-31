@@ -16,6 +16,7 @@ import { ANONYMOUS_SUBJECT } from '../../managers/UserManager';
 import { toPermissionSubject, type JobContext } from '../../context/JobContext';
 import { aalFactsOf } from '../../utils/policyAttributes';
 import { attr, val } from '../../managers/__tests__/__fixtures__/conditions';
+import { markSubject } from '../../context/coreMint';
 
 const core = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -24,9 +25,9 @@ const policy = (id: string, effect: 'allow' | 'deny', actions: string[], conditi
   ({ id, effect, subjects: [{ type: 'role', value: 'qa' }], resources: [{ type: 'system-category', pattern: 'general' }], actions, ...(condition ? { condition } : {}) });
 
 const meta = { title: 'P', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system' };
-const signedIn = (aal: number, extra: Record<string, unknown> = {}) => ({ username: 'quinn', roles: ['qa'], isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-01-01T00:00:00Z', aal }, ...extra });
+const signedIn = (aal: number, extra: Record<string, unknown> = {}) => (markSubject({ username: 'quinn', roles: ['qa'], isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-01-01T00:00:00Z', aal }, ...extra }));
 const token = (aal: number | undefined, scopes = ['page-edit', 'page-read']) =>
-  ({ username: 'quinn', roles: ['qa'], isAuthenticated: true, viaToken: { id: 'tok_1', name: 't', scopes, ...(aal ? { aal } : {}) } });
+  (markSubject({ username: 'quinn', roles: ['qa'], isAuthenticated: true, viaToken: { id: 'tok_1', name: 't', scopes, ...(aal ? { aal } : {}) } }));
 
 describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
   let pip: PolicyInformationPoint;
@@ -71,7 +72,8 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
     });
 
     test('a session with no sign-in record (from before #1523) is AAL 1', async () => {
-      const { signIn: _gone, ...bare } = signedIn(2);
+      const { signIn: _gone, ...rest } = signedIn(2);
+      const bare = markSubject(rest);
       expect((await decide(bare)).permit).toBe(false);
     });
 
@@ -81,7 +83,7 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
     });
 
     test('a signed-out visitor has no level: the condition is unknown and fails closed', async () => {
-      expect((await decide({ ...ANONYMOUS_SUBJECT, roles: ['qa'] })).permit).toBe(false);
+      expect((await decide(markSubject({ ...ANONYMOUS_SUBJECT, roles: ['qa'] }))).permit).toBe(false);
     });
 
     test('a token carries the level stored with it: AAL2 edits, AAL1 is refused, none is refused', async () => {
@@ -91,16 +93,17 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
     });
 
     test('a token\'s stored level is not the session\'s: a session level on the token\'s subject changes nothing', async () => {
-      expect((await decide({ ...token(1), signIn: signedIn(3).signIn })).permit).toBe(false);
-      expect((await decide({ ...token(undefined), signIn: signedIn(3).signIn })).permit).toBe(false);
+      expect((await decide(markSubject({ ...token(1), signIn: signedIn(3).signIn }))).permit).toBe(false);
+      expect((await decide(markSubject({ ...token(undefined), signIn: signedIn(3).signIn }))).permit).toBe(false);
     });
 
     test('a bearer JWT with no recorded level has none: refused by an AAL1 rule too, unlike a pre-#1523 session (#2287)', async () => {
-      const { signIn: _gone, ...bare } = signedIn(2);
-      expect((await decide({ ...bare, bearerWithoutLevel: true })).permit).toBe(false);
+      const { signIn: _gone, ...rest } = signedIn(2);
+      const bare = markSubject(rest);
+      expect((await decide(markSubject({ ...bare, bearerWithoutLevel: true }))).permit).toBe(false);
       await boot([policy('qa-edit-aal1', 'allow', ['page-edit'], { 'integer-greater-than-or-equal': [attr('subject:aal', 'integer'), val(1, 'integer')] })]);
       expect((await decide(bare)).permit).toBe(true);
-      expect((await decide({ ...bare, bearerWithoutLevel: true })).permit).toBe(false);
+      expect((await decide(markSubject({ ...bare, bearerWithoutLevel: true }))).permit).toBe(false);
     });
 
     test('config redefining aal or id changes nothing: aal is still the sign-in level, id still the account (#2287)', async () => {
@@ -109,7 +112,7 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
       accounts.quinn = { level: 3, department: 'x' };
       expect((await decide(signedIn(1))).permit).toBe(false);
       expect((await decide(signedIn(2))).permit).toBe(true);
-      expect(pip.subjectAttribute({ ...aalFactsOf(signedIn(2)), username: 'Quinn', isAuthenticated: true }, 'subject:id')).toBe('quinn');
+      expect(pip.subjectAttribute(markSubject({ ...aalFactsOf(signedIn(2)), username: 'Quinn', isAuthenticated: true }), 'subject:id')).toBe('quinn');
       expect(evaluator.declaredSubjectAttributes().aal).toEqual({ type: 'integer', from: 'sign-in' });
       expect(evaluator.conditionProblemsInForce()).toEqual([]);
     });
@@ -121,7 +124,7 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
     test('a job subject reads the level stored with its request, never a session\'s', async () => {
       const job = (aal?: 1 | 2 | 3): JobContext => ({ username: 'quinn', origin: 'request', requestedAt: '2026-01-01T00:00:00Z', ...(aal ? { aal } : {}) });
       const read = (ctx: JobContext, extra: Record<string, unknown> = {}) =>
-        pip.subjectAttribute({ ...aalFactsOf({ ...toPermissionSubject(ctx), ...extra }), username: 'quinn', isAuthenticated: true }, 'subject:aal');
+        pip.subjectAttribute(markSubject({ ...aalFactsOf({ ...toPermissionSubject(ctx), ...extra }), username: 'quinn', isAuthenticated: true }), 'subject:aal');
       expect(await read(job(2))).toBe(2);
       expect(await read(job(1))).toBe(1);
       expect(await read(job())).toBeUndefined();
@@ -168,8 +171,8 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
       accounts.quentin = { username: 'quentin' };
       accounts.quincy = { username: 'quincy', department: 'y' };
       expect((await decide(signedIn(1))).permit).toBe(true);
-      expect((await decide({ ...signedIn(1), username: 'quentin' })).permit).toBe(false);
-      expect((await decide({ ...signedIn(1), username: 'quincy' })).permit).toBe(false);
+      expect((await decide(markSubject({ ...signedIn(1), username: 'quentin' }))).permit).toBe(false);
+      expect((await decide(markSubject({ ...signedIn(1), username: 'quincy' }))).permit).toBe(false);
     });
 
     test('a field of the wrong type is missing, not coerced', async () => {
@@ -200,7 +203,7 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
     await boot([policy('qa-own', 'allow', ['page-edit'], { 'string-equal': [attr('resource:owner', 'string'), attr('subject:id')] })]);
     config['ngdpbase.access.subject-attributes'] = {};
     expect(evaluator.conditionProblemsInForce()).toEqual([]);
-    expect((await decide({ ...signedIn(1), username: 'system' })).permit).toBe(true);
+    expect((await decide(markSubject({ ...signedIn(1), username: 'system' }))).permit).toBe(true);
     expect((await decide(signedIn(1))).permit).toBe(false);
   });
 });

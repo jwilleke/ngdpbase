@@ -83,6 +83,8 @@ export const AUDIT_EVENT = {
   CONSENT_GRANT: 'consent-grant',
   /** A user's acceptances ended (#1603): today only when their account is deleted, which removes their consent records; names the documents and versions they had accepted. Recorded before the records are removed */
   CONSENT_WITHDRAW: 'consent-withdraw',
+  /** A staged database key change settled at start: who staged it, when, and whether it was applied or failed; a change still waiting for the key is audited when it settles, not while it waits; never either key and not the key fingerprint (#3430) */
+  DATABASE_KEY_CHANGE: 'database-key-change',
   /** A user's new email was confirmed by its emailed link and saved (#2073). Names only, never an address */
   EMAILCHANGE_CONFIRM: 'emailchange-confirm',
   /** A user asked to change their own email: a confirmation link was sent to the new address (#2073). Names only, never an address */

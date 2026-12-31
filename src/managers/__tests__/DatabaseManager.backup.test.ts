@@ -761,6 +761,49 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       expect(opensUnder(`${live()}.pre-restore`, OLD_KEY)).toBe(true);
     });
 
+    const keyChangeEvents = (): Array<Record<string, unknown>> => audits.filter((a) => a.eventType === 'database-key-change');
+
+    test('an applied key change writes one audit event: who staged it, when, the outcome, and neither key nor fingerprint (#3430)', async () => {
+      const manager = await stageChange();
+      await manager.shutdown();
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const restarted = await start();
+      await restarted.reportAtBoot();
+      await restarted.reportAtBoot();
+      const events = keyChangeEvents();
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ result: 'success', metadata: { outcome: 'applied', stagedBy: 'admin', stagedAt: expect.any(String) } });
+      const text = JSON.stringify(events[0]);
+      for (const secret of [OLD_KEY, NEW_KEY, databaseKeyFingerprint(OLD_KEY), databaseKeyFingerprint(NEW_KEY)]) expect(text).not.toContain(secret);
+      await restarted.shutdown();
+    });
+
+    test('a key change that fails at start writes one audit event with the outcome failed (#3430)', async () => {
+      const manager = await stageChange();
+      await manager.shutdown();
+      fs.rmSync(`${live()}.staged`);
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const restarted = await start();
+      await restarted.reportAtBoot();
+      const events = keyChangeEvents();
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ result: 'failure', metadata: { outcome: 'failed', stagedBy: 'admin' } });
+      const text = JSON.stringify(events[0]);
+      for (const secret of [OLD_KEY, NEW_KEY, databaseKeyFingerprint(OLD_KEY), databaseKeyFingerprint(NEW_KEY)]) expect(text).not.toContain(secret);
+      await restarted.shutdown();
+    });
+
+    test('a restore under the same key writes no key-change event (#3430)', async () => {
+      const manager = await populated();
+      const backup = await backupInto(manager);
+      await manager.restore(backup, { ctx: CTX, directory: backupDir });
+      await manager.shutdown();
+      const restarted = await start();
+      await restarted.reportAtBoot();
+      expect(keyChangeEvents()).toEqual([]);
+      await restarted.shutdown();
+    });
+
     test('after the key change applies, the admin notice says what is left under the old keys, and names no key (#3165)', async () => {
       const manager = await stageChange();
       await manager.shutdown();
