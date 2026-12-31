@@ -47,4 +47,16 @@ describe('#2041 IdentityManager references', () => {
     expect(await im.convertReference(SYSTEM, 'Anonymous')).toEqual({ value: 'Anonymous', outcome: 'kept' });
     expect(await im.convertReference(SYSTEM, 'system')).toEqual({ value: 'system', outcome: 'kept' });
   });
+
+  test('#3224: repeated lookups of one name read the identity store once, and a write makes the next one read again', async () => {
+    const im = new IdentityManager(engine);
+    const getByIdentifier = vi.fn(async (name: string) => (name === 'jim' ? ({ '@id': 'urn:uuid:jim-1' } as never) : null));
+    Object.assign(im, { provider: { getByIdentifier } });
+    expect(await im.identityIdOf(SYSTEM, 'jim')).toBe('urn:uuid:jim-1');
+    expect(await im.identityIdOf(SYSTEM, 'jim')).toBe('urn:uuid:jim-1');
+    expect(getByIdentifier).toHaveBeenCalledTimes(1);
+    im.invalidateCache();
+    await im.identityIdOf(SYSTEM, 'jim');
+    expect(getByIdentifier).toHaveBeenCalledTimes(2);
+  });
 });
