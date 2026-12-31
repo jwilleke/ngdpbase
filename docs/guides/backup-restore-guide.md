@@ -1,7 +1,7 @@
 ---
 name: Backup and restore guide
 description: How a site is backed up and restored today — triggers, files, retention, the staged databases restore and the staged site restore, what a backup holds and what it doesn't, what an operator must do to have a restorable site, the rules for developers and add-on authors, and every known gap
-dateModified: 2026-11-22
+dateModified: 2026-12-31
 category: guides
 relatedModules: [BackupManager, BaseManager, BackgroundJobManager, DatabaseManager, PageManager, AttachmentManager, UserManager, ConfigurationManager, RoleManager, IdentityManager, OrganizationManager, FootnoteManager, CommentManager, AuthManager, AuditManager]
 ---
@@ -112,6 +112,40 @@ As built for [#1945](https://github.com/jwilleke/ngdpbase/issues/1945), with the
 - __What happens:__ `startRestore` records `backup-restore` (or `backup-restore-replace`) with `scope: 'site'` and the backup's parts before anything else, and refuses to start if that can't be recorded. In the background it then calls `restoreFromFile` with a `managerFilter` naming exactly the managers on this site whose restore is staged, so a manager without one is never restored live from the page: the site restore below runs, takes its safety backup, stages every part and the `.env`, and notifies "A site restore is staged". If it fails, admins get "Restore of … was not staged" with the reason, and the site's data stays as it is.
 - __Never replaced silently:__ a staged restore of either kind, site or databases-only, refuses a new one; __Replace it__ (same typed confirmation) replaces it and is recorded as `backup-restore-replace`. A staged site restore is shown on the card (backup, when taken, staged when and by whom, the safety backup) with __Cancel staged restore__. `POST /admin/backup/restore/cancel` calls `BackupManager.cancelStagedRestore(ctx)`, which cancels whichever is staged and records `backup-restore-cancel`. While a site restore is staged, the databases-only form is not offered: the site restore includes the databases.
 - __Audit:__ the existing `backup-restore`, `backup-restore-replace` and `backup-restore-cancel` entries are reused; `metadata.scope` says which restore. Their catalog descriptions still say "databases".
+
+### Restoring onto a fresh host from the command line (#3402)
+
+The command-line restore needs no existing site and no admin account. Anyone with a shell on the host as the site's user can run it, so host access is its protection. Run it from the application directory before the first start, or after stopping the site. It takes either the downloaded `.tar` or a backup document with its companion files beside it. For an encrypted backup, set `NGDPBASE_BACKUP_KEY` to the saved key; never pass the key as a command argument. An unencrypted backup needs no key, and the restore does not turn database encryption on.
+
+The command checks the key, the integrity of the backup and every path before it writes to the site. It then stages the same whole-site restore as above, into this host's own `FAST_STORAGE` and `SLOW_STORAGE`. The next start applies it. If the check or the staging fails, nothing is staged; on a fresh host, everything the command created is removed. An existing site keeps its safety backup. For an encrypted backup, a site that has no backup key yet keeps the supplied key in its instance `.env`. The command ends by listing what the operator still has to do.
+
+Bare metal:
+
+```bash
+cd /srv/ngdpbase
+read -rs NGDPBASE_BACKUP_KEY && export NGDPBASE_BACKUP_KEY
+FAST_STORAGE=/srv/site-fast SLOW_STORAGE=/srv/site-slow node dist/src/restore.js /path/to/backup.tar
+unset NGDPBASE_BACKUP_KEY
+```
+
+Docker (with the same volumes and environment as the site; `-e NGDPBASE_BACKUP_KEY` passes the key from the calling shell; set `PUID`, `PGID` and the storage variables as the site does):
+
+```bash
+docker run --rm -e NGDPBASE_BACKUP_KEY -v ngdpbase-data:/app/data -v /path/to/backups:/restore:ro \
+  --entrypoint node ghcr.io/jwilleke/ngdpbase:latest dist/src/restore.js /restore/backup.tar
+
+# or, in a container where the site itself has not started yet
+docker exec -e NGDPBASE_BACKUP_KEY ngdpbase node dist/src/restore.js /restore/backup.tar
+```
+
+Kubernetes: scale the site down and use a one-off pod with the same volumes and environment, or run the command before the site first starts, in a pod whose container has not started the site. Then scale the site back up:
+
+```bash
+kubectl cp backup.tar <pod>:/tmp/backup.tar
+kubectl exec -i <pod> -- sh -c 'IFS= read -r NGDPBASE_BACKUP_KEY && export NGDPBASE_BACKUP_KEY && cd /app && node dist/src/restore.js /tmp/backup.tar' < /path/to/key-file
+```
+
+The key file holds only the saved key. If the pod already has `NGDPBASE_BACKUP_KEY` from a Secret, run `kubectl exec <pod> -- node dist/src/restore.js /tmp/backup.tar`.
 
 ### Restoring the databases
 
@@ -255,7 +289,7 @@ Only what the code supports:
 - __A manager's document data is not restored by a site restore when it also declares folders__ ([#1985](https://github.com/jwilleke/ngdpbase/issues/1985)). Its declared parts are staged; its `restore()` is not called. No manager has both today except AuthManager, whose provider list was never restored.
 - __A backup's completeness is not checked__ (#1876). The inventory above is the first pass; every "No" row is missing from the backup.
 - __Key rotation__: an old backup's databases need the backup key they were made with; a restore under another key is refused ([#1723](https://github.com/jwilleke/ngdpbase/issues/1723) D3).
-- __No command-line restore for a site that won't start__ (deferred, #1723 D1).
+- __The command-line restore still initializes the storage managers__ (#3402). It does not need an admin account, but a configuration or storage provider that cannot initialize stops it.
 - __A restore while the application database is unavailable can't be undone from Admin → Backup__ ([#1892](https://github.com/jwilleke/ngdpbase/issues/1892) D2). Its safety backup holds no database; undoing it means putting the `*.pre-restore` files back by hand, with the server stopped. Meanwhile an ordinary backup from Admin → Backup is reported incomplete, and recorded as a failed backup, and automatic backups don't run.
 - __A backup is not a snapshot__ ([#1213](https://github.com/jwilleke/ngdpbase/issues/1213)). The databases are copied at one point in time, but the managers are asked one after another while the site keeps writing. A manager that fails leaves an error in its slot. The backup is still written, admins are told it is incomplete, and it is recorded as a failed backup (Backup shows as not working until a whole one is taken). Narrowed by #1563: an entry deleted while it was being backed up is skipped and counted, not a failure; a file changed while it is read can still be caught half-written in a part, and an edit made during the backup may be in one part and not another.
 - __One backup at a time is in-process only__ (#1563). The queue is in one server process; two processes pointed at the same backup directory (which no supported deployment does) would still race each other's pruning. Admin → Backup's page reads are not queued, so a download that starts just before an old backup is pruned can find its files gone; the backup just made is never the one pruned.

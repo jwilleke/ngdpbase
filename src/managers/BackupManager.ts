@@ -65,6 +65,8 @@ export interface BackupOptions {
   requireComplete?: boolean;
   /** This is a restore's backup of the live data (#1892 D2); handed to every manager as `safetyBackup`. */
   safetyBackup?: boolean;
+  /** #3402: an unencrypted site's command-line restore still backs up everything that site's own backups hold. */
+  allowNoKey?: boolean;
 }
 
 /**
@@ -80,6 +82,10 @@ export interface RestoreOptions {
   includeUnloadedAddons?: boolean;
   /** Replace a database restore staged earlier and not applied yet (#1723, D5); refused without it. */
   replaceStaged?: boolean;
+  /** #3402: a command-line restore onto empty storage has no live data to back up. */
+  skipSafetyBackup?: boolean;
+  /** #3402: a command-line restore of an unencrypted site takes its safety backup without a key. */
+  allowUnencryptedSafetyBackup?: boolean;
 }
 
 /** A backup in the backup directory, as Admin → Backup lists it for download and restore (#1723). */
@@ -1136,7 +1142,7 @@ class BackupManager extends BaseManager {
         logger.warn(`⚠️  Backup ${filename} was written NOT encrypted (${BACKUP_KEY_ENV} is not set)${leftOutForNoKey.length > 0 ? `, without: ${leftOutForNoKey.join('; ')}` : ''}`);
       }
       // A restore's safety backup must be whole, whatever left a part out.
-      if (options.requireComplete && leftOutForNoKey.length > 0) throw new Error(`Backup ${filename} was written, but without: ${leftOutForNoKey.join('; ')}`);
+      if (options.requireComplete && leftOutForNoKey.length > 0 && !(options.safetyBackup && options.allowNoKey)) throw new Error(`Backup ${filename} was written, but without: ${leftOutForNoKey.join('; ')}`);
 
       // Clean up old backups
       if (!options.skipCleanup) await this.cleanupOldBackups();
@@ -2313,9 +2319,13 @@ class BackupManager extends BaseManager {
       if (slot && typeof slot.error === 'string') throw new Error(`The backup has no ${name} part (its backup failed: ${slot.error}); nothing was restored`);
     }
 
-    logger.info('📦 Taking a backup of the live data before staging the site restore...');
-    const before = path.basename(await this.createBackupNow(ctx, { skipCleanup: true, requireComplete: true, safetyBackup: true }));
-    logger.info(`✅ Live data backed up to ${before}`);
+    let before = '';
+    if (!options.skipSafetyBackup) {
+      logger.info('📦 Taking a backup of the live data before staging the site restore...');
+      const allowUnencrypted = options.allowUnencryptedSafetyBackup === true && !currentBackupKey();
+      before = path.basename(await this.createBackupNow(ctx, { skipCleanup: true, requireComplete: true, safetyBackup: true, ...(allowUnencrypted ? { allowNoKey: true } : {}) }));
+      logger.info(`✅ Live data backed up to ${before}`);
+    }
 
     discardSiteRestore(siteFile);
     beginSiteRestore(siteFile, {
@@ -2323,7 +2333,7 @@ class BackupManager extends BaseManager {
       backup: String(backupData.timestamp ?? ''),
       source: path.basename(backupPath),
       stagedBy: actorOf(ctx).user,
-      safetyBackup: before
+      ...(before ? { safetyBackup: before } : {})
     });
     // The databases first, as before (#1723); then the rest in registration order.
     const ordered = [...names].sort((a, b) => Number(b === 'DatabaseManager') - Number(a === 'DatabaseManager'));
@@ -2493,8 +2503,72 @@ class BackupManager extends BaseManager {
     }
     let message = `${ordered.join(', ')} from the backup taken ${String(backupData.timestamp)} are staged. Restart the site to put them in place, all together; the current data of each is kept beside it as *.pre-restore. The current data was backed up first, as ${before}.`;
     if (notices.length > 0) message += ' ' + notices.join(' ');
+    if (!before) message = message.replace(' The current data was backed up first, as .', '');
     logger.warn(`[BackupManager] Site restore staged: ${message} (#1876)`);
     await this.notifyAdmins('warning', 'A site restore is staged', message);
+  }
+
+
+  /** #3402: the command-line restore, as the whole-site restore of Admin → Backup, never restoring anything live. */
+  async restoreFromCommandLine(ctx: ActorContext, document: string, fresh: boolean): Promise<SiteRestoreManifest> {
+    const existing = this.getStagedRestore();
+    if (existing) throw new Error('A restore from ' + (existing.source || 'another backup') + ' is already staged; nothing was restored');
+    const data = await readBackupDocument(await readFileAsync(document), currentBackupKey(), path.basename(document));
+    // Every part this host would restore must be staged: refuse rather than silently leave one out.
+    const managerFilter = this.stagedManagerNames();
+    for (const name of ['ConfigurationManager', 'DatabaseManager', 'PageManager', 'UserManager', 'AttachmentManager', 'CatalogManager', 'AuditManager']) {
+      if (Object.hasOwn(data.managers, name) && !managerFilter.includes(name)) {
+        const slot = data.managers[name] as { data?: unknown; providerBackup?: unknown } | undefined;
+        if (slot && (slot.data || slot.providerBackup)) throw new Error(name + ' cannot stage a restore on this host; nothing was restored');
+      }
+    }
+    if (!managerFilter.some((name) => name !== 'DatabaseManager' && Object.hasOwn(data.managers, name))) {
+      throw new Error('Invalid backup: it holds no site data that this host can restore; nothing was restored');
+    }
+    const who = actorOf(ctx);
+    await recordAuditEvent(this.engine.getManager('AuditManager'), {
+      eventType: AUDIT_EVENT.BACKUP_RESTORE,
+      ...who,
+      action: 'backup-restore',
+      result: 'success',
+      severity: 'high',
+      resource: path.basename(document),
+      resourceType: 'backup',
+      metadata: { ...who.metadata, scope: 'site', commandLine: true }
+    });
+    try {
+      const result = await this.restoreFromFile(ctx, document, { managerFilter, includeUnloadedAddons: true, ...(fresh ? { skipSafetyBackup: true } : {}), allowUnencryptedSafetyBackup: true });
+      if (result.failed.length > 0) throw new Error(result.failed.map((f) => f.manager + ': ' + f.error).join('; '));
+      const manifest = readSiteRestore(this.siteRestorePath());
+      if (!manifest || manifest.state !== 'staged') throw new Error('The site restore was not staged');
+
+      // Paths come from the new host, never from the storage settings of the host the backup came from.
+      const envSwap = manifest.parts.find((p) => p.manager === INSTANCE_ENV_PART)?.swaps[0];
+      if (envSwap) {
+        const storage = ['FAST_STORAGE', 'SLOW_STORAGE', 'INSTANCE_DATA_FOLDER'];
+        const staged = readFileSync(envSwap.staged, 'utf8');
+        const parsed = dotenv.parse(staged);
+        const live = existsSync(envSwap.live) ? readFileSync(envSwap.live, 'utf8') : '';
+        const liveParsed = dotenv.parse(live);
+        if (storage.some((name) => parsed[name] !== liveParsed[name])) {
+          let next = withoutAssignments(staged, storage).replace(/\n*$/, '\n');
+          for (const name of storage) if (liveParsed[name] !== undefined) next += envFileLine(name, liveParsed[name]) + '\n';
+          writeFileSync(envSwap.staged, next, { mode: secretFileMode() });
+          shareWithGroup(envSwap.staged, 'file');
+        }
+      }
+      return readSiteRestore(this.siteRestorePath()) ?? manifest;
+    } catch (err) {
+      discardSiteRestore(this.siteRestorePath());
+      this.removeRestoreReport();
+      throw err;
+    }
+  }
+
+  /** #3402: discard the restore this command staged, when a later step of the command failed. */
+  discardCommandLineRestore(): void {
+    discardSiteRestore(this.siteRestorePath());
+    this.removeRestoreReport();
   }
 
   /**
