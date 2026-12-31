@@ -2578,7 +2578,7 @@ class BackupManager extends BaseManager {
     } catch { /* told above or below as unreadable */ }
     if (!finished && waiting?.waiting) {
       logger.error(`[BackupManager] The site restore from ${waiting.source || waiting.backup} is waiting: ${waiting.waiting.reason} (#3430)`);
-      await this.notifyAdmins('error', 'A site restore is waiting for the database key', `The site restore from ${waiting.source || waiting.backup} was not applied, and all of it stays staged: ${waiting.waiting.reason}. Cancel it to start over.`);
+      await this.notifyAdmins('error', 'A site restore is waiting for the database key', `The site restore from ${waiting.source || waiting.backup} was not applied, and all of it stays staged: ${waiting.waiting.reason}. To go on, set ${DATABASE_KEY_ENV} to the new key in ${this.instanceEnvFile() ?? 'the instance .env file'} and restart the site. To start over, cancel it in Admin → Backup (/admin/backup).`);
     }
     const databasesOnly = finished ? [] : this.engine.getManager<DatabaseManager>('DatabaseManager')?.getRestoredAtStart?.() ?? [];
     const applied = finished ? finished.parts.filter((p) => p.status === 'applied').map((p) => p.manager) : databasesOnly.length > 0 ? ['DatabaseManager'] : [];

@@ -192,6 +192,8 @@ class DatabaseManager extends BaseManager {
   private replaced: { backup: string; applicationKept: string | null; keyChanged: boolean } | null = null;
   /** #2078: set when the start found a staged database key change it did not apply, and `.env` already holds the new key. */
   private keyChangeNotApplied: KeyChangeNotApplied | null = null;
+  /** #3430: set when the site restore this start found waits on the database key; BackupManager tells admins, so this manager does not repeat it. */
+  private restoreWaitingOnSite = false;
   /** #3430: how this start's staged key change ended, until `reportAtBoot` audits it. */
   private keyChangeAtStart: { outcome: 'applied' | 'failed'; stagedBy: string; stagedAt: string; reason?: string } | null = null;
   /** Why this manager is degraded, one entry per cause, so one cause clearing leaves the others. */
@@ -796,6 +798,8 @@ class DatabaseManager extends BaseManager {
     this.restoreAtStart = null;
     if (!outcome) return;
     if (outcome.refused) {
+      // #3430: a site restore waiting on the key is told once, by BackupManager; the fault and the log line stay.
+      if (this.restoreWaitingOnSite) return;
       await this.notify('error', 'A database restore was not applied', `${outcome.refused}. The site started on its current databases.`);
       return;
     }
@@ -862,6 +866,7 @@ class DatabaseManager extends BaseManager {
     } else if (gate.decision === 'wait') {
       // #3430: the site restore this belongs to waits on the database key as a whole; nothing here is moved or settled.
       keptStaged = true;
+      this.restoreWaitingOnSite = true;
       outcome = { applied: [], refused: `the site restore is waiting on the database key: ${gate.reason}` };
     } else if (stagedManifest?.targetKeyFingerprint && stagedManifest.targetKeyFingerprint !== currentKeyFingerprint) {
       keptStaged = true;
