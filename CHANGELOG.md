@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3206__: PageManager closes its test-only provider swap as soon as initialization starts, including when start-up subsequently fails.
+
 - __#3403__: backups stream private stores (pages, history, trash, `store.json` and `user-keys.json`) into an archive beside the backup document, encrypted under the backup key when it is set, so private stores of any size are backed up. A private-store backup failure, or a private-store entry left out of the archive, is reported as an incomplete backup. Start-up removes temporary private-store copies left by an interrupted restore. Restores read this archive and still read older backups that embed `privateFiles`. Slice 5 of #3398.
 
 - __#3155__: giving someone access to act for you (a proxy grant) now refuses the `account-delete` permission with "account-delete is never delegated: only the person deletes their own account", and the give-access form no longer offers it. Deleting an account was already refused for a proxy session and its Delete account card was already hidden there, so a grant carrying it promised nothing; grants already stored are not rewritten.
