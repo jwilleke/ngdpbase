@@ -1,4 +1,4 @@
-import BaseManager, { BackupData } from './BaseManager.js';
+import BaseManager, { BackupData, type ManagerRestoreOptions } from './BaseManager.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
 import { recordSystemAction, systemContext } from '../context/bootActions.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
@@ -2149,7 +2149,13 @@ class UserManager extends BaseManager {
     }
   }
 
-  async restore(backupData: BackupData): Promise<void> {
+  /** Users restore staged for the next start when the active provider supports it (#3400). */
+  override restoreIsStaged(): boolean {
+    const provider = this.provider as { stageRestore?: unknown } | null;
+    return typeof provider?.stageRestore === 'function';
+  }
+
+  async restore(backupData: BackupData, options?: ManagerRestoreOptions): Promise<void> {
     logger.info('[UserManager] Starting restore...');
     if (!backupData) {
       throw new Error('UserManager: No backup data provided for restore');
@@ -2163,6 +2169,20 @@ class UserManager extends BaseManager {
     }
 
     try {
+      if (options?.siteRestore) {
+        if (!backupData.providerBackup) {
+          logger.warn('[UserManager] No provider backup data found in backup; users left as they are');
+          return;
+        }
+        const provider = this.provider as { stageRestore?: (data: Record<string, unknown>, siteRestore: NonNullable<ManagerRestoreOptions['siteRestore']>) => Promise<void> };
+        if (typeof provider.stageRestore !== 'function') {
+          throw new Error('UserManager: provider ' + (this.providerClass ?? 'unknown') + ' does not support staged restore');
+        }
+        await provider.stageRestore(backupData.providerBackup as Record<string, unknown>, options.siteRestore);
+        logger.warn('Users staged - applied at the next start with the rest of the site restore (#3400)');
+        return;
+      }
+
       if (backupData.providerBackup && this.provider.restore) {
         await this.provider.restore(backupData.providerBackup as Record<string, unknown>);
         logger.info('[UserManager] Restore completed successfully');

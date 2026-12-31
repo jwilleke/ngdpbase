@@ -84,7 +84,7 @@ describe('#1126 the NCM funnel covers every ingestion path', () => {
   });
 
   test('PageManager.convertPageToNcm runs the fix steps and the normalizer', () => {
-    const convert = region(pageManager, '  convertPageToNcm(raw: string)', '\n  }\n');
+    const convert = region(pageManager, '  convertPageToNcm(raw: string, options: PageConvertOptions = {})', '\n  }\n');
     expect(convert).toContain('this.normalizePageContent(parsed.content)');
     expect(convert).toContain('normalizeExistingPageToNcm(');
   });
