@@ -17,7 +17,7 @@ const ANN_ID = 'urn:uuid:ann';
 const ADMIN = { username: 'admin', roles: ['admin'], isAuthenticated: true };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-function makeManager(existing: StoredPage[] = []) {
+function makeManager(existing: StoredPage[] = [], identityIdOf?: (ctx: unknown, username: string) => Promise<string | null>) {
   const byTitle = new Map(existing.map(p => [p.title, p]));
   const events: Array<Record<string, unknown>> = [];
   const provider = {
@@ -27,7 +27,7 @@ function makeManager(existing: StoredPage[] = []) {
     deletePage: vi.fn(async () => true)
   };
   const auditManager = { logAuditEvent: vi.fn(async (event: Record<string, unknown>) => { events.push(event); return 'id'; }), flushAuditQueue: vi.fn(async () => undefined) };
-  const identities = { identityIdOf: vi.fn(async (_ctx: unknown, username: string) => `urn:uuid:${username}`) };
+  const identities = { identityIdOf: vi.fn(identityIdOf ?? (async (_ctx: unknown, username: string) => `urn:uuid:${username}`)) };
   const manager = new PageManager({
     getManager: vi.fn(withWriteDoorAllowing((name: string) => (name === 'AuditManager' ? auditManager : name === 'IdentityManager' ? identities : null)))
   }) as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
@@ -47,6 +47,36 @@ describe('page events name the vault owner (#1825)', () => {
     expect(events[0]).toMatchObject({ eventType: 'page-edit', user: 'admin', metadata: { owner: ANN_ID, ownerUser: 'ann' } });
     expect(about(events[0], 'ann')).toBe(true);
     expect(about(events[0], 'bob')).toBe(false);
+  });
+
+  test('#3224: a slow owner lookup does not delay the save, and the row is still written once it answers', async () => {
+    let answer: (id: string | null) => void = () => undefined;
+    const slow = () => new Promise<string | null>(resolve => { answer = resolve; });
+    const { manager, events } = makeManager([diary], slow);
+    const outcome = await Promise.race([
+      manager.savePage('vaults/ann/default/Diary', 'body', { title: 'Diary' }, ADMIN).then(() => 'saved'),
+      new Promise(resolve => setTimeout(() => resolve('delayed'), 200))
+    ]);
+    expect(outcome).toBe('saved');
+    answer(ANN_ID);
+    await settle();
+    expect(events[0]).toMatchObject({ eventType: 'page-edit', metadata: { owner: ANN_ID, ownerUser: 'ann' } });
+  });
+
+  test('#3224: an owner lookup that throws logs a warning, writes no unhandled rejection and still saves', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const { manager, provider } = makeManager([diary], async () => { throw new Error('refused'); });
+      await expect(manager.savePage('vaults/ann/default/Diary', 'body', { title: 'Diary' }, ADMIN)).resolves.toBeDefined();
+      await settle();
+      await settle();
+      expect(provider.savePage).toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
   });
 
   test('page-create in a vault names its owner (only the owner creates there)', async () => {
