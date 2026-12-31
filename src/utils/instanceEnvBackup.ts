@@ -28,7 +28,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { BACKUP_KEY_ENV } from './backupKey.js';
-import { DATABASE_KEY_ENV } from './databaseKey.js';
+import { DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV } from './databaseKey.js';
 import { configFilePaths, readConfigFilesSync } from './configFiles.js';
 import { applyPartAtStart, gatePart, SITE_RESTORE_MANIFEST_KEY, stagedPathFor } from './siteRestore.js';
 import { secretFileMode, shareWithGroup } from './secretFileMode.js';
@@ -80,9 +80,9 @@ export function withoutAssignments(content: string, names: readonly string[]): s
   return content.split('\n').filter((line) => !assigns(line, names)).join('\n');
 }
 
-/** What goes into a backup: the file without the backup key's line. */
+/** What goes into a backup: the file without the backup key's line and the pending new database key's (#3165: under the backup key, a leak of that key would give up the new database key). */
 export function envForBackup(content: string): string {
-  return withoutAssignments(content, [BACKUP_KEY_ENV]);
+  return withoutAssignments(content, [BACKUP_KEY_ENV, DATABASE_KEY_NEXT_ENV]);
 }
 
 /**
