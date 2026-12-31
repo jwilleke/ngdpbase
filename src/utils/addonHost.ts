@@ -67,7 +67,7 @@ import logger from './logger.js';
 import { plainRouteError } from './plainRouteError.js';
 import type { IceExportSource, IceReceiver, IceShim } from '../ice/types.js';
 import type { AddonDataSource, DataSourceRegistry } from './dataSources.js';
-import type { AddonReviews, RequestRouteHandler, ReviewHandler } from '../types/Request.js';
+import type { AddonReviews, RequestRouteHandler, RequestStatusChangeCallback, ReviewHandler } from '../types/Request.js';
 import type BackgroundJobManager from '../managers/BackgroundJobManager.js';
 import type { JobDefinition, JobRunContext } from '../managers/BackgroundJobManager.js';
 import { declareAddonSignedOutWrite, RESERVED_ADDON_SLUGS, type SignedOutWriteRoute } from '../security/signedOutWrites.js';
@@ -163,8 +163,10 @@ export interface AddonHost {
    * #2072: register the handler that carries out an approved request, as
    * `<slug>.<name>`; any other prefix throws. It is called with the decider's
    * context; throw to leave the request open with your message as the reason.
+   * `onStatusChange` (#3031), when given, hears every saved status change of
+   * the requests filed for this handler, with ids and statuses only.
    */
-  readonly registerReviewHandler: (handlerId: string, handler: ReviewHandler) => void;
+  readonly registerReviewHandler: (handlerId: string, handler: ReviewHandler, onStatusChange?: RequestStatusChangeCallback) => void;
   /**
    * #3029: register code that takes requests routed to it, as `<slug>.<name>`
    * (named in routing configuration as `{ "code": "<slug>.<name>" }`, or
@@ -268,7 +270,7 @@ export type AddonIceDeclaration = Pick<AddonManifest, 'shims' | 'receivers' | 'e
 
 /** RequestManager, as the host reaches it (#2072). */
 interface ReviewDoor extends AddonReviews {
-  registerHandler(owner: string, handlerId: string, handler: ReviewHandler): void;
+  registerHandler(owner: string, handlerId: string, handler: ReviewHandler, onStatusChange?: RequestStatusChangeCallback): void;
   registerRouteHandler(owner: string, handlerId: string, handler: RequestRouteHandler): void;
 }
 
@@ -519,7 +521,10 @@ export function buildAddonHost(
     zonedParts,
     keyedSerial: () => new KeyedSerial(),
     reviews,
-    registerReviewHandler: (handlerId: string, handler: ReviewHandler) => reviewDoor().registerHandler(slug, handlerId, handler),
+    registerReviewHandler: (handlerId: string, handler: ReviewHandler, onStatusChange?: RequestStatusChangeCallback) =>
+      onStatusChange === undefined
+        ? reviewDoor().registerHandler(slug, handlerId, handler)
+        : reviewDoor().registerHandler(slug, handlerId, handler, onStatusChange),
     registerRouteHandler: (handlerId: string, handler: RequestRouteHandler) => reviewDoor().registerRouteHandler(slug, handlerId, handler),
     allowSignedOutWrite: (route: SignedOutWriteRoute) => declareAddonSignedOutWrite(slug, route),
     declareProtectedResource: (route: ProtectedResourceRoute) => declareAddonProtectedResource(slug, route),

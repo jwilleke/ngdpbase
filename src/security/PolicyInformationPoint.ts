@@ -37,6 +37,7 @@ import { audienceExcludes, audiencePrincipals, decideFrontmatterAccess, namesAdd
 import { isInstallAccessStamp, normalizeSystemCategory } from '../utils/legacyPageAccess.js';
 import { hiddenByFeature } from '../utils/pageFeature.js';
 import { REQUIRED_SETTINGS_HELP } from '../utils/requiredSettings.js';
+import { markSubject } from '../context/coreMint.js';
 
 /**
  * The system principal's name from configuration, or a refusal (#631, #1953).
@@ -325,13 +326,13 @@ class PolicyInformationPoint extends BaseManager {
 
   /** The anonymous visitor. Lowercase `anonymous` is the role the policies name (#1059). */
   anonymousSubject(): UserContext {
-    return {
+    return markSubject({
       username: 'Anonymous',
       displayName: 'Anonymous User',
       roles: ['anonymous'],
       isAuthenticated: false,
       authenticated: false
-    };
+    });
   }
 
   /**
@@ -366,7 +367,7 @@ class PolicyInformationPoint extends BaseManager {
     const declared = configManager?.getProperty(SYSTEM_ROLES_KEY, ['admin']);
     const roles = Array.isArray(declared) ? declared.filter((r): r is string => typeof r === 'string') : ['admin'];
     // permission-subject-ignore: the system principal — name from .env, roles from the catalog (#631).
-    return { username: this.systemPrincipalName(), roles: [...roles], isAuthenticated: true };
+    return markSubject({ username: this.systemPrincipalName(), roles: [...roles], isAuthenticated: true });
   }
 
   /**
@@ -384,7 +385,7 @@ class PolicyInformationPoint extends BaseManager {
       username
     );
     // permission-subject-ignore: THE resolution site — roles come from the store, now.
-    return { ...user, username, roles: [...roles], isAuthenticated: true, authenticated: true };
+    return markSubject({ ...user, username, roles: [...roles], isAuthenticated: true, authenticated: true });
   }
 
   /**
@@ -403,17 +404,17 @@ class PolicyInformationPoint extends BaseManager {
       // system principal's context can act as a job.
       if (job && this.policyDecisionPoint().namesJob(job)) {
         // permission-subject-ignore: the job's own subject — no roles, matched by its `job` policies (#1999).
-        return { username: `job:${job}`, roles: [], isAuthenticated: true, job };
+        return markSubject({ username: `job:${job}`, roles: [], isAuthenticated: true, job });
       }
       return this.systemSubject();
     }
     const subject = username ? await this.subjectFor(username) : null;
     if (!subject) {
       // permission-subject-ignore: the anonymous subject, copied so the constant is never mutated.
-      return { username: 'Anonymous', roles: [...(ANONYMOUS_SUBJECT.roles ?? [])], isAuthenticated: false };
+      return markSubject({ username: 'Anonymous', roles: [...(ANONYMOUS_SUBJECT.roles ?? [])], isAuthenticated: false });
     }
     // permission-subject-ignore: resolved above, from the store.
-    return { username: subject.username, roles: subject.roles, isAuthenticated: true };
+    return markSubject({ username: subject.username, roles: subject.roles, isAuthenticated: true });
   }
 
   /**

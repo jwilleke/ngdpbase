@@ -187,6 +187,8 @@ export const AUDIT_EVENT = {
   REVIEW_APPROVED: 'review-approved',
   /** A request was assigned (#3029): who assigned it, its id, kind, handler, permission and the kind of handler it is routed to; never the note, summary, details or an email address */
   REVIEW_ASSIGNED: 'review-assigned',
+  /** A request's generic email notice was sent again to its current email group (#3033): who sent it, its id, kind, handler and permission; never the summary, details or an email address */
+  REVIEW_EMAIL_RESENT: 'review-email-resent',
   /** A request was approved but the add-on's handler did not carry it out, so it stays open (#2072): who approved it, its id, kind and handler */
   REVIEW_FAILED: 'review-failed',
   /** A request was filed for review (#2072): who filed it, its id, kind, the add-on handler and the permission whose holders decide; never its summary or details */

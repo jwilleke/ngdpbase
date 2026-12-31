@@ -94,3 +94,21 @@ describe('FileAuditProvider.searchEntriesAbout, the access view (#1825)', () => 
     await p.close();
   });
 });
+
+describe('FileAuditProvider.searchEntriesAbout, since (#3153)', () => {
+  test('lists only rows made at or after `since`; none when `since` is unset is unchanged', async () => {
+    const p = makeProvider();
+    await p.initialize();
+    await log(p, { user: 'jim', resource: 'old-account-row', metadata: { owner: 'jim' } });
+    await p.flush();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const since = new Date().toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await log(p, { user: 'jim', resource: 'new-account-row', metadata: { owner: 'jim' } });
+    await p.flush();
+    expect(names(await p.searchEntriesAbout('jim', { since }))).toEqual(['new-account-row']);
+    expect(await p.searchEntriesAbout('jim', { since })).toMatchObject({ total: 1, hasMore: false });
+    expect(names(await p.searchEntriesAbout('jim'))).toEqual(['new-account-row', 'old-account-row']);
+    await p.close();
+  });
+});

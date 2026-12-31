@@ -40,5 +40,31 @@
                 <button type="submit" name="decision" value="reject" class="btn btn-outline-danger" data-testid="review-reject">Reject</button>
             </div>
         </form>
+        <% if (r.routedTo && r.routedTo.kind === 'email-group') {
+             const emailRows = (r.history || []).filter(function (h) { return h.actionType === 'SendAction'; });
+             const lastEmail = emailRows[emailRows.length - 1]; %>
+        <div class="mt-3 pt-3 border-top" data-testid="review-email" style="overflow-wrap: anywhere; padding-bottom: env(safe-area-inset-bottom);">
+            <% if (lastEmail) { %>
+            <p class="mb-1 <%= lastEmail.actionStatus === 'FailedActionStatus' ? 'text-danger-emphasis' : 'text-muted' %>" data-testid="review-email-latest">
+                <%= lastEmail.note %> <time datetime="<%= lastEmail.at %>" data-local-time><%= utc(lastEmail.at) %></time>
+            </p>
+            <details class="mb-2">
+                <summary style="min-height: 44px; min-width: 44px; padding: 10px 0; cursor: pointer;">Email history (<%= emailRows.length %>)</summary>
+                <ol class="small ps-4 mb-0" style="max-height: 40dvh; overflow-y: auto;">
+                    <% emailRows.forEach(function (h) { %>
+                    <li><%= h.note %> <time datetime="<%= h.at %>" data-local-time><%= utc(h.at) %></time><% if (h.actor && h.actor !== 'anonymous') { %> by <%= h.actor %><% } %></li>
+                    <% }) %>
+                </ol>
+            </details>
+            <% } else { %>
+            <p class="mb-2 text-muted">No email result is recorded for this request yet.</p>
+            <% } %>
+            <form action="/reviews/<%= encodeURIComponent(r.id) %>/resend" method="POST">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <% if (returnTo === 'executive') { %><input type="hidden" name="return" value="executive"><% } %>
+                <button type="submit" class="btn btn-outline-primary" style="min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal;" data-testid="review-resend">Resend email</button>
+            </form>
+        </div>
+        <% } %>
     </div>
 </div>
