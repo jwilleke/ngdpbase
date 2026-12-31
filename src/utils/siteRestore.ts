@@ -106,6 +106,8 @@ export interface SiteRestoreManifest {
 /** Why a committed restore must wait on the database key, or null when `.env` holds the key its databases are under (#3430). */
 export function keyWaitReason(manifest: SiteRestoreManifest): string | null {
   if (manifest.state !== 'staged' || !manifest.databaseKeyFingerprint) return null;
+  // #3401: the restored instance .env brings this site's database key, so there is nothing to wait for.
+  if (manifest.restoreDatabaseKey === true) return null;
   if (manifest.databaseKeyFingerprint === databaseKeyFingerprint(process.env[DATABASE_KEY_ENV] ?? '')) return null;
   return `the staged databases are under a database key that ${DATABASE_KEY_ENV} does not hold yet: set it to the new key in <FAST_STORAGE>/.env and restart; nothing was applied, and every part stays staged`;
 }
