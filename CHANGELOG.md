@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3150__: after the fresh sign-in prompt, a restored form opens whatever hid it (a collapsed section, tab or panel) and one note at the top of the page says the entries were put back and names the button to press again. The shared `reauthDraft.restore` does this itself, so a page no longer needs its own `onRestore`, `noteIn` or `noteAfter` (those options are gone; only Admin Configuration and Profile passed them, and they no longer do). Nothing is sent until the person presses the button again.
+
 - __#3401__: a staged whole-site restore onto a fresh install now restores vault and shared-folder attachments before those folders exist, enables SQLite when the backup has databases, and takes the database key from the backup only when this site has none. Add-on files, databases and enabled settings are restored even for add-ons that are not installed yet, and admins are told which add-ons to install and which environment variables on the host override restored settings. Slice 3 of #3398.
 
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
