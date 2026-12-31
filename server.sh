@@ -656,6 +656,21 @@ case "${1:-}" in
     }
     _preflight_writable || exit 1
 
+    # Shared checkout (#3428): with the default umask 022, the checkout, npm
+    # install and the build create directories 755 and files such as
+    # addons/*/package*.json 644. The next operator then cannot write them and
+    # the preflight above refuses their update. A checkout set up for the
+    # shared group has core.sharedRepository=group
+    # (docs/installation/bare-metal-service-account.md), so there the update
+    # runs with umask 007: new files 660, new folders 770, as the service start
+    # uses. Other checkouts keep the caller's umask. _restart puts the caller's
+    # umask back while the site stops and starts, so the running site is
+    # started as before, and restores this one afterwards for a rollback.
+    UPDATE_UMASK=$(umask)
+    case "$(git config --get core.sharedRepository 2>/dev/null || true)" in
+      group | true | yes | on | 1) umask 007 ;;
+    esac
+
     # The update needs no git hook, and a stale one aborts it: a checkout whose
     # core.hooksPath points at husky's `.husky/_` folder without its `h` file
     # makes post-checkout fail, and git then exits non-zero for a checkout that
@@ -716,13 +731,21 @@ case "${1:-}" in
     }
 
     _restart() {
-      "$0" stop || return 1
-      sleep 2
-      if [ -n "$UPDATE_ENV" ]; then
-        "$0" start "$UPDATE_ENV"
+      local rc=0 update_umask
+      update_umask=$(umask)
+      umask "$UPDATE_UMASK"
+      if ! "$0" stop; then
+        rc=1
       else
-        "$0" start
+        sleep 2
+        if [ -n "$UPDATE_ENV" ]; then
+          "$0" start "$UPDATE_ENV" || rc=$?
+        else
+          "$0" start || rc=$?
+        fi
       fi
+      umask "$update_umask"
+      return $rc
     }
 
     _wait_ready() {

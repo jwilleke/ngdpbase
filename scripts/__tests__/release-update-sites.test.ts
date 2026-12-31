@@ -260,3 +260,75 @@ describe('release-update-sites.sh backup gate on update fairways', () => {
     expect(result.out).toMatch(/working tree is dirty/);
   });
 });
+
+describe('release-update-sites.sh update keeps the merge group-writable on a shared checkout (#3428)', () => {
+  const mode = (p: string): number => fs.statSync(p).mode & 0o777;
+
+  /** accounting: a site checkout on master, one commit behind tag v5.50.0, whose ./server.sh records its umask. */
+  function setUpSite(shared: boolean): string {
+    const origin = path.join(tmp, 'site-origin.git');
+    const seed = path.join(tmp, 'site-seed');
+    const dir = path.join(gh, 'ngdpbase-accounting');
+    fs.mkdirSync(gh, { recursive: true });
+    git(tmp, 'init', '-q', '--bare', '-b', 'master', origin);
+    git(tmp, 'clone', '-q', origin, seed);
+    git(seed, 'symbolic-ref', 'HEAD', 'refs/heads/master');
+    write(path.join(seed, 'package.json'), JSON.stringify({ name: 'fixture', version: '5.49.0' }));
+    git(seed, 'add', '-A');
+    git(seed, 'commit', '-q', '-m', 'v5.49.0');
+    git(seed, 'push', '-q', 'origin', 'master');
+    git(tmp, 'clone', '-q', origin, dir);
+    write(path.join(seed, 'addons', 'demo', 'package.json'), '{}\n');
+    write(path.join(seed, 'src', 'fresh', 'a.ts'), 'export {};\n');
+    write(path.join(seed, 'package.json'), JSON.stringify({ name: 'fixture', version: '5.50.0' }));
+    git(seed, 'add', '-A');
+    git(seed, 'commit', '-q', '-m', 'v5.50.0');
+    git(seed, 'tag', 'v5.50.0');
+    git(seed, 'push', '-q', '--tags', 'origin', 'master');
+    write(path.join(dir, 'server.sh'), '#!/bin/bash\numask > "' + tmp + '/server-umask.log"\nexit 0\n');
+    fs.chmodSync(path.join(dir, 'server.sh'), 0o755);
+    // Untracked and ignored, so the tree stays clean and the merge leaves it alone.
+    fs.writeFileSync(path.join(dir, '.git', 'info', 'exclude'), 'server.sh\n', { flag: 'a' });
+    if (shared) git(dir, 'config', 'core.sharedRepository', 'group');
+    return dir;
+  }
+
+  function runUnder(mask: string): { status: number | null; out: string } {
+    const result = spawnSync('bash', ['-c', 'umask "$1"; shift; exec bash "$@"', 'bash', mask, script, 'update', 'accounting', '--apply'], {
+      cwd: tmp,
+      encoding: 'utf8',
+      env: { ...envWithoutGit, PATH: stubBin + ':' + process.env.PATH, HOME: tmp, TAG: 'v5.50.0' }
+    });
+    return { status: result.status, out: [result.stdout, result.stderr].join('') };
+  }
+
+  beforeEach(() => {
+    script = localCopy('0'.repeat(40));
+  });
+
+  test('the merge creates new folders 770 and files 660, and ./server.sh still sees the caller umask', () => {
+    const dir = setUpSite(true);
+
+    const result = runUnder('022');
+
+    // The stub ./server.sh exits 0; the script's own readiness check afterwards
+    // calls the pm2 and curl stubs, which fail, so the run ends non-zero there.
+    expect(result.out, result.out).toContain('Fast-forward');
+    fs.rmSync(callLog, { force: true });
+    expect(mode(path.join(dir, 'addons', 'demo'))).toBe(0o770);
+    expect(mode(path.join(dir, 'addons', 'demo', 'package.json'))).toBe(0o660);
+    expect(mode(path.join(dir, 'src', 'fresh'))).toBe(0o770);
+    expect(fs.readFileSync(path.join(tmp, 'server-umask.log'), 'utf8').trim()).toBe('0022');
+  });
+
+  test('an ordinary checkout keeps the caller umask 022', () => {
+    const dir = setUpSite(false);
+
+    const result = runUnder('022');
+
+    expect(result.out, result.out).toContain('Fast-forward');
+    fs.rmSync(callLog, { force: true });
+    expect(mode(path.join(dir, 'addons', 'demo'))).toBe(0o755);
+    expect(mode(path.join(dir, 'addons', 'demo', 'package.json'))).toBe(0o644);
+  });
+});
