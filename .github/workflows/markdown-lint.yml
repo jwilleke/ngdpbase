@@ -1,6 +1,7 @@
 name: Markdown Lint
 
 on:
+  workflow_dispatch:
   push:
     branches: [master, main]
     # #1513: only when markdown or its rules change (TODO.md included).
