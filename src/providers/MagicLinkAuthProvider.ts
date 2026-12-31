@@ -235,6 +235,16 @@ export class MagicLinkAuthProvider implements AuthProvider {
     return this.liveEntry(token)?.choices ?? null;
   }
 
+  /**
+   * #2708: the account a live link to an address with no account would create
+   * on the POST, or null. Proposed only: `provisionIfNew` derives the name
+   * again. Read without consuming or creating, so the GET can show it.
+   */
+  pendingNewAccount(token: string): string | null {
+    const entry = this.liveEntry(token);
+    return entry?.isNewUser ? entry.username : null;
+  }
+
   private liveEntry(token: string): TokenEntry | null {
     const entry = this.tokens.get(token);
     if (!entry) return null;
