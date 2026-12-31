@@ -1,0 +1,115 @@
+<%- include('header', { pageName: '' }) %>
+
+<%# #3030 — one request, for its requester or a holder of its decide permission.
+    Locals: view (PersonalRequestView, already reduced for the viewer by RequestManager),
+    success, error, csrfToken. No script of its own. %>
+<%
+  const r = view.request;
+  const history = r.history || [];
+  const utc = function (iso) { return iso ? iso.slice(0, 16).replace('T', ' ') + ' UTC' : ''; };
+  const labels = {
+    CreateAction: 'Filed', AssignAction: 'Assigned', TransferAction: 'Forwarded',
+    AssessAction: 'Status changed', AcceptAction: 'Approved', RejectAction: 'Rejected',
+    CancelAction: 'Withdrawn', ConfirmAction: 'Execution', CommentAction: 'Note',
+    InformAction: 'Update', SendAction: 'Email'
+  };
+  const keys = Object.keys(r.details || {});
+%>
+
+<div class="container py-4 request-detail" data-testid="request-detail" data-request-id="<%= r.id %>">
+    <h1 class="h3 mb-3"><%= r.subject %></h1>
+    <% if (success) { %><div class="alert alert-success" role="status"><%= success %></div><% } %>
+    <% if (error) { %><div class="alert alert-danger" role="alert"><%= error %></div><% } %>
+
+    <p class="request-text"><%= r.summary %></p>
+    <dl class="row">
+        <dt class="col-sm-3">Status</dt>
+        <dd class="col-sm-9"><%= r.status %><% if (r.escalated) { %> <span class="badge bg-danger ms-1">escalated</span><% } %></dd>
+        <dt class="col-sm-3">Priority</dt>
+        <dd class="col-sm-9"><%= r.priority %></dd>
+        <dt class="col-sm-3">Kind</dt>
+        <dd class="col-sm-9"><%= r.kind %></dd>
+        <dt class="col-sm-3">Filed</dt>
+        <dd class="col-sm-9"><time datetime="<%= r.filedAt %>" data-local-time><%= utc(r.filedAt) %></time><% if (r.filedBy && r.filedBy !== 'anonymous') { %> by <%= r.filedBy %><% } %></dd>
+        <% if (view.dueAt) { %>
+        <dt class="col-sm-3">Due</dt>
+        <dd class="col-sm-9"><time datetime="<%= view.dueAt %>" data-local-time><%= utc(view.dueAt) %></time></dd>
+        <% } %>
+        <% if (view.isDecider && r.routedTo) { %>
+        <dt class="col-sm-3">Handled by</dt>
+        <dd class="col-sm-9"><%= r.routedTo.target %></dd>
+        <% } %>
+        <% keys.forEach(function (k) { %>
+        <dt class="col-sm-3"><%= k %></dt>
+        <dd class="col-sm-9"><%= r.details[k] === null ? '' : String(r.details[k]) %></dd>
+        <% }) %>
+        <% if (r.outcome) { %>
+        <dt class="col-sm-3">Outcome</dt>
+        <dd class="col-sm-9"><%= r.outcome %></dd>
+        <% } %>
+    </dl>
+
+    <% if (view.isDecider && r.failure) { %>
+    <div class="alert alert-warning">It was not carried out: <%= r.failure %></div>
+    <% } %>
+
+    <h2 class="h5 mt-4">History</h2>
+    <ol class="list-unstyled request-history" data-testid="request-history">
+        <% history.forEach(function (h) { %>
+        <li class="border-bottom py-2">
+            <strong><%= h.sharedReply ? 'Reply' : (Object.prototype.hasOwnProperty.call(labels, h.actionType) ? labels[h.actionType] : h.actionType) %></strong>
+            <% if (h.toStatus && h.fromStatus !== h.toStatus) { %> <span class="text-muted">→ <%= h.toStatus %></span><% } %>
+            <span class="small text-muted ms-1"><time datetime="<%= h.at %>" data-local-time><%= utc(h.at) %></time><% if (h.actor && h.actor !== 'anonymous') { %> · <%= h.actor %><% } %></span>
+            <% if (h.note) { %><div class="request-text mt-1"><%= h.note %></div><% } %>
+        </li>
+        <% }) %>
+    </ol>
+
+    <% if (view.canReply) { %>
+    <form class="mt-4" action="/requests/<%= encodeURIComponent(r.id) %>/reply" method="POST">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label class="form-label" for="request-reply">Reply</label>
+        <textarea class="form-control mb-1" id="request-reply" name="note" rows="3" maxlength="2000" required autocomplete="off" aria-describedby="request-reply-help"></textarea>
+        <p class="form-text" id="request-reply-help">The requester and everyone handling this request can read your reply.</p>
+        <button type="submit" class="btn btn-primary" data-testid="request-reply">Send reply</button>
+    </form>
+    <% } %>
+
+    <% if (view.canDecide) { %>
+    <details class="mt-4 request-section">
+        <summary>Decide this request</summary>
+        <form class="mt-2" action="/reviews/<%= encodeURIComponent(r.id) %>/decide" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="return" value="request">
+            <label class="form-label" for="request-decision-note">Note for handlers (optional)</label>
+            <textarea class="form-control mb-2" id="request-decision-note" name="note" rows="2" maxlength="2000" autocomplete="off"></textarea>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" name="decision" value="approve" class="btn btn-primary"><%= view.canRetry ? 'Retry approval' : 'Approve' %></button>
+                <button type="submit" name="decision" value="reject" class="btn btn-outline-danger">Reject</button>
+            </div>
+        </form>
+        <% if (r.routedTo && r.routedTo.kind === 'email-group') { %>
+        <form class="mt-2" action="/reviews/<%= encodeURIComponent(r.id) %>/resend" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="return" value="request">
+            <button type="submit" class="btn btn-outline-primary">Resend email notice</button>
+        </form>
+        <% } %>
+    </details>
+    <% } %>
+
+    <% if (view.canWithdraw) { %>
+    <details class="mt-4 request-section">
+        <summary>Withdraw this request</summary>
+        <form class="mt-2" action="/requests/<%= encodeURIComponent(r.id) %>/withdraw" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <p>A withdrawn request cannot be reopened.</p>
+            <label class="form-label" for="request-withdraw-note">Reason (optional)</label>
+            <textarea class="form-control mb-2" id="request-withdraw-note" name="note" rows="2" maxlength="2000" autocomplete="off"></textarea>
+            <button type="submit" class="btn btn-outline-danger" data-testid="request-withdraw">Withdraw request</button>
+        </form>
+    </details>
+    <% } %>
+</div>
+
+<%- include('footer') %>
