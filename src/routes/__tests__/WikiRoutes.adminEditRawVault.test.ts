@@ -22,6 +22,7 @@ const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config
 const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
 const admin = user('ada', ['admin', 'vault-owner']);
 const alice = user('alice', ['reader', 'vault-owner']);
+const held: Record<string, string[]> = { ada: ['admin', 'vault-owner'], alice: ['reader', 'vault-owner'] };
 const PAGE = 'vaults/alice/default/Diary';
 
 describe('adminEditRaw — a vault page (#2413)', () => {
@@ -41,6 +42,10 @@ describe('adminEditRaw — a vault page (#2413)', () => {
       ConfigurationManager: { getProperty: (key: string, def: unknown) => (key in config ? config[key] : def) },
       AuditManager: { logAuditEvent: (e: Record<string, unknown>) => { audit.push(e); return Promise.resolve(); } },
       ShareManager: { isEncryptedVault: () => Promise.resolve(encrypted) },
+      // The PDP asks for the roles an account holds; the stub role store answers.
+      PolicyInformationPoint: {
+        resolveSubjectNow: async (username: string) => (markSubject({ username, roles: held[username] ?? [], isAuthenticated: username in held }))
+      },
       PageManager: {
         getRawPageContent,
         // The real container rule at a door, as PageManager applies it.

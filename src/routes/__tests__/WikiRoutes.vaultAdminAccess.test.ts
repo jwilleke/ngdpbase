@@ -23,6 +23,7 @@ const user = (username: string, roles: string[]) => (markSubject({ username, rol
 const admin = user('ada', ['admin', 'vault-owner']);
 const editor = user('erin', ['editor', 'vault-owner']);
 const alice = user('alice', ['reader', 'vault-owner']);
+const held: Record<string, string[]> = { ada: ['admin', 'vault-owner'], erin: ['editor', 'vault-owner'], alice: ['reader', 'vault-owner'] };
 
 describe('privatePageRoute — an administrator in another person\'s vault (#2413)', () => {
   let config: Record<string, unknown>;
@@ -42,7 +43,9 @@ describe('privatePageRoute — an administrator in another person\'s vault (#241
       // PolicyInformationPoint.canAccessPrivateContainer, on the real rule.
       PolicyInformationPoint: {
         canAccessPrivateContainer: (subject: never, owner: string) => Boolean(subject && owner) && mayActInPrivateContainer(subject, owner),
-        currentSubject: async () => null
+        currentSubject: async () => null,
+        // The PDP asks for the roles an account holds; the stub role store answers.
+        resolveSubjectNow: async (username: string) => (markSubject({ username, roles: held[username] ?? [], isAuthenticated: username in held }))
       }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
