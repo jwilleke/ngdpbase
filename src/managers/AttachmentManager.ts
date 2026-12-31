@@ -58,6 +58,7 @@ import { ATTACHMENT_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import { keepAllowsInto } from '../ice/originalKeep.js';
 import type { OriginalKeep } from '../ice/types.js';
 import type FileManager from './FileManager.js';
+import { looksLikeFileName, resolvePublicFileNames } from '../parsers/publicFileNames.js';
 import type { FilePlace } from '../types/File.js';
 import type { FileVersionEntry } from '../types/Version.js';
 import { fileHistory } from '../utils/fileVersions.js';
@@ -361,7 +362,16 @@ interface RenamePages {
   filterPagesFor(ctx: ActorContext, names: readonly string[], action: string): Promise<string[]>;
   getPage(name: string, ctx: ActorContext): Promise<{ content?: string; metadata?: Record<string, unknown> } | null>;
   listVaultPages(ctx: ActorContext, owner: string, vault: string): Promise<Array<{ name: string }>>;
+  /** Every page name, readable by the person or not: what the renderer asks to decide whether a page holds a name (#3364). */
+  getAllPages?(): Promise<string[]>;
+  getFormerTitleLinkNames?(): Promise<string[]>;
   savePage(name: string, content: string, metadata: Record<string, unknown>, ctx: ActorContext): Promise<unknown>;
+}
+
+/** The page names and former titles a name link is checked against, read on first use and kept for one call (#3364). */
+interface PageNameSets {
+  names?: Set<string>;
+  formerTitles?: Set<string>;
 }
 
 interface RenameTarget {
@@ -2973,14 +2983,38 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * link or embedded image), and by the file name in an Image or ATTACH reference, kept only when
    * the resolver the page itself uses lands on this file, so a same-named file elsewhere is not it.
    */
-  private async linksOfPage(target: RenameTarget, name: string, content: string, context: ActorContext): Promise<{ byId: boolean; refs: Set<string> }> {
+  private async linksOfPage(target: RenameTarget, name: string, content: string, context: ActorContext, pageSets: PageNameSets): Promise<{ byId: boolean; refs: Set<string>; nameRefs: Set<string> }> {
     const refs = new Set<string>();
     for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) {
       if (ref !== target.from && AttachmentManager.basenameOf(ref) !== target.from) continue;
       const resolved = await this.resolveAttachmentSrc(ref, name, context);
       if (resolved?.url?.includes(target.id)) refs.add(ref);
     }
-    return { byId: AttachmentManager.extractAttachmentIdRefs(content).has(target.id), refs };
+    return { byId: AttachmentManager.extractAttachmentIdRefs(content).has(target.id), refs, nameRefs: await this.nameLinksTo(target, name, content, context, pageSets) };
+  }
+
+  /**
+   * The `[name]` and `[text|name]` links of a page that the renderer draws as a link to `target`
+   * (#3364). Kept apart from `refs`: a rename rewrites Image and ATTACH references only, so these
+   * count for the orphan list and the link warning but never enter the rename plan. A name counts
+   * when no page holds exactly that name and the public file names resolve it to this file, the
+   * order the renderer uses (`DOMLinkHandler.pageHoldsExactly`): a page holds a name when it is one
+   * of all page names (readable or not, case kept) or a former title (trimmed, lower case).
+   */
+  private async nameLinksTo(target: RenameTarget, name: string, content: string, context: ActorContext, pageSets: PageNameSets): Promise<Set<string>> {
+    const found = new Set<string>();
+    const from = target.from.normalize('NFC');
+    const candidates = [...AttachmentManager.extractNameLinkRefs(content)].filter((n) => n.normalize('NFC') === from);
+    if (candidates.length === 0) return found;
+    const pages = this.engine.getManager<unknown>('PageManager') as RenamePages | null;
+    pageSets.names ??= new Set(await pages?.getAllPages?.() ?? []);
+    pageSets.formerTitles ??= new Set((await pages?.getFormerTitleLinkNames?.() ?? []).map((t) => t.trim().toLowerCase()));
+    const { names: pageNames, formerTitles } = pageSets;
+    const live = candidates.filter((c) => !pageNames.has(c) && !formerTitles.has(c.trim().toLowerCase()));
+    if (live.length === 0) return found;
+    const names = await resolvePublicFileNames(this.engine, { userContext: context, pageName: name });
+    if (names?.get(from) === target.id) for (const candidate of live) found.add(candidate);
+    return found;
   }
 
   /**
@@ -3003,11 +3037,12 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     }
     const { openable, hidden } = await this.openablePagesFor(target, context, pages);
     const linking: string[] = [];
+    const pageSets: PageNameSets = {};
     for (const name of openable) {
       const content = (await pages.getPage(name, context))?.content ?? '';
       if (!content) continue;
-      const links = await this.linksOfPage(target, name, content, context);
-      if (links.byId || links.refs.size > 0) linking.push(name);
+      const links = await this.linksOfPage(target, name, content, context, pageSets);
+      if (links.byId || links.refs.size > 0 || links.nameRefs.size > 0) linking.push(name);
     }
     return { pages: linking, hidden };
   }
@@ -3049,6 +3084,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       const content = await contentOf(name);
       const names = new Set<string>();
       for (const ref of AttachmentManager.extractLocalAttachmentRefs(content)) { names.add(ref); names.add(AttachmentManager.basenameOf(ref)); }
+      for (const ref of AttachmentManager.extractNameLinkRefs(content)) names.add(ref.normalize('NFC'));
       return { ids: AttachmentManager.extractAttachmentIdRefs(content), names };
     });
     const shared: RenamePages = {
@@ -3061,6 +3097,7 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     };
 
     const out: Array<{ id: string; name: string; url: string; canDelete: boolean }> = [];
+    const pageSets: PageNameSets = {};
     const heldByVault = new Map<string, ReadonlySet<string>>();
     for (const file of await this.getAllAttachments(context)) {
       const id = String(file.identifier ?? file.id ?? '');
@@ -3077,9 +3114,9 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       let linked = false;
       for (const name of openable) {
         const refs = await refsOf(name);
-        if (!refs.ids.has(id) && !refs.names.has(target.from)) continue;
-        const links = await this.linksOfPage(target, name, await contentOf(name), context);
-        if (links.byId || links.refs.size > 0) { linked = true; break; }
+        if (!refs.ids.has(id) && !refs.names.has(target.from) && !refs.names.has(target.from.normalize('NFC'))) continue;
+        const links = await this.linksOfPage(target, name, await contentOf(name), context, pageSets);
+        if (links.byId || links.refs.size > 0 || links.nameRefs.size > 0) { linked = true; break; }
       }
       if (linked) continue;
       if (target.own) {
@@ -3112,12 +3149,13 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     plan.hidden = hidden;
 
     const found: RenamePlan['willChange'] = [];
+    const pageSets: PageNameSets = {};
     for (const name of openable) {
       const page = await pages.getPage(name, context);
       const content = page?.content ?? '';
       if (!content) continue;
       plan.scanned.add(name);
-      const links = await this.linksOfPage(target, name, content, context);
+      const links = await this.linksOfPage(target, name, content, context, pageSets);
       if (links.byId) plan.idLinked.add(name);
       if (links.refs.size > 0) found.push({ name, content, metadata: page?.metadata ?? {}, refs: links.refs });
     }
@@ -3725,6 +3763,102 @@ class AttachmentManager extends BaseManager implements CatalogSource {
       refs.add(src);
     }
     return refs;
+  }
+
+  /**
+   * File names written as a link in page text (#3364): `[name]`, `[text|name]` and `[text|name|attributes]`,
+   * read as the renderer reads them: the target is the second field when there is a pipe, a `#fragment`
+   * is not part of it, and `[[name]]` and `\[name]` are not links. `[text](name)` and `![alt](name)` are
+   * not file links either: the renderer leaves them as a relative `href` or `src` that does not resolve
+   * to the attachment. Only a target that looks like a file name counts; web, `media://` and
+   * absolute targets, plugin syntax (`[{…}]`), code spans and nowiki blocks are skipped. Whether a
+   * name really is a file is for the caller to resolve.
+   */
+  static extractNameLinkRefs(content: string): Set<string> {
+    // One forward pass: each unescaped `[` is paired with the next `]`, as the renderer does, and the
+    // scan continues after that `]`, so a page of unclosed openers costs linear time (#3421). The label
+    // is never tested, so a label of any length still counts (#3425); only the target is
+    // bounded, at 255 characters.
+    const text = AttachmentManager.stripPlugins(AttachmentManager.stripBlocks(AttachmentManager.stripBlocks(content, '```', '```'), '{{{', '}}}')
+      .replace(/`[^`\n]*`/g, ' '));
+    const refs = new Set<string>();
+    const add = (raw: string): void => {
+      const hash = raw.indexOf('#');
+      const target = (hash < 0 ? raw : raw.slice(0, hash)).trim();
+      if (!target || target.length > 255 || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('/')) return;
+      if (looksLikeFileName(target)) refs.add(target);
+    };
+    const nextOf = (ch: string): ((from: number) => number) => {
+      let at = -1;
+      let none = false;
+      return (from) => {
+        if (none) return -1;
+        if (at < from) {
+          at = text.indexOf(ch, from);
+          if (at < 0) none = true;
+        }
+        return at;
+      };
+    };
+    const nextClose = nextOf(']');
+    const nextBreak = nextOf('\n');
+    for (let open = text.indexOf('['); open >= 0; open = text.indexOf('[', open + 1)) {
+      let slashes = 0;
+      while (slashes < open && text[open - 1 - slashes] === '\\') slashes++;
+      if (slashes % 2 === 1) continue;
+      const close = nextClose(open + 1);
+      if (close < 0) break;
+      const lineEnd = nextBreak(open + 1);
+      if (lineEnd >= 0 && lineEnd < close) continue;
+      const inner = text.slice(open + 1, close);
+      if (!inner.startsWith('[') && !inner.startsWith('{') && !inner.startsWith('^')) {
+        const pipe = inner.indexOf('|');
+        add(pipe < 0 ? inner : (inner.split('|')[1] ?? ''));
+      }
+      open = close;
+    }
+    return refs;
+  }
+
+  /**
+   * `text` without its `[{ … }]` plugin calls, each replaced by a space. A call is `[{`, at most 2000
+   * characters without a `}`, then `}]`. Forward only: the next `}` is looked up once per `}`, not once
+   * per opener, so a page of unclosed openers costs linear time.
+   */
+  private static stripPlugins(text: string): string {
+    const maxBody = 2000;
+    let out = '';
+    let at = 0;
+    let from = 0;
+    let brace = -2;
+    for (;;) {
+      const start = text.indexOf('[{', from);
+      if (start < 0) break;
+      if (brace !== -1 && brace < start + 2) brace = text.indexOf('}', start + 2);
+      if (brace < 0) break;
+      if (brace - (start + 2) <= maxBody && text[brace + 1] === ']') {
+        out += text.slice(at, start) + ' ';
+        at = from = brace + 2;
+      } else {
+        from = start + 1;
+      }
+    }
+    return out + text.slice(at);
+  }
+
+  /** `text` with every `open … close` block replaced by a space; an unclosed opener stays. Linear: a search that finds no closer ends the scan. */
+  private static stripBlocks(text: string, open: string, close: string): string {
+    let out = '';
+    let at = 0;
+    for (;;) {
+      const start = text.indexOf(open, at);
+      if (start < 0) break;
+      const end = text.indexOf(close, start + open.length);
+      if (end < 0) break;
+      out += text.slice(at, start) + ' ';
+      at = end + close.length;
+    }
+    return out + text.slice(at);
   }
 
   /**
