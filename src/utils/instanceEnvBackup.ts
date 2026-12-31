@@ -12,13 +12,15 @@
  * A restore stages it as `<FAST_STORAGE>/.env.staged` with the rest of the
  * site restore. It is applied at the very start of the process
  * (`bootstrap-env.ts`), before the file is loaded, because every key in it is
- * read from the environment from then on. Two lines are always kept from the
+ * read from the environment from then on. Three lines are always kept from the
  * live file, never taken from the backup:
  *
  * - `NGDPBASE_BACKUP_KEY` — the key this site's backups are made under;
  * - `NGDPBASE_DATABASE_KEY` — the restored databases are staged under the
  *   site's own database key (`DatabaseManager.restore`), so the key they open
- *   with is the live one.
+ *   with is the live one;
+ * - `NGDPBASE_DATABASE_KEY_NEXT` — the new key a staged key change was made
+ *   for (#3165): the start still needs it, and a backup never carries it.
  *
  * Everything here is synchronous and depends on nothing but the filesystem:
  * it runs before the logger, the configuration or any manager exists.
@@ -28,7 +30,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { BACKUP_KEY_ENV } from './backupKey.js';
-import { DATABASE_KEY_ENV } from './databaseKey.js';
+import { DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV } from './databaseKey.js';
 import { configFilePaths, readConfigFilesSync } from './configFiles.js';
 import { applyPartAtStart, gatePart, SITE_RESTORE_MANIFEST_KEY, stagedPathFor } from './siteRestore.js';
 import { secretFileMode, shareWithGroup } from './secretFileMode.js';
@@ -36,8 +38,8 @@ import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 /** The part's name in the site restore manifest: BackupManager owns the `.env` part. */
 export const INSTANCE_ENV_PART = 'BackupManager';
 
-/** The lines a restore keeps from the live file, never from the backup. */
-export const KEPT_ON_RESTORE: readonly string[] = [BACKUP_KEY_ENV, DATABASE_KEY_ENV];
+/** The lines a restore keeps from the live file, never from the backup: the backup key, the database key and the pending new database key (#3165). */
+export const KEPT_ON_RESTORE: readonly string[] = [BACKUP_KEY_ENV, DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV];
 
 /** The instance `.env`: the one file ngdpbase writes generated secrets into (#1194). */
 export function instanceEnvPath(instanceDataDir: string): string {
@@ -80,9 +82,9 @@ export function withoutAssignments(content: string, names: readonly string[]): s
   return content.split('\n').filter((line) => !assigns(line, names)).join('\n');
 }
 
-/** What goes into a backup: the file without the backup key's line. */
+/** What goes into a backup: the file without the backup key's line and the pending new database key's (#3165: under the backup key, a leak of that key would give up the new database key). */
 export function envForBackup(content: string): string {
-  return withoutAssignments(content, [BACKUP_KEY_ENV]);
+  return withoutAssignments(content, [BACKUP_KEY_ENV, DATABASE_KEY_NEXT_ENV]);
 }
 
 /**
@@ -90,10 +92,13 @@ export function envForBackup(content: string): string {
  * then the live file's lines for them (a name the live file does not set
  * stays unset).
  */
-export function mergeRestoredEnv(restored: string, live: string): string {
-  const kept = live.split('\n').filter((line) => assigns(line, KEPT_ON_RESTORE));
-  const body = withoutAssignments(restored, KEPT_ON_RESTORE).replace(/\n*$/, '\n');
-  return kept.length === 0 ? body : `${body}# Kept from this site when a backup was restored (#1876): the backup key, and the database key the restored databases were staged under.\n${kept.join('\n')}\n`;
+export function mergeRestoredEnv(restored: string, live: string, restoreDatabaseKey = false): string {
+  // #3401: a site with no database key of its own takes the backup's.
+  const takeDatabaseKey = restoreDatabaseKey && !dotenv.parse(live)[DATABASE_KEY_ENV] && Boolean(dotenv.parse(restored)[DATABASE_KEY_ENV]);
+  const keeping = takeDatabaseKey ? KEPT_ON_RESTORE.filter((name) => name !== DATABASE_KEY_ENV) : KEPT_ON_RESTORE;
+  const kept = live.split('\n').filter((line) => assigns(line, keeping));
+  const body = withoutAssignments(restored, keeping).replace(/\n*$/, '\n');
+  return kept.length === 0 ? body : `${body}# Kept from this site when a backup was restored (#1876): the backup key, the database key the restored databases were staged under, and the pending new database key.\n${kept.join('\n')}\n`;
 }
 
 /**
@@ -117,9 +122,11 @@ export function siteRestoreFileAtBoot(instanceDataDir: string, env: Record<strin
   return resolved.includes('${') ? path.join(instanceDataDir, path.basename(resolved)) : resolved;
 }
 
+export { recordEnvOverridesAtStart } from './siteRestore.js';
+
 export interface EnvRestoreOutcome {
   /** The file before and after, when the restore was applied: the boot reloads the environment from them. */
-  applied?: { before: string; after: string };
+  applied?: { before: string; after: string; restored?: string };
   refused?: string;
 }
 
@@ -134,8 +141,10 @@ export function applyInstanceEnvAtStart(instanceDataDir: string, siteFile: strin
   const staged = stagedPathFor(live);
   const gate = gatePart(siteFile, INSTANCE_ENV_PART);
   const before = existsSync(live) ? readFileSync(live, 'utf8') : '';
+  let restoredFromBackup: string | undefined;
   if (gate.decision === 'apply' && gate.part.swaps.length === 1 && path.resolve(gate.part.swaps[0].live) === path.resolve(live) && existsSync(staged)) {
-    writeFileSync(staged, mergeRestoredEnv(readFileSync(staged, 'utf8'), before), { mode: secretFileMode() });
+    restoredFromBackup = readFileSync(staged, 'utf8');
+    writeFileSync(staged, mergeRestoredEnv(restoredFromBackup, before, gate.manifest.restoreDatabaseKey === true), { mode: secretFileMode() });
     shareWithGroup(staged, 'file');
   }
   const outcome = applyPartAtStart(siteFile, INSTANCE_ENV_PART, {
@@ -144,7 +153,7 @@ export function applyInstanceEnvAtStart(instanceDataDir: string, siteFile: strin
   });
   if (!outcome) return null;
   if (outcome.refused) return { refused: outcome.refused };
-  return { applied: { before, after: existsSync(live) ? readFileSync(live, 'utf8') : '' } };
+  return { applied: { before, after: existsSync(live) ? readFileSync(live, 'utf8') : '', restored: restoredFromBackup } };
 }
 
 /**
@@ -160,4 +169,25 @@ export function applyStagedCustomConfigAtStart(customConfigPath: string, siteFil
     allowed: (swap) => path.resolve(swap.live) === live,
     strays: () => (existsSync(staged) ? [staged] : [])
   });
+}
+
+/**
+ * #3401: the names whose restored values the host overrides. The ambient
+ * environment (Kubernetes Secrets, or values a launcher exported, including
+ * root .env values server.sh sourced) wins over the instance .env. Only names
+ * are returned, each with where it comes from; never a value.
+ */
+export function envOverrides(restored: string, effective: Record<string, string | undefined>, ambientNames: ReadonlySet<string>, rootEnv: Record<string, string> = {}): string[] {
+  const out: string[] = [];
+  for (const [name, value] of Object.entries(dotenv.parse(restored)).sort(([a], [b]) => a.localeCompare(b))) {
+    // The backup key is this site's own and is never in a backup.
+    if (name === BACKUP_KEY_ENV) continue;
+    if (ambientNames.has(name)) {
+      if (effective[name] !== value) {
+        const fromRoot = Object.hasOwn(rootEnv, name) && rootEnv[name] === effective[name];
+        out.push(name + (fromRoot ? ' (root .env)' : ' (process environment)'));
+      }
+    }
+  }
+  return out;
 }

@@ -761,6 +761,23 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       expect(opensUnder(`${live()}.pre-restore`, OLD_KEY)).toBe(true);
     });
 
+    test('after the key change applies, the admin notice says what is left under the old keys, and names no key (#3165)', async () => {
+      const manager = await stageChange();
+      await manager.shutdown();
+      process.env[DATABASE_KEY_ENV] = NEW_KEY;
+      const restarted = await start();
+      await restarted.reportAtBoot();
+      const notice = notifications.at(-1);
+      expect(notice).toMatchObject({ level: 'success', title: 'A database key change was applied' });
+      expect(notice.message).toMatch(/Remove NGDPBASE_DATABASE_KEY_NEXT from .*\.env/);
+      expect(notice.message).toMatch(/delete the \*\.pre-restore files/);
+      expect(notice.message).toMatch(/change NGDPBASE_BACKUP_KEY.*fresh backup/);
+      expect(notice.message).not.toContain(NEW_KEY);
+      expect(notice.message).not.toContain(OLD_KEY);
+      expect(notice.message).not.toContain(databaseKeyFingerprint(NEW_KEY));
+      await restarted.shutdown();
+    });
+
     test('the manifest holds the new key\'s fingerprint, never a key', async () => {
       const manager = await stageChange();
       const text = fs.readFileSync(manifestPath(live()), 'utf8');
