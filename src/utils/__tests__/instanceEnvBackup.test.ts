@@ -41,6 +41,16 @@ describe('the instance .env in a backup (#1876)', () => {
     expect(mergeRestoredEnv('NGDPBASE_DATABASE_KEY=from-backup\nA=1\n', 'B=2\n')).toBe('A=1\n');
   });
 
+  test('a restore keeps the live pending database key and drops the backup\'s (#3165)', () => {
+    // A key-change restore: the start must still see the key it was staged for.
+    const merged = mergeRestoredEnv('A=1\nNGDPBASE_DATABASE_KEY_NEXT=from-backup\n', 'NGDPBASE_DATABASE_KEY=live-db-key\nNGDPBASE_DATABASE_KEY_NEXT=live-next\n');
+    expect(merged).toContain('NGDPBASE_DATABASE_KEY_NEXT=live-next');
+    expect(merged).not.toContain('from-backup');
+    expect(merged).toMatch(/# Kept from this site.*pending new database key/);
+    // An older backup's line is not restored when the live file has none.
+    expect(mergeRestoredEnv('NGDPBASE_DATABASE_KEY_NEXT=from-backup\nA=1\n', 'B=2\n')).toBe('A=1\n');
+  });
+
   test('the manifest is found before the configuration is loaded: the default, a custom path, ./data', () => {
     expect(siteRestoreFileAtBoot(dir, {}, dir)).toBe(path.join(dir, 'site-restore.json'));
     fs.mkdirSync(path.join(dir, 'config'));
