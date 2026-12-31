@@ -19,11 +19,8 @@ const ROOT = path.resolve(__dirname, '../..');
 const NOT_YET_IN_PROJECT = [
   'scripts/analyze-test-pages.ts',
   'scripts/configurationmanage-get-config.ts',
-  'scripts/dom-performance.ts',
   'scripts/fix-page-index-editor.ts',
   'scripts/maintain-versions.ts',
-  'scripts/migrate-br-to-backslash.ts',
-  'scripts/migrate-developer-pages.ts',
   // Imports journalDateOf from the journal add-on, whose types come from dist/: the root build has no dist/ yet (#2911).
   'scripts/migrate-journal-pages.ts',
   'scripts/migrate-to-versioning.ts',
