@@ -44,6 +44,21 @@
                             <i class="fas fa-sign-in-alt" aria-hidden="true"></i> Sign in to this account
                         </button>
                     </form>
+                    <% } else if (typeof newAccount !== 'undefined' && newAccount) { %>
+                    <%# #2708: no account yet; it is created when this form is posted. The name is a proposal. %>
+                    <p class="text-center mb-4">
+                        Your link is valid. A new account will be created for this email address.
+                        Click below to finish signing in. The username will be
+                        <strong><%= username %></strong>, unless that name is taken first.
+                    </p>
+
+                    <form action="/auth/magic-link/verify" method="POST">
+                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                        <input type="hidden" name="token" value="<%= token %>">
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="fas fa-sign-in-alt"></i> Click to create account and sign in
+                        </button>
+                    </form>
                     <% } else { %>
                     <p class="text-center mb-4">
                         Your link is valid. Click below to finish signing in as

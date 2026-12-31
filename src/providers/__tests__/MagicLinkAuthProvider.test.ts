@@ -238,6 +238,39 @@ describe('MagicLinkAuthProvider', () => {
       expect(mockUserManager.createUser).not.toHaveBeenCalled();
     });
 
+    test('pendingNewAccount() names the proposed account for a live new-address token, and changes nothing (#2708)', async () => {
+      withConfig({ 'ngdpbase.auth.magic-link.auto-provision': true });
+      mockUserManager.getUserByEmail.mockResolvedValue(undefined);
+      await provider.initiate({ email: 'newbie@example.com' });
+      const token = tokenFrom();
+
+      expect(provider.pendingNewAccount(token)).toBe('newbie');
+      expect(provider.pendingNewAccount(token)).toBe('newbie');
+      expect(mockUserManager.createUser).not.toHaveBeenCalled();
+      expect(provider.getTokenCount()).toBe(1);
+      expect(provider.pendingNewAccount('f'.repeat(64))).toBeNull();
+    });
+
+    test('pendingNewAccount() is null for a link to an existing account, after provisioning, and once expired (#2708)', async () => {
+      withConfig({ 'ngdpbase.auth.magic-link.auto-provision': true });
+      mockUserManager.getUserByEmail.mockResolvedValue(undefined);
+      await provider.initiate({ email: 'newbie@example.com' });
+      const token = tokenFrom();
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(Date.now() + 10 * 365 * 24 * 3600 * 1000);
+        expect(provider.pendingNewAccount(token)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+
+      mockMailProvider.send.mockClear();
+      await provider.initiate({ email: 'newbie2@example.com' });
+      const second = mockMailProvider.send.mock.calls[0][0].text.match(/token=([a-f0-9]{64})/)[1];
+      await provider.provisionIfNew(second);
+      expect(provider.pendingNewAccount(second)).toBeNull();
+    });
+
     test('provisionIfNew() creates the account, external and in the configured role', async () => {
       withConfig({
         'ngdpbase.auth.magic-link.auto-provision': true,
