@@ -16,7 +16,7 @@ import { readBackupDocument } from '../../utils/backupDocument';
 import { openBytes } from '../../utils/privateStoreCrypto';
 
 const REPO = process.cwd();
-const HELPER = path.join(REPO, 'src', 'managers', '__tests__', 'disasterRecovery.helper.ts');
+const HELPER = path.join(REPO, 'src', 'managers', '__tests__', '__fixtures__', 'disasterRecovery.helper.ts');
 const DOC = /\.json(\.gz)?(\.enc)?$/;
 const ATTACHMENT = 'a'.repeat(64);
 const ATTACHMENT_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x10, 0x20]);

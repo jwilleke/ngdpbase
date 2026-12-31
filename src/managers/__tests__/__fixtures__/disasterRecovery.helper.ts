@@ -21,13 +21,13 @@ function write(file: string, data: string | Buffer): void {
 }
 
 async function main(): Promise<void> {
-  await import('../../bootstrap-env.js');
-  const engineModule: any = await import('../../WikiEngine.js');
+  await import('../../../bootstrap-env.js');
+  const engineModule: any = await import('../../../WikiEngine.js');
   const engine = new engineModule.default();
   await engine.initialize();
   await engine.initializeAddons();
   const m = (name: string): any => engine.getManager(name);
-  const { markSubject } = await import('../../context/coreMint.js');
+  const { markSubject } = await import('../../../context/coreMint.js');
   let admin: any = markSubject({ username: 'dradmin', roles: ['admin'], isAuthenticated: true });
   const password = 'Synthetic-Recovery-Password-42!';
   const keyFile = path.join(root, 'authenticator.json');
@@ -113,7 +113,7 @@ async function main(): Promise<void> {
       .restoreStore({ recovery: { label: 'Recovery keyword' } });
     m('DatabaseManager').getHandle().exec("CREATE TABLE dr_acceptance (body TEXT); INSERT INTO dr_acceptance VALUES ('restored database row');");
 
-    const { sealBytes } = await import('../../utils/privateStoreCrypto.js');
+    const { sealBytes } = await import('../../../utils/privateStoreCrypto.js');
     const vaultKey = crypto.randomBytes(32);
     write(path.join(root, 'vault-key'), vaultKey);
     const vault = path.join(slow, 'pages', 'vaults', 'dradmin', 'private');
@@ -121,7 +121,7 @@ async function main(): Promise<void> {
     write(path.join(vault, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.md'), sealBytes(vaultKey, Buffer.from('sealed private page')));
     write(path.join(vault, 'attachments', 'scan.pdf'), sealBytes(vaultKey, Buffer.from([0, 255, 1, 2])));
 
-    const { jobContextFromOperator } = await import('../../context/JobContext.js');
+    const { jobContextFromOperator } = await import('../../../context/JobContext.js');
     out.backupFile = await m('BackupManager').createBackup(jobContextFromOperator('dradmin', 'disaster recovery acceptance test'), { requireComplete: true });
   } else if (mode === 'target') {
     const auth = m('AuthManager');
