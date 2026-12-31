@@ -2127,7 +2127,7 @@ class AddonsManager extends BaseManager {
     const siteOwned = Object.keys(addon.manifest.domainDefaults)
       .filter((key) => isSiteOwnedAuthKey(key) || key === PERMISSIONS_KEY || key.startsWith(`${PERMISSIONS_KEY}.`));
     if (siteOwned.length > 0) {
-      throw new Error(`its domainDefaults entry ${clipNames(siteOwned, 20, "'")} is refused, being one of the site's own sign-in settings (step-up, magic-link or a provider) or its permission map; an add-on declares its own permissions, and their step-up, in its config/default-config.json`);
+      throw new Error(`its domainDefaults entry ${clipNames(siteOwned, 20, "'")} is refused, being one of the site's own sign-in settings (step-up, magic-link or a provider) or its permission map; an add-on declares its own permissions, and their step-up, in its config/default-config.json, and keeps the settings of a sign-in method of its own in its own namespace, not under 'ngdpbase.auth'; the site sets a key under 'ngdpbase.auth' in its own config file, which is not checked`);
     }
     // #2587: nor the site's role map, whose required-aal levels a value here
     // would replace, admin's AAL2 with them.

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- __#2620__, __#2619__: an enabled add-on whose `config/default-config.json` or `domainDefaults` sets any `ngdpbase.auth.` key (or a bare `ngdpbase.auth` entry), as `authentik-bearer.*`, `cloudflare-access.*` or `passkey.*`, is no longer loaded, and the log names the key; before, it could register a bearer sign-in provider of its own with a `default-role` of `admin`. `ngdpbase.auth.factors` in an add-on's `config/default-config.json` is still allowed. An add-on that set such a key stops loading after the upgrade: the operator sets the key in their own config file, which is not checked
+- __#2620__, __#2619__: an enabled add-on whose `config/default-config.json` or `domainDefaults` sets any `ngdpbase.auth.` key (or a bare `ngdpbase.auth` entry), as `authentik-bearer.*`, `cloudflare-access.*` or `passkey.*`, is no longer loaded, and the log names the key; before, it could register a bearer sign-in provider of its own with a `default-role` of `admin`. `ngdpbase.auth.factors` in an add-on's `config/default-config.json` is still allowed. An add-on that set such a key stops loading after the upgrade: an add-on keeps the settings of a sign-in method of its own in its own namespace (`ngdpbase.addons.<slug>.*`), and the operator sets a key under `ngdpbase.auth` in their own config file, which is not checked
 
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
 
