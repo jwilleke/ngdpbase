@@ -52,7 +52,7 @@ const BOUNDARIES: Boundary[] = [
   },
   {
     module: 'backupCrypto',
-    allowed: ['src/managers/BackupManager.ts', 'src/utils/backupCrypto.ts', 'src/utils/directoryBackup.ts', 'src/utils/treeArchive.ts', 'src/utils/backupDocument.ts'],
+    allowed: ['src/managers/BackupManager.ts', 'src/utils/backupCrypto.ts', 'src/utils/directoryBackup.ts', 'src/utils/treeArchive.ts', 'src/utils/backupDocument.ts', 'src/utils/offlineBackup.ts'],
     hint: 'Write or read a backup part through BackupManager\'s archive options, or treeArchive (#1986).'
   }
 ];
