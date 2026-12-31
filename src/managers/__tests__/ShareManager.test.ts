@@ -22,6 +22,7 @@ import type { VaultShareScope } from '../../types/Share';
 import { newLinkKeyPair, openLockbox } from '../../utils/shareLockbox';
 import logger from '../../utils/logger';
 import { jobContextFromSystem } from '../../context/JobContext';
+import { isCoreMinted } from '../../context/coreMint';
 import type { WikiEngine } from '../../types/WikiEngine';
 import type { ShareRecord } from '../../types/Share';
 
@@ -362,6 +363,11 @@ describe('ShareManager', () => {
         ],
         expiresAt: rec.expiresAt
       });
+    });
+
+    test('#3116: the subject is one core made, so the managers accept it', async () => {
+      const rec = await sm.issue({ kind: 'keyword', keyword: 'trip' }, '24h', ISSUER('jim'));
+      expect(isCoreMinted(sm.subjectFor(rec.token))).toBe(true);
     });
 
     test('the grant is a copy — a caller cannot widen the record through it', async () => {
