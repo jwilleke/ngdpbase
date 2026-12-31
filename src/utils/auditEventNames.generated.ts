@@ -197,6 +197,10 @@ export const AUDIT_EVENT = {
   REVIEW_FORWARDED: 'review-forwarded',
   /** A request was rejected (#2072): who decided, its id, kind and handler; never the note, summary or details */
   REVIEW_REJECTED: 'review-rejected',
+  /** A reply was added to a request by its requester or a handler (#3030): who replied, its id, kind, handler and permission; never the reply itself */
+  REVIEW_REPLIED: 'review-replied',
+  /** A request was withdrawn (#3030): who withdrew it, its id, kind, handler and permission; never the note, summary or details */
+  REVIEW_WITHDRAWN: 'review-withdrawn',
   /** Page search; not recorded, read volume */
   SEARCH_PAGE: 'search-page',
   /** Users searched for; enumerating users is disclosive in a way searching pages is not. Off by default as read volume */

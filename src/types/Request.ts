@@ -82,8 +82,10 @@ export interface RequestHistoryEntry {
   note: string | null;
   /** The handler before this step (#3029): set on `AssignAction` and `TransferAction` rows, otherwise null. */
   fromHandler: RequestRoute | null;
-  /** The handler after this step (#3029): set on `CreateAction`, `AssignAction` and `TransferAction` rows, otherwise null. */
+  /** The handler after this step (#3029): set on `CreateAction`, `AssignAction` and `TransferAction` rows, and on an escalation that names its target (#3030); otherwise null. */
   toHandler: RequestRoute | null;
+  /** A reply the requester and the handlers both see (#3030). Other history notes are the handlers' own. */
+  sharedReply?: boolean;
 }
 
 /**
@@ -166,6 +168,55 @@ export interface ReviewRequest {
   failure: string | null;
   /** Append-only history rows when loaded by `get(ctx, id)`. */
   history?: RequestHistoryEntry[];
+}
+
+/** Filters for RequestManager.listPersonal (#3030). Each list-valued filter keeps a request matching any of its values. */
+export interface PersonalRequestFilter {
+  status?: string[];
+  priority?: string[];
+  kind?: string[];
+  sla?: string;
+  sort?: string;
+  /** 0 or absent: no limit. */
+  max?: number;
+}
+
+/** One line of the viewer's requests or queue. */
+export interface PersonalRequest {
+  id: string;
+  kind: string;
+  subject: string;
+  summary: string;
+  status: RequestStatus;
+  priority: RequestPriority;
+  escalated: boolean;
+  filedAt: string;
+  /** ISO 8601, UTC; null when no SLA rule applies or the work is done. */
+  dueAt: string | null;
+  overdue: boolean;
+  dueSoon: boolean;
+}
+
+export interface PersonalRequestList {
+  /** False when the viewer may not see personal requests at all (a signed-out visitor). */
+  allowed: boolean;
+  items: PersonalRequest[];
+  /** Matches before `max`. */
+  total: number;
+  /** Open requests of the viewer, within the priority and kind filters. */
+  summary: { open: number; overdue: number; dueSoon: number; escalated: number };
+}
+
+/** The core request page's answer (#3030). */
+export interface PersonalRequestView {
+  request: ReviewRequest;
+  dueAt: string | null;
+  isRequester: boolean;
+  isDecider: boolean;
+  canReply: boolean;
+  canWithdraw: boolean;
+  canDecide: boolean;
+  canRetry: boolean;
 }
 
 /** What a handler answers when it has carried out the request. */

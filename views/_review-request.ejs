@@ -17,6 +17,7 @@
     </div>
     <div class="card-body">
         <p class="mb-2"><%= r.summary %></p>
+        <p class="mb-2 personal-requests"><a class="personal-requests-link" href="/requests/<%= encodeURIComponent(r.id) %>">View details and replies</a></p>
         <% const keys = Object.keys(r.details || {}); if (keys.length > 0) { %>
         <dl class="row mb-2 small">
             <% keys.forEach(function (k) { %>
