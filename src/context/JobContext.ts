@@ -34,7 +34,7 @@
 import type { JobSubject, AgentTokenGrant, ProxyClaim } from '../managers/UserManager.js';
 import type { ShareGrant } from '../types/Share.js';
 import { effectiveAal, toAal } from '../utils/policyAttributes.js';
-import { isCoreMinted, markJobContext } from './coreMint.js';
+import { isCoreMinted, markJobContext, markSubject } from './coreMint.js';
 
 /**
  * Where the work came from.
@@ -307,7 +307,7 @@ export function jobContextFromSchedule(systemPrincipal: string, reason: string, 
  * held to that token's scopes.
  */
 export function toPermissionSubject(ctx: JobContext): JobSubject {
-  return {
+  return markSubject({
     username: ctx.username,
     isAuthenticated: true,
     // #1212: said on purpose. "Roles absent" used to be the signal, and the
@@ -320,7 +320,7 @@ export function toPermissionSubject(ctx: JobContext): JobSubject {
     ...(ctx.job ? { job: ctx.job } : {}),
     // #2261: the level stored when it was requested, for `subject:aal`.
     ...(ctx.aal ? { grantedAal: ctx.aal } : {})
-  };
+  });
 }
 
 /** One line for a log or an audit record: who, from where, and how. */
