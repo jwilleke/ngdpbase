@@ -9,13 +9,14 @@ import ejs from 'ejs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { JSDOM } from 'jsdom';
+import { signInAddWays } from '../utils/signInAddWays.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VIEWS = path.join(__dirname, '../../views');
 
 const COMMON = {
   pageName: '', csrfToken: 'csrf-value', jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => `/view/${n}`,
-  lockedUnless: () => '',
+  lockedUnless: () => '', signInAddWays,
   currentUser: { username: 'ann', displayName: 'Ann', roles: ['admin'], isAuthenticated: true }
 };
 
@@ -35,14 +36,14 @@ const text = (el: Node_ | null): string => (el?.textContent ?? '').replace(/\s+/
 describe('#2345 the add-a-second-factor banner', () => {
   test('passkeys cannot work on the address: names only the authenticator app', async () => {
     const b = await banner({ roles: ['admin'], ways: { addPasskey: false, addTotp: true, password: true } });
-    expect(text(b)).toBe('Your admin role needs an authenticator app, and you have not added one. You are using it with a password alone until you do. Add one now');
+    expect(text(b)).toBe('Your admin role needs an authenticator app, and you have not added one. You are using it with your current sign-in until you do. Add one now');
     expect(text(b)).not.toMatch(/passkey/i);
     expect(b?.querySelector('a')?.getAttribute('href')).toBe('/profile#sign-in-methods');
   });
 
   test('https address: wording unchanged', async () => {
     const b = await banner({ roles: ['admin'], ways: { addPasskey: true, addTotp: true, password: true } });
-    expect(text(b)).toBe('Your admin role needs a passkey or an authenticator app, and you have not added one. You are using it with a password alone until you do. Add one now');
+    expect(text(b)).toBe('Your admin role needs a passkey or an authenticator app, and you have not added one. You are using it with your current sign-in until you do. Add one now');
   });
 
   test('passkeys turned off: no passkey in the banner (same flag)', async () => {
@@ -69,7 +70,7 @@ describe('#2345 the yellow step-down banner', () => {
 
   test('passkeys available: wording and Add a passkey unchanged', async () => {
     const b = await stepDown({ roles: ['admin'], ways: { addPasskey: true, addTotp: true, password: true } });
-    expect(text(b)).toBe('Your admin role needs a passkey sign-in, so it is off while you are signed in with a password. Add a passkey');
+    expect(text(b)).toBe('Your admin role needs a passkey sign-in, so it is off while you are signed in as you are now. Add a passkey');
     expect(b?.querySelector('a')?.getAttribute('href')).toBe('/profile');
   });
 });
@@ -77,7 +78,7 @@ describe('#2345 the yellow step-down banner', () => {
 describe('#2356 the banners name only what this account can add or use', () => {
   test('https, allowed everything, a passkey on the account: the passkey button, unchanged', async () => {
     const b = await stepDown({ roles: ['admin'], ways: { usePasskey: true, addTotp: true, password: true } });
-    expect(text(b)).toBe('Your admin role needs a passkey sign-in, so it is off while you are signed in with a password. Sign in with your passkey');
+    expect(text(b)).toBe('Your admin role needs a passkey sign-in, so it is off while you are signed in as you are now. Sign in with your passkey');
     expect(b?.querySelector('[data-passkey-signin]')).not.toBeNull();
   });
 
@@ -92,7 +93,7 @@ describe('#2356 the banners name only what this account can add or use', () => {
 
   test('cannot add the authenticator app: the red banner names only a passkey', async () => {
     const b = await banner({ roles: ['admin'], ways: { addPasskey: true, addTotp: false } });
-    expect(text(b)).toBe('Your admin role needs a passkey, and you have not added one. You are using it with a password alone until you do. Add one now');
+    expect(text(b)).toBe('Your admin role needs a passkey, and you have not added one. You are using it with your current sign-in until you do. Add one now');
     expect(text(b)).not.toMatch(/authenticator/i);
   });
 
@@ -118,7 +119,7 @@ describe('#2356 the banners name only what this account can add or use', () => {
 
   test('nothing this account can add: the red banner says so, with no Add one now', async () => {
     const b = await banner({ roles: ['admin'], ways: { addPasskey: false, addTotp: false } });
-    expect(text(b)).toBe('Your admin role needs a stronger sign-in than this account can set up here. You are using it with a password alone. Ask an administrator.');
+    expect(text(b)).toBe('Your admin role needs a stronger sign-in than this account can set up here. You are using it with your current sign-in. Ask an administrator.');
     expect(b?.querySelector('a')).toBeNull();
   });
 
@@ -138,10 +139,10 @@ describe('#2356 the banners name only what this account can add or use', () => {
 
   test('allowed a password but has none set (magic-link only): the red banner never names the app', async () => {
     const b = await banner({ roles: ['admin'], ways: { addPasskey: true, addTotp: true, password: false } });
-    expect(text(b)).toBe('Your admin role needs a passkey, and you have not added one. You are using it with a password alone until you do. Add one now');
+    expect(text(b)).toBe('Your admin role needs a passkey, and you have not added one. You are using it with your current sign-in until you do. Add one now');
     expect(text(b)).not.toMatch(/authenticator/i);
     const none = await banner({ roles: ['admin'], ways: { addPasskey: false, addTotp: true, password: false } });
-    expect(text(none)).toBe('Your admin role needs a stronger sign-in than this account can set up here. You are using it with a password alone. Ask an administrator.');
+    expect(text(none)).toBe('Your admin role needs a stronger sign-in than this account can set up here. You are using it with your current sign-in. Ask an administrator.');
     expect(none?.querySelector('a')).toBeNull();
   });
 
