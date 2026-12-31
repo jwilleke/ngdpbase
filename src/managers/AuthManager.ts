@@ -5668,6 +5668,14 @@ class AuthManager extends BaseManager {
   }
 
   /**
+   * The username a link to an address with no account would create (#2708), or
+   * null. Read without consuming or creating, so a GET can show it.
+   */
+  pendingNewAccount(providerId: string, handle: string): string | null {
+    return this.providers.get(providerId)?.pendingNewAccount?.(handle) ?? null;
+  }
+
+  /**
    * Create the account behind a first-time credential (#1026, #1049).
    *
    * Must be called before `authenticate(providerId, …)` on the completing
