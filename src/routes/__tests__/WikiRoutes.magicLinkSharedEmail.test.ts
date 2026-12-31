@@ -18,6 +18,7 @@ const res = () => ({
 function routes(choices: string[] | null) {
   const authManager = {
     getAccountChoices: vi.fn(() => choices),
+    pendingNewAccount: vi.fn(() => null),
     authenticate: vi.fn((_p: string, creds: { account?: string }) => Promise.resolve(
       choices ? (creds.account && choices.includes(creds.account) ? { success: true, username: creds.account } : { success: false }) : { success: true, username: 'ann' })),
     getFlowRedirect: vi.fn(() => '/wanted'),

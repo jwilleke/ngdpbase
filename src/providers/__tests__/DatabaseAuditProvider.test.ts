@@ -430,6 +430,18 @@ describe('queries', () => {
     expect(rows.results.map((r) => r.eventType)).toEqual(['token-mint']);
     await provider.close();
   });
+  test('`since` lists only the rows made at or after it, in the query, so the count agrees (#3153)', async () => {
+    const provider = await seeded();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const since = new Date().toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await provider.logAuditEvent(event('page-edit', { user: 'jim', resource: 'after' }));
+    const rows = await provider.searchEntriesAbout('jim', { since });
+    expect(rows.results.map((r) => r.resource)).toEqual(['after']);
+    expect(rows.total).toBe(1);
+    expect((await provider.searchEntriesAbout('jim')).total).toBe(3);
+    await provider.close();
+  });
 });
 
 describe('recordIsAbout (#1537, #2041)', () => {
@@ -587,6 +599,22 @@ describe('sign-in activity (#1766)', () => {
     const bob = await provider.signInActivityRead('bob');
     expect(bob.results.map((r) => r.eventType)).toEqual(['token-mint', 'user-edit', 'authentication-success']);
     expect((await provider.signInActivityRead('nobody')).results).toEqual([]);
+    await provider.close();
+  });
+
+  test('a since bound leaves out every kind of row made before it (#3437)', async () => {
+    const { provider } = makeProvider();
+    await provider.initialize();
+    await provider.logAuditEvent(event('authentication-success', { user: 'ann', ipAddress: '203.0.113.5' }));
+    await provider.logAuditEvent(event('token-mint', { user: 'ann', metadata: { owner: 'urn:uuid:ann-1' } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const since = new Date().toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await provider.logAuditEvent(event('authentication-failed', { user: 'ann', ipAddress: '203.0.113.7', result: 'failure' }));
+    const read = await provider.signInActivityRead('ann', { ownerId: 'urn:uuid:ann-1', since });
+    expect(read.results.map((r) => r.eventType)).toEqual(['authentication-failed']);
+    expect(read.truncated).toBe(false);
+    expect((await provider.signInActivityRead('ann', { ownerId: 'urn:uuid:ann-1' })).results).toHaveLength(3);
     await provider.close();
   });
 
