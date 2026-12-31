@@ -798,6 +798,56 @@ describe('#1537 searchEntriesAbout', () => {
     expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 20, offset: 40 });
   });
 
+  describe('a username that outlives its account (#3153)', () => {
+    const created = '2026-12-01T10:00:00.000Z';
+    function managerWithAccount(user: { createdAt?: string } | undefined | 'throws') {
+      const permits = vi.fn(async () => true);
+      const getUser = vi.fn(async () => { if (user === 'throws') throw new Error('store down'); return user; });
+      const engine = {
+        maintenance: new MaintenanceState(),
+        getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'UserManager' ? { getUser } : null)
+      } as unknown as WikiEngine;
+      const am = new AuditManager(engine);
+      const searchEntriesAbout = vi.fn().mockResolvedValue(page);
+      (am as unknown as { provider: unknown }).provider = { searchEntriesAbout, getProviderInfo: () => ({ name: 'P' }) };
+      return { am, searchEntriesAbout, getUser };
+    }
+
+    test('a person reading their own entries gets only rows made since their account was created', async () => {
+      const { am, searchEntriesAbout } = managerWithAccount({ createdAt: created });
+      await am.searchEntriesAbout('jim', { limit: 5 }, { username: 'jim', roles: [], isAuthenticated: true });
+      expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 5, since: created });
+    });
+
+    test('a caller-supplied since cannot reach further back than the account', async () => {
+      const { am, searchEntriesAbout } = managerWithAccount({ createdAt: created });
+      await am.searchEntriesAbout('jim', { since: '2020-01-01T00:00:00.000Z' } as never, { username: 'jim', roles: [], isAuthenticated: true });
+      expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { since: created });
+    });
+
+    test('an administrator reading someone else\'s entries is not bounded', async () => {
+      const { am, searchEntriesAbout, getUser } = managerWithAccount({ createdAt: created });
+      await am.searchEntriesAbout('ann', { limit: 5 }, { username: 'admin', roles: ['admin'], isAuthenticated: true });
+      expect(searchEntriesAbout).toHaveBeenCalledWith('ann', { limit: 5 });
+      expect(getUser).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['no account', undefined],
+      ['no creation time', {}],
+      ['an unreadable creation time', { createdAt: 'not a date' }],
+      ['a store that cannot answer', 'throws' as const]
+    ])('%s: no rows are listed, and a warning is logged', async (_name, user) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
+      const { am, searchEntriesAbout } = managerWithAccount(user);
+      await expect(am.searchEntriesAbout('jim', {}, { username: 'jim', roles: [], isAuthenticated: true }))
+        .resolves.toMatchObject({ results: [], total: 0, hasMore: false });
+      expect(searchEntriesAbout).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('#3153'));
+      warn.mockRestore();
+    });
+  });
+
   test('another person\'s entries need admin-system; profile-manage is not enough', async () => {
     const { am, searchEntriesAbout } = managerWith({ jim: ['profile-manage'] });
     await expect(am.searchEntriesAbout('ann', {}, { username: 'jim', roles: [], isAuthenticated: true }))

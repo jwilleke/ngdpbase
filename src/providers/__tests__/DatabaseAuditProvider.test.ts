@@ -430,6 +430,18 @@ describe('queries', () => {
     expect(rows.results.map((r) => r.eventType)).toEqual(['token-mint']);
     await provider.close();
   });
+  test('`since` lists only the rows made at or after it, in the query, so the count agrees (#3153)', async () => {
+    const provider = await seeded();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const since = new Date().toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await provider.logAuditEvent(event('page-edit', { user: 'jim', resource: 'after' }));
+    const rows = await provider.searchEntriesAbout('jim', { since });
+    expect(rows.results.map((r) => r.resource)).toEqual(['after']);
+    expect(rows.total).toBe(1);
+    expect((await provider.searchEntriesAbout('jim')).total).toBe(3);
+    await provider.close();
+  });
 });
 
 describe('recordIsAbout (#1537, #2041)', () => {
