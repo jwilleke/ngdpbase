@@ -726,6 +726,41 @@ class NotificationManager extends BaseManager {
   }
 
   /**
+   * Take a deleted account out of every notification (#3140, slice 4 of #2007).
+   * A notification only they were sent is deleted; one shared with others
+   * loses them as a recipient; one for every user is not theirs and stays,
+   * minus their dismissal. Recipients are matched by identity `@id` and, for
+   * a name kept as given, by username.
+   * @param {string} username - The account's username
+   * @param {string | null} identityId - Their identity `@id`, read before the Person record goes; null when none
+   * @returns {Promise<{ removed: number; trimmed: number }>} Notifications deleted, and notifications changed
+   */
+  async removeAccount(username: string, identityId: string | null): Promise<{ removed: number; trimmed: number }> {
+    if (typeof username !== 'string' || username.trim() === '') {
+      throw new Error('NotificationManager.removeAccount needs the username of the deleted account');
+    }
+    const mine = (who: string): boolean => who === identityId || who.toLowerCase() === username.toLowerCase();
+    let removed = 0;
+    let trimmed = 0;
+    for (const [id, notification] of this.notifications.entries()) {
+      const targets = notification.targetUsers ?? [];
+      const dismissed = notification.dismissedBy ?? [];
+      const addressed = targets.some(mine);
+      if (addressed && targets.every(mine)) {
+        this.notifications.delete(id);
+        removed++;
+      } else if (addressed || dismissed.some(mine)) {
+        notification.targetUsers = targets.filter((w) => !mine(w));
+        notification.dismissedBy = dismissed.filter((w) => !mine(w));
+        trimmed++;
+      }
+    }
+    if (removed > 0 || trimmed > 0) await this.saveNotifications();
+    this.logger.info(`Removed the account ${username} from notifications: ${removed} deleted, ${trimmed} changed (#3140)`);
+    return { removed, trimmed };
+  }
+
+  /**
    * Get notification statistics
    * @returns {NotificationStats} Statistics object
    */

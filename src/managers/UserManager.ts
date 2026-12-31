@@ -59,6 +59,13 @@ const SESSION_COOKIE_WITHHELD_QUIET_MS = 10 * 60 * 1000;
 
 export type AccountDeleteRefusal = 'not-signed-in' | 'delegated' | 'confirmation' | 'system' | 'sign-in-not-fresh' | 'sole-administrator';
 
+/** What a person's deleting their own account removed beyond the account (#2007, #3140). */
+export interface AccountRemoval {
+  profilePages: { deleted: number; failed: number };
+  notifications: { removed: number; trimmed: number; failed?: true };
+  vaults: { vaults: number; failed: number };
+}
+
 /**
  * Why `deleteOwnAccount` refused (#2007). The message is written for the
  * person and is safe to show them; `code` is for the route to choose a status.
@@ -1656,7 +1663,7 @@ class UserManager extends BaseManager {
    * says, so it holds even when step-up is switched off (@guswillecke,
    * 2026-12-26). Throws `AccountDeleteRefused`.
    */
-  async deleteOwnAccount(ctx: PermissionSubject, typedUsername: string): Promise<{ profilePages: { deleted: number; failed: number } }> {
+  async deleteOwnAccount(ctx: PermissionSubject, typedUsername: string): Promise<AccountRemoval> {
     if (!this.provider) {
       throw new Error('Provider not initialized');
     }
@@ -1684,8 +1691,7 @@ class UserManager extends BaseManager {
     }
     await this.assertNotSoleAdministrator(username, ctx);
 
-    const profilePages = await this.removeAccount(username, ctx, true);
-    return { profilePages };
+    return this.removeAccount(username, ctx, true);
   }
 
   /**
@@ -1709,7 +1715,7 @@ class UserManager extends BaseManager {
   }
 
   /** The removal `deleteUser` and `deleteOwnAccount` share. `self` is the person deleting their own account. */
-  private async removeAccount(username: string, ctx: ActorContext, self: boolean): Promise<{ deleted: number; failed: number }> {
+  private async removeAccount(username: string, ctx: ActorContext, self: boolean): Promise<AccountRemoval> {
     if (!this.provider) {
       throw new Error('Provider not initialized');
     }
@@ -1768,6 +1774,8 @@ class UserManager extends BaseManager {
     // context has no roles left. A failure is counted, never thrown: the
     // account is gone and the caller is told.
     const profilePages = { deleted: 0, failed: 0 };
+    const notifications: AccountRemoval['notifications'] = { removed: 0, trimmed: 0 };
+    const vaults: AccountRemoval['vaults'] = { vaults: 0, failed: 0 };
     if (self) {
       const job = systemContext(this.engine, `delete the profile page of ${username}, who deleted their own account (#2007, #1815)`);
       const outcome = await this.engine.getManager<PageManager>('PageManager')
@@ -1778,6 +1786,28 @@ class UserManager extends BaseManager {
         });
       profilePages.deleted = outcome?.deleted.length ?? 0;
       profilePages.failed = outcome ? outcome.failed.length : 1;
+
+      // #3140: their notifications and private vaults go too. The identity
+      // `@id` that keys the recipients is read here, before syncPersonOnDelete
+      // removes the Person record. Audit log and authored pages stay. A
+      // failure is counted and logged, never thrown: the account is gone.
+      const identityId = await this.engine.getManager<IdentityManager>('IdentityManager')
+        ?.identityIdOf(systemContext(this.engine, `read the identity of ${username}, who deleted their own account, to remove their notifications (#3140)`), username)
+        .catch(() => null) ?? null;
+      try {
+        Object.assign(notifications, await this.engine.getManager<NotificationManager>('NotificationManager')?.removeAccount(username, identityId));
+      } catch (err) {
+        notifications.failed = true;
+        logger.error(`[UserManager] The notifications of ${username} were not removed (#3140):`, err);
+      }
+      const vaultJob = systemContext(this.engine, `remove the vaults of ${username}, who deleted their own account (#3140)`);
+      const vaultOutcome = await this.engine.getManager<PageManager>('PageManager')
+        ?.removeUserVaults(vaultJob, username)
+        .catch((err: unknown) => {
+          logger.error(`[UserManager] The vaults of ${username} were not removed (#3140):`, err);
+          return { vaults: 0, failed: 1 };
+        });
+      Object.assign(vaults, vaultOutcome);
     }
     await this.syncPersonOnDelete(username, ctx);
 
@@ -1795,7 +1825,7 @@ class UserManager extends BaseManager {
     }
 
     logger.info(`👤 Deleted user: ${username}${self ? ' (their own request)' : ''}`);
-    return profilePages;
+    return { profilePages, notifications, vaults };
   }
 
   /** Hand the account to AuthManager's one deactivation step (#1765); a failure there is logged, never thrown. */
