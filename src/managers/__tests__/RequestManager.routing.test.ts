@@ -66,7 +66,7 @@ describe('RequestManager routing, assignment and forwarding (#3029)', () => {
       usersHolding: (a: string) => Promise.resolve(Object.keys(grants).filter((u) => grants[u].has(a)))
     },
     NotificationManager: { createNotification: (n: { title: string; message: string; targetUsers: string[] }) => { notices.push(n); return Promise.resolve('n1'); } },
-    EmailManager: { sendInBackground: (_ctx: unknown, to: string, subject: string, text: string) => { mails.push({ to, subject, text }); } },
+    EmailManager: { sendTo: (_ctx: unknown, to: string, subject: string, text: string) => { mails.push({ to, subject, text }); } },
     UserManager: { getUser: (u: string) => Promise.resolve(emails[u] ? { username: u, email: emails[u] } : undefined) },
     AuditManager: {
       logAuditEvent: (e: Record<string, unknown>) => { audited.push(e); return Promise.resolve('evt'); },
@@ -199,7 +199,7 @@ describe('RequestManager routing, assignment and forwarding (#3029)', () => {
 
       const forwarded = await rm.forward(user('dana'), filed.id, { 'email-group': 'board@example.test' }, 'Needs the board');
       expect(forwarded.status).toBe('new'); // forwarding hands it on; it does not change the status
-      const history = await rm.getHistory(user('dana'), filed.id);
+      const history = (await rm.getHistory(user('dana'), filed.id)).filter((h) => h.actionType !== 'SendAction');
       expect(history).toHaveLength(before + 1);
       expect(history[history.length - 1]).toMatchObject({
         actionType: 'TransferAction', actor: 'dana', fromStatus: 'new', toStatus: 'new', note: 'Needs the board',

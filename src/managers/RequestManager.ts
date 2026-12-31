@@ -241,7 +241,7 @@ interface ConfigReader {
 }
 
 interface Mailer {
-  sendInBackground(ctx: ActorContext, to: string, subject: string, text: string): void;
+  sendTo(ctx: ActorContext, to: string, subject: string, text: string): Promise<void>;
 }
 
 interface UserLookup {
@@ -383,6 +383,8 @@ class RequestManager extends BaseManager {
   /** Code that takes requests routed to it (#3029), by `<slug>.<name>`. */
   private readonly routeHandlers = new Map<string, { owner: string; run: RequestRouteHandler }>();
   private readonly serial = new KeyedSerial();
+  /** Emails per request, one after another, apart from the request's lock: a slow email holds up no other action (#3033). */
+  private readonly emailSerial = new KeyedSerial();
   /** Non-null when requests cannot be kept on this site; shown on the admin dashboard and thrown by every door call. */
   private unavailable: string | null = 'RequestManager has not started';
 
@@ -711,6 +713,36 @@ class RequestManager extends BaseManager {
     const request = fromRow(row);
     request.history = this.readHistory(db, request.id);
     return request;
+  }
+
+  /**
+   * Send the generic email notice again to the open request's current email
+   * group (#3033), whether the last one failed or the notice is needed again.
+   * Records the new result in the request's history.
+   *
+   * @throws ReviewRefusedError when `ctx` does not hold the request's permission
+   * @throws ReviewNotOpenError when it does not exist or is terminal
+   * @throws ReviewInputError when it is not routed to an email group still in configuration
+   */
+  async resendEmail(ctx: ActorContext, id: string): Promise<RequestHistoryEntry> {
+    const db = this.open();
+    const read = (): Row => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      return row;
+    };
+    await this.requireDecider(ctx, read().decide_permission);
+    return this.emailSerial.run(String(id), async () => {
+      const request = fromRow(read());
+      if (isTerminalStatus(request.status)) throw new ReviewNotOpenError(`This request was ${request.status} already`);
+      const route = request.routedTo;
+      if (route.kind !== 'email-group') throw new ReviewInputError('This request is not routed to an email group');
+      this.resolveRef({ 'email-group': route.target }, request.kind);
+      const result = await this.sendEmail(request, ctx, true);
+      await this.record(AUDIT_EVENT.REVIEW_EMAIL_RESENT, ctx, request, 'review-email-resend',
+        result.actionStatus === 'CompletedActionStatus' ? 'success' : 'failure', { routeKind: route.kind });
+      return result;
+    });
   }
 
   /**
@@ -1387,17 +1419,56 @@ class RequestManager extends BaseManager {
       return;
     }
     if (route.kind === 'email-group') {
-      const mail = this.engine.getManager<Mailer>('EmailManager');
-      if (!mail) {
-        logger.warn(`[RequestManager] no EmailManager; request ${request.id} (${request.kind}) is routed to an email group nobody was told about`);
-        return;
+      try {
+        await this.emailSerial.run(request.id, () => this.sendEmail(request, ctx, false));
+      } catch {
+        logger.error(`[RequestManager] could not write email history for request ${request.id}`);
       }
-      // Generic on purpose, like the in-app notice: the request's words stay in the encrypted store.
-      mail.sendInBackground(ctx, route.target, `A ${request.kind} request needs you`,
-        `A ${request.kind} request needs you. Sign in and open the Reviews page (/reviews) to see it.`);
       return;
     }
     await this.notifyDeciders(request, route.target);
+  }
+
+  /**
+   * One email to the request's email group, through EmailManager, and one
+   * `SendAction` history row with its result (#3033). No outbox and no
+   * automatic retry. Fixed notes only: an SMTP error can carry addresses.
+   */
+  private async sendEmail(request: ReviewRequest, ctx: ActorContext, resent: boolean): Promise<RequestHistoryEntry> {
+    const mail = this.engine.getManager<Mailer>('EmailManager');
+    let sent = false;
+    let note: string;
+    const action = resent ? 'Email notice resend' : 'Email notice';
+    if (!mail) {
+      logger.warn(`[RequestManager] no EmailManager; request ${request.id} (${request.kind}) is routed to an email group nobody was told about`);
+      note = `${action} failed: email is not available.`;
+    } else {
+      try {
+        // Generic on purpose, like the in-app notice: the request's words stay in the database.
+        const subject = `A ${request.kind} request needs you`;
+        await mail.sendTo(ctx, request.routedTo.target, subject,
+          `${subject}. Sign in and open the Reviews page (/reviews) to see it.`);
+        sent = true;
+      } catch {
+        // EmailManager reports a delivery failure (#1916); the history row says it failed.
+      }
+      note = sent
+        ? (resent ? 'Email notice resent.' : 'Email notice sent.')
+        : `${action} failed: the email could not be sent.`;
+    }
+    const db = this.open();
+    const row = db.prepare('SELECT status FROM review_requests WHERE id = ?').get(request.id) as { status: string } | undefined;
+    const status = normalizeStatus(row?.status ?? request.status);
+    return this.appendHistory(db, {
+      requestId: request.id,
+      actionType: 'SendAction',
+      actionStatus: sent ? 'CompletedActionStatus' : 'FailedActionStatus',
+      fromStatus: status,
+      toStatus: status,
+      actor: actorName(ctx),
+      at: new Date().toISOString(),
+      note
+    }, false);
   }
 
   /** Tell the holders of `permission`. Never throws: a notice that cannot be sent is logged. */
