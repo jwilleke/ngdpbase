@@ -461,6 +461,9 @@ class UserManager extends BaseManager {
       throw error;
     }
 
+    // #3402: the command-line restore only needs the provider; it creates no account.
+    if (config.skipAccountSetup === true) return;
+
     // Load configuration settings (for business logic)
     this.passwordSalt = configManager.getProperty('ngdpbase.user.security.passwordsalt', 'amdwiki-salt') as string;
 
