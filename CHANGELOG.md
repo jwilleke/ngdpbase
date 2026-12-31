@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Planned
 
 - __#3488__: added a planning paper, [Formal verification for permissions, vault keys and restore](docs/planning/formal-verification.md), proposing a pilot on page and file permissions with Lean 4 and tests, followed by TLA+ models of vault keys and restore. No change to how the site runs.
+- __#3508__: added a planning paper, [A knowledge graph of assets, and an ontology for it](docs/planning/asset-graph.md), describing the relations ngdpbase already stores, mapping them to schema.org, and proposing published JSON-LD and a derived, rebuildable index instead of a graph database. No change to how the site runs.
 
 ### Changed
 
