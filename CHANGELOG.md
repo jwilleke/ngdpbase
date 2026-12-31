@@ -33,11 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
 
-### Fixed
-
-- __#3428__: on a shared checkout (`core.sharedRepository=group`), `./server.sh update` and the merge and add-on pull in `scripts/release-update-sites.sh` now run with umask 007, so new folders are 770 and new files such as `addons/*/package*.json` are 660 and the next operator can still write them. `./server.sh update` puts the caller's umask back while it stops and starts the site, and other checkouts keep the caller's umask. Existing files are not changed.
-
 ### Added
+
+- __#3031__: the add-on that filed a request can register a status-change callback with `host.registerReviewHandler(handlerId, fn, onStatusChange)` (RequestManager slice 5 of #2227). It hears every saved status change, rejection and withdrawal included, with ids and statuses only. A failed callback leaves the change in place, writes a history row and is retried up to three times by a BackgroundJobManager job.
 
 - __#3029__: requests can be routed, assigned and forwarded (RequestManager slice 3 of #2227). Each request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`: a permission, an email group named there, or code the add-on registers with `host.registerRouteHandler`. `assign` moves a request to `assigned` and `forward` hands it to another handler; both are asked of the PDP by the request's permission and write one history row with from, to and time. `listQueue` follows the current handler, so a forwarded request leaves the previous handler's queue. Notices stay generic. Requests with no routing behave as before. New audit events `review-assigned` and `review-forwarded`; migration `20261230120000`.
 
@@ -56,6 +54,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#1854 (#3240)__: a file of the exact name beats a page that matches it only loosely; `[Missing.pdf]` and the Image and ATTACH plugins show one "File not found" marker instead of a Create page link or their own wording; `GET /files/public/:name` and `GET /files/vault/:owner/:vault/:name` serve a file by place and name, with the same headers as `/attachments/:id`.
 
 - Future enhancements
+
+## [5.70.4] - 2026-12-30
+
+### Added
+
+- __#3029 (#3422)__: requests can be routed, assigned and forwarded (RequestManager slice 3 of #2227). Each request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`: a permission, an email group named there, or code the add-on registers with `host.registerRouteHandler`. `assign` moves a request to `assigned` and `forward` hands it to another handler; both are asked of the PDP by the request's permission and write one history row with from, to and time. `listQueue` follows the current handler, so a forwarded request leaves the previous handler's queue. Requests with no routing behave as before. New audit events `review-assigned` and `review-forwarded`; database migration `20261230120000` runs at the first start on this release.
+- __#3399 (#3405)__: pages (including version history, public trash, private vaults, shared folders and public file records) take part in BackupManager's staged site restore and swap in at the next start, all or nothing, with strict path containment and sealed-vault checks. Slice 1 of #3398.
+
+### Changed
+
+- __#1704 (#3417)__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen. Nothing changes on screen.
+
+### Fixed
+
+- __#3428 (#3432)__: on a shared checkout (`core.sharedRepository=group`), `./server.sh update` and the merge and add-on pull in `scripts/release-update-sites.sh` now run with umask 007, so new folders are 770 and new files such as `addons/*/package*.json` are 660 and the next operator can still write them. `./server.sh update` puts the caller's umask back while it stops and starts the site, and other checkouts keep the caller's umask. Existing files are not changed.
+- __#3423 (#3424)__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
+- __#3139 (#3413)__: `/profile/access` with a page number past the last page says "No more entries on this page." with a "Back to the first page" link that keeps the current view, in place of "Nothing recorded yet."
 
 ## [5.70.0] - 2026-12-30
 

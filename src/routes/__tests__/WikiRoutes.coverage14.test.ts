@@ -161,6 +161,7 @@ const mockAuthManager = {
   // issued before binding existed, which must not read as a mismatch.
   getDeviceState: vi.fn().mockReturnValue(null),
   getAccountChoices: vi.fn().mockReturnValue(null),
+  pendingNewAccount: vi.fn().mockReturnValue(null),
   provisionIfNew: vi.fn().mockResolvedValue(undefined),
   // #1021: consumeToken returns whether THIS caller consumed the token, and
   // the routes gate session creation on it. A mock returning undefined reads
