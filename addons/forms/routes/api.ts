@@ -39,7 +39,8 @@ export default function apiRoutes(engine: WikiEngine, addon: AddonRef, host: Add
     form: FormDefinition,
     submission: FormSubmission,
     filer: ActorContext,
-    choiceOptions: Awaited<ReturnType<typeof resolveChoiceOptions>>
+    choiceOptions: Awaited<ReturnType<typeof resolveChoiceOptions>>,
+    outsiderEmail?: string
   ): Promise<string | null> {
     const m = fdm();
     if (!m || !form.review) return 'This form cannot be submitted right now';
@@ -60,7 +61,8 @@ export default function apiRoutes(engine: WikiEngine, addon: AddonRef, host: Add
         summary: `A submission to "${form.title}" from ${from}`,
         details,
         decidePermission: form.review.decidePermission,
-        handlerId: FORMS_REVIEW_HANDLER
+        handlerId: FORMS_REVIEW_HANDLER,
+        ...(outsiderEmail ? { outsiderEmail } : {})
       });
       return null;
     } catch (err) {
@@ -166,7 +168,11 @@ export default function apiRoutes(engine: WikiEngine, addon: AddonRef, host: Add
         if (form.review) {
           // ── 5a. "Needs review" (#2072): keep the submission and file it with
           // core's reviews; the form's handler runs when a reviewer approves it.
-          const refused = await fileForReview(form, submission, ctx.getActor(), choiceOptions);
+          // #3451: someone without an account gets a private link at the same address as the confirmation.
+          const address = (typeof body['email'] === 'string' ? body['email'] : (onBehalfOf?.email ?? '')).trim();
+          const validAddress = address.length <= 254 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(address);
+          const outsiderEmail = !ctx.isAuthenticated && form.notify !== false && validAddress ? address : undefined;
+          const refused = await fileForReview(form, submission, ctx.getActor(), choiceOptions, outsiderEmail);
           if (refused) { res.status(503).json({ ok: false, error: refused }); return; }
         } else {
           // ── 5. Handler first: a refused submission leaves nothing behind ───

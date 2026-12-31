@@ -9,6 +9,7 @@ import os from 'os';
 import path from 'path';
 import { mergeConfigWithAddons } from '../../../dist/src/utils/addonConfigLayer.js';
 import { pdpOver } from '../../../dist/src/test-support/policyDecisionPoint.js';
+import { markSubject } from '../../../dist/src/context/coreMint.js';
 
 const repoRoot = path.resolve(__dirname, '../../..');
 const shipped = JSON.parse(fs.readFileSync(path.join(repoRoot, 'config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
@@ -24,15 +25,15 @@ const decide = async (subject: unknown, action: string) => {
 
 describe('calendar-read, asked of the real evaluator', () => {
   test('a signed-in account holds it', async () => {
-    expect(await decide({ username: 'ann', roles: ['reader'], isAuthenticated: true }, 'calendar-read')).toBe(true);
+    expect(await decide(markSubject({ username: 'ann', roles: ['reader'], isAuthenticated: true }), 'calendar-read')).toBe(true);
   });
 
   test('a signed-out visitor does not', async () => {
-    expect(await decide({ username: null, roles: ['Anonymous'], isAuthenticated: false }, 'calendar-read')).toBe(false);
+    expect(await decide(markSubject({ username: null, roles: ['Anonymous'], isAuthenticated: false }), 'calendar-read')).toBe(false);
   });
 
   test('a signed-in account without a management grant does not hold calendar-manage', async () => {
-    expect(await decide({ username: 'ann', roles: ['reader'], isAuthenticated: true }, 'calendar-manage')).toBe(false);
-    expect(await decide({ username: 'root', roles: ['admin'], isAuthenticated: true }, 'calendar-manage')).toBe(true);
+    expect(await decide(markSubject({ username: 'ann', roles: ['reader'], isAuthenticated: true }), 'calendar-manage')).toBe(false);
+    expect(await decide(markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true }), 'calendar-manage')).toBe(true);
   });
 });

@@ -15,9 +15,14 @@
  *
  * Not part of the add-on API: `host` exposes none of this.
  *
- * What this does not close: a plain `{ username, isAuthenticated }` handed
- * straight to a core manager is still a `PermissionSubject` by shape, which
- * is the structural boundary `docs/security-developer-guide.md` states.
+ * A plain `{ username, isAuthenticated }` handed straight to a core manager is
+ * refused at `decisionSubject` (#3116): it is a `PermissionSubject` by shape,
+ * but core did not make it. What this does not close: the PIP's subject
+ * factories (`subjectFor`, `systemSubject`, `anonymousSubject`,
+ * `resolveSubjectNow`) hand any caller that can reach the engine a marked,
+ * mutable subject, and a module that imports this file can call
+ * `markSubject` itself. Follow-up:
+ * https://github.com/jwilleke/ngdpbase/issues/3462
  */
 
 const minted = new WeakSet<object>();
@@ -54,4 +59,12 @@ export function markJobContext<T extends object>(ctx: T): T {
 /** Whether core made this object (or a copy it re-marked). */
 export function isCoreMinted(value: unknown): boolean {
   return typeof value === 'object' && value !== null && minted.has(value);
+}
+
+/** A subject core did not make reached a decision (#3116). */
+export class UnmarkedSubjectError extends Error {
+  constructor() {
+    super('This subject was not made by core. Get the caller from the request context (host.ApiContext.from) or a job context; a hand-written { username, isAuthenticated } is refused.');
+    this.name = 'UnmarkedSubjectError';
+  }
 }

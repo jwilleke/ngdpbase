@@ -35,6 +35,7 @@ export const ROBOTS_DISALLOW_PATHS: readonly string[] = [
   '/history/',
   '/login',
   '/logout',
+  '/request-link/',
   '/share/'
 ];
 

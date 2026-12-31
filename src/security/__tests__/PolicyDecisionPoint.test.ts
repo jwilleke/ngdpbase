@@ -6,6 +6,7 @@
  * pin it in the one place it now lives.
  */
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
+import { markSubject } from '../../context/coreMint';
 
 const TOKEN = { id: 'tok-1', name: 'agent', scopes: ['page-read'] };
 const SHARE = {
@@ -29,7 +30,7 @@ function makePdp(opts: {
   });
   // #1431 step 13: the subject's current attributes are the PIP's.
   const pip = {
-    resolveSubjectNow: vi.fn().mockResolvedValue({ username: 'jim', roles: ['editor'], isAuthenticated: true })
+    resolveSubjectNow: vi.fn().mockResolvedValue(markSubject({ username: 'jim', roles: ['editor'], isAuthenticated: true }))
   };
   const engine = {
     getManager: (name: string) => {
@@ -46,9 +47,9 @@ function makePdp(opts: {
   return { pdp, evaluateAccess, pip, userHoldsPermission };
 }
 
-const subject = (extra: Record<string, unknown> = {}) => ({
+const subject = (extra: Record<string, unknown> = {}) => (markSubject({
   username: 'jim', roles: ['editor'], isAuthenticated: true, ...extra
-}) as never;
+})) as never;
 
 describe('#1431 PolicyDecisionPoint', () => {
   describe('the agent-token ceiling', () => {
@@ -134,7 +135,7 @@ describe('#1431 PolicyDecisionPoint', () => {
 
     test('a subject asking for live roles is resolved at decision time (#631)', async () => {
       const { pdp, pip, evaluateAccess } = makePdp();
-      await pdp.decide({ username: 'jim', resolveRolesNow: true }, { action: 'page-read' });
+      await pdp.decide(markSubject({ username: 'jim', resolveRolesNow: true }), { action: 'page-read' });
       expect(pip.resolveSubjectNow).toHaveBeenCalledWith('jim');
       expect(evaluateAccess.mock.calls[0][0].userContext.roles).toEqual(['editor']);
     });
@@ -179,13 +180,13 @@ describe('the PDP answers what UserManager used to', () => {
 
   test('permits is decide().permit for a capability', async () => {
     const { pdp } = makeWith(() => null, true);
-    expect(await pdp.permits({ username: 'jim', roles: ['editor'], isAuthenticated: true }, 'page-edit')).toBe(true);
+    expect(await pdp.permits(markSubject({ username: 'jim', roles: ['editor'], isAuthenticated: true }), 'page-edit')).toBe(true);
     const denied = makeWith(() => null, false);
-    expect(await denied.pdp.permits({ username: 'jim', roles: ['editor'], isAuthenticated: true }, 'page-edit')).toBe(false);
+    expect(await denied.pdp.permits(markSubject({ username: 'jim', roles: ['editor'], isAuthenticated: true }), 'page-edit')).toBe(false);
   });
 
   test('userHoldsPermission asks about the named user as the PIP resolves them now', async () => {
-    const { pdp, pip, evaluateAccess } = makeWith((u) => (u === 'bob' ? { username: 'bob', roles: ['editor'], isAuthenticated: true } : null));
+    const { pdp, pip, evaluateAccess } = makeWith((u) => (u === 'bob' ? markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true }) : null));
     expect(await pdp.userHoldsPermission('bob', 'page-edit')).toBe(true);
     expect(pip.subjectFor).toHaveBeenCalledWith('bob');
     expect(evaluateAccess.mock.calls[0][0].userContext.roles).toEqual(['editor']);
@@ -206,7 +207,7 @@ describe('the PDP answers what UserManager used to', () => {
 
   // #1813: who holds a permission is the PDP's question (was utils/administrators.ts).
   test('usersHolding lists every account that holds the permission, each asked as the PIP resolves them now', async () => {
-    const { pdp } = makeWith((u) => (u === 'bob' ? { username: 'bob', roles: ['editor'], isAuthenticated: true } : null));
+    const { pdp } = makeWith((u) => (u === 'bob' ? markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true }) : null));
     const users = { getUsers: vi.fn(async () => [{ username: 'bob' }, { username: 'ghost' }]) };
     const engine = (pdp as unknown as { engine: { getManager: (n: string) => unknown } }).engine;
     const inner = engine.getManager;
@@ -220,7 +221,7 @@ describe('the PDP answers what UserManager used to', () => {
   });
 
   test('getUserPermissions is the union the policies give the user\'s current roles', async () => {
-    const { pdp } = makeWith((u) => (u === 'bob' ? { username: 'bob', roles: ['editor'], isAuthenticated: true } : null));
+    const { pdp } = makeWith((u) => (u === 'bob' ? markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true }) : null));
     expect(await pdp.getUserPermissions('bob')).toEqual(['page-edit']);
     expect(await pdp.getUserPermissions('ghost')).toEqual([]);
   });

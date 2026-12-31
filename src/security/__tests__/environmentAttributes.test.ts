@@ -17,6 +17,7 @@ import logger from '../../utils/logger';
 import { scheduleProblem } from '../../utils/availability';
 import { readDeclaredAsWritten } from '../../utils/policyAttributes';
 import { attr, val } from '../../managers/__tests__/__fixtures__/conditions';
+import { markSubject } from '../../context/coreMint';
 
 const core = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -31,7 +32,7 @@ const OUTSIDE = { 'boolean-equal': [attr('environment:is-business-hours', 'boole
 const INSIDE = { 'boolean-equal': [attr('environment:is-business-hours', 'boolean'), val(true, 'boolean')] };
 const policy = (id: string, effect: 'allow' | 'deny', actions: string[], condition?: unknown, subjects: unknown[] = [{ type: 'anyone' }]) =>
   ({ id, name: id, effect, subjects, resources: [{ type: 'system-category', pattern: 'general' }], actions, ...(condition ? { condition } : {}) });
-const editor = { username: 'quinn', roles: ['qa'], isAuthenticated: true };
+const editor = markSubject({ username: 'quinn', roles: ['qa'], isAuthenticated: true });
 const meta = { title: 'P', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system' };
 
 const resolveRefs = (value: unknown): unknown => {

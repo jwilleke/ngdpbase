@@ -31,7 +31,7 @@ import { jobContextFromRequest, jobContextFromRequestWithReason } from '../conte
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
 import { searchPageBar } from '../utils/searchBarMenus.js';
-import { markRequestSubject } from '../context/coreMint.js';
+import { markRequestSubject, markSubject } from '../context/coreMint.js';
 import { CORE_PAGE_PROVIDER_KEY, type CorePageProviderKey } from '../context/corePageProviderKey.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
@@ -247,7 +247,7 @@ import type CatalogManager from '../managers/CatalogManager.js';
 import type RoleManager from '../managers/RoleManager.js';
 import type IdentityManager from '../managers/IdentityManager.js';
 import { ContactRefusedError } from '../utils/contactAccess.js';
-import { isOpenStatus, ReviewHandlerFailedError, ReviewInputError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError, ReviewTransitionError } from '../managers/RequestManager.js';
+import { isOpenStatus, ReviewLinkRateLimitError, ReviewHandlerFailedError, ReviewInputError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError, ReviewTransitionError } from '../managers/RequestManager.js';
 import type RequestManager from '../managers/RequestManager.js';
 import type { ReviewRequest } from '../types/Request.js';
 
@@ -1411,7 +1411,7 @@ class WikiRoutes {
       userContext: userContext, // used by page-history.ejs and other templates
       shareEnabled,
       csrfToken: req.session?.csrfToken || '', // #663: token for header meta + form _csrf inputs
-      currentUrl: req.originalUrl || req.url || '', // #785: lets header.ejs offer "Add to pinned pages" for any route, not just wiki pages
+      currentUrl: (req.path || '').toLowerCase().startsWith('/request-link/') ? '' : req.originalUrl || req.url || '', // #785: lets header.ejs offer "Add to pinned pages" for any route, not just wiki pages
       appName: configManager?.getProperty(
         'ngdpbase.application-name',
         'ngdpbase'
@@ -7107,9 +7107,16 @@ ${panes}
       // same on-failure: refuse rule. The ordering guarantee is unchanged: the manager
       // records BEFORE the provider destroys anything and rethrows on failure,
       // so a delete whose record cannot be written still does not happen.
+      // #3276: a file kept as a record deletes through FileManager, which asks the same
+      // walk and records the delete first; anything else keeps the old pool's path.
+      const files = this.engine.getManager<FileManager>('FileManager');
+      const asRecord = !!files && await files.hasRecord(attachmentId, currentUser);
+      logger.info(`[attachments] attachment.delete.requested id=${attachmentId} store=${asRecord ? 'records' : 'legacy'}`);
       let deleted: boolean;
       try {
-        deleted = await attachmentManager.deleteAttachment(attachmentId, currentUser, wikiContext);
+        deleted = asRecord && files
+          ? await files.delete(attachmentId, currentUser, wikiContext)
+          : await attachmentManager.deleteAttachment(attachmentId, currentUser, wikiContext);
       } catch (delErr) {
         // Only an unwritable RECORD becomes a 503 with that message; anything
         // else is a delete failure and belongs to the outer catch, which says
@@ -7123,6 +7130,11 @@ ${panes}
       }
 
       if (!deleted) {
+        if (asRecord) {
+          // FileManager.delete writes no audit record for a file that is not there.
+          logger.info(`[attachments] attachment.delete.refused status=404 id=${attachmentId}`);
+          return res.status(404).json({ success: false, error: 'Attachment not found' });
+        }
         // The audit says it was deleted and it was not. Say so loudly rather
         // than leaving the log quietly overstating what happened.
         logger.error(
@@ -7141,6 +7153,7 @@ ${panes}
       });
     } catch (err: unknown) {
       if ((getErrorMessage(err) || '').startsWith('Permission denied')) {
+        logger.info(`[attachments] attachment.delete.refused status=403 id=${req.params.attachmentId}`);
         return this.refuse(this.createWikiContext(req), req, res, 'json', 'asset-delete');
       }
       // #2838: an add-on still holds this file; its message says which and what to do.
@@ -11811,7 +11824,8 @@ ${panes}
     if (!convert) return;
     const caller = req.userContext;
     if (!caller || caller.username !== username) return;
-    const subject = { ...caller, privateStoreHandle: handle };
+    // #3116: a spread is a new, unmarked object; mark the copy so the page door accepts it.
+    const subject = markSubject({ ...caller, privateStoreHandle: handle });
     setImmediate(() => {
       void Promise.resolve()
         .then(() => convert(subject))
@@ -11842,7 +11856,8 @@ ${panes}
     const pageManager = this.engine.getManager('PageManager');
     const subject = await pip.subjectFor(username);
     if (!subject) throw new Error(`No active account '${username}' to unlock stores for`);
-    const ctx = { ...subject, privateStoreHandle: handle };
+    // #3116: a spread is a new, unmarked object; mark the copy so the page door accepts it.
+    const ctx = markSubject({ ...subject, privateStoreHandle: handle });
     await pageManager.adoptUserPageCatalog(ctx);
     // #2097: the vault's page authorship and file uploaders become identity
     // @ids now that its key is live; once per vault, never failing the unlock.
@@ -21076,6 +21091,7 @@ ${panes}
         replied: 'Your reply was saved.',
         withdrawn: 'The request was withdrawn.',
         'email-sent': 'Email notice sent again.',
+        'link-sent': 'A new private link was sent to the requester. The earlier link no longer works.',
         decided: 'Your decision was saved.'
       };
       const errors: Record<string, string> = {
@@ -21084,7 +21100,8 @@ ${panes}
         'not-open': 'This request can no longer be changed that way.',
         'not-saved': 'The change could not be saved. Try again, or ask an administrator.',
         failed: 'Approved, but it was not carried out. The request is still open.',
-        'email-failed': 'The email could not be sent. Try again later.'
+        'email-failed': 'The email could not be sent. Try again later.',
+        'link-limited': 'The private link was sent too many times. Try again later.'
       };
       const done = typeof req.query.done === 'string' ? req.query.done : '';
       const commonData = await this.getCommonTemplateData(req);
@@ -21159,6 +21176,167 @@ ${panes}
     logger.error('[requests] request ' + (REVIEW_ID.test(id) ? id : '(bad id)') + ' failed: ' + (err instanceof Error ? err.name : 'error'));
     if (action) { back('not-saved'); return; }
     await this.renderError(req, res, 500, 'Error', 'The request could not be read.');
+  }
+
+  private requestLinkHeaders(res: Response): void {
+    res.set({
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Robots-Tag': 'noindex, nofollow'
+    });
+  }
+
+  private async requestLinkMessage(req: Request, res: Response, status: number, title: string, message: string): Promise<void> {
+    const commonData = await this.getCommonTemplateData(req);
+    res.status(status).render('request-link-resend', {
+      ...commonData,
+      title,
+      message,
+      recovery: false,
+      requestId: '',
+      csrfToken: req.session?.csrfToken || ''
+    });
+  }
+
+  private async requestLinkError(req: Request, res: Response, err: unknown): Promise<void> {
+    if (err instanceof ReviewLinkRateLimitError) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil(err.retryAfterMs / 1000))));
+      await this.requestLinkMessage(req, res, 429, 'Too many attempts', 'Too many attempts. Try again later.');
+      return;
+    }
+    if (err instanceof ReviewsUnavailableError) {
+      await this.requestLinkMessage(req, res, 503, 'Requests unavailable', 'Requests are not turned on for this site.');
+      return;
+    }
+    logger.error('[request-link] failed: ' + (err instanceof Error ? err.name : 'error'));
+    await this.requestLinkMessage(req, res, 500, 'Error', 'The request could not be completed. Try again later.');
+  }
+
+  private requestLinkManager(): RequestManager {
+    const manager = this.engine.getManager<RequestManager>('RequestManager');
+    if (!manager || manager.getUnavailableReason() !== null) throw new ReviewsUnavailableError('Requests are not turned on');
+    return manager;
+  }
+
+  private async invalidRequestLink(req: Request, res: Response): Promise<void> {
+    await this.requestLinkMessage(req, res, 404, 'Private link unavailable', 'This private link does not open a request. It may have been replaced, or the request may be closed, rejected or withdrawn.');
+  }
+
+  /** GET /request-link/:token — the one request this private link opens (#3451). */
+  async requestLinkPage(req: Request, res: Response): Promise<void> {
+    this.requestLinkHeaders(res);
+    try {
+      const manager = this.requestLinkManager();
+      const token = String(req.params.token);
+      const view = await manager.viewByLink(this.createWikiContext(req).userContext, token);
+      if (!view) {
+        await this.invalidRequestLink(req, res);
+        return;
+      }
+      const done = typeof req.query.done === 'string' ? req.query.done : '';
+      const errors: Record<string, string> = {
+        'invalid-reply': 'Write a reply of 1 to 2000 characters.',
+        'invalid-note': 'The withdrawal note is at most 2000 characters.',
+        'not-open': 'This request can no longer be changed that way.',
+        'not-saved': 'The change could not be saved. Try again, or ask an administrator.'
+      };
+      const commonData = await this.getCommonTemplateData(req);
+      res.render('request-detail', {
+        ...commonData,
+        title: view.request.subject,
+        view,
+        requestActionBase: '/request-link/' + encodeURIComponent(token),
+        success: done === 'replied' ? 'Your reply was saved.' : '',
+        error: Object.prototype.hasOwnProperty.call(errors, done) ? errors[done] : '',
+        csrfToken: req.session?.csrfToken || ''
+      });
+    } catch (err: unknown) {
+      await this.requestLinkError(req, res, err);
+    }
+  }
+
+  /** POST /request-link/:token/reply and /withdraw (#3451). */
+  async changeRequestByLink(req: Request, res: Response, action: 'reply' | 'withdraw'): Promise<void> {
+    this.requestLinkHeaders(res);
+    const token = String(req.params.token);
+    const back = (code: string): void => res.redirect('/request-link/' + encodeURIComponent(token) + '?done=' + code);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const note = typeof body.note === 'string' ? body.note : '';
+    try {
+      const manager = this.requestLinkManager();
+      const ctx = this.createWikiContext(req).userContext;
+      if (action === 'reply') {
+        await manager.replyByLink(ctx, token, note);
+        back('replied');
+      } else {
+        await manager.withdrawByLink(ctx, token, note);
+        await this.requestLinkMessage(req, res, 200, 'Request withdrawn', 'The request was withdrawn. This private link no longer works.');
+      }
+    } catch (err: unknown) {
+      if (err instanceof ReviewNotOpenError) await this.invalidRequestLink(req, res);
+      else if (err instanceof ReviewTransitionError) back('not-open');
+      else if (err instanceof ReviewInputError) back(action === 'reply' ? 'invalid-reply' : 'invalid-note');
+      else await this.requestLinkError(req, res, err);
+    }
+  }
+
+  /** GET /request-link-resend — ask for a new private link (#3451). */
+  async requestLinkResendPage(req: Request, res: Response): Promise<void> {
+    this.requestLinkHeaders(res);
+    try {
+      const id = typeof req.query.id === 'string' && REVIEW_ID.test(req.query.id) ? req.query.id : '';
+      const commonData = await this.getCommonTemplateData(req);
+      res.render('request-link-resend', {
+        ...commonData,
+        title: 'Get a new private link',
+        message: '',
+        recovery: true,
+        requestId: id,
+        csrfToken: req.session?.csrfToken || ''
+      });
+    } catch (err: unknown) {
+      await this.requestLinkError(req, res, err);
+    }
+  }
+
+  /** POST /request-link-resend — the same answer whether or not the details match (#3451). */
+  async requestLinkResend(req: Request, res: Response): Promise<void> {
+    this.requestLinkHeaders(res);
+    try {
+      const manager = this.requestLinkManager();
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const id = typeof body.id === 'string' ? body.id : '';
+      const email = typeof body.email === 'string' ? body.email : '';
+      await manager.requestLinkResend(this.createWikiContext(req).userContext, id, email);
+      await this.requestLinkMessage(req, res, 200, 'Check your email', 'If these details match an open request and the limit allows it, a new private link was sent to that email address.');
+    } catch (err: unknown) {
+      await this.requestLinkError(req, res, err);
+    }
+  }
+
+  /** POST /requests/:id/resend-link — a handler resends the outsider's private link (#3451). */
+  async resendRequestLink(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    const id = String(req.params.id);
+    if (!REVIEW_ID.test(id)) {
+      await this.renderError(req, res, 404, 'Not Found', 'There is no such request.');
+      return;
+    }
+    try {
+      const sent = await this.requestLinkManager().resendLink(wikiContext.userContext, id);
+      res.redirect('/requests/' + id + '?done=' + (sent ? 'link-sent' : 'email-failed'));
+    } catch (err: unknown) {
+      if (err instanceof ReviewLinkRateLimitError) {
+        res.redirect('/requests/' + id + '?done=link-limited');
+        return;
+      }
+      if (err instanceof ReviewNotOpenError || err instanceof ReviewInputError) {
+        res.redirect('/requests/' + id + '?done=not-open');
+        return;
+      }
+      await this.personalRequestError(wikiContext, req, res, id, err);
+    }
   }
 
   /**
@@ -22158,6 +22336,13 @@ ${panes}
     app.get('/requests/:id', (req: Request, res: Response) => void this.personalRequestPage(req, res));
     app.post('/requests/:id/reply', (req: Request, res: Response) => void this.replyPersonalRequest(req, res));
     app.post('/requests/:id/withdraw', (req: Request, res: Response) => void this.withdrawPersonalRequest(req, res));
+    app.post('/requests/:id/resend-link', (req: Request, res: Response) => void this.resendRequestLink(req, res));
+    // #3451: an outsider follows one request with the private link from their email.
+    app.get('/request-link/:token', (req: Request, res: Response) => void this.requestLinkPage(req, res));
+    app.post('/request-link/:token/reply', (req: Request, res: Response) => void this.changeRequestByLink(req, res, 'reply'));
+    app.post('/request-link/:token/withdraw', (req: Request, res: Response) => void this.changeRequestByLink(req, res, 'withdraw'));
+    app.get('/request-link-resend', (req: Request, res: Response) => void this.requestLinkResendPage(req, res));
+    app.post('/request-link-resend', (req: Request, res: Response) => void this.requestLinkResend(req, res));
     // #2093: the Executive Hub, for holders of executive-read.
     app.get('/executive', (req: Request, res: Response) => void this.executivePage(req, res));
 

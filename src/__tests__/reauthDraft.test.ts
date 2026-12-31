@@ -186,6 +186,79 @@ describe('#2445 the shared draft helper', () => {
   });
 });
 
+describe('#3150 the shared restore opens whatever hides the form and shows one banner', () => {
+  const NESTED = `<div id="top"></div><main><details id="outer"><summary>Outer</summary><details id="inner"><summary>Inner</summary>
+<div class="tab-pane" id="pane"><div class="collapse" id="panel"><form id="f" class="d-none"><input id="title" name="title" value="start"><button type="submit">Save</button></form></div></div>
+</details></details><button id="pane-tab"></button><form id="g"><input id="other" name="other" value="o"></form></main>`;
+  const stored = (): Record<string, string> => {
+    const before = open(NESTED);
+    el(before, 'title').value = 'typed';
+    el(before, 'other').value = 'typed-other';
+    draft(before).keep('a', before.doc.getElementById('f'));
+    draft(before).keep('b', before.doc.getElementById('g'));
+    return kept(before.dom);
+  };
+
+  it('opens every collapsed ancestor, activates the tab, reveals the form and scrolls to it', () => {
+    const back = open(NESTED, { storage: stored() });
+    let scrolled = 0;
+    const form = back.doc.getElementById('f') as HTMLElement;
+    form.scrollIntoView = () => { scrolled++; };
+    expect(draft(back).restore('a', form, { press: 'Save' })).toBe(true);
+    expect((back.doc.getElementById('outer') as HTMLDetailsElement).open).toBe(true);
+    expect((back.doc.getElementById('inner') as HTMLDetailsElement).open).toBe(true);
+    expect(back.shown).toContain('pane-tab');
+    expect(back.doc.getElementById('panel')!.classList.contains('show')).toBe(true);
+    expect(form.classList.contains('d-none')).toBe(false);
+    expect(scrolled).toBe(1);
+    expect(back.sent).toEqual([]);
+  });
+
+  it('shows one banner at the top of the page, even when two forms are restored', () => {
+    const back = open(NESTED, { storage: stored() });
+    draft(back).restore('a', back.doc.getElementById('f'), { press: 'Save' });
+    draft(back).restore('b', back.doc.getElementById('g'), { press: 'Send' });
+    const banners = back.doc.querySelectorAll('[data-draft-note]');
+    expect(banners.length).toBe(1);
+    expect(banners[0].closest('form')).toBeNull();
+    expect(back.doc.querySelector('main')!.firstElementChild).toBe(banners[0]);
+    expect(banners[0].textContent).toContain('Nothing has been sent yet');
+  });
+
+  it('opens nothing and shows no banner when no field was filled', () => {
+    const draftOf = (user: string, ageMs: number, fields: Record<string, string>): string =>
+      JSON.stringify({ user, at: Date.now() - ageMs, fields });
+    const cases: Record<string, string> = {
+      'a draft of another account': draftOf('bob', 0, { title: 'typed' }),
+      'a draft older than ten minutes': draftOf('alice', 11 * 60 * 1000, { title: 'typed' }),
+      'a draft with no field this form has': draftOf('alice', 0, { elsewhere: 'typed' })
+    };
+    for (const [name, stored] of Object.entries(cases)) {
+      const back = open(NESTED, { storage: { 'ngdpbase.draft.a': stored } });
+      let scrolled = 0;
+      const form = back.doc.getElementById('f') as HTMLElement;
+      form.scrollIntoView = () => { scrolled++; };
+      expect(draft(back).restore('a', form, { press: 'Save' }), name).toBe(false);
+      expect((back.doc.getElementById('outer') as HTMLDetailsElement).open, name).toBe(false);
+      expect((back.doc.getElementById('inner') as HTMLDetailsElement).open, name).toBe(false);
+      expect(back.shown, name).toEqual([]);
+      expect(back.doc.getElementById('panel')!.classList.contains('show'), name).toBe(false);
+      expect(form.classList.contains('d-none'), name).toBe(true);
+      expect(scrolled, name).toBe(0);
+      expect(back.doc.querySelector('[data-draft-note]'), name).toBeNull();
+    }
+  });
+
+  it('leaves a form with nothing hidden alone', () => {
+    const before = open(FORM);
+    fill(before);
+    draft(before).keep('t', before.doc.getElementById('f'));
+    const back = open(FORM, { storage: kept(before.dom) });
+    expect(draft(back).restore('t', back.doc.getElementById('f'))).toBe(true);
+    expect(back.shown).toEqual([]);
+  });
+});
+
 /** A page whose script waits for DOMContentLoaded: open it, then let jsdom fire the event. */
 async function openConfig(opts: Parameters<typeof open>[1]): Promise<Page> {
   const p = open(CONFIG, { ...opts, script: CONFIG_SCRIPT });
@@ -221,11 +294,9 @@ describe('#2445 Admin → Configuration keeps a typed value across the fresh sig
     expect(el(back, 'rowValue').value).toBe('My Site');
     expect(el(back, 'secretValue').value).toBe('');
     expect(back.shown).toContain('nav-custom-tab');
-    // The note sits in the row's own form, next to the setting, and names the button by its label, not the setting by its key.
+    // The one banner names the button by its label, not the setting by its key.
     const note = back.doc.querySelector('[data-draft-note]')!;
-    expect(note.closest('form')).toBe(back.doc.getElementById('row'));
-    // It comes after the value field, so the field stays level with the row's Save button.
-    expect(el(back, 'rowValue').compareDocumentPosition(note) & back.dom.window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.closest('form')).toBeNull();
     expect(note.textContent).toContain('Press Save again');
     expect(note.textContent).not.toContain('ngdpbase.');
     expect(back.sent).toEqual([]);
@@ -239,7 +310,6 @@ describe('#2445 Admin → Configuration keeps a typed value across the fresh sig
     expect(el(back, 'newValue').value).toBe('v1');
     expect(back.shown).toContain('nav-add-tab');
     const note = back.doc.querySelector('[data-draft-note]')!;
-    expect(note.closest('form')).toBe(back.doc.getElementById('add'));
     expect(note.textContent).toContain('Press Add Property again');
   });
 

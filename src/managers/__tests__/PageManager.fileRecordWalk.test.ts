@@ -19,13 +19,14 @@ import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/record
 import type PageManager from '../PageManager';
 import type VersioningFileProvider from '../../providers/VersioningFileProvider';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
-const ADMIN = { username: 'admin', isAuthenticated: true } as never;
-const user = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true }) as never;
+const ADMIN = markSubject({ username: 'admin', isAuthenticated: true }) as never;
+const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
 const MOLLY = user('molly', ['rd', 'wr', 'dl', 'vault-owner']);
 const EVE = user('eve', ['rd', 'vault-owner']);
 const EVE_NO_ROLES = user('eve', ['vault-owner']);
-const ANON = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
+const ANON = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
 const BYTES = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x80]);
 const STORE = 'photos';
 const place = { owner: 'molly', store: STORE };
