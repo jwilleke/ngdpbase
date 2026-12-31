@@ -163,6 +163,11 @@ describe('header-actions.js (#1704)', () => {
     expect(click(w, '#c').defaultPrevented).toBe(false);
   });
 
+  test('the capture-install bookmarklet link stays put when clicked (#1704)', () => {
+    const { w } = page('<a id="bm" class="bookmarklet" href="javascript:void(0)" data-action="stayPut" data-prevent-default>Capture</a>');
+    expect(click(w, '#bm').defaultPrevented).toBe(true);
+  });
+
   test('data-hide-offcanvas hides the enclosing offcanvas after the action ran', () => {
     const { w, calls } = page('<div class="offcanvas" id="oc"><a id="a" href="#" data-action="showPageHistory" data-prevent-default data-hide-offcanvas>x</a></div>');
     const oc = w.document.querySelector('#oc');
