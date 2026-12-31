@@ -115,6 +115,20 @@ describe('FileAuditProvider.signInActivityRead (#1766)', () => {
     await provider.close();
   });
 
+  test('a since bound leaves out rows made before it, and the limit and truncated flag count only what is kept (#3437)', async () => {
+    await write('audit.log', [
+      signIn('2026-11-01T00:00:00.000Z', 'ann', 'old'),
+      line({ timestamp: '2026-11-02T00:00:00.000Z', eventType: 'token-mint', user: 'ann', metadata: { owner: 'urn:uuid:ann-1', ownerUser: 'ann' } }),
+      signIn('2026-12-01T10:00:00.000Z', 'ann', 'at'),
+      signIn('2026-12-02T00:00:00.000Z', 'ann', 'new')
+    ]);
+    const provider = await makeInitialized();
+    const read = await provider.signInActivityRead('ann', { ownerId: 'urn:uuid:ann-1', since: '2026-12-01T10:00:00.000Z' });
+    expect(read.results.map((r) => (r as unknown as { metadata: { id: string } }).metadata.id)).toEqual(['new', 'at']);
+    expect(read.truncated).toBe(false);
+    await provider.close();
+  });
+
   test('the records of this start are read too, before they are flushed', async () => {
     await write('audit.log', [signIn('2026-12-01T00:00:00.000Z', 'ann')]);
     const provider = await makeInitialized();

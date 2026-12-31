@@ -839,6 +839,7 @@ describe('#1537 searchEntriesAbout', () => {
       ['no account', undefined],
       ['no creation time', {}],
       ['an unreadable creation time', { createdAt: 'not a date' }],
+      ['a creation time with no zone, which would parse in the host\'s local time', { createdAt: '2026-12-01T10:00:00' }],
       ['a store that cannot answer', 'throws' as const]
     ])('%s: no rows are listed, and a warning is logged', async (_name, user) => {
       const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
@@ -902,11 +903,14 @@ describe('#1537 searchEntriesAbout', () => {
 describe('#1766 signInActivity', () => {
   const read = { results: [], truncated: false };
 
-  function managerWith(grants: Record<string, string[]>, identities?: unknown) {
+  const created = '2026-12-01T10:00:00.000Z';
+
+  function managerWith(grants: Record<string, string[]>, identities?: unknown, user: { createdAt?: string } | undefined | 'throws' = { createdAt: created }) {
     const permits = vi.fn(async ({ username }: { username?: string | null }, permission: string) => (grants[username ?? ''] ?? []).includes(permission));
+    const getUser = vi.fn(async () => { if (user === 'throws') throw new Error('store down'); return user; });
     const engine = {
       maintenance: new MaintenanceState(),
-      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'IdentityManager' ? identities ?? null : null)
+      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'IdentityManager' ? identities ?? null : name === 'UserManager' ? { getUser } : null)
     } as unknown as WikiEngine;
     const am = new AuditManager(engine);
     const signInActivityRead = vi.fn().mockResolvedValue(read);
@@ -919,7 +923,7 @@ describe('#1766 signInActivity', () => {
     const caller = { username: 'ann', roles: [], isAuthenticated: true };
     await expect(am.signInActivity('ann', caller)).resolves.toEqual(read);
     expect(permits).toHaveBeenCalledWith(caller, 'profile-manage');
-    expect(signInActivityRead).toHaveBeenCalledWith('ann', {});
+    expect(signInActivityRead).toHaveBeenCalledWith('ann', { since: created });
   });
 
   test('another person\'s is never read: not with profile-manage, and not with admin-system', async () => {
@@ -941,8 +945,25 @@ describe('#1766 signInActivity', () => {
     const identities = fakeIdentityManager({ ann: 'urn:uuid:ann-1' }, { onLookup: (ctx) => lookups.push(ctx) });
     const { am, signInActivityRead } = managerWith({ ann: ['profile-manage'] }, identities);
     await am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true });
-    expect(signInActivityRead).toHaveBeenCalledWith('ann', { ownerId: 'urn:uuid:ann-1' });
+    expect(signInActivityRead).toHaveBeenCalledWith('ann', { ownerId: 'urn:uuid:ann-1', since: created });
     expect(lookups[0]).toMatchObject({ origin: 'boot' });
+  });
+
+  describe('a username that outlives its account (#3437, #3153)', () => {
+    test.each([
+      ['no account', undefined],
+      ['no creation time', {}],
+      ['an unreadable creation time', { createdAt: 'not a date' }],
+      ['a creation time with no zone, which would parse in the host\'s local time', { createdAt: '2026-12-01T10:00:00' }],
+      ['a store that cannot answer', 'throws' as const]
+    ])('%s: no rows are listed, the provider is not asked, and a warning is logged', async (_name, user) => {
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
+      const { am, signInActivityRead } = managerWith({ ann: ['profile-manage'] }, undefined, user);
+      await expect(am.signInActivity('ann', { username: 'ann', roles: [], isAuthenticated: true })).resolves.toEqual({ results: [], truncated: false });
+      expect(signInActivityRead).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('#3437'));
+      warn.mockRestore();
+    });
   });
 
   test('a provider that cannot answer says so, rather than an empty list', async () => {

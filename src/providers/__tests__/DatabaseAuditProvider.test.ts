@@ -602,6 +602,22 @@ describe('sign-in activity (#1766)', () => {
     await provider.close();
   });
 
+  test('a since bound leaves out every kind of row made before it (#3437)', async () => {
+    const { provider } = makeProvider();
+    await provider.initialize();
+    await provider.logAuditEvent(event('authentication-success', { user: 'ann', ipAddress: '203.0.113.5' }));
+    await provider.logAuditEvent(event('token-mint', { user: 'ann', metadata: { owner: 'urn:uuid:ann-1' } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const since = new Date().toISOString();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await provider.logAuditEvent(event('authentication-failed', { user: 'ann', ipAddress: '203.0.113.7', result: 'failure' }));
+    const read = await provider.signInActivityRead('ann', { ownerId: 'urn:uuid:ann-1', since });
+    expect(read.results.map((r) => r.eventType)).toEqual(['authentication-failed']);
+    expect(read.truncated).toBe(false);
+    expect((await provider.signInActivityRead('ann', { ownerId: 'urn:uuid:ann-1' })).results).toHaveLength(3);
+    await provider.close();
+  });
+
   test('without the @id, a token row that names the owner by it is not listed', async () => {
     const provider = await seededActivity();
     expect((await provider.signInActivityRead('ann')).results.map((r) => r.eventType)).not.toContain('token-mint');
