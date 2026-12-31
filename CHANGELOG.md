@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
+- Future enhancements
+
+## [5.70.10] - 2026-12-31
+
+### Planned
+
 ### Changed
 
 - __#3167__: ingest and the MCP create and update tools accept `format: 'jspwiki'` to convert JSPWiki lists, `~` escapes and numbered footnotes. Convert to NCM does the same for an older page imported from JSPWiki, or when the editor ticks `Convert as JSPWiki` in the preview. The converted page records `jspwikiConverted: true` so a later conversion keeps its Markdown. Without a declared source, nothing changes.
@@ -36,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
 
 ### Added
+
+- __#3451__: an outsider without an account follows one request through a private link emailed when an add-on files it with `outsiderEmail`, including anonymous submissions to forms that need review. The link shows only that request and allows replies and withdrawals; handlers and the outsider can have it resent. Only its hash is stored (migration `20261231010000`), and it stops working when the request is closed, rejected or withdrawn.
 
 - __#3450__: `[{MyRequests}]` and `[{MyQueue}]` list, on any page, the requests the viewer filed and the requests waiting on them, with status, priority, SLA and kind filters (RequestManager slice 4 of #2227). The core page `/requests/:id` shows a request and takes replies and withdrawals. New audit events `review-replied` and `review-withdrawn`; migration `20261231000000`.
 - __#3033__: every email a request sends to an email group records whether it was sent or failed as a `SendAction` row in the request's history (RequestManager slice 7 of #2227). Reviewers can use __Resend email__ on `/reviews` and the Executive Hub to send the generic notice again to the current email group; that result is recorded too.
