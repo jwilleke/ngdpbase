@@ -45,7 +45,7 @@ import { v4 as uuidv4 } from 'uuid';
 import logger from '../utils/logger.js';
 import { vanishedDuringBackup, vanishedNote, writeTreeArchive } from '../utils/treeArchive.js';
 import { isSystemError } from '../utils/backupFolder.js';
-import { extractPrivateArchive, placePrivateFile, privateFilePrefix, type ExtractedPrivateArchive, type PrivateArchiveReader } from './privateStoreBackup.js';
+import { extractPrivateArchive, placePrivateFile, privateFilePrefix, removePrivateRestoreLeftovers, removePrivateRestoreScratch, type ExtractedPrivateArchive, type PrivateArchiveReader } from './privateStoreBackup.js';
 import { writeFileAtomic } from '../utils/atomicWrite.js';
 import { parsePageFrontmatter, namesAsText } from '../utils/pageFrontmatter.js';
 import PageNameMatcher from '../utils/PageNameMatcher.js';
@@ -129,6 +129,8 @@ export interface BackupData {
   }>;
   /** Private stores streamed into an archive beside the backup document (#3403). Entries are relative to the private root. */
   privateArchive?: BackupPartRecord;
+  /** Private-store entries the streamed archive left out; PageManager passes them on as warnings (#3403). */
+  privateWarnings?: string[];
   /**
    * Set when the private tree was too large to carry and was left out. A
    * backup that silently omitted it is the failure this whole field exists to
@@ -2435,15 +2437,39 @@ class FileSystemProvider extends BasePageProvider {
       };
 
       const selected: string[] = [];
+      const omitted: string[] = [];
+      const reportOmitted = (extra: string[] = []): void => {
+        const all = [...omitted, ...extra];
+        if (all.length === 0) return;
+        backupData.privateWarnings = all.sort().map((rel) =>
+          'The private-store entry ' + JSON.stringify(root + '/' + rel)
+          + ' was left out of this backup. Check that entry in the site storage, then open /admin/backup and run the backup again.'
+        );
+      };
       for (const owner of await readDir(actualRoot)) {
-        if (!owner.isDirectory()) continue;
+        if (!owner.isDirectory()) {
+          // A regular file here was never an owner's folder; links and special entries may stand for one.
+          if (!owner.isFile()) omitted.push(owner.name);
+          continue;
+        }
         const userDir = privateUserDir(this.pagesDirectory, owner.name, this.privateStoreLayout);
-        for (const entry of await readDir(userDir)) {
+        const entries = await readDir(userDir);
+        for (const entry of entries) {
           if (entry.isFile() || (entry.isDirectory() && isValidStoreId(entry.name))) {
             selected.push(owner.name + '/' + entry.name);
+            continue;
           }
+          // #3100: a seal in progress leaves these beside the vault. Its staging copy is never a vault;
+          // the pre-seal copy is stale once the vault is back, and is reported when the vault is missing.
+          const transient = entry.isDirectory() ? /^(.+)\.(sealing|pre-seal)-(.+)$/.exec(entry.name) : null;
+          if (transient && isValidStoreId(transient[1])
+            && (transient[2] === 'sealing' || entries.some((e) => e.name === transient[1] && e.isDirectory()))) {
+            continue;
+          }
+          omitted.push(owner.name + '/' + entry.name);
         }
       }
+      reportOmitted();
       if (selected.length === 0) {
         const owners = (await readDir(actualRoot)).some((e) => e.isDirectory());
         if (!owners) return;
@@ -2463,6 +2489,7 @@ class FileSystemProvider extends BasePageProvider {
         backupKey: created.backupKey
       });
       this.vanishedInBackup += outcome.vanished.length;
+      if (outcome.skipped.length > 0) reportOmitted(outcome.skipped);
       backupData.privateArchive = {
         format: 1,
         archive: created.archive,
@@ -2643,7 +2670,7 @@ class FileSystemProvider extends BasePageProvider {
     try {
       return await this.populateStagedPagesContent(pagesStaged, backupData, archived);
     } finally {
-      await fs.remove(archived.scratch);
+      await removePrivateRestoreScratch(archived.scratch);
     }
   }
 
@@ -2804,6 +2831,7 @@ class FileSystemProvider extends BasePageProvider {
   protected async applyStagedPagesAtStart(extraLives: string[] = []): Promise<StagedRestoreAtStart | null> {
     this.stagedAppliedThisStart = true;
     if (!this.pagesDirectory) return null;
+    await removePrivateRestoreLeftovers(this.pagesDirectory);
     const pagesLive = path.resolve(this.pagesDirectory);
     const allowedLives = new Set<string>([pagesLive, ...extraLives.map((p) => path.resolve(p))]);
     const allLives = [this.pagesDirectory, ...extraLives];
@@ -2846,7 +2874,7 @@ class FileSystemProvider extends BasePageProvider {
     try {
       await this.restoreContent(backupData, archived);
     } finally {
-      await fs.remove(archived.scratch);
+      await removePrivateRestoreScratch(archived.scratch);
     }
   }
 

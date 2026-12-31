@@ -5,6 +5,7 @@
 vi.unmock('../../providers/FileSystemProvider');
 vi.unmock('../../providers/VersioningFileProvider');
 
+import { spawnSync } from 'node:child_process';
 import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
@@ -288,6 +289,218 @@ describe('streamed private-store backups (#3403)', () => {
       expect((await fs.readFile(path.join(fresh.p.pages, 'vaults/alice/phr/page.md'))).equals(sealed)).toBe(true);
     } finally {
       await provider.shutdown();
+    }
+  });
+
+  type TarItem = { name: string; type?: string; data?: string; link?: string };
+
+  /** A plain ustar archive, written as given so a test can hold entries the backup writer never writes. */
+  function tarOf(items: TarItem[]): { bytes: Buffer; files: number; size: number } {
+    const blocks: Buffer[] = [];
+    let files = 0;
+    let size = 0;
+    for (const item of items) {
+      const data = Buffer.from(item.data ?? '');
+      const h = Buffer.alloc(512);
+      h.write(item.name, 0, 100, 'utf8');
+      h.write('0000644\0', 100, 8, 'ascii');
+      h.write('0000000\0', 108, 8, 'ascii');
+      h.write('0000000\0', 116, 8, 'ascii');
+      h.write(data.length.toString(8).padStart(11, '0') + '\0', 124, 12, 'ascii');
+      h.write('00000000000\0', 136, 12, 'ascii');
+      h.fill(0x20, 148, 156);
+      const type = item.type ?? '0';
+      h.write(type, 156, 1, 'ascii');
+      if (item.link) h.write(item.link, 157, 100, 'utf8');
+      h.write('ustar\0', 257, 6, 'ascii');
+      h.write('00', 263, 2, 'ascii');
+      const sum = h.reduce((total, byte) => total + byte, 0);
+      h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
+      blocks.push(h, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+      if (type === '0') {
+        files++;
+        size += data.length;
+      }
+    }
+    blocks.push(Buffer.alloc(1024));
+    return { bytes: Buffer.concat(blocks), files, size };
+  }
+
+  /** Every file, folder and link under dir, so a change anywhere is seen. */
+  function snapshotTree(dir: string): Record<string, string> {
+    const result: Record<string, string> = {};
+    const walk = (d: string): void => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const full = path.join(d, e.name);
+        const rel = path.relative(dir, full);
+        if (e.isSymbolicLink()) result[rel] = 'link:' + fs.readlinkSync(full);
+        else if (e.isDirectory()) {
+          result[rel] = 'dir';
+          walk(full);
+        } else result[rel] = fs.readFileSync(full).toString('base64');
+      }
+    };
+    walk(dir);
+    return result;
+  }
+
+  const goodItem: TarItem = { name: 'shared-folders/board/plain.md', data: 'restored page' };
+  const refused: Array<{ name: string; item?: TarItem; filesDelta?: number; bytesDelta?: number; error: RegExp }> = [
+    { name: 'an absolute path', item: { name: '/absolute.md', data: 'x' }, error: /unsafe path/ },
+    { name: 'a parent-directory path', item: { name: '../outside.md', data: 'x' }, error: /unsafe path/ },
+    { name: 'a parent-directory path inside a store', item: { name: 'shared-folders/board/../../../../outside.md', data: 'x' }, error: /unsafe path/ },
+    { name: 'a symbolic link', item: { name: 'shared-folders/board/link', type: '2', link: 'plain.md' }, error: /not a file or folder/ },
+    { name: 'a hard link', item: { name: 'shared-folders/board/hard', type: '1', link: 'shared-folders/board/plain.md' }, error: /not a file or folder/ },
+    { name: 'a device entry', item: { name: 'shared-folders/board/device', type: '3' }, error: /not a file or folder/ },
+    { name: 'a duplicate path', item: { ...goodItem, data: 'another page' }, error: /same path twice/ },
+    { name: 'a file outside a private store', item: { name: 'loose.md', data: 'x' }, error: /outside a private store/ },
+    { name: 'a file in a folder that is not a store', item: { name: 'alice/Not.A.Store/page.md', data: 'x' }, error: /outside a private store/ },
+    { name: 'a file count that differs from the backup', filesDelta: 1, error: /incomplete or does not match/ },
+    { name: 'a byte count that differs from the backup', bytesDelta: 1, error: /incomplete or does not match/ }
+  ];
+
+  it.each(refused)('refuses a private-store archive with $name and leaves live pages unchanged', async ({ item, filesDelta, bytesDelta, error }) => {
+    delete process.env.NGDPBASE_BACKUP_KEY;
+    const source = await site('source');
+    await seed(source.p.pages);
+    const file = await source.backup.createBackup(CTX);
+    const doc = await readDoc(file);
+    const data = doc.managers.PageManager.providerBackup;
+    const record = data.privateArchive;
+    const archive = path.join(source.p.backups, record.archive);
+    const built = tarOf(item ? [goodItem, item] : [goodItem]);
+    await fs.writeFile(archive, built.bytes);
+    record.files = built.files + (filesDelta ?? 0);
+    record.bytes = built.size + (bytesDelta ?? 0);
+    await fs.writeFile(file, gzipSync(Buffer.from(JSON.stringify(doc))));
+
+    const fresh = await site('fresh', source.p.backups);
+    await fs.outputFile(path.join(fresh.p.pages, 'live.md'), 'live page');
+    await fs.outputFile(path.join(fresh.p.pages, 'vaults/shared-folders/board/plain.md'), 'existing private page');
+    const before = snapshotTree(fresh.p.pages);
+    const scratch = async (): Promise<string[]> => (await fs.readdir(fresh.p.base)).filter((n) => n.startsWith('.private-restore-'));
+
+    await expect(fresh.backup.restoreFromFile(CTX, file, { skipSafetyBackup: true })).rejects.toThrow(error);
+    expect(await scratch()).toEqual([]);
+    expect(await fs.pathExists(fresh.p.pages + '.staged')).toBe(false);
+    expect(snapshotTree(fresh.p.pages)).toEqual(before);
+
+    const { archiveReader } = await import('../../utils/directoryBackup');
+    const provider = new VersioningFileProvider(fresh.engine);
+    await provider.initialize();
+    try {
+      const beforeDirect = snapshotTree(fresh.p.pages);
+      await expect(provider.restore(data, archiveReader(source.p.backups))).rejects.toThrow(error);
+      expect(await scratch()).toEqual([]);
+      expect(snapshotTree(fresh.p.pages)).toEqual(beforeDirect);
+    } finally {
+      await provider.shutdown();
+    }
+    expect(await fs.pathExists(path.join(root, 'outside.md'))).toBe(false);
+  });
+
+  it('accepts the plain archive the refusal tests are built from', async () => {
+    delete process.env.NGDPBASE_BACKUP_KEY;
+    const source = await site('source');
+    await seed(source.p.pages);
+    const file = await source.backup.createBackup(CTX);
+    const doc = await readDoc(file);
+    const record = doc.managers.PageManager.providerBackup.privateArchive;
+    const built = tarOf([goodItem]);
+    await fs.writeFile(path.join(source.p.backups, record.archive), built.bytes);
+    record.files = built.files;
+    record.bytes = built.size;
+    const { extractPrivateArchive } = await import('../../providers/privateStoreBackup');
+    const { archiveReader } = await import('../../utils/directoryBackup');
+    const out = await extractPrivateArchive(doc.managers.PageManager.providerBackup, archiveReader(source.p.backups), source.p.pages, 'vaults');
+    try {
+      expect(out.files).toEqual(['vaults/shared-folders/board/plain.md']);
+    } finally {
+      await fs.remove(out.scratch);
+    }
+  });
+
+  it('reports a symlinked store folder as an incomplete backup and tells admins', async () => {
+    const source = await site('source');
+    await seed(source.p.pages);
+    const outside = path.join(root, 'outside');
+    await fs.outputFile(path.join(outside, 'page.md'), 'outside data');
+    await fs.symlink(outside, path.join(source.p.pages, 'vaults/alice/linked-store'));
+
+    await expect(source.backup.createBackup(CTX, { requireComplete: true })).rejects.toThrow(/vaults\/alice\/linked-store/);
+
+    const file = await source.backup.createBackup(CTX);
+    const doc = await readDoc(file);
+    const part = doc.managers.PageManager;
+    expect(part.warnings).toEqual([expect.stringContaining('vaults/alice/linked-store')]);
+    expect(part.warnings[0]).toContain('/admin/backup');
+    expect(part.providerBackup.privateArchive.files).toBe(Object.keys(contents()).length);
+    expect(notifications.some((n) => n.message.includes('vaults/alice/linked-store'))).toBe(true);
+    expect(await fs.readFile(path.join(outside, 'page.md'), 'utf8')).toBe('outside data');
+  });
+
+  it('reports linked owners and links inside a store, including when nothing else can be backed up', async () => {
+    const source = await site('source');
+    const outside = path.join(root, 'outside');
+    await fs.outputFile(path.join(outside, 'page.md'), 'outside data');
+    await fs.ensureDir(path.join(source.p.pages, 'vaults'));
+    await fs.symlink(outside, path.join(source.p.pages, 'vaults/bob'));
+
+    const first = await readDoc(await source.backup.createBackup(CTX, { filename: '2026-12-31T00-00-01-000Z-ngdpbase-backup.json.gz' }));
+    expect(first.managers.PageManager.warnings).toEqual([expect.stringContaining('vaults/bob')]);
+
+    await seed(source.p.pages);
+    await fs.symlink(path.join(outside, 'page.md'), path.join(source.p.pages, 'vaults/shared-folders/board/link.md'));
+    await fs.ensureDir(path.join(source.p.pages, 'vaults/alice/Unknown'));
+    const second = await readDoc(await source.backup.createBackup(CTX, { filename: '2026-12-31T00-00-02-000Z-ngdpbase-backup.json.gz' }));
+    const warnings: string[] = second.managers.PageManager.warnings;
+    expect(warnings).toHaveLength(3);
+    for (const name of ['vaults/bob', 'vaults/shared-folders/board/link.md', 'vaults/alice/Unknown']) {
+      expect(warnings.some((w) => w.includes(name))).toBe(true);
+    }
+    expect(warnings.some((w) => w.includes('.sealing-'))).toBe(false);
+  });
+
+  it('removes private-store copies left by an interrupted restore at start and keeps an active restore', async () => {
+    const source = await site('source');
+    await seed(source.p.pages);
+    const file = await source.backup.createBackup(CTX);
+    const doc = await readDoc(file);
+    const { extractPrivateArchive } = await import('../../providers/privateStoreBackup');
+    const { archiveReader } = await import('../../utils/directoryBackup');
+    const active = await extractPrivateArchive(doc.managers.PageManager.providerBackup, archiveReader(source.p.backups), source.p.pages, 'vaults');
+    try {
+      await source.stop();
+      const abandoned = path.join(source.p.base, '.private-restore-' + process.pid + '-AbC123');
+      await fs.outputFile(path.join(abandoned, 'files/vaults/alice/page.md'), 'leftover');
+
+      const child = spawnSync(process.execPath, ['-e', '']);
+      expect(child.pid).toBeGreaterThan(0);
+      const dead = path.join(source.p.base, '.private-restore-' + child.pid + '-DeF456');
+      await fs.outputFile(path.join(dead, 'files/vaults/alice/page.md'), 'leftover');
+
+      const otherProcess = path.join(source.p.base, '.private-restore-' + process.ppid + '-GhI789');
+      await fs.ensureDir(otherProcess);
+      const unrelated = path.join(source.p.base, '.private-restore-notes');
+      await fs.ensureDir(unrelated);
+      const outside = path.join(root, 'outside');
+      await fs.outputFile(path.join(outside, 'keep.md'), 'keep');
+      const link = path.join(source.p.base, '.private-restore-' + process.pid + '-LkM012');
+      await fs.symlink(outside, link);
+
+      const again = await site('source');
+
+      expect(await fs.pathExists(abandoned)).toBe(false);
+      expect(await fs.pathExists(dead)).toBe(false);
+      expect(await fs.pathExists(active.scratch)).toBe(true);
+      expect(await fs.pathExists(otherProcess)).toBe(true);
+      expect(await fs.pathExists(unrelated)).toBe(true);
+      expect(await fs.readFile(path.join(outside, 'keep.md'), 'utf8')).toBe('keep');
+      for (const [rel, bytes] of Object.entries(contents())) {
+        expect((await fs.readFile(path.join(again.p.pages, rel))).equals(bytes), rel).toBe(true);
+      }
+    } finally {
+      await fs.remove(active.scratch);
     }
   });
 });

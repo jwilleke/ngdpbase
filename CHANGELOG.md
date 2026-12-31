@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- __#3403__: backups stream private stores (pages, history, trash, `store.json` and `user-keys.json`) into an archive beside the backup document, encrypted under the backup key when it is set, so private stores of any size are backed up. A private-store backup failure is reported as an incomplete backup. Restores read this archive and still read older backups that embed `privateFiles`. Slice 5 of #3398.
+- __#3403__: backups stream private stores (pages, history, trash, `store.json` and `user-keys.json`) into an archive beside the backup document, encrypted under the backup key when it is set, so private stores of any size are backed up. A private-store backup failure, or a private-store entry left out of the archive, is reported as an incomplete backup. Start-up removes temporary private-store copies left by an interrupted restore. Restores read this archive and still read older backups that embed `privateFiles`. Slice 5 of #3398.
 
 - __#3257__: the JSPWiki-style form handler (`WikiFormHandler`, for `[{FormOpen}]`, `[{FormInput}]` and `[{FormClose}]`) is retired, along with its `ngdpbase.markup.handlers.form.*` settings and `public/js/wiki-form-validate.js`. It never rendered on a real page, because those names are read as plugin calls first, so a page that still holds the syntax shows `Plugin 'FormOpen' not found` before and after. Use the forms add-on (`[{Form id='...'}]`) to put a form on a page. A site config that still sets the removed keys starts as before.
 

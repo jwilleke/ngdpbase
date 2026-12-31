@@ -7114,11 +7114,15 @@ class PageManager extends BaseManager implements CatalogSource {
         providerBackup = await (options?.archive ? this.#provider.backup(options.archive) : this.#provider.backup());
       }
 
+      const warnings = Array.isArray(providerBackup?.privateWarnings)
+        ? (providerBackup.privateWarnings as unknown[]).filter((w): w is string => typeof w === 'string')
+        : [];
       return {
         managerName: 'PageManager',
         timestamp: new Date().toISOString(),
         providerClass: this.providerClass,
-        providerBackup: providerBackup
+        providerBackup: providerBackup,
+        ...(warnings.length > 0 ? { warnings } : {})
       };
     } catch (error) {
       logger.error('[PageManager] Backup failed:', error);

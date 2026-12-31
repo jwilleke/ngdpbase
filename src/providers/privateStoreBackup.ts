@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import type { BackupPartRecord, ManagerRestoreOptions } from '../managers/BaseManager.js';
 import { extractTreeArchive, listTreeArchive, readHead } from '../utils/treeArchive.js';
+import logger from '../utils/logger.js';
 import { isSafePathSegment, isValidStoreId } from '../utils/privateStorePath.js';
 import { secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
@@ -71,7 +72,9 @@ export async function extractPrivateArchive(backup: { privateArchive?: BackupPar
   );
 
   await fs.ensureDir(path.dirname(path.resolve(destination)));
-  const scratch = await fs.mkdtemp(path.join(path.dirname(path.resolve(destination)), '.private-restore-'));
+  // Created and recorded in one turn, so a start-up sweep never sees it unrecorded.
+  const scratch = fs.mkdtempSync(path.join(path.dirname(path.resolve(destination)), '.private-restore-' + process.pid + '-'));
+  activeScratch.add(path.resolve(scratch));
   const root = path.join(scratch, 'files');
   try {
     await fs.mkdir(root);
@@ -98,8 +101,57 @@ export async function extractPrivateArchive(backup: { privateArchive?: BackupPar
     }
     return { scratch, root, files };
   } catch (error) {
-    await fs.remove(scratch);
+    await removePrivateRestoreScratch(scratch);
     throw error;
+  }
+}
+
+const activeScratch = new Set<string>();
+
+/** Remove an extracted copy when its restore ends. */
+export async function removePrivateRestoreScratch(scratch: string): Promise<void> {
+  try {
+    await fs.remove(scratch);
+  } finally {
+    activeScratch.delete(path.resolve(scratch));
+  }
+}
+
+function isStaleScratch(name: string): boolean {
+  const match = /^\.private-restore-([1-9]\d*)-[A-Za-z0-9]{6}$/.exec(name);
+  if (!match) return false;
+  const pid = Number(match[1]);
+  if (!Number.isSafeInteger(pid)) return false;
+  // A restarted container often has the same process id (1) as before.
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ESRCH';
+  }
+}
+
+/** At start: remove extracted copies a killed restore left beside the pages folder. Never throws. */
+export async function removePrivateRestoreLeftovers(pagesDirectory: string): Promise<void> {
+  const parent = path.dirname(path.resolve(pagesDirectory));
+  try {
+    const entries = await fs.readdir(parent, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !isStaleScratch(entry.name)) continue;
+      const full = path.resolve(parent, entry.name);
+      if (activeScratch.has(full)) continue;
+      try {
+        await fs.remove(full);
+        logger.warn('[privateStoreBackup] Removed a private-store copy left by an interrupted restore: ' + full);
+      } catch (error) {
+        logger.error('[privateStoreBackup] Could not remove ' + full + '; delete that folder and restart.', error);
+      }
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      logger.error('[privateStoreBackup] Could not check ' + parent + ' for copies left by an interrupted restore.', error);
+    }
   }
 }
 
