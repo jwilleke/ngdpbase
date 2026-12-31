@@ -92,6 +92,10 @@ export const CORE_SIGNED_OUT_WRITES: readonly SignedOutWriteRoute[] = Object.fre
   { method: 'POST', path: '/recover-password', reason: 'password reset with the recovery words' },
   { method: 'POST', path: '/invitation', reason: 'accepts an invitation by its token, which signs the person in' },
   { method: 'POST', path: '/account/email/confirm', reason: 'confirms a changed email address from the emailed link, opened in any browser' },
+  // An outsider follows their own request (#3451); RequestManager checks the private link.
+  { method: 'POST', path: '/request-link/:token/reply', reason: 'an outsider replies to one request through its private emailed link' },
+  { method: 'POST', path: '/request-link/:token/withdraw', reason: 'an outsider withdraws one request through its private emailed link' },
+  { method: 'POST', path: '/request-link-resend', reason: 'an outsider asks for a new private link to the address the request was filed with' },
   // Public forms.
   { method: 'POST', path: '/contact', reason: 'the public contact form (the handler answers 404 when it is off)' },
   // First run: no account exists to sign in with. The handlers refuse once the site is installed.

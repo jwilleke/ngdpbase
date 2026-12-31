@@ -21,6 +21,7 @@ vi.unmock('../UserManager');
 
 import type { PermissionSubject } from '../UserManager';
 import { makeDecider } from './__fixtures__/decider';
+import { markSubject, UnmarkedSubjectError } from '../../context/coreMint';
 
 /** A decider whose policy allows everything — so only the ceiling can deny. */
 function makeManager() {
@@ -32,15 +33,15 @@ function makeManager() {
 }
 
 /** An admin who signed in normally — no token involved. */
-const human: PermissionSubject = {
+const human: PermissionSubject = markSubject({
   username: 'jim', roles: ['admin', 'All'], isAuthenticated: true
-};
+});
 
 /** The same admin, but the request arrived bearing a read-only agent token. */
-const viaReadOnlyToken: PermissionSubject = {
+const viaReadOnlyToken: PermissionSubject = markSubject({
   ...human,
   viaToken: { id: 'tok-1', name: 'reader', scopes: ['page-read'] }
-};
+});
 
 describe('#1164 — a token cannot exceed its scopes', () => {
   test('a read-only token is refused a destructive admin action', async () => {
@@ -80,12 +81,12 @@ describe('#1164 — the ways the ceiling used to be dropped', () => {
     // "pass an object" was never a sufficient rule, and why callers must
     // forward the context they were given.
     const m = makeManager();
-    const rebuilt: PermissionSubject = {
+    const rebuilt: PermissionSubject = markSubject({
       username: viaReadOnlyToken.username,
       roles: viaReadOnlyToken.roles,
       isAuthenticated: true
       // viaToken dropped — exactly the bug
-    };
+    });
     expect(await m.permits(rebuilt, 'admin-system')).toBe(true);
 
     // Forwarding the original is refused. Same call, same permission; the only
@@ -93,12 +94,10 @@ describe('#1164 — the ways the ceiling used to be dropped', () => {
     expect(await m.permits(viaReadOnlyToken, 'admin-system')).toBe(false);
   });
 
-  test('the username string form also loses the token, which is why routes may not use it', async () => {
-    // Still reachable from managers doing a genuine "does user X hold Y?"
-    // lookup, where there is no request and no token to consider. Route code
-    // is barred from it by the narrowed IUserManager signature, so this can
-    // no longer be reached by accident from a request handler.
+  test('the username string form is refused, so it can no longer lose the token (#3116)', async () => {
+    // A name is not a subject core made: the deciders refuse it, as they refuse any unmarked subject.
+    // "Does user X hold Y?" is a separate question, `userHoldsPermission`.
     const m = makeManager();
-    expect(await m.permits('jim', 'admin-system')).toBe(true);
+    await expect(m.permits('jim', 'admin-system')).rejects.toThrow(UnmarkedSubjectError);
   });
 });

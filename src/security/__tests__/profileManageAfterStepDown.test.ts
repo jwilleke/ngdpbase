@@ -10,6 +10,7 @@ import fs from 'fs';
 import path from 'path';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -25,7 +26,7 @@ describe('profile-manage survives a step-down (#448)', () => {
     managers.PolicyDecisionPoint = decider;
     return decider;
   })();
-  const subject = (roles: string[]) => ({ username: 'admin', roles, isAuthenticated: true }) as never;
+  const subject = (roles: string[]) => (markSubject({ username: 'admin', roles, isAuthenticated: true })) as never;
 
   test('an admin/vault-owner account, admin stepped down: still profile-manage, no admin powers', async () => {
     expect(await pdp.permits(subject(['vault-owner']), 'profile-manage')).toBe(true);
@@ -33,6 +34,6 @@ describe('profile-manage survives a step-down (#448)', () => {
   });
 
   test('anonymous never gets profile-manage', async () => {
-    expect(await pdp.permits({ username: 'anonymous', roles: ['anonymous'], isAuthenticated: false }, 'profile-manage')).toBe(false);
+    expect(await pdp.permits(markSubject({ username: 'anonymous', roles: ['anonymous'], isAuthenticated: false }), 'profile-manage')).toBe(false);
   });
 });

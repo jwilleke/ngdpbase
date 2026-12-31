@@ -29,6 +29,7 @@ vi.unmock('../PageManager');
 vi.unmock('../../providers/FileSystemProvider');
 
 import fs from 'fs-extra';
+import { markSubject } from '../../context/coreMint';
 import os from 'os';
 import path from 'path';
 import { randomBytes } from 'crypto';
@@ -77,7 +78,7 @@ describe('shared folders hold pages through the page door (#2125)', () => {
   /** A request's subject, with the folders it may read opened as the middleware opens them. */
   const request = async (username: string, roles?: string[], aal?: number): Promise<ActorContext> => {
     // #3035: shared-folder-admin applies at AAL2, so an admin acting in every folder signed in at AAL2.
-    const ctx = aal === undefined ? actor(username, roles) : { ...actor(username, roles), signIn: { aal } } as ActorContext;
+    const ctx = aal === undefined ? actor(username, roles) : markSubject({ ...actor(username, roles), signIn: { aal } }) as ActorContext;
     for (const folder of ['default', 'executive', 'finance']) await permitsInSharedFolder(pdp, ctx, 'shared-folder-read', folder);
     return ctx;
   };

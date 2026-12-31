@@ -349,8 +349,17 @@ const permissionsOf = (defaults: Record<string, unknown>): string[] => (isPlainO
 export const STEP_UP_KEY = 'ngdpbase.auth.step-up';
 export const MAGIC_LINK_KEY = 'ngdpbase.auth.magic-link';
 
-/** Auth settings only the site sets: step-up (#2584) and magic-link, whose `registration.default-role` and `auto-provision` let anyone register (#2633). */
-export const SITE_OWNED_AUTH_KEYS = [STEP_UP_KEY, MAGIC_LINK_KEY];
+export const AUTH_KEY = 'ngdpbase.auth';
+
+/**
+ * Auth settings only the site sets: step-up (#2584), magic-link, whose `registration.default-role` and
+ * `auto-provision` let anyone register (#2633), and every provider key, as `authentik-bearer.*` and
+ * `cloudflare-access.*`, whose issuer, JWKS URL and `default-role` let an add-on mint its own admin (#2620, #2619).
+ * That is `ngdpbase.auth`, bare or dotted, but for the exact key `ngdpbase.auth.factors`, which has a rule of its own;
+ * a key under it, as `ngdpbase.auth.factors.passkey`, is refused here.
+ */
+export const isSiteOwnedAuthKey = (key: string): boolean =>
+  (key === AUTH_KEY || key.startsWith(`${AUTH_KEY}.`)) && key !== FACTORS_KEY;
 
 /**
  * An add-on's `ngdpbase.permissions.definitions` may add a key; it may not give an entry for a key the shipped map
@@ -358,7 +367,9 @@ export const SITE_OWNED_AUTH_KEYS = [STEP_UP_KEY, MAGIC_LINK_KEY];
  * value wins, so such an entry could turn off `"step-up"` on `config-write` or turn it on for `page-edit`. Nor may
  * it give `ngdpbase.auth.step-up` (#2584): a `max-age-minutes` of 0 turns step-up off for every permission, and its
  * legacy `permissions` list turns it on for any. Nor may it give `ngdpbase.auth.magic-link` or anything under it
- * (#2633): `auto-provision` with a `registration.default-role` of `admin` gives admin to anyone who asks for a link. Nor may its map be anything but an object (#2586): the merge
+ * (#2633): `auto-provision` with a `registration.default-role` of `admin` gives admin to anyone who asks for a link.
+ * Nor may it give any other `ngdpbase.auth.` key but `ngdpbase.auth.factors` (#2620): `authentik-bearer.*` would
+ * register a bearer provider of its own, with its own JWKS URL and a `default-role` of `admin`. Nor may its map be anything but an object (#2586): the merge
  * would replace the shipped map whole and every step-up mark with it. The add-on is not loaded. Only an enabled
  * add-on's entries reach the merge, so only an enabled add-on is checked.
  */
@@ -367,13 +378,13 @@ export function addonShippedPermissionLayer(shippedDefinitions: unknown, addons:
   const shipped = new Set(isPlainObject(shippedDefinitions) ? Object.keys(shippedDefinitions) : []);
   for (const addon of addons.filter((a) => a.enabled)) {
     const taken = permissionsOf(addon.defaults).filter((name) => shipped.has(name));
-    const window = Object.keys(addon.defaults).filter((key) => SITE_OWNED_AUTH_KEYS.some((own) => key === own || key.startsWith(`${own}.`)));
+    const window = Object.keys(addon.defaults).filter(isSiteOwnedAuthKey);
     const notAMap = Object.hasOwn(addon.defaults, PERMISSIONS_KEY) && !isPlainObject(addon.defaults[PERMISSIONS_KEY]);
     if (taken.length === 0 && window.length === 0 && !notAMap) continue;
     const reasons = [
       ...(notAMap ? [`its entry '${PERMISSIONS_KEY}' is refused, not being an object of permissions; it would replace the site's permissions`] : []),
       ...(taken.length > 0 ? [`its permission ${clipNames(taken, 20, "'")} ${taken.length === 1 ? 'is' : 'are'} refused, being one of the site's own permissions; an add-on declares only permissions of its own`] : []),
-      ...(window.length > 0 ? [`its entry ${clipNames(window, 20, "'")} is refused, being the site's own step-up or magic-link setting; an add-on marks step-up only on the permissions it declares, and does not set sign-in settings`] : [])
+      ...(window.length > 0 ? [`its entry ${clipNames(window, 20, "'")} is refused, being one of the site's own sign-in settings (step-up, magic-link or a provider); an add-on marks step-up only on the permissions it declares, and keeps the settings of a sign-in method of its own in its own namespace, not under 'ngdpbase.auth'; the site sets a key under 'ngdpbase.auth' in its own config file, which is not checked`] : [])
     ];
     const reason = reasons.join('; ');
     layer.refused.set(addon.slug, reason);

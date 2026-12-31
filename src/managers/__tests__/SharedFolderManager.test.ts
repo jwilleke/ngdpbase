@@ -28,6 +28,7 @@
  *   fresh sign-in" test went red.
  */
 import fs from 'node:fs';
+import { markSubject } from '../../context/coreMint';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -40,7 +41,7 @@ import logger from '../../utils/logger';
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
 interface Subj { username: string; isAuthenticated: boolean; roles: string[] }
-const admin = (username = 'ann'): never => ({ username, roles: ['admin'], isAuthenticated: true, signIn: { aal: 2 } }) as never; // #3035
+const admin = (username = 'ann'): never => markSubject({ username, roles: ['admin'], isAuthenticated: true, signIn: { aal: 2 } }) as never; // #3035
 
 describe('SharedFolderManager (#2124)', () => {
   let dir: string;
@@ -621,25 +622,25 @@ describe('SharedFolderManager (#2124)', () => {
       await made.createFolder(admin(), 'finance');
       // The same folders, decided by the real PDP over the shipped policies.
       const m = await build(await pdpOver(shipped));
-      const ada = { username: 'ada', roles: ['admin', 'vault-owner'], isAuthenticated: true, signIn: { aal: 2 } } as never; // #3035
+      const ada = markSubject({ username: 'ada', roles: ['admin', 'vault-owner'], isAuthenticated: true, signIn: { aal: 2 } }) as never; // #3035
       expect(await m.foldersReadableBy(ada)).toEqual(['default', 'executive', 'finance']);
       for (const folder of ['default', 'executive', 'finance']) {
         expect(await m.mayInFolder(ada, 'shared-folder-file', folder)).toBe(true);
         expect(await m.mayInFolder(ada, 'page-edit', folder)).toBe(true);
       }
       // #2095: an executive reads every folder and files only in executive (and default, as every account).
-      const eve = { username: 'eve', roles: ['reader', 'vault-owner', 'executive'], isAuthenticated: true } as never;
+      const eve = markSubject({ username: 'eve', roles: ['reader', 'vault-owner', 'executive'], isAuthenticated: true }) as never;
       expect(await m.foldersReadableBy(eve)).toEqual(['default', 'executive', 'finance']);
       expect(await m.mayInFolder(eve, 'shared-folder-file', 'executive')).toBe(true);
       expect(await m.mayInFolder(eve, 'shared-folder-file', 'default')).toBe(true);
       expect(await m.mayInFolder(eve, 'shared-folder-file', 'finance')).toBe(false);
       expect(await m.mayInFolder(eve, 'page-edit', 'finance')).toBe(false);
-      const rita = { username: 'rita', roles: ['editor', 'vault-owner'], isAuthenticated: true } as never;
+      const rita = markSubject({ username: 'rita', roles: ['editor', 'vault-owner'], isAuthenticated: true }) as never;
       expect(await m.foldersReadableBy(rita)).toEqual(['default']);
       expect(await m.mayInFolder(rita, 'shared-folder-read', 'executive')).toBe(false);
       expect(await m.mayInFolder(rita, 'shared-folder-file', 'executive')).toBe(false);
       expect(await m.mayInFolder(rita, 'shared-folder-read', 'finance')).toBe(false);
-      const anon = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
+      const anon = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
       expect(await m.foldersReadableBy(anon)).toEqual([]);
     });
 

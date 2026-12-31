@@ -164,7 +164,7 @@ function continueAfterSave(req: Request, res: Response, next: NextFunction): voi
     // browser, so no token could match. Say so, rather than only "invalid".
     const withheld = sessionCookieWithheld(req);
     logger.warn(
-      `[csrf] rejected ${req.method} ${req.path} from ${req.ip ?? 'unknown'} — ` +
+      `[csrf] rejected ${req.method} ${req.path.replace(/^\/request-link\/[^/]+/i, '/request-link/:token')} from ${req.ip ?? 'unknown'} — ` +
         `expected:${expectedState} submitted:${submittedState}` +
         (withheld ? ' (the session cookie is secure and this request is plain http, #2071)' : '')
     );

@@ -22,6 +22,7 @@ import type { VaultShareScope } from '../../types/Share';
 import { newLinkKeyPair, openLockbox } from '../../utils/shareLockbox';
 import logger from '../../utils/logger';
 import { jobContextFromSystem } from '../../context/JobContext';
+import { decisionSubject } from '../../context/ActorContext';
 import type { WikiEngine } from '../../types/WikiEngine';
 import type { ShareRecord } from '../../types/Share';
 
@@ -872,6 +873,21 @@ describe('ShareManager', () => {
       expect(sm.getLockbox(record.token, 'pages', 'u2')).toBeNull();
       const other = await newLinkKeyPair();
       await expect(openLockbox(other.linkKey, sm.getLockbox(record.token, 'manifest') as never)).rejects.toThrow();
+    });
+
+    test('the page is rendered as a subject core made, so the page door accepts it (#3116)', async () => {
+      // WikiTagHandler hands wikiContext.userContext to PageManager, which decides through decisionSubject
+      // and refuses a copy core did not mark. The real decisionSubject stands in for that door here.
+      const seen: unknown[] = [];
+      mockRenderingManager.textToHTML.mockImplementationOnce(async (ctx: { userContext?: unknown }, text: string) => {
+        seen.push(decisionSubject(ctx.userContext));
+        return `<div data-via="share">${text}</div>`;
+      });
+      const link = await newLinkKeyPair();
+      const record = await sm.issueVaultShare(scope(['u1']), 24, JIM, { lockedFor: link.publicKey });
+      await expect(sm.prepareLockboxes(record, OWNER_CTX)).resolves.toBe(1);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ viaShare: { id: record.id } });
     });
 
     test('a file from another vault is not locked for the link, even if the page points at it', async () => {

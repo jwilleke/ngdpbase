@@ -47,12 +47,13 @@ import { coreVetting } from '../../test-support/filesDoor';
 import logger from '../../utils/logger';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
 const who = (username: string, roles: string[], extra: Record<string, unknown> = {}) =>
-  ({ username, roles, isAuthenticated: true, ...extra }) as ActorContext;
-const ANONYMOUS = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as ActorContext;
+  (markSubject({ username, roles, isAuthenticated: true, ...extra })) as ActorContext;
+const ANONYMOUS = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as ActorContext;
 const reader = () => who('rose', ['reader', 'vault-owner']);
 const editor = () => who('ed', ['editor', 'vault-owner']);
 const executive = () => who('eve', ['reader', 'vault-owner', 'executive']);
@@ -221,7 +222,7 @@ describe('FileManager writes (#2148)', () => {
     });
 
     test('a share visitor gets nothing', async () => {
-      const visitor = who('ed', ['anonymous'], { isAuthenticated: false, viaShare: { id: 's1', issuer: 'ed', resources: [], actions: ['page-read', 'asset-read'] } });
+      const visitor = who('ed', ['anonymous'], markSubject({ isAuthenticated: false, viaShare: { id: 's1', issuer: 'ed', resources: [], actions: ['page-read', 'asset-read'] } }));
       expect(await files.placesWritableBy(visitor)).toEqual([]);
     });
   });

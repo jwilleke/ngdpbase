@@ -20,6 +20,7 @@ import { Secret, TOTP } from 'otpauth';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import AuthManager from '../../managers/AuthManager.js';
 import { CREDENTIALS_KEY_ENV } from '../../providers/BaseCredentialsProvider.js';
+import { markSubject } from '../../context/coreMint';
 
 const KEY = 'test-credentials-key-not-a-secret';
 const codeFor = (seed: string, at: number) => new TOTP({ secret: Secret.fromBase32(seed), digits: 6, period: 30, algorithm: 'SHA1' }).generate({ timestamp: at });
@@ -79,7 +80,7 @@ describe('#2237 step-up re-reads what the account can reach', () => {
   /** The request subject for a session signed in with `signIn`, its roles from `AuthManager.subjectRoles` as `app.ts` sets them. */
   async function sessionSubject(am: AuthManager, signIn: ReturnType<typeof signInAt>) {
     const { now: aalCap } = await am.aalReachFor('jim');
-    return { username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin', 'vault-owner'], signIn.aal, aalCap), aalCap, signIn } as never;
+    return markSubject({ username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin', 'vault-owner'], signIn.aal, aalCap), aalCap, signIn }) as never;
   }
 
   test('adding an app, then removing it in the same session, asks for the code', async () => {
@@ -91,7 +92,7 @@ describe('#2237 step-up re-reads what the account can reach', () => {
     expect(await pdp.permits(before, 'account-security')).toBe(true);
     expect(before).not.toHaveProperty('stepUpRoles');
 
-    const owner = { username: 'jim', roles: ['admin'], isAuthenticated: true, signIn } as never;
+    const owner = markSubject({ username: 'jim', roles: ['admin'], isAuthenticated: true, signIn }) as never;
     const { seed, pending } = await am.totpEnrolmentStart(owner, 'jim');
     expect(await am.totpEnrolmentConfirm(owner, 'jim', pending, codeFor(seed, Date.now()), 'Phone')).toEqual(expect.any(String));
 
@@ -103,7 +104,7 @@ describe('#2237 step-up re-reads what the account can reach', () => {
 
   test('after the password and code, the same session is permitted', async () => {
     const { am, pdp } = await setUp();
-    const owner = { username: 'jim', roles: ['admin'], isAuthenticated: true, signIn: signInAt(1) } as never;
+    const owner = markSubject({ username: 'jim', roles: ['admin'], isAuthenticated: true, signIn: signInAt(1) }) as never;
     const { seed, pending } = await am.totpEnrolmentStart(owner, 'jim');
     await am.totpEnrolmentConfirm(owner, 'jim', pending, codeFor(seed, Date.now()), 'Phone');
     const subject = await sessionSubject(am, signInAt(2));

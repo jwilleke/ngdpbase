@@ -6,6 +6,8 @@
  */
 import AuthManager from '../AuthManager';
 import logger from '../../utils/logger';
+import { decisionSubject } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const passwordResult = {
   success: true,
@@ -93,6 +95,20 @@ describe('AuthManager runs the private-page clean-up after sign-in (#2466)', () 
     const { manager, pageManager } = setup(async () => ({}));
     (pageManager as { convertLegacyAccessOnSignIn?: unknown }).convertLegacyAccessOnSignIn = undefined;
     await expect(manager.completeSignIn(fakeReq(), passwordResult, { method: 'password' })).resolves.toBeDefined();
+  });
+
+  describe('the subject it hands the page door is one core made (#3116)', () => {
+    test('the person the PIP made, with this sign-in\'s roles, passes the real decisionSubject', async () => {
+      // The page door decides through decisionSubject, which refuses a copy core did not mark.
+      const { manager, pageManager, pip } = setup(async (subject) => decisionSubject(subject));
+      pip.subjectFor.mockResolvedValue(markSubject({ username: 'molly', roles: ['admin'], isAuthenticated: true }));
+      const warn = vi.spyOn(logger, 'warn').mockImplementation((() => logger) as never);
+      await manager.completeSignIn(fakeReq(), passwordResult, { method: 'password' });
+      await later();
+      expect(pageManager.convertLegacyAccessOnSignIn).toHaveBeenCalledTimes(1);
+      await expect(pageManager.convertLegacyAccessOnSignIn.mock.results[0].value).resolves.toMatchObject({ username: 'molly' });
+      expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).not.toMatch(/did not finish/);
+    });
   });
 
   describe('the subject it carries (#2466)', () => {

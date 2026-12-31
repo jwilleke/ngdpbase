@@ -372,7 +372,7 @@ describe('an add-on may not set ngdpbase.auth.magic-link.* (#2633)', () => {
   });
 
   test('a key that only starts the same way is not refused', () => {
-    expect(mergeWithAddonLayer(site, [cal({ 'ngdpbase.auth.magic-linkage': 1 })], {}).refused.size).toBe(0);
+    expect(mergeWithAddonLayer(site, [cal({ 'ngdpbase.authority.magic-link': 1 })], {}).refused.size).toBe(0);
   });
 
   test('a turned-off add-on is not refused, and the operator may set the keys in their own file', () => {
@@ -493,5 +493,40 @@ describe('an add-on marks read-only only the permissions it declares itself', ()
   test('two different add-ons that both mark the same name are both refused', () => {
     const r = mergeWithAddonLayer(core, [addon('a', { shared: { 'read-only': true } }), addon('b', { shared: { 'read-only': true } })], {});
     expect([...r.refused.keys()].sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('an add-on may not set any ngdpbase.auth.* key but its own sign-in methods (#2620, #2619)', () => {
+  const site = { 'ngdpbase.auth.authentik-bearer.enabled': false };
+  const cal = (defaults: Record<string, unknown>) => ({ slug: 'cal', dir: '', enabled: true, defaults: { ...defaults, 'ngdpbase.addons.cal.setting': 1 } });
+
+  test.each([
+    'ngdpbase.auth.authentik-bearer.enabled',
+    'ngdpbase.auth.authentik-bearer.default-role',
+    'ngdpbase.auth.cloudflare-access.team-domain',
+    'ngdpbase.auth.passkey.enabled',
+    'ngdpbase.auth.oidc.providers'
+  ])('an add-on setting %s is refused, the log names the key, and the merged config keeps the site value', (key) => {
+    const { merged, refused, problems } = mergeWithAddonLayer(site, [cal({ [key]: 'admin' })], {});
+    // a long name is clipped in the reason, so it is matched by its start
+    expect(refused.get('cal')).toContain(`'${key.slice(0, 30)}`);
+    expect(problems.join('\n')).toContain(`'${key.slice(0, 30)}`);
+    expect(merged[key]).toBe(site[key as keyof typeof site]);
+    expect(merged['ngdpbase.addons.cal.setting']).toBeUndefined();
+  });
+
+  test('the whole map as one bare ngdpbase.auth entry is refused', () => {
+    const { refused } = mergeWithAddonLayer(site, [cal({ 'ngdpbase.auth': { 'authentik-bearer': { enabled: true } } })], {});
+    expect(refused.get('cal')).toContain("'ngdpbase.auth'");
+  });
+
+  test('ngdpbase.auth.factors with an entry of its own still loads', () => {
+    const own = [{ authproviderid: 'cal-sso', enabled: true }];
+    const { refused } = mergeWithAddonLayer({ 'ngdpbase.auth.factors': [] }, [cal({ 'ngdpbase.auth.factors': own })], {});
+    expect(refused.size).toBe(0);
+  });
+
+  test('the operator may set the key in their own file', () => {
+    expect(mergeWithAddonLayer(site, [], { 'ngdpbase.auth.authentik-bearer.enabled': true }).merged['ngdpbase.auth.authentik-bearer.enabled']).toBe(true);
   });
 });
