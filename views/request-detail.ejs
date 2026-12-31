@@ -14,6 +14,8 @@
     InformAction: 'Update', SendAction: 'Email'
   };
   const keys = Object.keys(r.details || {});
+  const byLink = typeof requestActionBase !== 'undefined' && Boolean(requestActionBase);
+  const actionBase = byLink ? requestActionBase : '/requests/' + encodeURIComponent(r.id);
 %>
 
 <div class="container py-4 request-detail" data-testid="request-detail" data-request-id="<%= r.id %>">
@@ -66,7 +68,7 @@
     </ol>
 
     <% if (view.canReply) { %>
-    <form class="mt-4" action="/requests/<%= encodeURIComponent(r.id) %>/reply" method="POST">
+    <form class="mt-4" action="<%= actionBase %>/reply" method="POST">
         <input type="hidden" name="_csrf" value="<%= csrfToken %>">
         <label class="form-label" for="request-reply">Reply</label>
         <textarea class="form-control mb-1" id="request-reply" name="note" rows="3" maxlength="2000" required autocomplete="off" aria-describedby="request-reply-help"></textarea>
@@ -98,10 +100,29 @@
     </details>
     <% } %>
 
+    <% if (view.canResendLink) { %>
+    <details class="mt-4 request-section">
+        <summary>Send the requester a new private link</summary>
+        <form class="mt-2" action="/requests/<%= encodeURIComponent(r.id) %>/resend-link" method="POST">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <p>The new link goes to the email address this request was filed with and replaces the earlier link.</p>
+            <button type="submit" class="btn btn-outline-primary" data-testid="request-resend-link">Resend private link</button>
+        </form>
+    </details>
+    <% } %>
+
+    <% if (byLink) { %>
+    <details class="mt-4 request-section">
+        <summary>Keep track of this request</summary>
+        <p class="mt-2">Keep this private link to yourself. Request ID: <%= r.id %></p>
+        <a class="btn btn-outline-secondary d-inline-flex align-items-center" href="/request-link-resend?id=<%= encodeURIComponent(r.id) %>">Email me a new private link</a>
+    </details>
+    <% } %>
+
     <% if (view.canWithdraw) { %>
     <details class="mt-4 request-section">
         <summary>Withdraw this request</summary>
-        <form class="mt-2" action="/requests/<%= encodeURIComponent(r.id) %>/withdraw" method="POST">
+        <form class="mt-2" action="<%= actionBase %>/withdraw" method="POST">
             <input type="hidden" name="_csrf" value="<%= csrfToken %>">
             <p>A withdrawn request cannot be reopened.</p>
             <label class="form-label" for="request-withdraw-note">Reason (optional)</label>
