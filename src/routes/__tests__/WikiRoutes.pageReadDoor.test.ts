@@ -23,6 +23,7 @@ import WikiRoutes from '../WikiRoutes';
 import PageManager from '../../managers/PageManager';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import { buildTestApp, type TestUserContext } from './__fixtures__/buildTestApp';
+import { markSubject } from '../../context/coreMint';
 
 const PAGES: Record<string, Record<string, unknown>> = {
   Public: { title: 'Public', uuid: 'u-public', slug: 'public' },
@@ -37,8 +38,8 @@ function resolve(identifier: string): string | null {
   return null;
 }
 
-const anonymous: TestUserContext = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false };
-const reader: TestUserContext = { username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true };
+const anonymous: TestUserContext = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false });
+const reader: TestUserContext = markSubject({ username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true });
 
 function makeApp(userContext: TestUserContext): Express {
   const provider = {

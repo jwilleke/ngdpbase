@@ -21,13 +21,14 @@ import { coreVetting } from '../../test-support/filesDoor';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 import type { Request } from 'express';
+import { markSubject } from '../../context/coreMint';
 
 const user = (username: string, roles: string[]): ActorContext =>
-  ({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` }) as never;
+  (markSubject({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` })) as never;
 const MOLLY = user('molly', ['rd', 'wr', 'up', 'vault-owner']);
 const EVE = user('eve', ['rd', 'vault-owner']);
 const NO_READ = user('nina', ['up']);
-const ANON = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
+const ANON = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
 const MOLLYS: FilePlace = { kind: 'vault', owner: 'molly', vault: 'photos' };
 
 const pair = (id: string, role: string, verbs: string[]) => ({

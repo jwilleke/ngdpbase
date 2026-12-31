@@ -16,9 +16,10 @@ import { mayEnterVaultAtDoor } from '../../utils/privateStoreAccess';
 import { parsePrivatePageName } from '../../utils/privateStorePath';
 import type { ActorContext } from '../../context/ActorContext';
 import type { Request, Response } from 'express';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
-const user = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true });
+const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
 const admin = user('ada', ['admin', 'vault-owner']);
 const alice = user('alice', ['reader', 'vault-owner']);
 const PAGE = 'vaults/alice/default/Diary';

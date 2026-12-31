@@ -14,6 +14,7 @@ import WikiRoutes from '../WikiRoutes';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
+import { markSubject } from '../../context/coreMint';
 
 const core = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -23,7 +24,7 @@ const policies = [
   { id: 'editor-general-read', effect: 'allow', subjects: [{ type: 'role', value: 'editor' }], resources: [{ type: 'system-category', pattern: 'general' }], actions: ['page-read'] }
 ];
 const meta = { title: 'TestPage', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system' };
-const signedIn = (aal: number) => ({ username: 'ed', roles: ['editor'], isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-01-01T00:00:00Z', aal } });
+const signedIn = (aal: number) => (markSubject({ username: 'ed', roles: ['editor'], isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-01-01T00:00:00Z', aal } }));
 
 let records: Array<Record<string, unknown>> = [];
 let pdp: PolicyDecisionPoint;
@@ -89,7 +90,7 @@ describe('the Decision (#2288)', () => {
   });
 
   test('a signed-out visitor holding the role is refused with the same allow named (the level is unknown)', async () => {
-    expect((await ask({ username: 'Anonymous', roles: ['editor'], isAuthenticated: false })).conditionNotMet).toEqual([AAL2_ID]);
+    expect((await ask(markSubject({ username: 'Anonymous', roles: ['editor'], isAuthenticated: false }))).conditionNotMet).toEqual([AAL2_ID]);
   });
 });
 
@@ -137,7 +138,7 @@ describe('the list path (#2288)', () => {
 });
 
 describe('a signed-out form POST on a page whose policy needs subject:aal (#2289)', () => {
-  const anonymous = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false };
+  const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
 
   test('is redirected to sign-in and still recorded as a refusal, not shown a bare 403', async () => {
     const { req, res } = save(anonymous);

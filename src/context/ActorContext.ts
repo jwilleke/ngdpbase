@@ -15,9 +15,10 @@
  */
 import type { PermissionSubject, JobSubject } from '../managers/UserManager.js';
 import { toPermissionSubject, type JobContext } from './JobContext.js';
+import logger from '../utils/logger.js';
 import { attributedTo } from './bootActions.js';
 import { proxyAttribution } from '../utils/proxyClaim.js';
-import { isCoreMinted } from './coreMint.js';
+import { isCoreMinted, UnmarkedSubjectError } from './coreMint.js';
 
 export type ActorContext = PermissionSubject | JobContext;
 
@@ -76,7 +77,12 @@ export function decisionSubject<S extends PermissionSubject | JobSubject>(
   if (typeof input !== 'object' || input === null) return input;
   // A JobSubject is not an ActorContext, and is not a job context either.
   const ctx = input as ActorContext;
-  return isJobContext(ctx) ? toPermissionSubject(ctx) : input as S | PermissionSubject;
+  if (isJobContext(ctx)) return toPermissionSubject(ctx);
+  if (!isCoreMinted(ctx)) {
+    logger.warn('decision.subject.refused', { reason: 'unmarked', username: typeof ctx.username === 'string' ? ctx.username : null });
+    throw new UnmarkedSubjectError();
+  }
+  return input as S | PermissionSubject;
 }
 
 /**
