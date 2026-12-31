@@ -10,6 +10,7 @@
 import CacheDependencies from '../../cache/CacheDependencies.js';
 import { ANONYMOUS_SUBJECT, type PermissionSubject } from '../../managers/UserManager.js';
 import { BaseContext } from '../../context/BaseContext.js';
+import { isCoreMinted, markSubject } from '../../context/coreMint.js';
 
 /**
  * User context interface
@@ -204,7 +205,9 @@ function pageContextToWikiContextLike(pc: PageContext, engine: WikiEngine, conte
     // A legacy fixture that named a user and nothing else gets the CLOSED
     // defaults — no roles, not authenticated — never a widened one. Nothing
     // here asserts authority; it is the shape a nobody has.
-    userContext = { roles: [], isAuthenticated: false, ...(userContext ?? {}), username: pc.userName };
+    const folded = { roles: [], isAuthenticated: false, ...(userContext ?? {}), username: pc.userName };
+    // A copy loses core's mark: keep it only when what was copied had it (#3116).
+    userContext = isCoreMinted(userContext) ? markSubject(folded) : folded;
   }
   // One page decision for both the door (`canAccess`, records) and the
   // affordance (`mayShow`, #1668 — records nothing); the same evaluator.

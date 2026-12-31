@@ -148,3 +148,18 @@ export function applyInstanceEnvAtStart(instanceDataDir: string, siteFile: strin
   if (outcome.refused) return { refused: outcome.refused };
   return { applied: { before, after: existsSync(live) ? readFileSync(live, 'utf8') : '' } };
 }
+
+/**
+ * Put a staged custom config (app-custom-config.json) in place at the very
+ * start, before the configuration is read (#3400). The manifest is located
+ * from the custom config as it is now, which is where the restore was staged,
+ * so this runs before the swap. Null when there was nothing to do.
+ */
+export function applyStagedCustomConfigAtStart(customConfigPath: string, siteFile: string): { applied: Array<{ live: string; kept: string }>; refused?: string } | null {
+  const live = path.resolve(customConfigPath);
+  const staged = stagedPathFor(live);
+  return applyPartAtStart(siteFile, 'ConfigurationManager', {
+    allowed: (swap) => path.resolve(swap.live) === live,
+    strays: () => (existsSync(staged) ? [staged] : [])
+  });
+}

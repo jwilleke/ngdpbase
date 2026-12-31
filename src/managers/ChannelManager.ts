@@ -39,6 +39,7 @@ import EmailChannel from '../channels/EmailChannel.js';
 import InAppChannel from '../channels/InAppChannel.js';
 import { EMAIL_FACTOR_LABEL, type AddressRef, type ChannelProvider, type OutboundMessage, type Purpose, type SendResult } from '../channels/types.js';
 import { ensureSecretDir, secretDirMode, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
+import { markSubject } from '../context/coreMint.js';
 
 const STORAGE_KEY = 'ngdpbase.channels.storagedir';
 /** The marker's name in the folder of preference files, so never an account's. */
@@ -203,7 +204,7 @@ function delegated(ctx: ActorContext): boolean {
 
 /** The context for something the site does for an account with nobody signed in. */
 function systemOf(username: string): ActorContext {
-  return { username, isAuthenticated: false, roles: [] };
+  return markSubject({ username, isAuthenticated: false, roles: [] });
 }
 
 /** Never the address: an email's domain only. */
@@ -888,7 +889,7 @@ class ChannelManager extends BaseManager {
   async send(username: string, addressId: string, message: OutboundMessage): Promise<SendResult> {
     const row = this.addressStore()?.channelAddress(addressId) ?? null;
     const channel = row ? this.list().find((c) => c.credentialKind === row.kind) : undefined;
-    const sys = { username, isAuthenticated: false, roles: [] } as unknown as ActorContext;
+    const sys = markSubject({ username, isAuthenticated: false, roles: [] }) as unknown as ActorContext;
     if (!row || row.username !== username || !channel || (row.kind !== 'email' && row.kind !== 'sms')) {
       logger.warn(`[ChannelManager] refused a ${message.kind} for ${username}: no such address`);
       await this.audit(sys, AUDIT_EVENT.CHANNEL_REFUSE, 'failure', { kind: message.kind, why: 'no-address' });

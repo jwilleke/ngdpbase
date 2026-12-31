@@ -50,8 +50,9 @@ import { offlineGroupMemberRunAllowed } from './utils/offlineRun.js';
 import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
-import { applyInstanceEnvAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
+import { applyInstanceEnvAtStart, applyStagedCustomConfigAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
 import { instanceDataLocationRefusal, applyStorageDefaults, resolveInstanceDataFolder, STORAGE_ENV_NAMES, isSet } from './utils/instanceDataLocation.js';
+import { configFilePaths } from './utils/configFiles.js';
 
 const rootEnvPath = path.join(process.cwd(), '.env');
 
@@ -150,9 +151,13 @@ try {
  * `.env` fills what the instance file no longer sets. The live backup,
  * database and pending database key lines are kept (`src/utils/instanceEnvBackup.ts`).
  */
+let siteFileBeforeRestore: string | null = null;
 try {
   const instanceDir = instanceDataDir();
-  const restored = applyInstanceEnvAtStart(instanceDir, siteRestoreFileAtBoot(instanceDir));
+  // Located from the custom config as it is before any restore, which is
+  // where the restore was staged (#3400).
+  siteFileBeforeRestore = siteRestoreFileAtBoot(instanceDir);
+  const restored = applyInstanceEnvAtStart(instanceDir, siteFileBeforeRestore);
   if (restored?.refused) console.error(`[startup] A staged restore of the instance .env was NOT applied: ${restored.refused} (#1876)`);
   if (restored?.applied) {
     for (const name of Object.keys(dotenv.parse(restored.applied.before))) if (!ambientEnvNames.has(name)) delete process.env[name];
@@ -162,6 +167,25 @@ try {
   }
 } catch (err) {
   console.error('🔥🔥🔥 FATAL: the staged restore of the instance .env could not be checked: ' + (err as Error).message);
+  process.exit(1);
+}
+
+/**
+ * #3400: a staged custom config goes in before anything reads it.
+ * The manifest is the one the current custom config names, which is where
+ * the restore was staged.
+ */
+try {
+  const instanceDir = instanceDataDir();
+  const siteFile = siteFileBeforeRestore ?? siteRestoreFileAtBoot(instanceDir);
+  const customConfigPath = configFilePaths().customConfigPath;
+  const restoredConfig = applyStagedCustomConfigAtStart(customConfigPath, siteFile);
+  if (restoredConfig?.refused) console.error('[startup] A staged restore of the custom config was NOT applied: ' + restoredConfig.refused + ' (#3400)');
+  else if (restoredConfig && restoredConfig.applied.length > 0) {
+    console.warn('[startup] Restore applied: the custom config from the backup (the previous one is kept as *.pre-restore) (#3400)');
+  }
+} catch (err) {
+  console.error('FATAL: the staged restore of the custom config could not be checked: ' + (err as Error).message);
   process.exit(1);
 }
 

@@ -45,6 +45,7 @@ export type RequestPriority = 'routine' | 'urgent' | 'asap' | 'stat';
  * - `CancelAction` — request withdrawn
  * - `ConfirmAction` — execution confirmed (or failed) after approval
  * - `CommentAction` — note or response added without changing status
+ * - `SendAction` — email notice sent or resent (or failed to send)
  * - `InformAction` — request escalated (flag + event, status unchanged), or a status-change callback failed or was retried
  */
 export type RequestActionType =
@@ -57,7 +58,8 @@ export type RequestActionType =
   | 'CancelAction'
   | 'ConfirmAction'
   | 'CommentAction'
-  | 'InformAction';
+  | 'InformAction'
+  | 'SendAction';
 
 /** schema.org `ActionStatusType` recorded on each history row (#2799). */
 export type RequestActionStatus = 'CompletedActionStatus' | 'FailedActionStatus';

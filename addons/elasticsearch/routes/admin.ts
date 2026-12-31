@@ -26,7 +26,7 @@ export default function adminRoutes(
   config: ElasticsearchAdminConfig,
   host: AddonHost
 ): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   // ── GET /addons/elasticsearch ─────────────────────────────────────────────
@@ -52,7 +52,7 @@ export default function adminRoutes(
         });
       } catch (err) {
         if (err instanceof ApiError) { sendApiError(res, err, 'text'); return; }
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The Elasticsearch page could not be shown. Try again in a moment.'));
       }
     })();
   });

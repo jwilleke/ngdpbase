@@ -1,4 +1,4 @@
-import BaseManager, { BackupData } from './BaseManager.js';
+import BaseManager, { BackupData, type ManagerRestoreOptions } from './BaseManager.js';
 import type PolicyInformationPoint from '../security/PolicyInformationPoint.js';
 import { recordSystemAction, systemContext } from '../context/bootActions.js';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
@@ -38,6 +38,7 @@ import { enabledEntries } from '../utils/configFiles.js';
 import { resetPasswordWrapWithMnemonic, rewrapUserKeysOnPasswordChange } from '../utils/privateStoreUnlock.js';
 import { USER_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type NotificationManager from './NotificationManager.js';
+import { markSubject } from '../context/coreMint.js';
 
 // #1179: the account writes below take an `ActorContext` — the request's
 // subject or a JobContext — mandatory and positional. `AuditActor`, the
@@ -158,11 +159,11 @@ export interface ProxyClaim {
  * `check-permission-subject.ts` free to reject every inline literal — an
  * escape hatch nobody can reach by accident.
  */
-export const ANONYMOUS_SUBJECT: PermissionSubject = {
+export const ANONYMOUS_SUBJECT: PermissionSubject = markSubject({
   username: 'Anonymous',
   roles: ['anonymous'],
   isAuthenticated: false
-};
+});
 
 /*
  * There is deliberately no ASSERTED subject (#1435).
@@ -2148,7 +2149,13 @@ class UserManager extends BaseManager {
     }
   }
 
-  async restore(backupData: BackupData): Promise<void> {
+  /** Users restore staged for the next start when the active provider supports it (#3400). */
+  override restoreIsStaged(): boolean {
+    const provider = this.provider as { stageRestore?: unknown } | null;
+    return typeof provider?.stageRestore === 'function';
+  }
+
+  async restore(backupData: BackupData, options?: ManagerRestoreOptions): Promise<void> {
     logger.info('[UserManager] Starting restore...');
     if (!backupData) {
       throw new Error('UserManager: No backup data provided for restore');
@@ -2162,6 +2169,20 @@ class UserManager extends BaseManager {
     }
 
     try {
+      if (options?.siteRestore) {
+        if (!backupData.providerBackup) {
+          logger.warn('[UserManager] No provider backup data found in backup; users left as they are');
+          return;
+        }
+        const provider = this.provider as { stageRestore?: (data: Record<string, unknown>, siteRestore: NonNullable<ManagerRestoreOptions['siteRestore']>) => Promise<void> };
+        if (typeof provider.stageRestore !== 'function') {
+          throw new Error('UserManager: provider ' + (this.providerClass ?? 'unknown') + ' does not support staged restore');
+        }
+        await provider.stageRestore(backupData.providerBackup as Record<string, unknown>, options.siteRestore);
+        logger.warn('Users staged - applied at the next start with the rest of the site restore (#3400)');
+        return;
+      }
+
       if (backupData.providerBackup && this.provider.restore) {
         await this.provider.restore(backupData.providerBackup as Record<string, unknown>);
         logger.info('[UserManager] Restore completed successfully');
