@@ -26,16 +26,9 @@ import { CORPUS, ENTRY_POINTS, leaksIn, type CorpusEntry, type EntryPoint } from
 const KNOWN_GAPS: Readonly<Record<string, { issue: string; leak: string }>> = {
   // JSPWiki import converts [{SET}]; the funnel does not yet (honouring the [[ escape).
   'plugin/set:convert': { issue: '#2865', leak: '[{SET}]' },
-  // `[1]` and `~` mean something else in Markdown, so only a known-JSPWiki source converts them. The
-  // JSPWiki import does since #1343; the `convert` door waits for the detection step (explicit
-  // `format: 'jspwiki'` or `importedFrom: jspwiki`, never a guess from the content).
-  'footnote/number:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
-  'footnote/escape:convert': { issue: '#1343', leak: '~ escape' },
-  'core/link-dispatch:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
-  'core/footnote-ref:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
-  'core/footnote-anchor:convert': { issue: '#1343', leak: '[1] / [#1] footnote' },
-  'core/double-bracket-escape--tilde:convert': { issue: '#1343', leak: '~ escape' },
   // [{SET}] the funnel does not convert yet.
+  // #3167 converts this entry's footnotes when JSPWiki is declared; its [{SET}] remains.
+  'core/link-dispatch:convert': { issue: '#2865', leak: '[{SET}]' },
   'core/plugin-body--nested-variable:convert': { issue: '#2865', leak: '[{SET}]' },
   'core/variable--escaped-value:convert': { issue: '#2865', leak: '[{SET}]' },
   'core/metadata-set:convert': { issue: '#2865', leak: '[{SET}]' },
@@ -87,6 +80,9 @@ const KNOWN_GAPS: Readonly<Record<string, { issue: string; leak: string }>> = {
   'core/metadata-set--invalid:jspwiki-import': { issue: '#2974', leak: '[{SET}]' }
 };
 
+// `[1]` and `~` mean something else in Markdown, so these convert only when the caller declares JSPWiki (#3167).
+const DECLARED_JSPWIKI = new Set(['footnote/number', 'footnote/escape', 'core/link-dispatch', 'core/footnote-ref', 'core/footnote-anchor', 'core/double-bracket-escape--tilde']);
+
 function makePageManager(): PageManager {
   const cm = {
     getProperty: vi.fn((_key: string, dv: unknown) => dv),
@@ -96,8 +92,12 @@ function makePageManager(): PageManager {
   return new PageManager(engine);
 }
 
-function run(pm: PageManager, entryPoint: EntryPoint, input: string): string {
-  if (entryPoint === 'convert') return pm.convertPageToNcm(input).content;
+function run(pm: PageManager, entryPoint: EntryPoint, input: string, id?: string): string {
+  if (entryPoint === 'convert') {
+    return id && DECLARED_JSPWIKI.has(id)
+      ? pm.convertPageToNcm(input, { format: 'jspwiki' }).content
+      : pm.convertPageToNcm(input).content;
+  }
   const imported = normalizeToNcm(input, 'jspwiki').content;
   return pm.normalizePageContent(imported).content;
 }
@@ -116,7 +116,7 @@ describe('#1340 JSPWiki conversion corpus', () => {
       const key = `${entry.id}:${entryPoint}`;
       const gap = KNOWN_GAPS[key];
       test(`${key}${gap ? ` (known gap, ${gap.issue})` : ''}`, () => {
-        const output = run(pm, entryPoint, entry.input);
+        const output = run(pm, entryPoint, entry.input, entry.id);
         const leaks = leaksIn(output, entryPoint);
         if (gap) {
           expect(leaks, `${key} is converted now, or leaks something else: fix its KNOWN_GAPS entry`).toContain(gap.leak);
@@ -127,6 +127,14 @@ describe('#1340 JSPWiki conversion corpus', () => {
       });
     }
   }
+
+  test('without a declared source the JSPWiki-only footnotes and ~ escapes stay as written', () => {
+    for (const id of DECLARED_JSPWIKI) {
+      const entry = CORPUS.find((c) => c.id === id);
+      expect(entry, id).toBeDefined();
+      expect(leaksIn(pm.convertPageToNcm(entry!.input).content, 'convert').length, id).toBeGreaterThan(0);
+    }
+  });
 
   test('a construct NCM keeps is not flagged as a leak', () => {
     for (const entry of CORPUS.filter((c) => c.disposition === 'kept')) {
