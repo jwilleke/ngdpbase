@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.2] - 2026-12-30
+## [5.70.3] - 2026-12-30
 
 ### Added
 
@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- __#3423 (#3424)__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
 - __#3139 (#3413)__: `/profile/access` with a page number past the last page says "No more entries on this page." with a "Back to the first page" link that keeps the current view, in place of "Nothing recorded yet."
 
 ## [5.70.0] - 2026-12-30
