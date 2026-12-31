@@ -41,6 +41,7 @@ import { buildPageMutationAuditEvent, recordAuditEvent, type PageMutationOp } fr
 import { auditOwnerOfPage } from '../utils/auditOwner.js';
 import { runFixes, type FixChange, type FixResult, type RunFixesOptions } from '../converters/ncm/fix/index.js';
 import { normalizeExistingPageToNcm, type NcmResult } from '../converters/ncm/index.js';
+import { JSPWIKI_CONVERTED, jspwikiSourcePending, type PageConvertOptions } from '../converters/ncm/jspwikiSource.js';
 import type ConfigurationManager from './ConfigurationManager.js';
 import type { FilterValidationError } from '../parsers/filters/FilterChain.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
@@ -317,6 +318,8 @@ function metadataForDecision(metadata: PageFrontmatter): PageFrontmatter {
 /** {@link PageManager.convertPageToNcm}: the NCM result plus the fix steps that changed the body. */
 export interface PageConvertResult extends NcmResult {
   fixes: FixChange[];
+  /** The JSPWiki source steps ran (#3167). */
+  jspwiki?: boolean;
 }
 
 /**
@@ -4111,10 +4114,23 @@ class PageManager extends BaseManager implements CatalogSource {
    * @param raw - Full page text, YAML frontmatter and body
    * @returns The NCM result and the fix steps that changed the body
    */
-  convertPageToNcm(raw: string): PageConvertResult {
+  convertPageToNcm(raw: string, options: PageConvertOptions = {}): PageConvertResult {
     const parsed = parsePageFrontmatter(raw);
-    const fixed = this.normalizePageContent(parsed.content);
-    const source = fixed.changes.length ? matter.stringify(fixed.content, parsed.data) : raw;
+    // #3167: only a declared JSPWiki source runs the source steps. Code first,
+    // as the import does, so a # or ~ inside {{{ }}} stays as written.
+    const jspwiki = options.format !== undefined
+      ? options.format === 'jspwiki'
+      : Boolean(options.useStoredSource && jspwikiSourcePending(parsed.data));
+    let fixed: FixResult;
+    if (jspwiki) {
+      const code = this.normalizePageContent(parsed.content, { steps: ['jspwiki-code-markers'] });
+      const rest = this.normalizePageContent(code.content, { source: 'jspwiki' });
+      fixed = { content: rest.content, changes: [...code.changes, ...rest.changes] };
+    } else {
+      fixed = this.normalizePageContent(parsed.content);
+    }
+    const data = jspwiki ? { ...parsed.data, [JSPWIKI_CONVERTED]: true } : parsed.data;
+    const source = fixed.changes.length || jspwiki ? matter.stringify(fixed.content, data) : raw;
     const ncm = normalizeExistingPageToNcm(source);
     return {
       ...ncm,
@@ -4122,7 +4138,8 @@ class PageManager extends BaseManager implements CatalogSource {
         ...fixed.changes.map((c) => ({ kind: 'converter-note' as const, detail: `${c.summary} (${c.step})` })),
         ...ncm.warnings
       ],
-      fixes: fixed.changes
+      fixes: fixed.changes,
+      ...(jspwiki ? { jspwiki: true } : {})
     };
   }
 
