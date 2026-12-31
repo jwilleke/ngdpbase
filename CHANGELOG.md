@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- __#3203__: a shared folder page still opens when the places available for uploads cannot be read; only its Upload file button is hidden. Adds tests for preselecting shared folders whose names are percent-encoded in the URL.
+
 - __#3404__: restoring a backup with page history and trash onto a host that uses the default page provider, such as a fresh install, now keeps that history and trash. Database backups and restores also load the database driver correctly when ngdpbase runs from source. Adds an end-to-end fresh-host restore test and updates the backup and restore guides.
 
 - __#3379__: with `ngdpbase.files.storage=records`, a link by name on a vault page opens the first file listed when one vault holds two files of the same name, as the public place does. A vault file still overrides a public file of the same name.
