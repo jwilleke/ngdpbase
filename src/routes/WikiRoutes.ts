@@ -91,6 +91,7 @@ import { recoveryWordsPending, recoveryWordsState } from '../utils/recoveryWords
 import { sharedFoldersWordsState } from '../utils/sharedFoldersWordsConsent.js';
 import { sharedFoldersEnabled } from '../utils/sharedFoldersEnabled.js';
 import { showSharedFoldersLink } from '../utils/sharedFoldersMenuLink.js';
+import { showMyPrivatePagesLink as showMyPrivatePagesLinkFor } from '../utils/myPrivatePagesMenuLink.js';
 import type SharedFolderManager from '../managers/SharedFolderManager.js';
 import { PASSKEYS_ADDRESS_IN_SERVER_SETTINGS, PASSKEYS_CANNOT_WORK, PASSKEYS_OFF_BUTTON, PASSKEYS_OFF_HINT, PASSKEY_SETTING } from '../utils/passkeyAddressWording.js';
 import type PolicyEvaluator from '../managers/PolicyEvaluator.js';
@@ -1357,8 +1358,12 @@ class WikiRoutes {
     // #3075: the menu's link to /shared, for a reader who may open a folder. Asks the setting first; never throws.
     const hasSharedFolders = await showSharedFoldersLink(this.engine, userContext);
 
+    // #3479: the left menu's one "My Private Pages" entry, linking to /my/vaults. Never throws.
+    const showMyPrivatePagesLink = await showMyPrivatePagesLinkFor(this.engine, userContext);
+
     const templateData: {
       hasSharedFolders: boolean;
+      showMyPrivatePagesLink: boolean;
       privateStoreLocked: boolean;
       notificationCount: number;
       currentUser: UserContext | null;
@@ -1404,6 +1409,7 @@ class WikiRoutes {
       assetPickerSources: this.getPickerAssetSources(),
       privateStoreLocked,
       hasSharedFolders,
+      showMyPrivatePagesLink,
       // #1557: the header's bell and banner.
       notificationCount: permissionContext ? await this.openNotificationCount(req) : 0,
       currentUser: userContext,

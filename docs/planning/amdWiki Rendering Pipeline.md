@@ -57,7 +57,6 @@ __Phase 3d: Content Transformation__ (`MarkupParser.js:phaseContentTransformatio
 - Executes syntax handlers in priority-resolved order via HandlerRegistry:
   - __PluginSyntaxHandler__ (priority 90): Processes `[{PluginName params}]` via PluginManager
   - __WikiTagHandler__ (priority 95): Handles `<wiki:Include>`, `<wiki:InsertPage>` tags
-  - __WikiFormHandler__ (priority 85): Processes form elements and input handlers
   - __AttachmentHandler__ (priority 75): Processes attachment references and thumbnails
   - __WikiStyleHandler__ (priority 70): Handles `%%styles%%` and CSS class application
   - __LinkParserHandler__ (priority 50): Unified link processing for wiki links, InterWiki, and external links
@@ -177,7 +176,6 @@ RenderingManager.renderMarkdown() → delegates to MarkupParser
 │ Phase 4: Content Transformation                             │
 │   - PluginSyntaxHandler → PluginManager                     │
 │   - WikiTagHandler                                          │
-│   - WikiFormHandler                                         │
 │   - AttachmentHandler                                       │
 │   - WikiStyleHandler                                        │
 │   - LinkParserHandler (unified links)                       │
@@ -327,7 +325,7 @@ ngdpbase's pipeline is built on Node.js with Express.js, using Markdown with com
      - __Phase 1__: Preprocessing - EscapedSyntaxHandler, code block protection, normalization
      - __Phase 2__: Syntax Recognition - Pattern tokenization
      - __Phase 3__: Context Resolution - VariableManager expands `[{$variables}]`
-     - __Phase 4__: Content Transformation - Priority-ordered handlers (PluginSyntaxHandler, WikiTagHandler, WikiFormHandler, AttachmentHandler, WikiStyleHandler, LinkParserHandler)
+     - __Phase 4__: Content Transformation - Priority-ordered handlers (PluginSyntaxHandler, WikiTagHandler, AttachmentHandler, WikiStyleHandler, LinkParserHandler)
      - __Phase 5__: Filter Pipeline - SecurityFilter, SpamFilter, ValidationFilter
      - __Phase 6__: Markdown Conversion - Showdown with tables, strikethrough, tasklists
      - __Phase 7__: Post-processing - HTML restoration, table class application, cleanup
@@ -365,7 +363,7 @@ ngdpbase's pipeline is built on Node.js with Express.js, using Markdown with com
 | __Parsing__ | `JSPWikiMarkupParser` (SPI-extensible) | `MarkupParser` (7-phase pipeline with HandlerRegistry) |
 | __Parser Phases__ | Single-pass with manager callbacks | 7-phase: Preprocessing, Syntax Recognition, Context Resolution, Content Transformation, Filter Pipeline, Markdown Conversion, Post-processing |
 | __Enhancements__ | Plugins, Variables, Forms, Styles, Filters | Plugins, Variables, Forms, Styles, WikiTags, Attachments via modular handlers |
-| __Handler System__ | Manager-based (PluginManager, VariableManager) | HandlerRegistry with priority-ordered execution (PluginSyntaxHandler, WikiTagHandler, WikiFormHandler, LinkParserHandler, WikiStyleHandler, AttachmentHandler) |
+| __Handler System__ | Manager-based (PluginManager, VariableManager) | HandlerRegistry with priority-ordered execution (PluginSyntaxHandler, WikiTagHandler, LinkParserHandler, WikiStyleHandler, AttachmentHandler) |
 | __Filters__ | Pre/post via `PageFilter` (`jspwiki.filters`) | FilterChain with SecurityFilter, SpamFilter, ValidationFilter |
 | __Link Processing__ | JSPWikiMarkupParser built-in | Unified LinkParserHandler (wiki links, InterWiki, external) |
 | __Variable Expansion__ | `VariableManager` | `VariableManager` (Phase 3: Context Resolution) |
