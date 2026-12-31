@@ -188,6 +188,17 @@ const DATABASE_MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE review_request_history ADD COLUMN shared_reply INTEGER NOT NULL DEFAULT 0');
       db.exec('CREATE INDEX review_requests_by_filer ON review_requests (filed_by, filed_at)');
     }
+  },
+  {
+    // #3451: only the hash of an outsider's private link is kept.
+    id: '20261231010000',
+    description: 'reviews: outsider private links',
+    up: (db) => {
+      db.exec('ALTER TABLE review_requests ADD COLUMN outsider_email TEXT');
+      db.exec('ALTER TABLE review_requests ADD COLUMN outsider_token_hash TEXT');
+      db.exec('CREATE UNIQUE INDEX review_requests_by_outsider_token ON review_requests (outsider_token_hash)');
+      db.exec("CREATE TRIGGER review_requests_end_outsider_link AFTER UPDATE OF status ON review_requests WHEN NEW.status IN ('closed', 'rejected', 'withdrawn') BEGIN UPDATE review_requests SET outsider_token_hash = NULL WHERE id = NEW.id; END");
+    }
   }
 ];
 
