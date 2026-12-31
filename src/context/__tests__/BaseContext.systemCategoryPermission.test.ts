@@ -30,7 +30,8 @@ function engine(): EngineLike {
   const config: Record<string, unknown> = {
     'ngdpbase.access.policies.enabled': true,
     'ngdpbase.access.policies': policies,
-    'ngdpbase.access.resource-types': { page: {}, 'system-category': {} }
+    'ngdpbase.access.resource-types': { page: {}, 'system-category': {} },
+    'ngdpbase.system.principal': 'system'
   };
   const configManager = { getProperty: (key: string, def: unknown) => (key in config ? config[key] : def) };
   const managers: Record<string, unknown> = { ConfigurationManager: configManager };
@@ -40,6 +41,9 @@ function engine(): EngineLike {
   (pe as unknown as { configManager: unknown }).configManager = configManager;
   managers.PolicyEvaluator = pe;
   managers.PageManager = { getPageMetadata: async (name: string) => (PAGES[name] ?? null) };
+  // The PDP asks the PIP for the roles an account holds; the stub role store answers.
+  managers.UserManager = { getUser: async (name: string) => (name in HELD ? { username: name, isActive: true } : null) };
+  managers.RoleManager = { resolveUserRoles: async (_ctx: unknown, name: string) => HELD[name] ?? [] };
   managers.PolicyInformationPoint = new PolicyInformationPoint(e as never);
   return e;
 }
@@ -50,6 +54,9 @@ const PAGES: Record<string, Record<string, unknown>> = {
   'A General Page': { title: 'A General Page', uuid: 'g', 'system-category': 'General' },
   'A System Page': { title: 'A System Page', uuid: 's', 'system-category': 'system' }
 };
+
+/** The roles each account holds in the stub role store. */
+const HELD: Record<string, string[]> = { jim: ['contributor'], molly: ['reader'] };
 
 const contributor = markSubject({ username: 'jim', roles: ['contributor'], isAuthenticated: true }) as PermissionSubject;
 const reader = markSubject({ username: 'molly', roles: ['reader'], isAuthenticated: true }) as PermissionSubject;

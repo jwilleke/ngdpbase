@@ -19,8 +19,10 @@ import { markSubject } from '../../context/coreMint';
 const core = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
 const AAL2_ID = 'editor-general-edit-aal2';
+const ANON_AAL2_ID = 'anonymous-general-edit-aal2';
 const policies = [
   { id: AAL2_ID, effect: 'allow', subjects: [{ type: 'role', value: 'editor' }], resources: [{ type: 'system-category', pattern: 'general' }], actions: ['page-edit'], condition: { 'integer-greater-than-or-equal': [{ attributeid: 'subject:aal', datatype: 'integer' }, { value: 2, datatype: 'integer' }] } },
+  { id: ANON_AAL2_ID, effect: 'allow', subjects: [{ type: 'role', value: 'anonymous' }], resources: [{ type: 'system-category', pattern: 'general' }], actions: ['page-edit'], condition: { 'integer-greater-than-or-equal': [{ attributeid: 'subject:aal', datatype: 'integer' }, { value: 2, datatype: 'integer' }] } },
   { id: 'editor-general-read', effect: 'allow', subjects: [{ type: 'role', value: 'editor' }], resources: [{ type: 'system-category', pattern: 'general' }], actions: ['page-read'] }
 ];
 const meta = { title: 'TestPage', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system' };
@@ -34,7 +36,7 @@ let pageManager: { savePage: ReturnType<typeof vi.fn> };
 
 beforeEach(async () => {
   records = [];
-  const config: Record<string, unknown> = { ...core, 'ngdpbase.access.policies': policies };
+  const config: Record<string, unknown> = { ...core, 'ngdpbase.access.policies': policies, 'ngdpbase.system.principal': 'system' };
   pageManager = {
     savePage: vi.fn().mockResolvedValue({ name: 'TestPage' }),
     getPage: vi.fn().mockResolvedValue({ content: 'old', metadata: meta }),
@@ -47,7 +49,9 @@ beforeEach(async () => {
     ConfigurationManager: { getProperty: (key: string, def: unknown) => (key in config ? config[key] : def) },
     ValidationManager: { getDefaultSystemCategory: () => 'general', generateValidMetadata: vi.fn((title: string, m: object) => ({ title, ...m })), getAvailableCategories: vi.fn().mockReturnValue([]), getAvailableRoles: vi.fn().mockReturnValue([]) },
     AuditManager: { logAuditEvent: (e: Record<string, unknown>) => { records.push(e); return Promise.resolve('evt'); } },
-    UserManager: { getUser: () => Promise.resolve(undefined) },
+    // The PIP reads the roles an account holds from the role store; the stub answers for the editor.
+    UserManager: { getUser: (name: string) => Promise.resolve(name === 'ed' ? { username: 'ed', isActive: true } : undefined) },
+    RoleManager: { resolveUserRoles: async (_ctx: unknown, name: string) => (name === 'ed' ? ['editor'] : []) },
     PageManager: pageManager
   };
   const engine = { getManager: (name: string) => managers[name] ?? null } as never;
@@ -89,8 +93,8 @@ describe('the Decision (#2288)', () => {
     expect(d).not.toHaveProperty('conditionNotMet');
   });
 
-  test('a signed-out visitor holding the role is refused with the same allow named (the level is unknown)', async () => {
-    expect((await ask(markSubject({ username: 'Anonymous', roles: ['editor'], isAuthenticated: false }))).conditionNotMet).toEqual([AAL2_ID]);
+  test('a signed-out visitor is refused with the allow for the anonymous role named (the level is unknown)', async () => {
+    expect((await ask(markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }))).conditionNotMet).toEqual([ANON_AAL2_ID]);
   });
 });
 
