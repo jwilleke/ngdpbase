@@ -49,7 +49,7 @@ export function cameFrom(req: Request): string {
 
 /** `POST /path`: no query, no body; a share token is not kept; control characters and length are bounded. */
 function routeOf(req: Request): string {
-  const path = req.path.replace(/^\/share\/[^/]+/i, '/share/:token').replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
+  const path = req.path.replace(/^\/(share|request-link)\/[^/]+/i, '/$1/:token').replace(/[^\x20-\x7e]/g, '?').slice(0, 200);
   return `${req.method} ${path}`;
 }
 

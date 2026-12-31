@@ -135,6 +135,8 @@ export interface ReviewRequestInput {
   handlerId: string;
   /** HL7 FHIR RequestPriority (`http://hl7.org/fhir/request-priority`). Defaults to `'routine'`. */
   priority?: RequestPriority;
+  /** For a request filed by someone without an account (#3451): the address its private link is emailed to. */
+  outsiderEmail?: string;
 }
 
 /** A request as the door hands it out. */
@@ -217,6 +219,8 @@ export interface PersonalRequestView {
   canWithdraw: boolean;
   canDecide: boolean;
   canRetry: boolean;
+  /** A handler may send this open request's outsider a new private link (#3451). */
+  canResendLink?: boolean;
 }
 
 /** What a handler answers when it has carried out the request. */
