@@ -194,8 +194,8 @@ describe('#3150 the shared restore opens whatever hides the form and shows one b
     const before = open(NESTED);
     el(before, 'title').value = 'typed';
     el(before, 'other').value = 'typed-other';
-    draft(before).keep('a', before.doc.getElementById('f')!);
-    draft(before).keep('b', before.doc.getElementById('g')!);
+    draft(before).keep('a', before.doc.getElementById('f'));
+    draft(before).keep('b', before.doc.getElementById('g'));
     return kept(before.dom);
   };
 
@@ -216,8 +216,8 @@ describe('#3150 the shared restore opens whatever hides the form and shows one b
 
   it('shows one banner at the top of the page, even when two forms are restored', () => {
     const back = open(NESTED, { storage: stored() });
-    draft(back).restore('a', back.doc.getElementById('f')!, { press: 'Save' });
-    draft(back).restore('b', back.doc.getElementById('g')!, { press: 'Send' });
+    draft(back).restore('a', back.doc.getElementById('f'), { press: 'Save' });
+    draft(back).restore('b', back.doc.getElementById('g'), { press: 'Send' });
     const banners = back.doc.querySelectorAll('[data-draft-note]');
     expect(banners.length).toBe(1);
     expect(banners[0].closest('form')).toBeNull();
@@ -228,9 +228,9 @@ describe('#3150 the shared restore opens whatever hides the form and shows one b
   it('leaves a form with nothing hidden alone', () => {
     const before = open(FORM);
     fill(before);
-    draft(before).keep('t', before.doc.getElementById('f')!);
+    draft(before).keep('t', before.doc.getElementById('f'));
     const back = open(FORM, { storage: kept(before.dom) });
-    expect(draft(back).restore('t', back.doc.getElementById('f')!)).toBe(true);
+    expect(draft(back).restore('t', back.doc.getElementById('f'))).toBe(true);
     expect(back.shown).toEqual([]);
   });
 });
@@ -270,11 +270,9 @@ describe('#2445 Admin → Configuration keeps a typed value across the fresh sig
     expect(el(back, 'rowValue').value).toBe('My Site');
     expect(el(back, 'secretValue').value).toBe('');
     expect(back.shown).toContain('nav-custom-tab');
-    // The note sits in the row's own form, next to the setting, and names the button by its label, not the setting by its key.
+    // The one banner names the button by its label, not the setting by its key.
     const note = back.doc.querySelector('[data-draft-note]')!;
-    expect(note.closest('form')).toBe(back.doc.getElementById('row'));
-    // It comes after the value field, so the field stays level with the row's Save button.
-    expect(el(back, 'rowValue').compareDocumentPosition(note) & back.dom.window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.closest('form')).toBeNull();
     expect(note.textContent).toContain('Press Save again');
     expect(note.textContent).not.toContain('ngdpbase.');
     expect(back.sent).toEqual([]);
@@ -288,7 +286,6 @@ describe('#2445 Admin → Configuration keeps a typed value across the fresh sig
     expect(el(back, 'newValue').value).toBe('v1');
     expect(back.shown).toContain('nav-add-tab');
     const note = back.doc.querySelector('[data-draft-note]')!;
-    expect(note.closest('form')).toBe(back.doc.getElementById('add'));
     expect(note.textContent).toContain('Press Add Property again');
   });
 

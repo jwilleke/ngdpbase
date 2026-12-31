@@ -1215,14 +1215,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // which reloads it. public/js/reauth-draft.js keeps what was typed (never the
     // token's secret) and fills the form again without sending it: Create is
     // pressed again, by the person, to make the token.
-    if (window.reauthDraft.restore('agent-token', form, {
-        press: 'Create',
-        onRestore: () => {
-            form.classList.remove('d-none');
-            const details = document.getElementById('profile-tokens-and-devices');
-            if (details) details.open = true;
-        }
-    })) form.scrollIntoView?.({ block: 'nearest' });
+    window.reauthDraft.restore('agent-token', form, { press: 'Create' });
 
     newBtn?.addEventListener('click', () => {
         form.classList.toggle('d-none');

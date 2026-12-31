@@ -209,11 +209,11 @@ describe('#2445 the form survives the fresh sign-in prompt', () => {
     expect(field(back.dom, 'agent-token-name').value).toBe(name);
   });
 
-  it('says in the form that the entries were put back and Create must be pressed again', async () => {
+  it('says at the top of the page that the entries were put back and Create must be pressed again', async () => {
     const before = openPage();
     await pressCreate(before.dom, typed);
     const back = openPage(kept(before.dom));
-    const note = back.dom.window.document.querySelector('#agent-token-form [data-draft-note]')!;
+    const note = back.dom.window.document.querySelector('[data-draft-note]')!;
     expect(note.textContent).toMatch(/put back/i);
     expect(note.textContent).toContain('Press Create again');
     expect(back.dom.window.document.querySelector('[data-draft-note]')).toBe(note);
