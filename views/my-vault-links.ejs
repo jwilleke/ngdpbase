@@ -57,7 +57,7 @@
                                     <% if (l.lockedFor) { %>
                                         <span class="small text-muted" title="The key part of this link was shown once, when you made it. It was never sent to this site.">Encrypted link — its key was shown once</span>
                                     <% } else { %>
-                                    <input type="text" class="form-control form-control-sm" readonly value="<%= baseUrl %>/share/<%= l.token %>" onclick="this.select()">
+                                    <input type="text" class="form-control form-control-sm" readonly value="<%= baseUrl %>/share/<%= l.token %>" data-action="selectSelf">
                                     <% } %>
                                 <% } else { %><span class="text-muted">—</span><% } %>
                             </td>
