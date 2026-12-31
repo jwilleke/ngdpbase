@@ -38,6 +38,8 @@ describe('#3319 orphan files', () => {
   let unreadable: Set<string>;
   let undeletable: Set<string>;
   let vaultPages: string[];
+  let unreadablePages: Set<string>;
+  let formerTitles: string[];
 
   const bytes = (t: string) => Buffer.from(t);
   const upload = async (name: string, text: string) =>
@@ -55,6 +57,8 @@ describe('#3319 orphan files', () => {
     unreadable = new Set();
     undeletable = new Set();
     vaultPages = [];
+    unreadablePages = new Set();
+    formerTitles = [];
     clearUnlockedPrivateStores();
     const managers: Record<string, unknown> = {
       ConfigurationManager: {
@@ -79,7 +83,15 @@ describe('#3319 orphan files', () => {
       PageManager: {
         listPagesFor: () => Promise.resolve([...pageText.keys()].filter((n) => !hiddenPages.has(n) && !vaultPages.includes(n))),
         filterPagesFor: (_c: unknown, names: string[]) => Promise.resolve(names.filter((n) => pageText.has(n) && !hiddenPages.has(n))),
-        getPage: (n: string) => Promise.resolve(pageText.has(n) ? { content: pageText.get(n), metadata: {} } : null),
+        // Like the real one, a name in another case finds the page; a page the person may not read answers null.
+        getPage: (n: string) => {
+          if (unreadablePages.has(n)) return Promise.resolve(null);
+          const found = pageText.has(n) ? n : [...pageText.keys()].find((k) => k.toLowerCase() === n.toLowerCase());
+          return Promise.resolve(found === undefined ? null : { content: pageText.get(found), metadata: {} });
+        },
+        // What the renderer reads to decide whether a page holds a name: every page, readable or not, and the former titles.
+        getAllPages: () => Promise.resolve([...pageText.keys(), ...unreadablePages]),
+        getFormerTitleLinkNames: () => Promise.resolve(formerTitles),
         listVaultPages: () => Promise.resolve(vaultPages.map((name) => ({ name })))
       }
     };
@@ -131,6 +143,57 @@ describe('#3319 orphan files', () => {
     expect(await orphans()).toEqual([]);
   });
 
+  test('#3364 a file linked as [name] or [text|name] is not listed, and a name that links nothing real is, a markdown link included', async () => {
+    await upload('bare.txt', 'one');
+    await upload('pipe.txt', 'two');
+    await upload('md.txt', 'five');
+    await upload('prose.txt', 'three');
+    await upload('coded.txt', 'four');
+    pageText.set('Garden', 'See [bare.txt] and [the file|pipe.txt] and [the file](md.txt) and ![a pic](md.txt) and prose.txt and `[coded.txt]` and [missing.txt] and [v1.2]');
+    expect(await orphans()).toEqual(['coded.txt', 'md.txt', 'prose.txt']);
+  });
+
+  test('#3364 a page named like the file wins over the file, so [name] is not a file link', async () => {
+    await upload('shadow.txt', 'one');
+    pageText.set('shadow.txt', 'a page');
+    pageText.set('Garden', 'See [shadow.txt]');
+    expect(await orphans()).toEqual(['shadow.txt']);
+  });
+
+  test('#3364 a page whose name differs only in case does not hide the file: the renderer lets a page win on the exact name only', async () => {
+    await upload('Notes.txt', 'one');
+    pageText.set('notes.txt', 'a page');
+    pageText.set('Garden', 'See [Notes.txt]');
+    expect(await orphans()).toEqual([]);
+  });
+
+  test('#3364 a former page title is matched trimmed and in lower case, as in the renderer', async () => {
+    await upload('Old.txt', 'one');
+    formerTitles = ['  OLD.txt '];
+    pageText.set('Garden', 'See [Old.txt]');
+    expect(await orphans()).toEqual(['Old.txt']);
+  });
+
+  test('#3364 a former page title wins over the file, as in the renderer', async () => {
+    await upload('Old.txt', 'one');
+    formerTitles = ['old.txt'];
+    pageText.set('Garden', 'See [Old.txt]');
+    expect(await orphans()).toEqual(['Old.txt']);
+  });
+
+  test('#3364 a page of that exact name the person may not read still wins over the file, as in the renderer', async () => {
+    await upload('secret.txt', 'one');
+    unreadablePages.add('secret.txt');
+    pageText.set('Garden', 'See [secret.txt]');
+    expect(await orphans()).toEqual(['secret.txt']);
+  });
+
+  test('#3421 a name written decomposed (NFD) in a page still links the file stored with the composed (NFC) name', async () => {
+    await upload('caf\u00e9.txt', 'one');
+    pageText.set('Garden', 'See [cafe\u0301.txt]');
+    expect(await orphans()).toEqual([]);
+  });
+
   test('a file whose own text links itself is still an orphan', async () => {
     // The markup is in the file's own bytes; no page holds it.
     await upload('selfref.txt', "[{Image src='selfref.txt'}]");
@@ -179,5 +242,117 @@ describe('#3319 orphan files', () => {
     await upl('vault-loose.txt');
     pageText.set(DIARY, "[{Image src='vault-linked.txt'}]");
     expect(await orphans()).toEqual(['vault-loose.txt']);
+  });
+
+  describe('#3364 page names are read once per call, not once per name link', () => {
+    const spyOnPageLookups = () => {
+      const pages = (manager as unknown as { engine: { getManager(n: string): Record<string, () => Promise<string[]>> } }).engine.getManager('PageManager');
+      return { all: vi.spyOn(pages, 'getAllPages'), former: vi.spyOn(pages, 'getFormerTitleLinkNames') };
+    };
+
+    test('the orphan list reads all page names and former titles once for many files linked by name', async () => {
+      const names = ['a.txt', 'b.txt', 'c.txt', 'd.txt'];
+      for (const n of names) await upload(n, n);
+      pageText.set('Garden', names.map((n) => `[${n}]`).join(' '));
+      pageText.set('Shed', names.map((n) => `[the file|${n}]`).join(' '));
+      const lookups = spyOnPageLookups();
+      expect(await orphans()).toEqual([]);
+      expect(lookups.all).toHaveBeenCalledTimes(1);
+      expect(lookups.former).toHaveBeenCalledTimes(1);
+    });
+
+    test('the referring pages of one file read them once however many pages link it by name', async () => {
+      const id = await upload('a.txt', 'a');
+      for (const page of ['One', 'Two', 'Three']) pageText.set(page, '[a.txt]');
+      const lookups = spyOnPageLookups();
+      const found = await (manager as unknown as { referringPagesOf(i: string, c: ActorContext): Promise<{ pages: string[] }> }).referringPagesOf(id, person('jim'));
+      expect(found.pages.sort()).toEqual(['One', 'Three', 'Two']);
+      expect(lookups.all).toHaveBeenCalledTimes(1);
+      expect(lookups.former).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('#3421 name-link extraction cost', () => {
+  const timed = (text: string) => {
+    const start = performance.now();
+    AttachmentManager.extractNameLinkRefs(text);
+    return performance.now() - start;
+  };
+
+  test.each([
+    ['unclosed [', '['.repeat(100000)],
+    ['unclosed [{', '[{'.repeat(50000)],
+    ['unclosed [x](', '[x]('.repeat(25000)],
+    ['unclosed {{{', '{{{'.repeat(33333)]
+  ])('a crafted 100 KB page (%s) is read in under 5000 ms', (_label, text) => {
+    expect(timed(text)).toBeLessThan(5000);
+  });
+
+  test('a 1 MB page of unclosed [{ is read in under 2000 ms', () => {
+    expect(timed('[{'.repeat(500000))).toBeLessThan(2000);
+  });
+
+  test('a link with a 255 character target and a plugin body of a few thousand characters still extract', () => {
+    const long = `${'a'.repeat(251)}.txt`;
+    const body = `[{Image src='x.png' caption='${'c'.repeat(3000)}'}]`;
+    const refs = AttachmentManager.extractNameLinkRefs(`${body} [see](${long}) [${long}] [short.txt]`);
+    expect([...refs].sort()).toEqual([long, 'short.txt'].sort());
+  });
+});
+
+describe('#3425 label of any length still counts as a file link', () => {
+  const label = 'l'.repeat(300);
+
+  test.each([
+    ['a bracket link with a pipe label', `[${label}|hidden.txt]`],
+    ['a plain bracket link', '[hidden.txt]'],
+    ['a short pipe link', '[text|hidden.txt]']
+  ])('%s gives hidden.txt', (_name, text) => {
+    expect([...AttachmentManager.extractNameLinkRefs(text)]).toEqual(['hidden.txt']);
+  });
+
+  test('a 300 character label and an unclosed-opener page are still read in under 5000 ms', () => {
+    const start = performance.now();
+    AttachmentManager.extractNameLinkRefs(`[${label}|hidden.txt] ${'['.repeat(50000)} ${'[x]('.repeat(10000)}`);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
+describe('#3364 the link syntax is the renderer\'s', () => {
+  const refs = (text: string) => [...AttachmentManager.extractNameLinkRefs(text)];
+
+  test.each([
+    ['a media:// target', '[a.txt|media://a.txt]'],
+    ['an http target', '[a.txt|http://example.com/a.txt]'],
+    ['an https bracket link', '[https://example.com/a.txt]'],
+    ['an absolute path', '[the file|/files/a.txt]'],
+    ['a target that is only a fragment', '[the file|#a.txt]'],
+    ['a plugin call', "[{Image src='a.txt'}] [{ATTACH src='a.txt'}]"],
+    ['a nowiki block', '{{{ [a.txt] }}}'],
+    ['a code fence', '```\n[a.txt]\n```'],
+    ['a code span', 'see `[a.txt]`'],
+    ['a markdown link, which the renderer leaves as a relative link', '[the file](a.txt)'],
+    ['a markdown image', '![a pic](a.txt)']
+  ])('%s is not a link to a.txt', (_name, text) => {
+    expect(refs(text)).toEqual([]);
+  });
+
+  test.each([
+    ['an escaped literal [[name]]', '[[a.txt]]'],
+    ['an escaped bracket \\[name]', 'see \\[a.txt] here'],
+    ['a pipe with no opening bracket', 'x |a.txt] y'],
+    ['a link whose first field is the file and second a page', '[a.txt|label]']
+  ])('%s is not a link to a.txt', (_name, text) => {
+    expect(refs(text)).toEqual([]);
+  });
+
+  test.each([
+    ['a label, the file and attributes', '[the file|a.txt|class=\'x\']'],
+    ['an even run of backslashes before the bracket', 'see \\\\[a.txt]'],
+    ['a fragment on a bracket link', '[a.txt#top]'],
+    ['a fragment on a label and file link', '[the file|a.txt#top]']
+  ])('%s gives a.txt', (_name, text) => {
+    expect(refs(text)).toEqual(['a.txt']);
   });
 });

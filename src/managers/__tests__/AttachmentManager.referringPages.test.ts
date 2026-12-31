@@ -64,6 +64,8 @@ describe('#3318 pages that link to a file', () => {
         listPagesFor: () => Promise.resolve([...pageText.keys()].filter((n) => !hiddenPages.has(n))),
         filterPagesFor: (_c: unknown, names: string[]) => Promise.resolve(names.filter((n) => pageText.has(n) && !hiddenPages.has(n))),
         getPage: (n: string) => Promise.resolve(pageText.has(n) ? { content: pageText.get(n), metadata: {} } : null),
+        getAllPages: () => Promise.resolve([...pageText.keys()]),
+        getFormerTitleLinkNames: () => Promise.resolve([]),
         listVaultPages: () => Promise.resolve([])
       }
     };
@@ -103,6 +105,14 @@ describe('#3318 pages that link to a file', () => {
     const found = await referrers(id);
     expect([...found.pages].sort()).toEqual(['Garden', 'Home']);
     expect(found.hidden).toBe(0);
+  });
+
+  test('#3364 a page that links the file as [name] or [text|name] is a referrer, and one that only has [text](name) is not', async () => {
+    const id = await upload('notes.txt', 'one');
+    pageText.set('Garden', 'See [notes.txt]');
+    pageText.set('Shed', 'See [the notes|notes.txt]');
+    pageText.set('Loft', 'See [the notes](notes.txt) and ![a pic](notes.txt)');
+    expect(await referrers(id)).toEqual({ pages: ['Garden', 'Shed'], hidden: 0 });
   });
 
   test('a file nothing links to has no referrers', async () => {
