@@ -1262,6 +1262,8 @@
   "_comment_audit_legacy": "Legacy audit settings (moved to provider-specific config above)",
   "_comment_defaults": "Default values for page creation",
   "ngdpbase.default.timezone": "UTC",
+  "_comment_default_currency": "Site-wide default currency as an ISO 4217 code: three uppercase letters, such as USD or EUR. Add-ons read this key instead of defining their own (#1711).",
+  "ngdpbase.default.currency": "USD",
   "_comment_system_category": "System category definitions (docs/system-category.md). storageLocation.defaultstore: the folder its public pages live in; no storageLocation means its pages are never stored on the site. storageLocation.privatestore: its vault, pages/vaults/{user}/{vaultid}/, whose last folder is the vault id; no privatestore means its pages can never be private. Every privatestore shares one parent folder, which is where all vaults live. defaultPrivate: how a new page's Private box starts: true, false, or choice (each person's preference, private until set). comments, footnotes: false turns off the Comments or Footnotes tab for its pages and refuses new ones; a page's own comments: or footnotes: frontmatter wins, and unset is on (#1951). Exactly one entry has default: true; its vault is where a private page goes when nothing names another. Add-ons declare their own entries in their own config/default-config.json (the journal's is there, #1507); core reads them live from the installed add-ons, whether on or off, and never persists them here (#1559).",
   "ngdpbase.system-category": {
     "general": {
