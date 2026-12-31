@@ -23,6 +23,13 @@ describe('the instance .env in a backup (#1876)', () => {
     expect(out).toContain('SMTP_PASSWORD=p');
   });
 
+  test('the backup copy leaves out the pending new database key (#3165)', () => {
+    const out = envForBackup('NGDPBASE_DATABASE_KEY=old\nNGDPBASE_DATABASE_KEY_NEXT=the-new-key\nexport NGDPBASE_DATABASE_KEY_NEXT=again\nSMTP_PASSWORD=p\n');
+    expect(out).not.toContain('the-new-key');
+    expect(out).not.toContain('again');
+    expect(out).toContain('SMTP_PASSWORD=p');
+  });
+
   test('a restore takes the backup\'s lines but keeps the live backup and database key lines', () => {
     const merged = mergeRestoredEnv('SMTP_PASSWORD=old\nNGDPBASE_DATABASE_KEY=from-backup\n', 'SMTP_PASSWORD=new\nNGDPBASE_BACKUP_KEY=live-backup-key\nNGDPBASE_DATABASE_KEY=live-db-key\n');
     expect(merged).toContain('SMTP_PASSWORD=old');
