@@ -71,7 +71,7 @@
                 </thead>
                 <tbody>
                     <% vaults.forEach(function(v) { %>
-                    <% const own = typeof currentUser !== 'undefined' && v.owner === currentUser; %>
+                    <% const own = typeof currentUsername !== 'undefined' && v.owner === currentUsername; %>
                     <tr data-vault-row="<%= v.owner %>/<%= v.vault %>">
                         <td><%= v.owner %></td>
                         <td><code><%= v.vault %></code></td>

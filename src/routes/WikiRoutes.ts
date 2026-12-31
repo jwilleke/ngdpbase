@@ -20533,7 +20533,7 @@ ${panes}
       // owner's key, which no administrator holds.
       const vaults = await listVaultStatuses(pagesDirectory, layout);
       const commonData = await this.getCommonTemplateData(req);
-      return res.render('admin-stores', { ...commonData, title: 'Private Stores', kinds, vaults, currentUser: wikiContext.userContext.username });
+      return res.render('admin-stores', { ...commonData, title: 'Private Stores', kinds, vaults, currentUsername: wikiContext.userContext.username });
     } catch (err: unknown) {
       logger.error('Error loading private store kinds:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store kinds could not be listed.');

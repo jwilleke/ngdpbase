@@ -2,13 +2,17 @@
  * The store door routes — #1414 (epic #1382).
  */
 
+import ejs from 'ejs';
 import fs from 'fs-extra';
+import { JSDOM } from 'jsdom';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import WikiRoutes, { storeSealRateLimiter } from '../WikiRoutes';
 import { privateStoreRoot, privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
 import { clearUnlockedPrivateStores, dekFor, kekFor } from '../../utils/privateStoreUnlock';
 import { clearPendingWords } from '../../utils/privateStoreDoor';
+import { pageUrl } from '../../utils/pageUrl';
 import { vaultKindCategories } from '../../test-support/vaults';
 import { isSealedBytes, openBytes, recoveryWordsId } from '../../utils/privateStoreCrypto';
 
@@ -504,7 +508,61 @@ describe('GET /admin/stores (#1414)', () => {
       { owner: 'molly', vault: 'default', state: 'plain' },
       { owner: 'molly', vault: 'yourphr', state: 'mismatch' }
     ]);
-    expect((data as unknown as { currentUser: unknown }).currentUser).toBe('root');
+    expect((data as unknown as { currentUsername: unknown }).currentUsername).toBe('root');
     await fs.remove(testDir);
+  });
+
+  test('a signed-in admin stays signed in on the rendered page, and only their own vaults offer Encrypt (#3481)', async () => {
+    const testDir = await fs.mkdtemp(path.join(os.tmpdir(), 'admin-stores-header-'));
+    try {
+      const pagesDir = path.join(testDir, 'pages');
+      const cfg: Record<string, unknown> = {
+        'ngdpbase.system-category': vaultKindCategories({ default: { encrypt: false } })
+      };
+      await fs.outputJson(storeMetaPath(pagesDir, 'root', 'default'), { kind: 'default' });
+      await fs.outputJson(storeMetaPath(pagesDir, 'molly', 'default'), { kind: 'default' });
+      const routes = new WikiRoutes({
+        getManager: (name: string) => ({
+          ConfigurationManager: {
+            getProperty: (k: string, d: unknown) => (k in cfg ? cfg[k] : d),
+            getAllProperties: () => cfg,
+            getResolvedDataPath: () => pagesDir
+          },
+          AddonsManager: { storeOwnerState: () => 'loaded' }
+        } as Record<string, unknown>)[name] ?? null
+      });
+      const admin = { username: 'root', roles: ['admin', 'Authenticated'], isAuthenticated: true };
+      vi.spyOn(routes, 'createWikiContext').mockImplementation(() => ({ userContext: admin }) as never);
+      vi.spyOn(routes as unknown as { hasAdminViewAccess: () => Promise<boolean> }, 'hasAdminViewAccess').mockResolvedValue(true);
+      vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({ currentUser: admin, allowRegistration: true });
+      const res = newRes();
+
+      await routes.adminStores({ userContext: admin }, res);
+
+      expect(res.render).toHaveBeenCalledTimes(1);
+      const [view, data] = res.render.mock.calls[0] as [string, Record<string, unknown>];
+      expect(view).toBe('admin-stores');
+      expect(data.currentUser).toBe(admin);
+      expect(data.currentUser).toEqual(expect.objectContaining({ username: 'root', isAuthenticated: true }));
+      expect(data.currentUsername).toBe('root');
+
+      const views = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../views');
+      const html = await ejs.renderFile(path.join(views, view + '.ejs'), {
+        pageName: '', csrfToken: 't', pageUrl, jsonForScript: (v: unknown) => JSON.stringify(v),
+        lockedUnless: () => '', shareEnabled: true, ...data
+      });
+      const doc = new JSDOM(html).window.document;
+      expect(doc.querySelector('meta[name="current-user"]')?.getAttribute('content')).toBe('root');
+      expect(doc.querySelector('a[href^="/login?redirect="]')).toBeNull();
+      expect(doc.querySelector('a[href="/register"]')).toBeNull();
+
+      const buttons = (document: Document) => [...document.querySelectorAll('tr[data-vault-row]')]
+        .filter(row => row.querySelector('a[data-vault-encrypt]'))
+        .map(row => [row.getAttribute('data-vault-row'), row.querySelector('a[data-vault-encrypt]')?.getAttribute('href')]);
+      expect(buttons(doc)).toEqual([['root/default', '/stores/default?encrypt=1']]);
+      expect(doc.querySelector('tr[data-vault-row="molly/default"]')?.textContent).toContain('Only molly can encrypt it');
+    } finally {
+      await fs.remove(testDir);
+    }
   });
 });
