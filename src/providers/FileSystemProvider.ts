@@ -39,11 +39,13 @@ import { userIndexFor } from '../utils/privateStoreUnlock.js';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import fs from 'fs-extra';
 import path from 'path';
-import type { SiteRestoreStaging, StagedRestoreAtStart } from '../managers/BaseManager.js';
+import type { BackupArchiveTarget, BackupPartRecord, SiteRestoreStaging, StagedRestoreAtStart } from '../managers/BaseManager.js';
 import matter from 'gray-matter';
 import { v4 as uuidv4 } from 'uuid';
 import logger from '../utils/logger.js';
-import { vanishedDuringBackup } from '../utils/treeArchive.js';
+import { vanishedDuringBackup, vanishedNote, writeTreeArchive } from '../utils/treeArchive.js';
+import { isSystemError } from '../utils/backupFolder.js';
+import { extractPrivateArchive, placePrivateFile, privateFilePrefix, removePrivateRestoreLeftovers, removePrivateRestoreScratch, type ExtractedPrivateArchive, type PrivateArchiveReader } from './privateStoreBackup.js';
 import { writeFileAtomic } from '../utils/atomicWrite.js';
 import { parsePageFrontmatter, namesAsText } from '../utils/pageFrontmatter.js';
 import PageNameMatcher from '../utils/PageNameMatcher.js';
@@ -125,6 +127,10 @@ export interface BackupData {
     base64: string;
     size: number;
   }>;
+  /** Private stores streamed into an archive beside the backup document (#3403). Entries are relative to the private root. */
+  privateArchive?: BackupPartRecord;
+  /** Private-store entries the streamed archive left out; PageManager passes them on as warnings (#3403). */
+  privateWarnings?: string[];
   /**
    * Set when the private tree was too large to carry and was left out. A
    * backup that silently omitted it is the failure this whole field exists to
@@ -2283,7 +2289,7 @@ class FileSystemProvider extends BasePageProvider {
    *
    * @returns {Promise<BackupData>} Backup data containing all pages
    */
-  async backup(): Promise<BackupData> {
+  async backup(archive?: (part: string) => BackupArchiveTarget): Promise<BackupData> {
     logger.info('[FileSystemProvider] Starting backup...');
 
     if (!this.pagesDirectory || !this.requiredPagesDirectory) {
@@ -2357,7 +2363,8 @@ class FileSystemProvider extends BasePageProvider {
       // #1387: the private tree, as bytes. `walkDir` skips it (#1456), so until
       // now an instance backup held no private store at all — a disk failure
       // lost every sealed one, and nobody found out until a restore.
-      await this.backupPrivateStores(backupData);
+      if (archive) await this.backupPrivateStoresToArchive(backupData, archive);
+      else await this.backupPrivateStores(backupData);
 
       backupData.statistics.vanished = this.vanishedInBackup;
       logger.info(`[FileSystemProvider] Backup complete: ${backupData.statistics.totalPages} pages, ${(backupData.statistics.totalSize / 1024).toFixed(2)} KB${this.vanishedInBackup > 0 ? `; ${this.vanishedInBackup} deleted during the backup, skipped` : ''}`);
@@ -2401,33 +2408,114 @@ class FileSystemProvider extends BasePageProvider {
     logger.debug(`[${this.constructor.name}] ${what} was deleted during the backup; skipped`);
   }
 
-  /**
-   * Collect every private store into `backupData`, as bytes (#1387).
-   *
-   * ## Memory
-   *
-   * A backup is assembled whole in memory: every manager's data becomes one
-   * JavaScript object, `JSON.stringify` makes one string of it, and gzip makes
-   * one Buffer. Private files add to that, and base64 costs a further third on
-   * top of the bytes themselves. So the private tree is measured BEFORE it is
-   * read, and the limits below are about what the process can hold, not about
-   * what is worth keeping:
-   *
-   *   - under the warn limit: carried silently, as it should be;
-   *   - over it: carried, with a warning naming the size, so the growth is
-   *     visible before it becomes a problem;
-   *   - over the hard limit: NOT carried, and `privateOmitted` records why.
-   *     Refusing the whole backup would throw away the public pages too, and
-   *     omitting without a trace is the exact failure this field exists to end.
-   *
-   * On jimstest today the tree is 2.7 MB against a 15 MB backup, so neither
-   * limit is close. They exist so that the day it changes, someone is told.
-   */
+  /** #3403: stream the same private-store files the old document carried into an archive beside it. */
+  private async backupPrivateStoresToArchive(backupData: BackupData, archive: (part: string) => BackupArchiveTarget): Promise<void> {
+    if (!this.pagesDirectory) return;
+    let created: BackupArchiveTarget | undefined;
+    let owned = false;
+    try {
+      const L = resolvePrivateStoreLayout(this.privateStoreLayout);
+      const root = L.privateRoot;
+      const privateDir = path.join(this.pagesDirectory, root);
+      const rootStat = await fs.lstat(privateDir).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return null;
+        throw err;
+      });
+      if (!rootStat) return;
+      // A private root that is a link to a folder was followed by earlier backups;
+      // read through it, but never follow links below it.
+      const actualRoot = rootStat.isSymbolicLink() ? await fs.realpath(privateDir) : privateDir;
+      if (!(await fs.stat(actualRoot)).isDirectory()) throw new Error('the private-store root is not a folder');
+
+      const readDir = async (dir: string): Promise<import('node:fs').Dirent[]> => {
+        try {
+          return await fs.readdir(dir, { withFileTypes: true });
+        } catch (err) {
+          if (vanishedDuringBackup(err)) return [];
+          throw err;
+        }
+      };
+
+      const selected: string[] = [];
+      const omitted: string[] = [];
+      const reportOmitted = (extra: string[] = []): void => {
+        const all = [...omitted, ...extra];
+        if (all.length === 0) return;
+        backupData.privateWarnings = all.sort().map((rel) =>
+          'The private-store entry ' + JSON.stringify(root + '/' + rel)
+          + ' was left out of this backup. Check that entry in the site storage, then open /admin/backup and run the backup again.'
+        );
+      };
+      for (const owner of await readDir(actualRoot)) {
+        if (!owner.isDirectory()) {
+          // A regular file here was never an owner's folder; links and special entries may stand for one.
+          if (!owner.isFile()) omitted.push(owner.name);
+          continue;
+        }
+        const userDir = privateUserDir(this.pagesDirectory, owner.name, this.privateStoreLayout);
+        const entries = await readDir(userDir);
+        for (const entry of entries) {
+          if (entry.isFile() || (entry.isDirectory() && isValidStoreId(entry.name))) {
+            selected.push(owner.name + '/' + entry.name);
+            continue;
+          }
+          // #3100: a seal in progress leaves these beside the vault. Its staging copy is never a vault;
+          // the pre-seal copy is stale once the vault is back, and is reported when the vault is missing.
+          const transient = entry.isDirectory() ? /^(.+)\.(sealing|pre-seal)-(.+)$/.exec(entry.name) : null;
+          if (transient && isValidStoreId(transient[1])
+            && (transient[2] === 'sealing' || entries.some((e) => e.name === transient[1] && e.isDirectory()))) {
+            continue;
+          }
+          omitted.push(owner.name + '/' + entry.name);
+        }
+      }
+      reportOmitted();
+      if (selected.length === 0) {
+        const owners = (await readDir(actualRoot)).some((e) => e.isDirectory());
+        if (!owners) return;
+      }
+
+      created = archive('private-stores');
+      if (existsSync(created.path)) throw new Error(path.basename(created.path) + ' already exists; a backup never overwrites one');
+      owned = true;
+      const exclude = (relative: string): boolean => {
+        const inner = relative.replace(/\/$/, '').split('/');
+        // inner: owner / store / path within the store
+        return inner.length > 2 && this.isVaultAttachmentPath(inner.slice(2).join('/'));
+      };
+      const outcome = await writeTreeArchive(created.path, actualRoot, {
+        entries: selected,
+        exclude,
+        backupKey: created.backupKey
+      });
+      this.vanishedInBackup += outcome.vanished.length;
+      if (outcome.skipped.length > 0) reportOmitted(outcome.skipped);
+      backupData.privateArchive = {
+        format: 1,
+        archive: created.archive,
+        files: outcome.files,
+        bytes: outcome.bytes,
+        ...(created.keyFingerprint ? { keyFingerprint: created.keyFingerprint } : {})
+      };
+      logger.info('[FileSystemProvider] Backed up ' + outcome.files + ' private file(s), ' + (outcome.bytes / 1024).toFixed(2) + ' KB, as stored, to ' + created.archive + vanishedNote(outcome.vanished));
+    } catch (error) {
+      if (owned && created) await fs.remove(created.path).catch(() => undefined);
+      logger.error('[FileSystemProvider] Private stores were NOT backed up (#3403):', error);
+      const detail = isSystemError(error) ? '' : ' (' + (error as Error).message + ')';
+      throw new Error('The private stores could not be backed up' + detail
+        + '. Check the site storage and the backup folder, then open /admin/backup and run the backup again.', { cause: error });
+    }
+  }
+
+  /** The limit of a standalone, in-memory provider snapshot (#1387). Instance backups stream to an archive instead. */
+  protected standalonePrivateBackupLimit = 256 * 1024 * 1024;
+
+  /** A standalone provider snapshot carries private stores in the returned object, as older backups do (#1387). */
   private async backupPrivateStores(backupData: BackupData): Promise<void> {
     if (!this.pagesDirectory) return;
 
     const WARN_BYTES = 64 * 1024 * 1024;
-    const HARD_BYTES = 256 * 1024 * 1024;
+    const HARD_BYTES = this.standalonePrivateBackupLimit;
 
     const owners = await listPrivateOwners(this.pagesDirectory, this.privateStoreLayout);
     if (owners.length === 0) return;
@@ -2459,16 +2547,7 @@ class FileSystemProvider extends BasePageProvider {
     }
 
     if (bytes > HARD_BYTES) {
-      backupData.privateOmitted = {
-        reason: `the private tree is ${(bytes / 1024 / 1024).toFixed(1)} MB, over the ${HARD_BYTES / 1024 / 1024} MB a single in-memory backup can carry`,
-        bytes,
-        files: files.length
-      };
-      logger.error(
-        `[FileSystemProvider] Private stores NOT backed up: ${backupData.privateOmitted.reason}. ` +
-        'Back the private tree up at the filesystem level until this is streamed (#1387).'
-      );
-      return;
+      throw new Error('The private stores are too large for a standalone snapshot. Run a full backup from /admin/backup to save them as a streamed archive.');
     }
 
     if (bytes > WARN_BYTES) {
@@ -2487,10 +2566,20 @@ class FileSystemProvider extends BasePageProvider {
    * kind is sealed, the `store.json` on disk is, or the one in the backup is.
    * Asked of every vault the backup writes into, before anything is written.
    */
-  private async vaultsSealedAfterRestore(backupData: BackupData): Promise<Set<string>> {
+  private async vaultsSealedAfterRestore(backupData: BackupData, archived?: ExtractedPrivateArchive): Promise<Set<string>> {
     const sealed = new Set<string>();
     if (!this.pagesDirectory) return sealed;
+    const archivedTargets: Array<{ relativePath: string; base64: string | undefined }> = [];
+    if (archived) {
+      for (const relativePath of archived.files) {
+        const source = path.join(archived.root, relativePath);
+        // Only the vault's store.json needs reading here, to learn whether the backup's vault is sealed.
+        const meta = this.isStoreMetaFile(path.resolve(this.pagesDirectory, relativePath));
+        archivedTargets.push({ relativePath, base64: meta ? (await fs.readFile(source)).toString('base64') : undefined });
+      }
+    }
     const targets = [
+      ...archivedTargets,
       ...(Array.isArray(backupData.privateFiles) ? backupData.privateFiles : []).map((f) => ({ relativePath: f.relativePath, base64: f.base64 })),
       ...(Array.isArray(backupData.pages) ? backupData.pages : []).map((p) => ({ relativePath: p.relativePath, base64: undefined }))
     ];
@@ -2559,9 +2648,36 @@ class FileSystemProvider extends BasePageProvider {
    * vault-sealing invariant is checked strictly; any violation throws so the
    * caller cleans up the staged tree and leaves live data untouched.
    */
+  /** Read the bytes needed to apply the sealed-vault rule to one extracted private file. */
+  private async archivedFileIsSealed(source: string, target: string, rootDir: string): Promise<boolean> {
+    const bytes = this.isStoreMetaFile(target, rootDir) ? await fs.readFile(source) : await privateFilePrefix(source);
+    return this.isSealedRestoreFile(target, bytes, rootDir);
+  }
+
+  private openPrivateArchive(backupData: BackupData, reader: PrivateArchiveReader | undefined, destination: string): Promise<ExtractedPrivateArchive> {
+    return extractPrivateArchive(backupData, reader, destination, resolvePrivateStoreLayout(this.privateStoreLayout).privateRoot);
+  }
+
   protected async populateStagedPagesDir(
     pagesStaged: string,
-    backupData: BackupData
+    backupData: BackupData,
+    reader?: PrivateArchiveReader
+  ): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
+    if (!backupData || backupData.privateArchive === undefined || !backupData.providerName || !this.pagesDirectory || !this.requiredPagesDirectory) {
+      return this.populateStagedPagesContent(pagesStaged, backupData);
+    }
+    const archived = await this.openPrivateArchive(backupData, reader, pagesStaged);
+    try {
+      return await this.populateStagedPagesContent(pagesStaged, backupData, archived);
+    } finally {
+      await removePrivateRestoreScratch(archived.scratch);
+    }
+  }
+
+  private async populateStagedPagesContent(
+    pagesStaged: string,
+    backupData: BackupData,
+    archived?: ExtractedPrivateArchive
   ): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
     if (!backupData || !backupData.providerName) {
       throw new Error('Invalid backup data: missing provider information');
@@ -2574,7 +2690,7 @@ class FileSystemProvider extends BasePageProvider {
     }
 
     // #1836: decide sealed vaults before writing anything.
-    const sealedVaults = await this.vaultsSealedAfterRestore(backupData);
+    const sealedVaults = await this.vaultsSealedAfterRestore(backupData, archived);
 
     // #3294: validate requiredPages paths even though shipped required-pages is read-only (#1405, #1693).
     if (Array.isArray(backupData.requiredPages)) {
@@ -2607,6 +2723,22 @@ class FileSystemProvider extends BasePageProvider {
         }
         await writeFileAtomic(path.join(pagesStaged, file.name), Buffer.from(file.base64, 'base64'));
       }
+    }
+
+    // #3403: private stores streamed from the archive beside the document.
+    if (archived) {
+      for (const relativePath of archived.files) {
+        const targetPath = this.resolveInside(pagesStaged, relativePath, 'private file');
+        const source = path.join(archived.root, relativePath);
+        const vault = vaultOfFile(pagesStaged, targetPath, this.privateStoreLayout);
+        if (vault && sealedVaults.has(vault.owner + '/' + vault.store)
+          && !await this.archivedFileIsSealed(source, targetPath, pagesStaged)) {
+          throw new Error('Refusing to restore an unencrypted file inside sealed vault ' + vault.owner + '/' + vault.store
+            + '. Choose a backup taken after this vault was encrypted on /admin/backup.');
+        }
+        await placePrivateFile(source, pagesStaged, relativePath, true);
+      }
+      return {};
     }
 
     // #1387: private vaults and shared folders, written back as raw bytes (sealed stays sealed).
@@ -2642,7 +2774,8 @@ class FileSystemProvider extends BasePageProvider {
    */
   async stageRestore(
     backupData: BackupData,
-    siteRestore: SiteRestoreStaging
+    siteRestore: SiteRestoreStaging,
+    reader?: PrivateArchiveReader
   ): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
     if (!this.pagesDirectory) {
       throw new Error('FileSystemProvider not initialized - directories not set');
@@ -2651,7 +2784,7 @@ class FileSystemProvider extends BasePageProvider {
     rmSync(pagesStaged, { recursive: true, force: true });
     mkdirSync(pagesStaged, { recursive: true });
     try {
-      const outcome = await this.populateStagedPagesDir(pagesStaged, backupData);
+      const outcome = await this.populateStagedPagesDir(pagesStaged, backupData, reader);
       siteRestore.record([{ live: this.pagesDirectory, staged: pagesStaged }]);
       return outcome;
     } catch (err) {
@@ -2698,6 +2831,7 @@ class FileSystemProvider extends BasePageProvider {
   protected async applyStagedPagesAtStart(extraLives: string[] = []): Promise<StagedRestoreAtStart | null> {
     this.stagedAppliedThisStart = true;
     if (!this.pagesDirectory) return null;
+    await removePrivateRestoreLeftovers(this.pagesDirectory);
     const pagesLive = path.resolve(this.pagesDirectory);
     const allowedLives = new Set<string>([pagesLive, ...extraLives.map((p) => path.resolve(p))]);
     const allLives = [this.pagesDirectory, ...extraLives];
@@ -2732,7 +2866,19 @@ class FileSystemProvider extends BasePageProvider {
    * @param {BackupData} backupData - Backup data from backup() method
    * @returns {Promise<void>}
    */
-  async restore(backupData: BackupData): Promise<void> {
+  async restore(backupData: BackupData, reader?: PrivateArchiveReader): Promise<void> {
+    if (!backupData || backupData.privateArchive === undefined || !backupData.providerName || !this.pagesDirectory || !this.requiredPagesDirectory) {
+      return this.restoreContent(backupData);
+    }
+    const archived = await this.openPrivateArchive(backupData, reader, this.pagesDirectory);
+    try {
+      await this.restoreContent(backupData, archived);
+    } finally {
+      await removePrivateRestoreScratch(archived.scratch);
+    }
+  }
+
+  private async restoreContent(backupData: BackupData, archived?: ExtractedPrivateArchive): Promise<void> {
     logger.info('[FileSystemProvider] Starting restore...');
 
     if (!backupData || !backupData.providerName) {
@@ -2750,7 +2896,7 @@ class FileSystemProvider extends BasePageProvider {
     try {
       let restoredCount = 0;
       // #1836: which vaults are sealed, decided before anything is written.
-      const sealedVaults = await this.vaultsSealedAfterRestore(backupData);
+      const sealedVaults = await this.vaultsSealedAfterRestore(backupData, archived);
       const refused: string[] = [];
 
       // Restore regular pages
@@ -2817,7 +2963,20 @@ class FileSystemProvider extends BasePageProvider {
       // path above: a sealed page is ciphertext, and an encoding round-trip
       // would leave a file that still looks like a file and never decrypts.
       let privateCount = 0;
-      if (Array.isArray(backupData.privateFiles)) {
+      if (archived && this.pagesDirectory) {
+        for (const relativePath of archived.files) {
+          const targetPath = this.resolveInside(this.pagesDirectory, relativePath, 'private file');
+          const source = path.join(archived.root, relativePath);
+          const vault = vaultOfFile(this.pagesDirectory, targetPath, this.privateStoreLayout);
+          if (vault && sealedVaults.has(vault.owner + '/' + vault.store)
+            && !await this.archivedFileIsSealed(source, targetPath, this.pagesDirectory)) {
+            refused.push(vault.owner + '/' + vault.store);
+            continue;
+          }
+          await placePrivateFile(source, this.pagesDirectory, relativePath, false);
+          privateCount++;
+        }
+      } else if (Array.isArray(backupData.privateFiles)) {
         for (const file of backupData.privateFiles) {
           try {
             // A backup is an operator's own file, but a relative path from one
