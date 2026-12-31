@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- __#3379__: with `ngdpbase.files.storage=records`, a link by name on a vault page opens the first file listed when one vault holds two files of the same name, as the public place does. A vault file still overrides a public file of the same name.
+
 - __#3481__: the Private Stores admin page (`/admin/stores`) keeps the signed-in admin in the header instead of showing Login and Register. The Encrypt button still appears only on that admin's own vaults.
 
 ### Added
