@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - __#3479__: the left menu shows one "My Private Pages" entry, linking to `/my/vaults`, for a signed-in person who has a vault of their own or may open a shared folder. It is hidden for anonymous visitors, for a person with neither, and while acting for someone else, and it shows in the phone menu too. It is a block in the header below the left menu content, so no site's LeftMenu page needs editing.
+- __#3165__: a backup no longer carries the pending new database key (`NGDPBASE_DATABASE_KEY_NEXT`) in its copy of the instance `.env`, and a restore keeps this site's own pending key line. Part of #3165.
 
 - __#2363__: an account with no password, signed in by email link, no longer sees "with a password alone" in the red enrol banner or the step-down banner; they say "with your current sign-in" and "as you are now". The banner and `/auth/reauth` now take what an account can add from one shared helper, so both give the same advice.
 

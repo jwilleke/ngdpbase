@@ -150,8 +150,8 @@ try {
  * set, before any generated secret is looked for — and the environment is
  * reloaded from it: each variable the old instance file set is replaced by the
  * restored file's, never one set in the ambient environment, and the root
- * `.env` fills what the instance file no longer sets. The live backup and
- * database key lines are kept (`src/utils/instanceEnvBackup.ts`).
+ * `.env` fills what the instance file no longer sets. The live backup,
+ * database and pending database key lines are kept (`src/utils/instanceEnvBackup.ts`).
  */
 let siteFileBeforeRestore: string | null = null;
 try {
@@ -165,7 +165,7 @@ try {
     for (const name of Object.keys(dotenv.parse(restored.applied.before))) if (!ambientEnvNames.has(name)) delete process.env[name];
     for (const [name, value] of Object.entries(dotenv.parse(restored.applied.after))) if (!ambientEnvNames.has(name)) process.env[name] = value;
     dotenv.config({ path: rootEnvPath, quiet: true });
-    console.warn('[startup] Restore applied: the instance .env from the backup (the previous one is kept as .env.pre-restore; the backup key line was kept, and this site\'s database key line when it had one) (#1876)');
+    console.warn('[startup] Restore applied: the instance .env from the backup (the previous one is kept as .env.pre-restore; the backup key line and the pending database key line were kept, and this site\'s database key line when it had one) (#1876)');
     // #3401: name what on this host overrides a restored value. Never the values.
     try {
       let rootEnv: Record<string, string> = {};
