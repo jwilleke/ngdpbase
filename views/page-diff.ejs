@@ -76,10 +76,10 @@
       <% } else { %>
       <!-- View Mode Selector -->
       <div class="btn-group mb-3" role="group">
-        <button type="button" class="btn btn-primary active" id="btnUnified" onclick="showView('unified')">
+        <button type="button" class="btn btn-primary active" id="btnUnified" data-action="showView" data-arg="unified">
           <i class="fas fa-align-left"></i> Unified View
         </button>
-        <button type="button" class="btn btn-outline-primary" id="btnSideBySide" onclick="showView('sidebyside')">
+        <button type="button" class="btn btn-outline-primary" id="btnSideBySide" data-action="showView" data-arg="sidebyside">
           <i class="fas fa-columns"></i> Side-by-Side
         </button>
       </div>
