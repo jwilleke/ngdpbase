@@ -12,13 +12,15 @@
  * A restore stages it as `<FAST_STORAGE>/.env.staged` with the rest of the
  * site restore. It is applied at the very start of the process
  * (`bootstrap-env.ts`), before the file is loaded, because every key in it is
- * read from the environment from then on. Two lines are always kept from the
+ * read from the environment from then on. Three lines are always kept from the
  * live file, never taken from the backup:
  *
  * - `NGDPBASE_BACKUP_KEY` — the key this site's backups are made under;
  * - `NGDPBASE_DATABASE_KEY` — the restored databases are staged under the
  *   site's own database key (`DatabaseManager.restore`), so the key they open
- *   with is the live one.
+ *   with is the live one;
+ * - `NGDPBASE_DATABASE_KEY_NEXT` — the new key a staged key change was made
+ *   for (#3165): the start still needs it, and a backup never carries it.
  *
  * Everything here is synchronous and depends on nothing but the filesystem:
  * it runs before the logger, the configuration or any manager exists.

@@ -147,8 +147,8 @@ try {
  * set, before any generated secret is looked for — and the environment is
  * reloaded from it: each variable the old instance file set is replaced by the
  * restored file's, never one set in the ambient environment, and the root
- * `.env` fills what the instance file no longer sets. The live backup and
- * database key lines are kept (`src/utils/instanceEnvBackup.ts`).
+ * `.env` fills what the instance file no longer sets. The live backup,
+ * database and pending database key lines are kept (`src/utils/instanceEnvBackup.ts`).
  */
 try {
   const instanceDir = instanceDataDir();
@@ -158,7 +158,7 @@ try {
     for (const name of Object.keys(dotenv.parse(restored.applied.before))) if (!ambientEnvNames.has(name)) delete process.env[name];
     for (const [name, value] of Object.entries(dotenv.parse(restored.applied.after))) if (!ambientEnvNames.has(name)) process.env[name] = value;
     dotenv.config({ path: rootEnvPath, quiet: true });
-    console.warn('[startup] Restore applied: the instance .env from the backup (the previous one is kept as .env.pre-restore; the backup and database key lines were kept) (#1876)');
+    console.warn('[startup] Restore applied: the instance .env from the backup (the previous one is kept as .env.pre-restore; the backup, database and pending database key lines were kept) (#1876)');
   }
 } catch (err) {
   console.error('🔥🔥🔥 FATAL: the staged restore of the instance .env could not be checked: ' + (err as Error).message);
