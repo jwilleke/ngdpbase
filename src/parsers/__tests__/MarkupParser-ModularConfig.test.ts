@@ -21,8 +21,6 @@ class ModularConfigurationManager {
       'ngdpbase.markup.handlers.plugin.priority': 90,
       'ngdpbase.markup.handlers.wikitag.enabled': true,
       'ngdpbase.markup.handlers.wikitag.priority': 95,
-      'ngdpbase.markup.handlers.form.enabled': true,
-      'ngdpbase.markup.handlers.form.priority': 85,
       'ngdpbase.markup.handlers.interwiki.enabled': true,
       'ngdpbase.markup.handlers.interwiki.priority': 80,
       'ngdpbase.markup.handlers.style.enabled': true,
@@ -162,7 +160,6 @@ describe('MarkupParser Modular Configuration System', () => {
       const customOverrides = {
         'ngdpbase.markup.cache-ttl': 600,                    // Override default 300
         'ngdpbase.markup.handlers.plugin.priority': 95,     // Override default 90
-        'ngdpbase.markup.handlers.form.enabled': false,           // Override default true
         'ngdpbase.style.security.allow-inline-css': true      // Override default false
       };
       
@@ -173,7 +170,6 @@ describe('MarkupParser Modular Configuration System', () => {
       // Should use custom overrides
       expect(parser.config.cacheTTL).toBe(600);           // Custom value
       expect(parser.config.handlers.plugin.priority).toBe(95);  // Custom value
-      expect(parser.config.handlers.form.enabled).toBe(false);  // Custom value
       
       // Non-overridden values should use defaults
       expect(parser.config.enabled).toBe(true);           // Default value
@@ -187,8 +183,7 @@ describe('MarkupParser Modular Configuration System', () => {
   describe('Handler-Specific Modular Configuration', () => {
     test('should allow complete handler disable via configuration', async () => {
       const disabledConfig = {
-        'ngdpbase.markup.handlers.style.enabled': false,
-        'ngdpbase.markup.handlers.form.enabled': false
+        'ngdpbase.markup.handlers.style.enabled': false
       };
       
       const engine = new ModularMockEngine(disabledConfig);
@@ -207,7 +202,6 @@ describe('MarkupParser Modular Configuration System', () => {
       // Should not have disabled handlers
       expect(handlerIds).not.toContain('AttachmentHandler');  // Disabled
       // WikiStyleHandler is deprecated and not registered
-      expect(handlerIds).not.toContain('WikiFormHandler');    // Disabled
       
       await parser.shutdown();
     });
@@ -217,8 +211,7 @@ describe('MarkupParser Modular Configuration System', () => {
     test('should respect custom handler priorities', async () => {
       const priorityConfig = {
         'ngdpbase.markup.handlers.plugin.priority': 100,      // Increase from default 90
-        'ngdpbase.markup.handlers.wikitag.priority': 85,      // Decrease from default 95
-        'ngdpbase.markup.handlers.form.priority': 95          // Increase from default 85
+        'ngdpbase.markup.handlers.wikitag.priority': 85       // Decrease from default 95
         // WikiStyleHandler is deprecated and not registered; AttachmentHandler retired (#1231)
       };
 
@@ -231,16 +224,14 @@ describe('MarkupParser Modular Configuration System', () => {
       // Find specific handlers and check their priorities
       const pluginHandler = handlers.find(h => h.handlerId === 'PluginSyntaxHandler');
       const wikiTagHandler = handlers.find(h => h.handlerId === 'WikiTagHandler');
-      const formHandler = handlers.find(h => h.handlerId === 'WikiFormHandler');
 
       expect(pluginHandler.priority).toBe(100);   // Custom value applied
       expect(wikiTagHandler.priority).toBe(85);   // Custom value applied
-      expect(formHandler.priority).toBe(95);      // Custom value applied
 
       // Verify execution order (higher priority first)
       const priorities = handlers.map(h => h.priority);
       expect(priorities[0]).toBe(100); // PluginSyntaxHandler first
-      expect(priorities[1]).toBe(95);  // JSPWikiPreprocessor / WikiFormHandler next
+      expect(priorities[1]).toBe(95);  // JSPWikiPreprocessor next
 
       await parser.shutdown();
     });
@@ -248,8 +239,7 @@ describe('MarkupParser Modular Configuration System', () => {
     test('should handle priority conflicts gracefully', async () => {
       const conflictConfig = {
         'ngdpbase.markup.handlers.plugin.priority': 90,
-        'ngdpbase.markup.handlers.wikitag.priority': 90,  // Same priority
-        'ngdpbase.markup.handlers.form.priority': 90      // Same priority
+        'ngdpbase.markup.handlers.wikitag.priority': 90   // Same priority
       };
       
       const engine = new ModularMockEngine(conflictConfig);
@@ -383,7 +373,6 @@ describe('MarkupParser Modular Configuration System', () => {
         'ngdpbase.markup.cache.parse-results.ttl': 1800,      // Long cache for production
         'ngdpbase.markup.performance.monitoring': true,      // Enable monitoring
         'ngdpbase.style.security.allow-inline-css': false,     // Security lockdown
-        'ngdpbase.markup.handlers.form.enabled': true,       // Enable forms
         'ngdpbase.style.custom-classes.enabled': false        // Only predefined classes
       };
 
@@ -394,16 +383,14 @@ describe('MarkupParser Modular Configuration System', () => {
       expect(parser.config.cache.parseResults.ttl).toBe(1800); // Prod caching
       expect(parser.performanceMonitor).toBeTruthy();           // Prod monitoring
 
-      // WikiStyleHandler is deprecated and AttachmentHandler retired; verify the form handler
-      const formHandler = parser.getHandler('WikiFormHandler');
-      expect(formHandler).toBeTruthy(); // Enabled in prod config
+      // WikiStyleHandler is deprecated and AttachmentHandler retired; the plugin handler stays
+      expect(parser.getHandler('PluginSyntaxHandler')).toBeTruthy();
 
       await parser.shutdown();
     });
 
     test('should support high-security environment configuration', async () => {
       const securityConfig = {
-        'ngdpbase.markup.handlers.form.enabled': false,      // Disable forms
         'ngdpbase.style.security.allow-inline-css': false,     // No inline CSS
         'ngdpbase.style.custom-classes.enabled': false,       // No custom classes
         'ngdpbase.style.predefined.text': 'text-muted'       // Minimal styling
@@ -421,9 +408,6 @@ describe('MarkupParser Modular Configuration System', () => {
       expect(handlerIds).toContain('WikiTagHandler');
       // InterWikiLinkHandler was renamed to LinkParserHandler
       expect(handlerIds).toContain('LinkParserHandler');
-      
-      // Should not have potentially risky handlers
-      expect(handlerIds).not.toContain('WikiFormHandler');    // Disabled
       
       // Style handler should be present but locked down
       const styleHandler = parser.getHandler('WikiStyleHandler');
@@ -480,26 +464,26 @@ describe('MarkupParser Modular Configuration System', () => {
       const parser = new MarkupParser(engine);
       await parser.initialize();
 
-      // Verify WikiFormHandler is initially enabled
-      expect(parser.getHandler('WikiFormHandler')).toBeTruthy();
+      // Verify WikiTagHandler is initially enabled
+      expect(parser.getHandler('WikiTagHandler')).toBeTruthy();
 
       // Disable handler at runtime
-      const success = parser.disableHandler('WikiFormHandler');
+      const success = parser.disableHandler('WikiTagHandler');
       expect(success).toBe(true);
 
       // Handler should be absent from the enabled-only list
       const activeHandlers = parser.getHandlers(true); // enabledOnly = true
       const activeIds = activeHandlers.map(h => h.handlerId);
-      expect(activeIds).not.toContain('WikiFormHandler');
+      expect(activeIds).not.toContain('WikiTagHandler');
 
       // Re-enable handler
-      const reenableSuccess = parser.enableHandler('WikiFormHandler');
+      const reenableSuccess = parser.enableHandler('WikiTagHandler');
       expect(reenableSuccess).toBe(true);
 
       // Handler should be active again
       const reenabledHandlers = parser.getHandlers(true);
       const reenabledIds = reenabledHandlers.map(h => h.handlerId);
-      expect(reenabledIds).toContain('WikiFormHandler');
+      expect(reenabledIds).toContain('WikiTagHandler');
 
       await parser.shutdown();
     });

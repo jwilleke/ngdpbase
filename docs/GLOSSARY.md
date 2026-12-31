@@ -327,7 +327,6 @@ Key handlers (from `src/parsers/handlers/`):
 | `WikiTableHandler` | — | `\|\|col\|\|col\|\|` table syntax |
 | `WikiStyleHandler` | — | `__bold__`, `''italic''` |
 | `VariableSyntaxHandler` | — | `${VARIABLE}` |
-| `WikiFormHandler` | — | wiki form syntax |
 | `InterWikiLinkHandler` | — | cross-wiki links |
 
 ### Parse-Results Cache
