@@ -1391,6 +1391,18 @@ class AddonsManager extends BaseManager {
   }
 
   /**
+   * #3401: what restore needs to know about an add-on: whether it is installed
+   * here, and the folders of one that is installed but not loaded (disabled,
+   * or failed). Null folders when it is not installed.
+   */
+  addonRestoreInfo(slug: string): { installed: boolean; loaded: boolean; folders: BackupFolder[] | null } {
+    const addon = this.addons.get(slug);
+    if (!addon) return { installed: false, loaded: false, folders: null };
+    const folders = addon.backupFolders ?? this.addonFolders(slug, addon.module, this.getAddonConfig(slug));
+    return { installed: true, loaded: addon.loaded, folders: folders.folders };
+  }
+
+  /**
    * Get add-on specific configuration
    */
   getAddonConfig(addonName: string): Record<string, unknown> {
