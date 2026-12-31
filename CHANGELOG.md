@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
 
+### Fixed
+
+- __#3428__: on a shared checkout (`core.sharedRepository=group`), `./server.sh update` and the merge and add-on pull in `scripts/release-update-sites.sh` now run with umask 007, so new folders are 770 and new files such as `addons/*/package*.json` are 660 and the next operator can still write them. `./server.sh update` puts the caller's umask back while it stops and starts the site, and other checkouts keep the caller's umask. Existing files are not changed.
+
 ### Added
 
 - __#3031__: the add-on that filed a request can register a status-change callback with `host.registerReviewHandler(handlerId, fn, onStatusChange)` (RequestManager slice 5 of #2227). It hears every saved status change, rejection and withdrawal included, with ids and statuses only. A failed callback leaves the change in place, writes a history row and is retried up to three times by a BackgroundJobManager job.
