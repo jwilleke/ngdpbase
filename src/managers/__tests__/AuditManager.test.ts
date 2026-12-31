@@ -905,9 +905,9 @@ describe('#1766 signInActivity', () => {
 
   const created = '2026-12-01T10:00:00.000Z';
 
-  function managerWith(grants: Record<string, string[]>, identities?: unknown, user: { createdAt?: string } | undefined | 'throws' = { createdAt: created }) {
+  function managerWith(grants: Record<string, string[]>, identities?: unknown, user: { createdAt?: string } | 'absent' | 'throws' = { createdAt: created }) {
     const permits = vi.fn(async ({ username }: { username?: string | null }, permission: string) => (grants[username ?? ''] ?? []).includes(permission));
-    const getUser = vi.fn(async () => { if (user === 'throws') throw new Error('store down'); return user; });
+    const getUser = vi.fn(async () => { if (user === 'throws') throw new Error('store down'); return user === 'absent' ? undefined : user; });
     const engine = {
       maintenance: new MaintenanceState(),
       getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'IdentityManager' ? identities ?? null : name === 'UserManager' ? { getUser } : null)
@@ -951,7 +951,7 @@ describe('#1766 signInActivity', () => {
 
   describe('a username that outlives its account (#3437, #3153)', () => {
     test.each([
-      ['no account', undefined],
+      ['no account', 'absent' as const],
       ['no creation time', {}],
       ['an unreadable creation time', { createdAt: 'not a date' }],
       ['a creation time with no zone, which would parse in the host\'s local time', { createdAt: '2026-12-01T10:00:00' }],
