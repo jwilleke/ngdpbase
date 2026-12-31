@@ -3,6 +3,7 @@ import type { Router, Request, Response } from 'express';
 import type { AddonHost } from '../../../dist/src/utils/addonHost.js';
 import type { WikiEngine } from '../../../dist/src/types/WikiEngine.js';
 import type CalendarDataManager from '../managers/CalendarDataManager.js';
+import { CalendarRefusedError } from '../managers/CalendarDataManager.js';
 import type EmailManager from '../../../dist/src/managers/EmailManager.js';
 import type { CalendarConfig } from '../managers/CalendarConfig.js';
 import { viewerOf } from './api.js';
@@ -21,7 +22,7 @@ export default function reservationRoutes(
   config: Record<string, unknown>,
   host: AddonHost
 ): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   function mgr(): CalendarDataManager | undefined {
@@ -150,8 +151,11 @@ export default function reservationRoutes(
         sendApiError(res, err);
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).json({ error: msg });
+      if (err instanceof CalendarRefusedError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: plainRouteError(req, err, 'The reservation could not be made. Try again in a moment.') });
     }
   });
 
@@ -175,14 +179,17 @@ export default function reservationRoutes(
         sendApiError(res, err);
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
       // A caller who may not cancel it gets the answer for a reservation that is not there,
       // so the reply does not say which ids exist.
-      if (msg.includes('not found') || msg.includes('Forbidden')) {
+      if (err instanceof CalendarRefusedError && (err.status === 404 || err.status === 403)) {
         res.status(404).json({ error: 'Reservation not found' });
         return;
       }
-      res.status(400).json({ error: msg });
+      if (err instanceof CalendarRefusedError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: plainRouteError(req, err, 'The reservation could not be cancelled. Try again in a moment.') });
     }
   });
 

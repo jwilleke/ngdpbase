@@ -107,6 +107,19 @@ export interface ChecklistResult {
   at: string;
 }
 
+/**
+ * The manager refused a request on purpose: a missing title, an event that is not there,
+ * a reservation the caller may not cancel (#3282). Its message was written for the person
+ * or assistant that asked, so a route may show it as it is; `status` is the answer to send.
+ * Callers tell it from a failure (a file that cannot be written) by its class, never its text.
+ */
+export class CalendarRefusedError extends Error {
+  constructor(message: string, readonly status: 400 | 403 | 404 = 400) {
+    super(message);
+    this.name = 'CalendarRefusedError';
+  }
+}
+
 /** `reserve` found the slot taken. Callers tell it from a bad input by its class. */
 export class CalendarConflictError extends Error {
   constructor(calendarId: string) {
@@ -408,8 +421,8 @@ class CalendarDataManager {
   async create(
     data: Omit<CalendarEvent, 'id' | 'created' | 'updated' | 'dtstamp'>
   ): Promise<CalendarEvent> {
-    if (!data.title) throw new Error('title is required');
-    if (!data.start) throw new Error('start is required');
+    if (!data.title) throw new CalendarRefusedError('title is required');
+    if (!data.start) throw new CalendarRefusedError('start is required');
 
     const now = new Date().toISOString();
     const event: CalendarEvent = {
@@ -432,7 +445,7 @@ class CalendarDataManager {
   /** Partial update of an existing event. Protects id / created. */
   async update(id: string, patch: Partial<CalendarEvent>): Promise<CalendarEvent> {
     const existing = this.events.get(String(id));
-    if (!existing) throw new Error(`Event not found: ${id}`);
+    if (!existing) throw new CalendarRefusedError(`Event not found: ${id}`, 404);
 
     const { id: _id, created: _created, dtstamp: _dtstamp, ...safePatch } = patch;
 
@@ -461,14 +474,14 @@ class CalendarDataManager {
    * @throws CalendarConflictError  when the slot overlaps an existing event.
    */
   async reserve(input: ReserveInput): Promise<CalendarEvent> {
-    if (!input.title) throw new Error('title is required. Pass the booking title and call reserve again.');
+    if (!input.title) throw new CalendarRefusedError('title is required. Pass the booking title and call reserve again.');
     const start = parseISO(input.start);
     const end = parseISO(input.end);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-      throw new Error('start and end must be ISO 8601 datetimes, for example 2026-12-05T10:00:00. Fix them and call reserve again.');
+      throw new CalendarRefusedError('start and end must be ISO 8601 datetimes, for example 2026-12-05T10:00:00. Fix them and call reserve again.');
     }
     if (end.getTime() <= start.getTime()) {
-      throw new Error('end must be after the start. Fix the times and call reserve again.');
+      throw new CalendarRefusedError('end must be after the start. Fix the times and call reserve again.');
     }
     const calendarId = input.calendarId ?? 'default';
     if (this.checkConflict(calendarId, input.start, input.end)) throw new CalendarConflictError(calendarId);
@@ -489,16 +502,16 @@ class CalendarDataManager {
    */
   async setChecklist(id: string, result: ChecklistResult): Promise<CalendarEvent> {
     const existing = this.events.get(String(id));
-    if (!existing) throw new Error(`Event not found: ${id}. Book it with reserve first, then call setChecklist with the id reserve returned.`);
+    if (!existing) throw new CalendarRefusedError(`Event not found: ${id}. Book it with reserve first, then call setChecklist with the id reserve returned.`, 404);
     return this.update(existing.id, { _private: { ...existing._private, checklist: result } });
   }
 
   /** Move a `TENTATIVE` booking to `CONFIRMED`. A `CONFIRMED` one is returned as it is. */
   async confirm(id: string): Promise<CalendarEvent> {
     const existing = this.events.get(String(id));
-    if (!existing) throw new Error(`Event not found: ${id}. Book it with reserve first, then call confirm with the id reserve returned.`);
+    if (!existing) throw new CalendarRefusedError(`Event not found: ${id}. Book it with reserve first, then call confirm with the id reserve returned.`, 404);
     if (existing.status === 'CANCELLED') {
-      throw new Error(`Event ${id} is CANCELLED and cannot be confirmed. Book a new slot with reserve instead.`);
+      throw new CalendarRefusedError(`Event ${id} is CANCELLED and cannot be confirmed. Book a new slot with reserve instead.`);
     }
     if (existing.status === 'CONFIRMED') return existing;
     return this.update(existing.id, { status: 'CONFIRMED' });
@@ -507,7 +520,7 @@ class CalendarDataManager {
   /** Delete an event by id. */
   async delete(id: string): Promise<void> {
     if (!this.events.has(String(id))) {
-      throw new Error(`Event not found: ${id}`);
+      throw new CalendarRefusedError(`Event not found: ${id}`, 404);
     }
     this.events.delete(String(id));
     await this.save();
@@ -531,14 +544,14 @@ class CalendarDataManager {
    */
   async cancelReservation(id: string, viewer: CalendarViewer): Promise<void> {
     const event = this.events.get(String(id));
-    if (!event) throw new Error(`Event not found: ${id}`);
+    if (!event) throw new CalendarRefusedError(`Event not found: ${id}`, 404);
 
     const isPrivileged = viewer.canManage === true;
 
     const isRequester = this.isRequester(event, viewer);
 
     if (!isPrivileged && !isRequester) {
-      throw new Error('Forbidden: not authorised to cancel this reservation');
+      throw new CalendarRefusedError('Forbidden: not authorised to cancel this reservation', 403);
     }
 
     await this.delete(id);

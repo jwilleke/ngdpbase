@@ -20,7 +20,7 @@ import type JournalDataManager from '../managers/JournalDataManager.js';
 import { findJournalEntryName, createJournalEntry, entryUrl } from './helpers.js';
 
 export default function apiRoutes(engine: WikiEngine, config: Record<string, unknown>, host: AddonHost): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   function pm(): PageManager | undefined {
@@ -35,13 +35,13 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
     return typeof v === 'string' ? v : undefined;
   }
 
-  function handleError(err: unknown, res: Response): void {
+  function handleError(err: unknown, req: Request, res: Response): void {
     if (err instanceof ApiError) {
       sendApiError(res, err);
       return;
     }
-    const msg = err instanceof Error ? err.message : String(err);
-    res.status(500).json({ error: msg });
+    // #3282: the full error goes to the server log; the person reads one plain sentence.
+    res.status(500).json({ error: plainRouteError(req, err, 'The journal could not do that. Try again in a moment.') });
   }
 
   // ── GET /api/journal/new ───────────────────────────────────────────────────
@@ -61,7 +61,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
           ?? await createJournalEntry(engine, config, req.userContext, date, ctx, host);
         res.redirect(entryUrl(engine, name, 'edit'));
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -83,7 +83,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
 
         res.json({ entries, total, offset, limit });
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -102,7 +102,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
 
         res.json({ entries, today });
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -121,7 +121,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
 
         res.json({ streak, total });
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -164,7 +164,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         res.send(JSON.stringify(exportData, null, 2));
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });
@@ -209,7 +209,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         res.send(sections.join('\n'));
       } catch (err) {
-        handleError(err, res);
+        handleError(err, req, res);
       }
     })();
   });

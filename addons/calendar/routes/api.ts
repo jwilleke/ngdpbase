@@ -4,7 +4,7 @@ import { generateIcsCalendar } from 'ts-ics';
 import type { IcsEvent } from 'ts-ics';
 import type { ApiContext } from '../../../dist/src/context/ApiContext.js';
 import type { AddonHost } from '../../../dist/src/utils/addonHost.js';
-import type { CalendarViewer } from '../managers/CalendarDataManager.js';
+import { CalendarConflictError, CalendarRefusedError, type CalendarViewer } from '../managers/CalendarDataManager.js';
 import { MANAGE_PERMISSION, calendarGate, currentCalendarConfig } from '../managers/calendarVisibility.js';
 import { declaredPermissionNames, resolveManagePermission } from '../managers/calendarManage.js';
 import { isSafeEventUrl } from '../managers/eventUrl.js';
@@ -76,7 +76,7 @@ async function onlyVisible(events: CalendarEvent[], may: CalendarGate): Promise<
  *   GET    /api/calendar/:calendarId/feed.ics     — RFC 5545 .ics feed
  */
 export default function apiRoutes(engine: WikiEngine, config: Record<string, unknown>, host: AddonHost): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   function mgr(): CalendarDataManager | undefined {
@@ -198,17 +198,25 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
     return typeof v === 'string' ? v : undefined;
   }
 
-  /** Centralised ApiError handler — keeps route handlers DRY. */
-  function handleError(err: unknown, res: Response): void {
+  /**
+   * Centralised error handler — keeps route handlers DRY. A refusal the manager made on purpose
+   * (a missing title, an unknown event) keeps its words and status, caught by class (#3282);
+   * anything else is a failure: the full error goes to the log and the person reads one sentence.
+   */
+  function handleError(err: unknown, req: Request, res: Response): void {
     if (err instanceof ApiError) {
       sendApiError(res, err);
       return;
     }
-    const msg = err instanceof Error ? err.message : String(err);
-    const status = msg.includes('not found') ? 404
-      : msg.includes('Forbidden') ? 403
-        : 400;
-    res.status(status).json({ error: msg });
+    if (err instanceof CalendarRefusedError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    if (err instanceof CalendarConflictError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    res.status(500).json({ error: plainRouteError(req, err, 'The calendar could not do that. Try again in a moment.') });
   }
 
   // ── GET /api/calendar/events ─────────────────────────────────────────────
@@ -226,7 +234,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       privateCache(res);
       res.json(events.map(e => m.toFullCalendar(e, viewer)));
     } catch (err) {
-      handleError(err, res);
+      handleError(err, req, res);
     }
   });
 
@@ -243,7 +251,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       privateCache(res);
       res.json({ results });
     } catch (err) {
-      handleError(err, res);
+      handleError(err, req, res);
     }
   });
 
@@ -263,7 +271,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       const event = await m.create(req.body as Parameters<typeof m.create>[0]);
       res.status(201).json(m.toFullCalendar(event, viewer));
     } catch (err) {
-      handleError(err, res);
+      handleError(err, req, res);
     }
   });
 
@@ -279,7 +287,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       if (!event || !(await gateFor(ctx)(event.calendarId))) { res.status(404).json({ error: 'Event not found' }); return; }
       res.json(m.toFullCalendar(event, viewer));
     } catch (err) {
-      handleError(err, res);
+      handleError(err, req, res);
     }
   });
 
@@ -305,7 +313,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       const event = await m.update(id, req.body as Parameters<typeof m.update>[1]);
       res.json(m.toFullCalendar(event, viewer));
     } catch (err) {
-      handleError(err, res);
+      handleError(err, req, res);
     }
   });
 
@@ -323,7 +331,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       await m.delete(id);
       res.status(204).end();
     } catch (err) {
-      handleError(err, res);
+      handleError(err, req, res);
     }
   });
 
@@ -367,7 +375,7 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       res.setHeader('Content-Disposition', `attachment; filename="${calendarId}.ics"`);
       res.send(feed);
     } catch (err) {
-      handleError(err, res);
+      handleError(err, req, res);
     }
   });
 

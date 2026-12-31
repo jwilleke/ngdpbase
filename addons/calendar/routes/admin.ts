@@ -18,7 +18,7 @@ export default function adminRoutes(
   config: Record<string, unknown>,
   host: AddonHost
 ): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   function mgr(): CalendarDataManager | undefined {
@@ -69,8 +69,7 @@ export default function adminRoutes(
         sendApiError(res, err, 'text');
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).send(msg);
+      res.status(500).send(plainRouteError(req, err, 'The calendar page could not be shown. Try again in a moment.'));
     }
   });
 

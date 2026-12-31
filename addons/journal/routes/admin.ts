@@ -15,7 +15,7 @@ import type JournalDataManager from '../managers/JournalDataManager.js';
 import { journalPrivacy } from './helpers.js';
 
 export default function adminRoutes(engine: WikiEngine, config: Record<string, unknown>, host: AddonHost): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   function jdm(): JournalDataManager | undefined {
@@ -77,8 +77,7 @@ export default function adminRoutes(engine: WikiEngine, config: Record<string, u
           sendApiError(res, err, 'text');
           return;
         }
-        const msg = err instanceof Error ? err.message : String(err);
-        res.status(500).send(msg);
+        res.status(500).send(plainRouteError(req, err, 'The journal settings could not be shown. Try again in a moment.'));
       }
     })();
   });
@@ -97,8 +96,7 @@ export default function adminRoutes(engine: WikiEngine, config: Record<string, u
         sendApiError(res, err, 'text');
         return;
       }
-      const msg = err instanceof Error ? err.message : String(err);
-      res.status(500).send(msg);
+      res.status(500).send(plainRouteError(req, err, 'The journal settings could not be saved. Try again in a moment.'));
     }
   });
 
