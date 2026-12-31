@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3140__: when a person deletes their own account, the notifications only they were sent are deleted, a notification shared with others loses them as a recipient (one for every user stays, minus their dismissal), and their whole vaults folder is removed. Shared folders, the audit log and the pages they wrote stay. An administrator's delete is unchanged. A failure in either step is logged and counted, and never undoes the delete. Slice 4 of #2007.
+
 - __#3401__: a staged whole-site restore onto a fresh install now restores vault and shared-folder attachments before those folders exist, enables SQLite when the backup has databases, and takes the database key from the backup only when this site has none. Add-on files, databases and enabled settings are restored even for add-ons that are not installed yet, and admins are told which add-ons to install and which environment variables on the host override restored settings. Slice 3 of #3398.
 
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
