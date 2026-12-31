@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- __#3487__: Browse files outside the editor and the old /attachments/browse address open the Files page. The editor still opens its file picker. Search shows Upload file to people who can upload somewhere.
+
 - __#3203__: a shared folder page still opens when the places available for uploads cannot be read; only its Upload file button is hidden. Adds tests for preselecting shared folders whose names are percent-encoded in the URL.
 
 - __#3404__: restoring a backup with page history and trash onto a host that uses the default page provider, such as a fresh install, now keeps that history and trash. Database backups and restores also load the database driver correctly when ngdpbase runs from source. Adds an end-to-end fresh-host restore test and updates the backup and restore guides.

@@ -6371,9 +6371,21 @@ ${panes}
         density: signedIn && typeof savedDensity === 'string' ? savedDensity : '',
         signedIn
       });
+      // #3487: offer the shared Upload file dialog only to a signed-in person
+      // who may upload somewhere. The dialog asks for the destination.
+      let canUploadFile = false;
+      const uploadFiles = this.engine.getManager<FileManager>('FileManager');
+      if (signedIn && uploadFiles) {
+        try {
+          canUploadFile = (await uploadFiles.placesWritableBy(gateContext.userContext)).length > 0;
+        } catch (err: unknown) {
+          logger.warn('Could not list upload places for search:', err);
+        }
+      }
       return res.render('browse-attachments', {
         ...commonData,
         title: 'Search',
+        canUploadFile,
         assetPickerInitQuery:   initQuery,
         assetPickerInitSource:  initSource,
         assetPickerInitMime:    initMime,
@@ -22273,12 +22285,19 @@ ${panes}
     app.post('/admin/convert/bulk/execute', (req: Request, res: Response) => void this.adminConvertBulkExecute(req, res));
 
     // Non-admin attachment browser (editor/contributor access)
-    // #696: /attachments/browse is now an alias for /search (asset-picker UI
-    // is canonical there). 302 preserves the query string so any pre-swap
-    // bookmark like /attachments/browse?mimeCategory=image still resolves.
+    // #3487: the old file browser redirects to /files, carrying over the filters
+    // an old bookmark can express there.
     app.get('/attachments/browse', (req: Request, res: Response) => {
-      const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-      return res.redirect(302, '/search' + qs);
+      const params = new URLSearchParams();
+      const text = (v: unknown): string => typeof v === 'string' ? v : '';
+      const type = text(req.query.type) || text(req.query.mimeCategory) || text(req.query.mimeType);
+      const name = text(req.query.name) || text(req.query.q) || text(req.query.attachmentQuery);
+      const place = text(req.query.place);
+      if (place) params.set('place', place);
+      if (type) params.set('type', type);
+      if (name) params.set('name', name);
+      const qs = params.toString();
+      return res.redirect(302, '/files' + (qs ? '?' + qs : ''));
     });
     app.get('/attachments/browse/api', (req: Request, res: Response) => this.browseAttachmentsApi(req, res));
 

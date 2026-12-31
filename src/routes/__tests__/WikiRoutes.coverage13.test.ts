@@ -611,27 +611,24 @@ describe('WikiRoutes — coverage batch 13', () => {
   });
 
   describe('GET /attachments/browse', () => {
-    // #696 (slice 3 of #693): /attachments/browse is now an alias for /search.
-    // The asset-picker UI lives at /search; this URL 302-redirects so any
-    // pre-swap bookmark continues to resolve. Auth happens at /search (which
-    // is open) and at /api/assets/search (which gates per-type).
-    test('302-redirects to /search regardless of role', async () => {
+    // #3487: the old file browser redirects to /files, which checks access.
+    test('302-redirects to /files regardless of role', async () => {
       mockUserContext = { ...adminUser, roles: ['viewer'] };
       const res = await request(app).get('/attachments/browse').redirects(0);
       expect(res.status).toBe(302);
-      expect(res.headers.location).toBe('/search');
+      expect(res.headers.location).toBe('/files');
     });
 
-    test('302-redirects to /search for admin user', async () => {
+    test('302-redirects to /files for admin user', async () => {
       const res = await request(app).get('/attachments/browse').redirects(0);
       expect(res.status).toBe(302);
-      expect(res.headers.location).toBe('/search');
+      expect(res.headers.location).toBe('/files');
     });
 
     test('preserves query string on redirect', async () => {
       const res = await request(app).get('/attachments/browse?q=foo&mimeCategory=image').redirects(0);
       expect(res.status).toBe(302);
-      expect(res.headers.location).toBe('/search?q=foo&mimeCategory=image');
+      expect(res.headers.location).toBe('/files?type=image&name=foo');
     });
   });
 
