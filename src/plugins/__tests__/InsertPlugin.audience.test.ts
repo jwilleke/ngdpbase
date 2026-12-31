@@ -50,7 +50,7 @@ describe('Insert and a page\'s audience (#2550)', () => {
       return regions.get(name);
     };
     const managers: Record<string, unknown> = {
-      ConfigurationManager: { getProperty: (_k: string, d: unknown) => d, getAllProperties: () => ({}) },
+      ConfigurationManager: { getProperty: (k: string, d: unknown) => (k === 'ngdpbase.system.principal' ? 'system' : d), getAllProperties: () => ({}) },
       CacheManager: { isInitialized: () => true, region },
       RenderingManager: {
         converter: { makeHtml: (t: string) => t },
@@ -78,6 +78,10 @@ describe('Insert and a page\'s audience (#2550)', () => {
     pm.__setProviderForTest(provider);
     (pm as unknown as { isSharedIndexable: () => boolean }).isSharedIndexable = () => true;
     managers.PageManager = pm;
+    // The PIP reads each account's roles from the role store; the stub answers for the accounts below.
+    const held: Record<string, string[]> = { bob: ['reader', 'Authenticated', 'All'] };
+    managers.UserManager = { getUser: async (name: string) => (name in held ? { username: name, isActive: true } : null) };
+    managers.RoleManager = { resolveUserRoles: async (_ctx: unknown, name: string) => held[name] ?? [] };
     managers.PolicyInformationPoint = new PolicyInformationPoint(engine);
 
     const plugins = new PluginManager(engine);
