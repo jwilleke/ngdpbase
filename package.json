@@ -5,7 +5,6 @@
   "author": "",
   "license": "Apache-2.0",
   "scripts": {
-    "restore": "node dist/src/restore.js",
     "start": "NODE_ENV=production node dist/src/app.js",
     "start:dev": "NODE_ENV=development node dist/src/app.js",
     "start:prod": "NODE_ENV=production node dist/src/app.js",
