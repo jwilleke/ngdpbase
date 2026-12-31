@@ -74,7 +74,12 @@ export function isJobContext(ctx: ActorContext): ctx is JobContext {
 export function decisionSubject<S extends PermissionSubject | JobSubject>(
   input: ActorContext | S | null | undefined
 ): PermissionSubject | JobSubject | S | null | undefined {
-  if (typeof input !== 'object' || input === null) return input;
+  if (input === null || input === undefined) return input;
+  // A string (or any non-object) is not a subject core made: refuse it like an unmarked one (#3116).
+  if (typeof input !== 'object') {
+    logger.warn('decision.subject.refused', { reason: 'unmarked', username: null });
+    throw new UnmarkedSubjectError();
+  }
   // A JobSubject is not an ActorContext, and is not a job context either.
   const ctx = input as ActorContext;
   if (isJobContext(ctx)) return toPermissionSubject(ctx);

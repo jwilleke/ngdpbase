@@ -173,7 +173,7 @@ describe('private store unlock door (#1448)', () => {
   describe('what an unlock hands the page door is a subject core made (#3116)', () => {
     test('the clean-up after unlock, the catalog, the vault conversions and the link migration all pass decisionSubject', async () => {
       await giveMollyKeys();
-      const door = async (ctx: unknown): Promise<unknown> => decisionSubject(ctx as never);
+      const door = async (ctx: unknown): Promise<unknown> => decisionSubject(ctx);
       const pageManager = managers.PageManager as Record<string, unknown>;
       adoptUserPageCatalog.mockImplementation(door);
       migratePrivateLinks.mockImplementation(door);

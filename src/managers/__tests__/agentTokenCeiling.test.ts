@@ -21,7 +21,7 @@ vi.unmock('../UserManager');
 
 import type { PermissionSubject } from '../UserManager';
 import { makeDecider } from './__fixtures__/decider';
-import { markSubject } from '../../context/coreMint';
+import { markSubject, UnmarkedSubjectError } from '../../context/coreMint';
 
 /** A decider whose policy allows everything — so only the ceiling can deny. */
 function makeManager() {
@@ -94,12 +94,10 @@ describe('#1164 — the ways the ceiling used to be dropped', () => {
     expect(await m.permits(viaReadOnlyToken, 'admin-system')).toBe(false);
   });
 
-  test('the username string form also loses the token, which is why routes may not use it', async () => {
-    // Still reachable from managers doing a genuine "does user X hold Y?"
-    // lookup, where there is no request and no token to consider. Route code
-    // is barred from it by the narrowed IUserManager signature, so this can
-    // no longer be reached by accident from a request handler.
+  test('the username string form is refused, so it can no longer lose the token (#3116)', async () => {
+    // A name is not a subject core made: the deciders refuse it, as they refuse any unmarked subject.
+    // "Does user X hold Y?" is a separate question, `userHoldsPermission`.
     const m = makeManager();
-    expect(await m.permits('jim', 'admin-system')).toBe(true);
+    await expect(m.permits('jim', 'admin-system')).rejects.toThrow(UnmarkedSubjectError);
   });
 });

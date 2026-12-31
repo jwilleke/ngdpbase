@@ -39,8 +39,8 @@ describe('#3116 decisionSubject refuses an unmarked subject', () => {
   });
 
   test('a string is refused like any subject core did not make', () => {
-    expect(() => decisionSubject('alice' as never)).toThrow(UnmarkedSubjectError);
-    expect(() => decisionSubject('' as never)).toThrow(UnmarkedSubjectError);
+    expect(() => decisionSubject('alice')).toThrow(UnmarkedSubjectError);
+    expect(() => decisionSubject('')).toThrow(UnmarkedSubjectError);
   });
 
   test('the test fixture builds a marked subject', () => {

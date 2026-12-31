@@ -880,7 +880,7 @@ describe('ShareManager', () => {
       // and refuses a copy core did not mark. The real decisionSubject stands in for that door here.
       const seen: unknown[] = [];
       mockRenderingManager.textToHTML.mockImplementationOnce(async (ctx: { userContext?: unknown }, text: string) => {
-        seen.push(decisionSubject(ctx.userContext as never));
+        seen.push(decisionSubject(ctx.userContext));
         return `<div data-via="share">${text}</div>`;
       });
       const link = await newLinkKeyPair();

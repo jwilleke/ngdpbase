@@ -17,9 +17,12 @@
  *
  * A plain `{ username, isAuthenticated }` handed straight to a core manager is
  * refused at `decisionSubject` (#3116): it is a `PermissionSubject` by shape,
- * but core did not make it. What this does not close: code running inside
- * core's own process can still call `markSubject` (the set is unreachable
- * from `host`, not from a module that imports this file).
+ * but core did not make it. What this does not close: the PIP's subject
+ * factories (`subjectFor`, `systemSubject`, `anonymousSubject`,
+ * `resolveSubjectNow`) hand any caller that can reach the engine a marked,
+ * mutable subject, and a module that imports this file can call
+ * `markSubject` itself. Follow-up:
+ * https://github.com/jwilleke/ngdpbase/issues/3462
  */
 
 const minted = new WeakSet<object>();

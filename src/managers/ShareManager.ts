@@ -783,7 +783,7 @@ export default class ShareManager extends BaseManager {
     const subject = this.subjectFor(record.token);
     const page = pageManager ? await pageManager.getPage(pageName, ownerCtx) : null;
     if (!page?.uuid || !renderingManager || !subject) return;
-    const wikiContext = new WikiContext(this.engine, { context: WikiContext.CONTEXT.VIEW, pageName, userContext: { ...subject } });
+    const wikiContext = new WikiContext(this.engine, { context: WikiContext.CONTEXT.VIEW, pageName, userContext: markSubject({ ...subject }) });
     let html = await renderingManager.textToHTML(wikiContext, page.content ?? '');
 
     // The page's pictures and attachments: from this vault only, locked for the link,
