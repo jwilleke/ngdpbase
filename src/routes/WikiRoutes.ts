@@ -12097,7 +12097,14 @@ ${panes}
     // #2164: the Upload file button shows when this folder is a place the viewer may upload to. It
     // only shows; POST /files/upload and FileManager.put still decide who can upload.
     const files = this.engine.getManager<FileManager>('FileManager');
-    const mayUpload = files ? (await files.placesWritableBy(subject)).some(p => p.kind === 'shared-folder' && p.folder === folder) : false;
+    let mayUpload = false;
+    try {
+      mayUpload = files ? (await files.placesWritableBy(subject)).some(p => p.kind === 'shared-folder' && p.folder === folder) : false;
+    } catch (err) {
+      logger.warn('[shared-folder] could not determine upload places; hiding the Upload file button', {
+        error: err instanceof Error ? err.name : typeof err
+      });
+    }
     const commonData = await this.getCommonTemplateData(req);
     res.set('Cache-Control', 'no-store');
     return res.render('shared-folder', {
