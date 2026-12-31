@@ -1,0 +1,21 @@
+<%- include('header', { pageName: '' }) %>
+
+<div class="container py-4 request-detail" data-testid="request-link-resend">
+    <h1 class="h3 mb-3"><%= title %></h1>
+    <% if (message) { %><p role="status"><%= message %></p><% } %>
+    <% if (recovery) { %>
+    <p>Enter the request ID from your confirmation email and the email address you used. A new private link replaces the earlier one.</p>
+    <form action="/request-link-resend" method="POST">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label class="form-label" for="request-link-id">Request ID</label>
+        <input class="form-control mb-3" type="text" id="request-link-id" name="id" value="<%= requestId %>" maxlength="36" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <label class="form-label" for="request-link-email">Email address</label>
+        <input class="form-control mb-3" type="email" id="request-link-email" name="email" maxlength="254" autocomplete="email" inputmode="email" autocapitalize="none" required>
+        <button type="submit" class="btn btn-primary">Send a new private link</button>
+    </form>
+    <% } else if (title !== 'Request withdrawn') { %>
+    <p class="mt-3"><a class="d-inline-flex align-items-center" href="/request-link-resend">Get a new private link</a></p>
+    <% } %>
+</div>
+
+<%- include('footer') %>
