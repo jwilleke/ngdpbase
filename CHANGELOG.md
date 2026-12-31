@@ -13,10 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- __#3167__: ingest and the MCP create and update tools accept `format: 'jspwiki'` to convert JSPWiki lists, `~` escapes and numbered footnotes. Convert to NCM does the same for an older page imported from JSPWiki, or when the editor ticks `Convert as JSPWiki` in the preview. The converted page records `jspwikiConverted: true` so a later conversion keeps its Markdown. Without a declared source, nothing changes.
-
-- __#3400__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.
-
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
 
 - __#1704__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen; the two convert forms stop the browser's own submit in their listeners. Nothing changes on screen. Step 5 of 6.
@@ -55,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.6] - 2026-12-31
+## [5.70.8] - 2026-12-31
 
 ### Added
 
@@ -65,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3400 (#3412)__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.
+- __#3167 (#3452)__: ingest and the MCP create and update tools accept `format: 'jspwiki'` to convert JSPWiki lists, `~` escapes and numbered footnotes. Convert to NCM does the same for an older page imported from JSPWiki, or when the editor ticks `Convert as JSPWiki` in the preview. The converted page records `jspwikiConverted: true` so a later conversion keeps its Markdown. Without a declared source, nothing changes.
 - __#3364 (#3416)__: `[name]` and `[text|name]` links count as file links in the orphan-files and referring-pages views.
 
 ### Fixed
