@@ -3952,14 +3952,51 @@ ${panes}
         destinations.push({ value: 'vault', label: 'My private vault', encrypted: (vaultStatus[defaultCategory] ?? Object.values(vaultStatus)[0]).encrypted });
       }
       for (const folder of fileableSharedFolders) destinations.push({ value: `shared:${folder}`, label: `Shared folder: ${folder}`, encrypted: true });
+      // #3482: + Add on /my/vaults opens this form on that vault.
+      let targetVault = '';
+      let targetCategory = '';
+      if (typeof req.query.vault === 'string' && req.query.vault) {
+        const askedVault = req.query.vault;
+        const candidates = [defaultCategory, ...systemCategories.filter((c: string) => c !== defaultCategory)];
+        const found = candidates.find((c: string) => Object.prototype.hasOwnProperty.call(vaultStatus, c) && vaultStatus[c].vault === askedVault);
+        const back = [{ label: 'My Private Pages', url: '/my/vaults', class: 'btn-primary' }];
+        if (!found) {
+          await this.renderError(req, res, 400, 'Choose another vault', 'You cannot add a page to that vault here. Open My Private Pages and choose another vault.', { actions: back });
+          return;
+        }
+        const own = await this.engine.getManager('PageManager')?.listOwnVaults?.(currentUser);
+        const vault = own?.find((v) => v.id === askedVault);
+        if (vault && vault.state === 'sealed' && !vault.readable) {
+          await this.renderError(req, res, 409, 'Unlock your vault first', 'This vault is locked. Unlock it to add a new page.', {
+            actions: [{ label: 'Unlock and add a page', url: '/private-store/unlock?next=' + encodeURIComponent('/create?vault=' + encodeURIComponent(askedVault)), class: 'btn-primary' }, ...back]
+          });
+          return;
+        }
+        if (vault && (vault.state === 'unopened' || vault.state === 'mismatch')) {
+          await this.renderError(req, res, 409, 'Open your vault first', 'This vault needs to be opened and encrypted before you add a page.', {
+            actions: [{ label: 'Open vault', url: '/stores/' + encodeURIComponent(askedVault) + (vault.state === 'mismatch' ? '?encrypt=1' : ''), class: 'btn-primary' }, ...back]
+          });
+          return;
+        }
+        targetVault = askedVault;
+        targetCategory = found;
+        const option = destinations.find((d) => d.value === 'vault');
+        if (option) {
+          option.label = 'My private vault: ' + askedVault;
+          option.encrypted = vaultStatus[found].encrypted;
+        }
+      }
+      const siteDefaultCategory = defaultCategory;
       // A ?folder= that is not one this reader may file in is ignored, as if it were not there (no leak of which folders exist).
       const askedFolder = typeof req.query.folder === 'string' ? req.query.folder : '';
       const startPrivate = privateStart[defaultCategory];
-      const selectedDestination = fileableSharedFolders.includes(askedFolder)
-        ? `shared:${askedFolder}`
-        : destinations.some((d) => d.value === 'vault') && startPrivate?.can && startPrivate.start
-          ? 'vault'
-          : destinations[0]?.value ?? 'public';
+      const selectedDestination = targetVault
+        ? 'vault'
+        : fileableSharedFolders.includes(askedFolder)
+          ? `shared:${askedFolder}`
+          : destinations.some((d) => d.value === 'vault') && startPrivate?.can && startPrivate.start
+            ? 'vault'
+            : destinations[0]?.value ?? 'public';
 
       res.render('create', {
         ...commonData,
@@ -3981,7 +4018,9 @@ ${panes}
           [], // brand-new page — nothing selected yet
           pageName
         ),
-        defaultCategory: defaultCategory,
+        defaultCategory: targetCategory || defaultCategory,
+        targetVault,
+        siteDefaultCategory,
         privateStart, // #1504
         statusOptions: this.getStatusOptions(),
         availableRoles: availableRoles,
@@ -4019,9 +4058,32 @@ ${panes}
       // else's new page is the default one, and naming another is refused.
       // A page in a shared folder has the category its place gives it
       // (#2255), so there is nothing to refuse and no category is asked.
-      const categoryForWrite = sharedFolder !== null
-        ? { ok: true as const, category: undefined }
-        : await this.systemCategoryForWrite(req, req.body['system-category'], null);
+      // #3482: a private page started from a vault card takes that vault's category.
+      // The permission to create in the vault is asked again below.
+      let categoryForWrite: { ok: true; category: string | undefined } | { ok: false; reason: string };
+      const requestedTarget = destination === 'vault' && req.body['target-vault'] !== undefined && req.body['target-vault'] !== ''
+        ? req.body['target-vault'] : null;
+      if (requestedTarget !== null) {
+        const requestedCategory = typeof req.body['system-category'] === 'string' ? req.body['system-category'].trim().toLowerCase() : '';
+        const candidates: string[] = this.getSystemCategories();
+        const category = typeof requestedTarget === 'string'
+          ? candidates.find((c) => c.toLowerCase() === requestedCategory && this.vaultForPrivatePage(c) === requestedTarget)
+          : undefined;
+        if (!category) {
+          await this.renderError(req, res, 400, 'Choose another vault', 'This page cannot be added to the chosen vault. Open My Private Pages and choose a vault again.', {
+            actions: [{ label: 'My Private Pages', url: '/my/vaults', class: 'btn-primary' }]
+          });
+          return;
+        }
+        const pm = this.engine.getManager('PageManager');
+        categoryForWrite = typeof pm?.systemCategoryForWrite === 'function'
+          ? await pm.systemCategoryForWrite(req.userContext, category, null, category)
+          : { ok: true, category };
+      } else {
+        categoryForWrite = sharedFolder !== null
+          ? { ok: true as const, category: undefined }
+          : await this.systemCategoryForWrite(req, req.body['system-category'], null);
+      }
       if (!categoryForWrite.ok) return res.status(403).send(categoryForWrite.reason);
       const systemCategory = categoryForWrite.category
         || (sharedFolder !== null ? this.engine.getManager('ValidationManager')?.getDefaultSystemCategory?.() : undefined)
@@ -11060,6 +11122,33 @@ ${panes}
       if (!currentUser?.username) return this.refuse(wikiContext, req, res, 'page', 'profile-manage');
       // The requester's own context: their vaults, never a user named in the request.
       const vaults = await this.engine.getManager('PageManager').listOwnVaults(currentUser);
+      const categories = this.getSystemCategories();
+      const journalVault = this.engine.getManager('JournalDataManager') ? this.vaultForPrivatePage('journal') : null;
+      const vaultAdd: Record<string, string> = Object.fromEntries(vaults.map((vault) => {
+        let href = '/create?vault=' + encodeURIComponent(vault.id);
+        if (typeof journalVault === 'string' && vault.id === journalVault) {
+          href = '/journal/new';
+        } else if (vault.id === 'capture' && this.isCaptureEnabled() && !categories.some((c: string) => this.vaultForPrivatePage(c) === vault.id)) {
+          href = '/capture';
+        }
+        return [vault.id, href];
+      }));
+      const sharedFolders: Array<{ name: string; mayFile: boolean }> = [];
+      let sharedFoldersUnavailable = false;
+      try {
+        if (sharedFoldersEnabled(this.engine)) {
+          const folders = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
+          if (folders) {
+            for (const name of await folders.foldersReadableBy(currentUser)) {
+              sharedFolders.push({ name, mayFile: await folders.mayInFolder(currentUser, 'shared-folder-file', name) });
+            }
+          }
+        }
+      } catch (err) {
+        logger.error('Error listing shared folders on My Private Pages:', err);
+        sharedFolders.length = 0;
+        sharedFoldersUnavailable = true;
+      }
       const commonData = await this.getCommonTemplateData(req);
       return res.render('my-list', {
         ...commonData,
@@ -11068,6 +11157,9 @@ ${panes}
         items: vaults,
         itemCount: vaults.reduce((n, v) => n + v.pages.length, 0),
         listKind: 'vaults',
+        vaultAdd,
+        sharedFolders,
+        sharedFoldersUnavailable,
         emptyMessage: 'You don\'t have any private pages yet.',
         // #1388: the links the owner has made to their vaults.
         listAction: { href: '/my/shares', label: 'Shared links', icon: 'fa-link' }
