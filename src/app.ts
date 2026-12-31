@@ -49,6 +49,7 @@ import { resolveSessionSecurity, sessionCookieWithheld } from './utils/sessionSe
 import { resolveSessionSecret } from './utils/sessionSecret.js';
 import { pageUrl } from './utils/pageUrl.js';
 import { jsonForScript } from './utils/jsonForScript.js';
+import { signInAddWays } from './utils/signInAddWays.js';
 import { securityHeadersFromConfig, newCspNonce, CSP_REPORT_PATH } from './utils/securityHeaders.js';
 import { cspReportHandlers } from './middleware/cspReport.js';
 import { checkSessionAccount, type AccountEndReason } from './utils/sessionAccount.js';
@@ -253,6 +254,7 @@ void (async (): Promise<void> => {
   // Data written into a <script> by a view goes through this, never a bare
   // JSON.stringify: a string holding `</script>` would end the element.
   app.locals.jsonForScript = jsonForScript;
+  app.locals.signInAddWays = signInAddWays;
   // #1468: the keyword normaliser the server runs, for the browser's keyword
   // field (public/js/keyword-typeahead.js imports it) — its compiled output,
   // not a retyped copy. No imports of its own, so it loads as it is.
