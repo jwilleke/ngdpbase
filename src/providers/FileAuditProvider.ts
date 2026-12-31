@@ -612,7 +612,7 @@ class FileAuditProvider extends BaseAuditProvider {
    * has not yet removed is left out. `truncated` when a file could not be read
    * or there were more rows than the cap. The queue is flushed first.
    */
-  override async signInActivityRead(person: string, options: { ownerId?: string } = {}): Promise<SignInActivityRead> {
+  override async signInActivityRead(person: string, options: { ownerId?: string; since?: string } = {}): Promise<SignInActivityRead> {
     if (!this.config) throw new Error('FileAuditProvider is not initialized');
     await this.flush();
     const cutoff = Date.now() - this.config.retentionDays * 24 * 60 * 60 * 1000;
@@ -638,6 +638,8 @@ class FileAuditProvider extends BaseAuditProvider {
         if (!needles.some((n) => row.includes(n))) continue;
         try {
           const record = JSON.parse(row) as Record<string, unknown>;
+          // #3437: a reused username lists none of the earlier account's rows.
+          if (options.since && !(String(record.timestamp) >= options.since)) continue;
           if (recordIsSignInActivity(record, person, options.ownerId)) rows.push(record as unknown as AuditEvent);
         } catch { /* a torn line is not a record */ }
       }

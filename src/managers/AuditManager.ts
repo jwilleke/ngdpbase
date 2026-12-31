@@ -237,7 +237,7 @@ interface BaseAuditProvider {
   searchEntriesAbout?(person: string, options: { limit?: number; offset?: number; ownerId?: string; since?: string; view?: 'normal' | 'all' }): Promise<AuditSearchResults>;
   findRecordById?(id: string): Promise<Record<string, unknown> | null>;
   credentialAddRead?(resource?: string): Promise<{ results: unknown[]; truncated: boolean; oldestTimestamp: string | null }>;
-  signInActivityRead?(person: string, options: { ownerId?: string }): Promise<SignInActivityRead>;
+  signInActivityRead?(person: string, options: { ownerId?: string; since?: string }): Promise<SignInActivityRead>;
 }
 
 /**
@@ -941,7 +941,8 @@ class AuditManager extends BaseManager {
     try {
       const users = this.engine.getManager<{ getUser(name: string): Promise<{ createdAt?: string } | undefined> }>('UserManager');
       const createdAt = (await users?.getUser(username))?.createdAt;
-      const parsed = typeof createdAt === 'string' ? new Date(createdAt) : null;
+      // A value with no zone parses in the host's local time and would move the bound by up to 14 hours: unreadable.
+      const parsed = typeof createdAt === 'string' && /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(createdAt) ? new Date(createdAt) : null;
       return parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : null;
     } catch {
       return null;
@@ -975,7 +976,15 @@ class AuditManager extends BaseManager {
     // #2041: a token row names its owner by identity @id or, before, by username. Core's own lookup, after the caller was decided above.
     const ownerId = await this.engine.getManager<IdentityManager>('IdentityManager')
       ?.identityIdOf(systemContext(this.engine, 'list the sign-in activity of a user: their identity @id (#2041)'), person);
-    return await this.provider.signInActivityRead(person, ownerId ? { ownerId } : {});
+    // #3437: the same bound as the entries about a person (#3153). A username
+    // outlives its account, so a new account with a reused name lists only
+    // activity since it was created; a creation time that cannot be read lists nothing.
+    const since = await this.accountCreatedAt(person);
+    if (!since) {
+      logger.warn('[audit] listed no sign-in activity for a person: their account creation time could not be read (#3437)');
+      return { results: [], truncated: false };
+    }
+    return await this.provider.signInActivityRead(person, ownerId ? { ownerId, since } : { since });
   }
 
   /**

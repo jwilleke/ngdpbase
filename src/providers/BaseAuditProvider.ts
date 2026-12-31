@@ -767,7 +767,7 @@ abstract class BaseAuditProvider extends BaseProvider {
    * window. A provider that cannot answer says so, rather than returning an
    * empty list that reads as "nothing happened".
    */
-  signInActivityRead(_person: string, _options: { ownerId?: string } = {}): Promise<SignInActivityRead> {
+  signInActivityRead(_person: string, _options: { ownerId?: string; since?: string } = {}): Promise<SignInActivityRead> {
     return Promise.reject(new Error(`${this.constructor.name} cannot list the sign-in activity of one person`));
   }
 

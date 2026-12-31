@@ -393,22 +393,25 @@ class DatabaseAuditProvider extends BaseAuditProvider {
    * attempt, the `resource` of a credential change or a recovery removal, the
    * owner of a token, and any row done for them under a proxy grant.
    */
-  override signInActivityRead(person: string, options: { ownerId?: string } = {}): Promise<SignInActivityRead> {
+  override signInActivityRead(person: string, options: { ownerId?: string; since?: string } = {}): Promise<SignInActivityRead> {
     try {
       this.flushBeforeRead();
       const marks = (list: readonly string[]): string => list.map(() => '?').join(', ');
       const owner = options.ownerId ? ' OR owner = ?' : '';
-      const sql = `WHERE (user = ? AND actor IS NOT NULL AND actor <> '' AND actor <> ?)
+      // #3437: the bound is inside the query, so a reused username lists none of the earlier account's rows and `truncated` counts what is kept.
+      const bound = options.since ? ' AND timestamp >= ?' : '';
+      const sql = `WHERE ((user = ? AND actor IS NOT NULL AND actor <> '' AND actor <> ?)
         OR (event_type IN (?, ?) AND user = ?)
         OR (event_type = ? AND action IN (${marks(SIGN_IN_ACTIVITY_CREDENTIAL_ACTIONS)}) AND resource = ?)
         OR (event_type = ? AND resource = ?)
-        OR (event_type IN (${marks(SIGN_IN_ACTIVITY_TOKEN_EVENTS)}) AND (owner = ? OR owner_user = ?${owner}))`;
+        OR (event_type IN (${marks(SIGN_IN_ACTIVITY_TOKEN_EVENTS)}) AND (owner = ? OR owner_user = ?${owner})))${bound}`;
       const params = [
         person, person,
         AUDIT_EVENT.AUTHENTICATION_SUCCESS, AUDIT_EVENT.AUTHENTICATION_FAILED, person,
         AUDIT_EVENT.USER_EDIT, ...SIGN_IN_ACTIVITY_CREDENTIAL_ACTIONS, person,
         AUDIT_EVENT.RECOVERY_CREDENTIAL_REMOVE, person,
-        ...SIGN_IN_ACTIVITY_TOKEN_EVENTS, person, person, ...(options.ownerId ? [options.ownerId] : [])
+        ...SIGN_IN_ACTIVITY_TOKEN_EVENTS, person, person, ...(options.ownerId ? [options.ownerId] : []),
+        ...(options.since ? [options.since] : [])
       ];
       const rows = this.requireDb()
         .prepare(`SELECT record FROM audit_events ${sql} ORDER BY timestamp DESC, row_id DESC LIMIT ?`)
