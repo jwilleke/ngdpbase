@@ -36,6 +36,7 @@ import WikiEngine from './src/WikiEngine.js';
 import type { WikiConfig } from './src/types/Config.js';
 import matter from 'gray-matter';
 import type { NcmResult } from './src/converters/ncm/index.js';
+import { sourceFormatError, type PageConvertOptions } from './src/converters/ncm/jspwikiSource.js';
 import { notifyNcmConversion } from './src/utils/ncmNotify.js';
 import { isStaleSave, versionTokenOf } from './src/utils/pageVersionToken.js';
 
@@ -113,6 +114,7 @@ interface BulkUploadAttachmentsArgs {
 interface CreatePageArgs {
   title: string;
   content: string;
+  format?: unknown;
   category?: string;
   keywords?: string[];
 }
@@ -120,6 +122,7 @@ interface CreatePageArgs {
 interface UpdatePageArgs {
   identifier: string;
   content?: string;
+  format?: unknown;
   category?: string;
   keywords?: string[];
   /**
@@ -273,7 +276,7 @@ interface PageManagerType {
   savePage(pageName: string, content: string, metadata: Record<string, unknown>, ctx: unknown, options?: { normaliseTitle?: boolean }): Promise<{ name: string; normalisedTitleFrom: string | null }>;
   deletePage(identifier: string, ctx: unknown): Promise<boolean>;
   /** #1332: NCM conversion with every fix step — the same path as Convert to NCM and agent ingest. */
-  convertPageToNcm(raw: string): NcmResult;
+  convertPageToNcm(raw: string, options?: PageConvertOptions): NcmResult;
   /** #1486: the NCM door's writing half — footnotes to the list (images stay links here). */
   completeNcmConversion(content: string, target: { pageName: string; uuid?: string }, ctx: unknown, options?: { dryRun?: boolean; localizeImages?: boolean }): Promise<{ content: string; warnings: string[] }>;
 }
@@ -587,6 +590,11 @@ class NgdpbaseMCPServer {
                 type: 'string',
                 description: 'Page content in wiki markup / Markdown'
               },
+              format: {
+                type: 'string',
+                enum: ['jspwiki'],
+                description: 'Optional: jspwiki when the content is JSPWiki source, to convert its lists, ~ escapes and numbered footnotes. Omit for Markdown / NCM.'
+              },
               category: {
                 type: 'string',
                 description: 'System category (default: "general")'
@@ -613,6 +621,11 @@ class NgdpbaseMCPServer {
               content: {
                 type: 'string',
                 description: 'New page content (replaces existing content)'
+              },
+              format: {
+                type: 'string',
+                enum: ['jspwiki'],
+                description: 'Optional: jspwiki when the content is JSPWiki source, to convert its lists, ~ escapes and numbered footnotes. Omit for Markdown / NCM.'
               },
               category: {
                 type: 'string',
@@ -1269,6 +1282,8 @@ class NgdpbaseMCPServer {
    * Tool Implementation: Create Page
    */
   private async createPage(args: CreatePageArgs) {
+    const formatError = sourceFormatError(args.format);
+    if (formatError) throw new Error(formatError);
     const { content, category, keywords } = args;
     let title = args.title;
     const pageManager = this.wikiEngine!.getPageManager() as PageManagerType;
@@ -1289,9 +1304,8 @@ class NgdpbaseMCPServer {
     // #728 S5c / #1486: through PageManager's NCM door like every convert
     // path — the pure conversion, then its writing half, which moves footnote
     // definitions to the page's list. Remote images stay links (non-preview).
-    const ncm = pageManager.convertPageToNcm(
-      matter.stringify(content, metadata)
-    );
+    const sourceOptions: [PageConvertOptions] | [] = args.format === 'jspwiki' ? [{ format: 'jspwiki' }] : [];
+    const ncm = pageManager.convertPageToNcm(matter.stringify(content, metadata), ...sourceOptions);
     const completed = await pageManager.completeNcmConversion(
       ncm.content,
       { pageName: title, uuid: metadata.uuid as string | undefined },
@@ -1338,6 +1352,9 @@ class NgdpbaseMCPServer {
    * Tool Implementation: Update Page
    */
   private async updatePage(args: UpdatePageArgs) {
+    const formatError = sourceFormatError(args.format);
+    if (formatError) throw new Error(formatError);
+    if (args.format !== undefined && args.content === undefined) throw new Error('format needs the content it describes');
     const { identifier, content, category, keywords, baseLastModified } = args;
     const pageManager = this.wikiEngine!.getPageManager() as PageManagerType;
 
@@ -1383,9 +1400,8 @@ class NgdpbaseMCPServer {
 
     // #728 S5c / #1486: the NCM door — pure conversion, then its writing
     // half (footnotes to the list) — before save.
-    const ncm = pageManager.convertPageToNcm(
-      matter.stringify(updatedContent, updatedMetadata)
-    );
+    const sourceOptions: [PageConvertOptions] | [] = args.format === 'jspwiki' ? [{ format: 'jspwiki' }] : [];
+    const ncm = pageManager.convertPageToNcm(matter.stringify(updatedContent, updatedMetadata), ...sourceOptions);
     const completed = await pageManager.completeNcmConversion(
       ncm.content,
       { pageName, uuid: updatedMetadata.uuid as string | undefined },

@@ -18,6 +18,7 @@ import { codeSpan } from './ncm/fix/jspwikiCodeMarkers.js';
 import { STYLE_BLOCK_OPENER } from '../parsers/styleBlockSyntax.js';
 import { buildBlockMap, joinLines } from './ncm/fix/blocks.js';
 import { runFixes, undefinedFootnotes } from './ncm/fix/index.js';
+import { JSPWIKI_CONVERTED } from './ncm/jspwikiSource.js';
 
 /**
  * JSPWiki syntax to Markdown converter
@@ -67,6 +68,8 @@ class JSPWikiConverter implements IContentConverter {
     // ||/| table syntax at render time, preserving wiki links inside cells
 
     metadata['importedFrom'] = 'jspwiki';
+    // The source steps have run: Convert to NCM must not run them again (#3167).
+    metadata[JSPWIKI_CONVERTED] = true;
 
     return {
       content: result.trim(),
