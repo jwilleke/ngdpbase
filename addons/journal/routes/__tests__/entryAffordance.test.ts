@@ -10,6 +10,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { mayOnEntry, mayShowOnEntry } from '../helpers.js';
 import PolicyInformationPoint from '../../../../dist/src/security/PolicyInformationPoint.js';
 import PolicyDecisionPoint from '../../../../dist/src/security/PolicyDecisionPoint.js';
+import { markSubject } from '../../../../dist/src/context/coreMint.js';
 
 const IP = '198.51.100.9';
 const ENTRY = '2026-10-12 Entry 1 Journal jim';
@@ -44,8 +45,8 @@ function makeEngine() {
   return engine as never;
 }
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false, ipAddress: IP } as never;
-const editor = { username: 'jim', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true, ipAddress: IP } as never;
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false, ipAddress: IP }) as never;
+const editor = markSubject({ username: 'jim', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true, ipAddress: IP }) as never;
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
