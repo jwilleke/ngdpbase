@@ -50,7 +50,8 @@ import {
   parsePrivatePageRel,
   pathContainsPrivateRoot,
   privatePageFilePath,
-  privateVersionDirectory
+  privateVersionDirectory,
+  type PrivateStoreLayout
 } from '../utils/privateStorePath.js';
 import { moveVaultRoot, relocateLegacyVaultPath } from '../utils/moveVaultRoot.js';
 import { readStoreMeta } from '../utils/privateStoreMeta.js';
@@ -216,6 +217,14 @@ interface ExtendedMetadata extends Partial<PageFrontmatter> {
 interface VersionTarget {
   dir: string;
   io: StoreFileIO;
+}
+
+export interface VersionedRestoreStorage {
+  engine: WikiEngine;
+  pagesDirectory: string;
+  requiredPagesDirectory: string | null;
+  encoding: BufferEncoding;
+  privateStoreLayout: PrivateStoreLayout;
 }
 
 /** One file of a page history in a backup, path relative to its versions folder. */
@@ -3847,6 +3856,19 @@ class VersioningFileProvider extends FileSystemProvider {
     return written;
   }
 
+  /** Configure an uninitialized instance used only to stage history and trash for a plain file provider (#3404). */
+  async stageWithoutVersioningProvider(storage: VersionedRestoreStorage, backupData: BackupData, siteRestore: SiteRestoreStaging, reader?: PrivateArchiveReader): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
+    const config = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    if (!config) throw new Error('VersioningFileProvider requires ConfigurationManager');
+    this.bindPageDirectories(config);
+    this.pagesDirectory = storage.pagesDirectory;
+    this.requiredPagesDirectory = storage.requiredPagesDirectory;
+    this.encoding = storage.encoding;
+    this.privateStoreLayout = storage.privateStoreLayout;
+    this.pageIndexPath = config.getResolvedDataPath('ngdpbase.page.provider.versioning.indexfile', './data/page-index.json');
+    return await this.stageRestore(backupData, siteRestore, reader);
+  }
+
   /**
    * Stage a restore of pages, version histories, public trash, private vaults,
    * shared folders, public file records, and a fresh `page-index.json` (with
@@ -4022,6 +4044,11 @@ class VersioningFileProvider extends FileSystemProvider {
       ]
     };
   }
+}
+
+export async function stageVersionedPages(storage: VersionedRestoreStorage, backupData: BackupData, siteRestore: SiteRestoreStaging, reader?: PrivateArchiveReader): Promise<{ privateOmitted?: BackupData['privateOmitted'] }> {
+  const provider = new VersioningFileProvider(storage.engine);
+  return await provider.stageWithoutVersioningProvider(storage, backupData, siteRestore, reader);
 }
 
 export default VersioningFileProvider;

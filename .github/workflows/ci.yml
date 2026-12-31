@@ -339,6 +339,9 @@ jobs:
       - name: Run the full lint chain
         if: needs.filter.outputs.docs_only != 'true'
         run: npm run lint:ci
+        env:
+          # Whole-repo typed lint exhausts Node's default 4 GB heap; same limit as the pre-push hook.
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Check for debugging code
         if: needs.filter.outputs.docs_only != 'true'
