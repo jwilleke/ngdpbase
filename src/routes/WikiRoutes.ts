@@ -23,6 +23,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import fse from 'fs-extra';
 import matter from 'gray-matter';
+import { sourceFormatError, type PageConvertOptions } from '../converters/ncm/jspwikiSource.js';
 import { guardedFetch } from '../http/guardedFetch.js';
 import { AuditQueryForbiddenError } from '../managers/AuditManager.js';
 import { ANONYMOUS_SUBJECT, AccountDeleteRefused, type PermissionSubject, type UserUpdateInput, type UserUpdateFn } from '../managers/UserManager.js';
@@ -246,7 +247,7 @@ import type CatalogManager from '../managers/CatalogManager.js';
 import type RoleManager from '../managers/RoleManager.js';
 import type IdentityManager from '../managers/IdentityManager.js';
 import { ContactRefusedError } from '../utils/contactAccess.js';
-import { isOpenStatus, ReviewHandlerFailedError, ReviewInputError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
+import { isOpenStatus, ReviewHandlerFailedError, ReviewInputError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError, ReviewTransitionError } from '../managers/RequestManager.js';
 import type RequestManager from '../managers/RequestManager.js';
 import type { ReviewRequest } from '../types/Request.js';
 
@@ -549,7 +550,7 @@ interface IPageManager {
     options?: PageSaveOptions
   ): Promise<PageSaveResult>;
   /** #1332: NCM conversion with every fix step — Convert to NCM and ingest go through here. */
-  convertPageToNcm(raw: string): PageConvertResult;
+  convertPageToNcm(raw: string, options?: PageConvertOptions): PageConvertResult;
   /** #1486: the NCM door's writing half — images, footnotes. */
   completeNcmConversion(content: string, target: { pageName: string; uuid?: string }, ctx: ActorContext, options?: { dryRun?: boolean; localizeImages?: boolean }): Promise<{ content: string; warnings: string[] }>;
 
@@ -11771,7 +11772,7 @@ ${panes}
         await this.adoptSealedPages(state.username, handle);
         this.startCleanupAfterUnlock(req, state.username, handle);
         await this.auditAuthentication(req, state.username, 'success', 'private store unlocked with recovery words');
-        return res.redirect(next);
+        return req.session.save(() => res.redirect(next));
       }
 
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -11789,7 +11790,7 @@ ${panes}
       await this.adoptSealedPages(state.username, handle);
       this.startCleanupAfterUnlock(req, state.username, handle);
       await this.auditAuthentication(req, state.username, 'success', 'private store unlocked');
-      return res.redirect(next);
+      return req.session.save(() => res.redirect(next));
     } catch (err) {
       logger.error('[private-store] unlock failed:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store could not be unlocked. Nothing was changed.');
@@ -14177,8 +14178,10 @@ ${panes}
       // (below), about that page (#1539: a vault page by the vault check).
 
       const body = req.body as {
-        pageName?: unknown; markdown?: unknown; category?: unknown; keywords?: unknown;
+        pageName?: unknown; markdown?: unknown; category?: unknown; keywords?: unknown; format?: unknown;
       };
+      const formatError = sourceFormatError(body?.format);
+      if (formatError) return res.status(400).json({ success: false, error: formatError });
       let pageName = typeof body.pageName === 'string' ? body.pageName.trim() : '';
       const markdown = typeof body.markdown === 'string' ? body.markdown : '';
       if (!pageName) {
@@ -14264,7 +14267,9 @@ ${panes}
       // Normalize Markdown → NCM (links + table up-convert + ncmVersion stamp),
       // mirroring the MCP create path. The page door then sets `author`
       // from the WikiContext user (immutable across edits — decision A).
-      const ncm = pageManager.convertPageToNcm(matter.stringify(markdown, metadata));
+      const ncm = body.format === 'jspwiki'
+        ? pageManager.convertPageToNcm(matter.stringify(markdown, metadata), { format: 'jspwiki' })
+        : pageManager.convertPageToNcm(matter.stringify(markdown, metadata));
       const ncmDoc = matter(ncm.content, {});
       const ncmWarnings = ncm.warnings.map(w => `${w.kind}: ${w.detail}`);
 
@@ -20002,8 +20007,11 @@ ${panes}
       }
       // #1179: localizing uploads on the editor's behalf; a request with no subject has nobody to act as.
       if (!wikiContext.userContext) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
+      const format = (req.body as { format?: unknown }).format;
+      const formatError = sourceFormatError(format, true);
+      if (formatError) return res.status(400).json({ success: false, error: formatError });
       const original = matter.stringify(page.content, page.metadata);
-      const ncm = pageManager.convertPageToNcm(original);
+      const ncm = pageManager.convertPageToNcm(original, format === 'jspwiki' || format === 'markdown' ? { format } : { useStoredSource: true });
       // #1486: the door's writing half, as a dry run — the preview shows
       // images localized and footnotes moved, and stores nothing.
       const fn = await pageManager.completeNcmConversion(
@@ -20017,6 +20025,7 @@ ${panes}
         page: pageName,
         changed: fn.content !== original,
         ncmVersion: ncm.ncmVersion,
+        jspwiki: ncm.jspwiki === true,
         original,
         proposed: fn.content,
         warnings: [...ncm.warnings.map(w => `${w.kind}: ${w.detail}`), ...fn.warnings]
@@ -20058,8 +20067,11 @@ ${panes}
       }
       // #1179: localizing uploads on the editor's behalf; a request with no subject has nobody to act as.
       if (!wikiContext.userContext) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
+      const format = (req.body as { format?: unknown }).format;
+      const formatError = sourceFormatError(format, true);
+      if (formatError) return res.status(400).json({ success: false, error: formatError });
       const original = matter.stringify(page.content, page.metadata);
-      const ncm = pageManager.convertPageToNcm(original);
+      const ncm = pageManager.convertPageToNcm(original, format === 'jspwiki' || format === 'markdown' ? { format } : { useStoredSource: true });
       // #1486: the door's writing half — images become attachments of this
       // page, footnote definitions move to its list.
       const fn = await pageManager.completeNcmConversion(
@@ -20197,7 +20209,7 @@ ${panes}
             continue;
           }
           const original = matter.stringify(page.content, page.metadata);
-          const ncm = pageManager.convertPageToNcm(original);
+          const ncm = pageManager.convertPageToNcm(original, { useStoredSource: true });
           // #1494: image localization stays off in bulk, matching the CLI migration.
           const fn = await pageManager.completeNcmConversion(
             ncm.content,
@@ -20964,8 +20976,17 @@ ${panes}
     // #2093: the Executive Hub decides through this same route and asks to be
     // sent back to itself. Only the two fixed paths, never a URL from the form.
     const returnTo = body.return === 'executive' ? '/executive' : '/reviews';
-    const back = (code: string, withId = false): void =>
+    const back = (code: string, withId = false): void => {
+      // #3030: the core request page decides through this same route.
+      if (body.return === 'request' && REVIEW_ID.test(id)) {
+        const mapped = code === 'approved' || code === 'rejected' ? 'decided'
+          : code === 'failed' ? 'failed'
+            : code === 'not-open' ? 'not-open' : 'not-saved';
+        res.redirect('/requests/' + id + '?done=' + mapped);
+        return;
+      }
       res.redirect(`${returnTo}?done=${code}${withId && REVIEW_ID.test(id) ? `&id=${id}` : ''}`);
+    };
     const decision = body.decision === 'approve' ? 'approve' : body.decision === 'reject' ? 'reject' : null;
     if (!decision) { back('choose'); return; }
     const reviews = this.engine.getManager<RequestManager>('ReviewManager');
@@ -21001,8 +21022,13 @@ ${panes}
     const body = (req.body ?? {}) as Record<string, unknown>;
     const id = String(req.params.id);
     const returnTo = body.return === 'executive' ? '/executive' : '/reviews';
-    const back = (code: string): void =>
+    const back = (code: string): void => {
+      if (body.return === 'request' && REVIEW_ID.test(id)) {
+        res.redirect('/requests/' + id + '?done=' + (code === 'email-sent' ? 'email-sent' : code === 'not-open' ? 'not-open' : 'email-failed'));
+        return;
+      }
       res.redirect(`${returnTo}?done=${code}${REVIEW_ID.test(id) ? `&id=${id}` : ''}`);
+    };
     const reviews = this.engine.getManager<RequestManager>('ReviewManager');
     if (!reviews) { back('unavailable'); return; }
     try {
@@ -21023,6 +21049,116 @@ ${panes}
       logger.error(`[reviews] resending email for request ${REVIEW_ID.test(id) ? id : '(bad id)'} failed: ${err instanceof Error ? err.name : 'error'}`);
       back('email-not-saved');
     }
+  }
+
+  /**
+   * GET /requests/:id — one request's details for its requester or a holder
+   * of its decide permission (#3030). Missing and unreadable requests answer
+   * the same 404.
+   */
+  async personalRequestPage(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    res.set('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    const manager = this.engine.getManager<RequestManager>('RequestManager');
+    if (!manager || manager.getUnavailableReason() !== null) {
+      await this.renderError(req, res, 503, 'Requests unavailable', 'Requests are not turned on for this site.');
+      return;
+    }
+    try {
+      const view = REVIEW_ID.test(id) ? await manager.viewPersonal(wikiContext.userContext, id) : null;
+      if (!view) {
+        await this.renderError(req, res, 404, 'Not Found', 'There is no such request.');
+        return;
+      }
+      const success: Record<string, string> = {
+        replied: 'Your reply was saved.',
+        withdrawn: 'The request was withdrawn.',
+        'email-sent': 'Email notice sent again.',
+        decided: 'Your decision was saved.'
+      };
+      const errors: Record<string, string> = {
+        'invalid-reply': 'Write a reply of 1 to 2000 characters.',
+        'invalid-note': 'The withdrawal note is at most 2000 characters.',
+        'not-open': 'This request can no longer be changed that way.',
+        'not-saved': 'The change could not be saved. Try again, or ask an administrator.',
+        failed: 'Approved, but it was not carried out. The request is still open.',
+        'email-failed': 'The email could not be sent. Try again later.'
+      };
+      const done = typeof req.query.done === 'string' ? req.query.done : '';
+      const commonData = await this.getCommonTemplateData(req);
+      res.render('request-detail', {
+        ...commonData,
+        title: view.request.subject,
+        view,
+        success: Object.prototype.hasOwnProperty.call(success, done) ? success[done] : '',
+        error: Object.prototype.hasOwnProperty.call(errors, done) ? errors[done] : '',
+        csrfToken: req.session?.csrfToken || ''
+      });
+    } catch (err: unknown) {
+      await this.personalRequestError(wikiContext, req, res, id, err);
+    }
+  }
+
+  /** POST /requests/:id/reply — add a reply the requester and the handlers see (#3030). */
+  async replyPersonalRequest(req: Request, res: Response): Promise<void> {
+    await this.changePersonalRequest(req, res, 'reply');
+  }
+
+  /** POST /requests/:id/withdraw — the requester withdraws their request (#3030). */
+  async withdrawPersonalRequest(req: Request, res: Response): Promise<void> {
+    await this.changePersonalRequest(req, res, 'withdraw');
+  }
+
+  private async changePersonalRequest(req: Request, res: Response, action: 'reply' | 'withdraw'): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    const id = String(req.params.id);
+    const manager = this.engine.getManager<RequestManager>('RequestManager');
+    if (!manager || manager.getUnavailableReason() !== null) {
+      await this.renderError(req, res, 503, 'Requests unavailable', 'Requests are not turned on for this site.');
+      return;
+    }
+    if (!REVIEW_ID.test(id)) {
+      await this.renderError(req, res, 404, 'Not Found', 'There is no such request.');
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const note = typeof body.note === 'string' ? body.note : '';
+    try {
+      // Check access first: someone who may not read the request learns nothing from a write.
+      if (!(await manager.viewPersonal(wikiContext.userContext, id))) {
+        await this.renderError(req, res, 404, 'Not Found', 'There is no such request.');
+        return;
+      }
+      if (action === 'reply') await manager.reply(wikiContext.userContext, id, note);
+      else await manager.withdrawPersonal(wikiContext.userContext, id, note);
+      res.redirect('/requests/' + id + '?done=' + (action === 'reply' ? 'replied' : 'withdrawn'));
+    } catch (err: unknown) {
+      await this.personalRequestError(wikiContext, req, res, id, err, action);
+    }
+  }
+
+  private async personalRequestError(wikiContext: WikiContext, req: Request, res: Response, id: string, err: unknown, action?: 'reply' | 'withdraw'): Promise<void> {
+    const back = (code: string): void => res.redirect('/requests/' + id + '?done=' + code);
+    if (err instanceof ReviewRefusedError) {
+      if (err.permission !== 'profile-manage' && await wikiContext.holdsPermission(err.permission)) {
+        await this.askForFreshSignIn(wikiContext, err.permission, req, res, 'page');
+        return;
+      }
+      await this.renderError(req, res, 404, 'Not Found', 'There is no such request.');
+      return;
+    }
+    if (err instanceof ReviewsUnavailableError) {
+      await this.renderError(req, res, 503, 'Requests unavailable', 'Requests are not turned on for this site.');
+      return;
+    }
+    if (action && (err instanceof ReviewNotOpenError || err instanceof ReviewTransitionError)) { back('not-open'); return; }
+    if (action && err instanceof ReviewInputError) { back(action === 'reply' ? 'invalid-reply' : 'invalid-note'); return; }
+    logger.error('[requests] request ' + (REVIEW_ID.test(id) ? id : '(bad id)') + ' failed: ' + (err instanceof Error ? err.name : 'error'));
+    if (action) { back('not-saved'); return; }
+    await this.renderError(req, res, 500, 'Error', 'The request could not be read.');
   }
 
   /**
@@ -22019,6 +22155,9 @@ ${panes}
     app.get('/reviews', (req: Request, res: Response) => void this.reviewsPage(req, res));
     app.post('/reviews/:id/decide', (req: Request, res: Response) => void this.decideReview(req, res));
     app.post('/reviews/:id/resend', (req: Request, res: Response) => void this.resendReviewEmail(req, res));
+    app.get('/requests/:id', (req: Request, res: Response) => void this.personalRequestPage(req, res));
+    app.post('/requests/:id/reply', (req: Request, res: Response) => void this.replyPersonalRequest(req, res));
+    app.post('/requests/:id/withdraw', (req: Request, res: Response) => void this.withdrawPersonalRequest(req, res));
     // #2093: the Executive Hub, for holders of executive-read.
     app.get('/executive', (req: Request, res: Response) => void this.executivePage(req, res));
 

@@ -45,9 +45,10 @@
  * option and applies it at start through BackupManager's
  * `applyStagedPartAtStart` / `siteRestorePartAtStart`.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { SiteRestoreStaging, StagedRestoreAtStart, StagedSwap } from '../managers/BaseManager.js';
+import type { AddonLocation } from './addonRestore.js';
 import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 
 /** The config key naming the site restore manifest. */
@@ -63,6 +64,8 @@ export interface SiteRestorePart {
   discard?: string[];
   status?: 'applied' | 'set-aside';
   note?: string;
+  /** #3401: folders made only to hold staged files (a vault this site did not have); removed again, when empty, if the restore is discarded. */
+  createdDirectories?: string[];
 }
 
 export interface SiteRestoreManifest {
@@ -78,6 +81,16 @@ export interface SiteRestoreManifest {
   stagedBy: string;
   /** The backup of the live data taken just before staging: restoring it undoes this one. */
   safetyBackup?: string;
+  /** #3401: this site had no database key, so the instance .env restore keeps the backup's database key. */
+  restoreDatabaseKey?: true;
+  /** #3401: add-on entries staged while their add-on was not loaded, by backup entry. */
+  unloadedAddons?: Record<string, { slug: string; locations: Record<string, AddonLocation>; installed?: boolean }>;
+  /** #3401: add-ons the backup used, to report those still not installed after the restart. */
+  restoredAddons?: string[];
+  /** #3401: what the operator was told when the restore was staged, repeated only where needed. */
+  notices?: string[];
+  /** #3401: environment variables on this host that override restored instance .env values: names only. */
+  envOverrides?: string[];
   parts: SiteRestorePart[];
 }
 
@@ -130,7 +143,7 @@ export function beginSiteRestore(file: string, meta: Omit<SiteRestoreManifest, '
 export function recordStagedPart(file: string, part: SiteRestorePart): void {
   const manifest = readSiteRestore(file);
   if (!manifest || manifest.state !== 'staging') throw new Error('No site restore is being staged');
-  manifest.parts = [...manifest.parts.filter((p) => p.manager !== part.manager), { manager: part.manager, swaps: part.swaps, ...(part.discard ? { discard: part.discard } : {}) }];
+  manifest.parts = [...manifest.parts.filter((p) => p.manager !== part.manager), { manager: part.manager, swaps: part.swaps, ...(part.discard ? { discard: part.discard } : {}), ...(part.createdDirectories?.length ? { createdDirectories: part.createdDirectories } : {}) }];
   writeSiteRestore(file, manifest);
 }
 
@@ -142,8 +155,35 @@ export function recordStagedPart(file: string, part: SiteRestorePart): void {
 export function stagingFor(file: string, manager: string): SiteRestoreStaging {
   return {
     stagedPathFor,
-    record: (swaps, options) => recordStagedPart(file, { manager, swaps, ...(options?.discard ? { discard: options.discard } : {}) })
+    record: (swaps, options) => recordStagedPart(file, { manager, swaps, ...(options?.discard ? { discard: options.discard } : {}), ...(options?.createdDirectories?.length ? { createdDirectories: options.createdDirectories } : {}) })
   };
+}
+
+/** #3401: remember, before the commit, that the restored instance .env brings this site's database key. */
+export function markDatabaseKeyRestored(file: string): void {
+  const manifest = readSiteRestore(file);
+  if (!manifest || manifest.state !== 'staging') throw new Error('No site restore is being staged');
+  manifest.restoreDatabaseKey = true;
+  writeSiteRestore(file, manifest);
+}
+
+/** #3401: add details to the site restore being staged. */
+export function updateSiteRestoreStaging(file: string, update: (manifest: SiteRestoreManifest) => void): void {
+  const manifest = readSiteRestore(file);
+  if (!manifest || manifest.state !== 'staging') throw new Error('No site restore is being staged');
+  update(manifest);
+  writeSiteRestore(file, manifest);
+}
+
+/** #3401: keep the names of overriding environment variables found at start, for the report at the end of the start. */
+export function recordEnvOverridesAtStart(file: string, names: string[]): void {
+  for (const candidate of [file, file + '.done']) {
+    const manifest = readSiteRestore(candidate);
+    if (!manifest) continue;
+    manifest.envOverrides = names;
+    writeSiteRestore(candidate, manifest);
+    return;
+  }
 }
 
 /** The commit: every part is staged. */
@@ -173,6 +213,9 @@ export function discardSiteRestore(file: string): SiteRestoreManifest | null {
   for (const part of manifest?.parts ?? []) {
     for (const swap of part.swaps) rmSync(swap.staged, { recursive: true, force: true });
     for (const extra of part.discard ?? []) rmSync(extra, { recursive: true, force: true });
+    for (const dir of [...(part.createdDirectories ?? [])].reverse()) {
+      try { rmdirSync(dir); } catch { /* gone, or no longer empty: leave it */ }
+    }
   }
   rmSync(file, { force: true });
   return manifest;

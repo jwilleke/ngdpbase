@@ -1,10 +1,12 @@
 import BaseUserProvider, { WikiEngine, BackupData } from './BaseUserProvider.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
-import { promises as fs } from 'fs';
+import { promises as fs, rmSync } from 'fs';
 import path from 'path';
 import { normalizeUsername } from '../utils/username.js';
 import { writeFileAtomic } from '../utils/atomicWrite.js';
-import { ensureSecretDir, secureExistingSecretFile, secretFileMode } from '../utils/secretFileMode.js';
+import { ensureSecretDir, secureExistingSecretFile, secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
+import type { SiteRestoreStaging } from '../managers/BaseManager.js';
+import { writeFileSync } from 'node:fs';
 import logger from '../utils/logger.js';
 import { User, UserUpdateData, UserSession } from '../types/index.js';
 
@@ -104,6 +106,9 @@ class FileUserProvider extends BaseUserProvider {
       if (tightened) logger.warn(tightened);
     }
     await this.removeLeftoverCopies();
+
+    // #3400: a staged user restore goes in before the users are read.
+    await this.applyStagedUsersAtStart();
 
     // Load users and sessions
     await this.loadUsers();
@@ -409,6 +414,58 @@ class FileUserProvider extends BaseUserProvider {
     }
 
     return removedCount;
+  }
+
+
+  private usersFilePath(): string {
+    if (!this.usersDirectory || !this.usersFile) {
+      throw new Error('FileUserProvider not initialized');
+    }
+    return path.join(this.usersDirectory, this.usersFile);
+  }
+
+  /**
+   * Stage the backed-up users beside users.json for the next start (#3400).
+   * Sessions are never restored: they are not part of a site restore.
+   * The live file is not touched.
+   */
+  async stageRestore(backupData: Record<string, unknown>, siteRestore: SiteRestoreStaging): Promise<void> {
+    if (!this.usersDirectory || !this.usersFile) {
+      throw new Error('FileUserProvider not initialized - directories not set');
+    }
+    const users = backupData.users;
+    if (!users || typeof users !== 'object' || Array.isArray(users)) {
+      throw new Error('FileUserProvider: the backup has no users to stage');
+    }
+    const live = this.usersFilePath();
+    const staged = siteRestore.stagedPathFor(live);
+    try {
+      rmSync(staged, { force: true });
+      // Keep the backup's own keys, as the live restore does: a record with
+      // no username is read under its stored name (#1436).
+      writeFileSync(staged, JSON.stringify(users, null, 2), { encoding: 'utf8', mode: secretFileMode() });
+      shareWithGroup(staged, 'file');
+      siteRestore.record([{ live, staged }]);
+    } catch (err) {
+      rmSync(staged, { force: true });
+      throw new Error('UserManager restore was not staged: ' + (err as Error).message, { cause: err });
+    }
+  }
+
+  /** Put a staged users.json in place before it is read (#3400). */
+  private async applyStagedUsersAtStart(): Promise<void> {
+    if (!this.usersDirectory || !this.usersFile) return;
+    const live = path.resolve(this.usersFilePath());
+    const { applyStagedPartAtStart } = await import('../managers/BackupManager.js');
+    const outcome = applyStagedPartAtStart(this.engine, 'UserManager', {
+      allowed: (swap) => path.resolve(swap.live) === live,
+      mayBeStaged: () => [live]
+    });
+    if (outcome?.refused) {
+      logger.error('[FileUserProvider] Staged user restore refused: ' + outcome.refused);
+    } else if (outcome && outcome.applied.length > 0) {
+      logger.info('[FileUserProvider] Applied staged user restore (#3400)');
+    }
   }
 
   /**

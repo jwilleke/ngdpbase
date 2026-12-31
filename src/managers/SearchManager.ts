@@ -264,7 +264,13 @@ class SearchManager extends BaseManager {
     await this.loadProvider();
 
     // Build initial search index in background — don't block engine initialization
-    this.buildSearchIndex().catch((err: unknown) => {
+    // #3400: after a site restore that put pages back, the persisted search
+    // documents are from before the restore, so rebuild from the restored pages.
+    const { siteRestoreManagerAppliedThisStart } = await import('./BackupManager.js');
+    const rebuild = siteRestoreManagerAppliedThisStart(this.engine, 'PageManager')
+      ? this.rebuildFromDisk('site restore')
+      : this.buildSearchIndex();
+    rebuild.catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
       logger.error(`🔍 Search index build failed: ${msg}`);
     });

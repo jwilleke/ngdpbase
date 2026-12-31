@@ -150,8 +150,10 @@ test.describe('Admin Backup', () => {
     }
     await expect(page.locator('#site-restore-restored li').first()).toBeVisible();
     await expect(page.locator('#site-restore-restored')).toContainText('only from an encrypted backup');
+    // User accounts are put back since #3400.
+    await expect(page.locator('#site-restore-restored')).toContainText('user accounts');
     // What is not put back: the notification's own words.
-    await expect(page.locator('#site-restore-not-restored')).toContainText('user accounts');
+    await expect(page.locator('#site-restore-not-restored')).not.toContainText('user accounts');
     await expect(page.locator('#site-restore-not-restored')).toContainText('sign-in sessions');
     await expect(page.locator('#site-restore-how')).toContainText('the same backup key');
     await expect(page.locator('#site-restore-how')).toContainText('the site never restarts on its own');

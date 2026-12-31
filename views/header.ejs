@@ -2035,20 +2035,35 @@ function ngdpNcmConvertOpen() {
 
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+    let previewFormat = null;
+    const loadPreview = (format) => {
+    applyBtn.disabled = true;
     csrfFetch('/admin/convert/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ page })
+        body: JSON.stringify(format ? { page, format } : { page })
     }).then(r => r.json()).then(data => {
         if (!data.success) {
             body.innerHTML = '<div class="alert alert-danger">' + esc(data.error || 'Preview failed') + '</div>';
             return;
         }
+        previewFormat = data.jspwiki === true ? 'jspwiki' : 'markdown';
+        const choice = '<label for="ncm-convert-jspwiki" class="d-flex align-items-center gap-2 mb-3" style="min-height:44px;font-size:16px;cursor:pointer;">' +
+            '<input type="checkbox" class="form-check-input m-0 flex-shrink-0" id="ncm-convert-jspwiki" style="width:24px;height:24px;"' + (data.jspwiki === true ? ' checked' : '') + '>' +
+            '<span>Convert as JSPWiki (numbered lists, ~ escapes and [1] footnotes)</span></label>';
+        const listen = () => {
+            const box = body.querySelector('#ncm-convert-jspwiki');
+            box.addEventListener('change', () => {
+                box.disabled = true;
+                loadPreview(box.checked ? 'jspwiki' : 'markdown');
+            });
+        };
         if (!data.changed) {
-            body.innerHTML = '<div class="alert alert-success">This page is already NCM-normalized (v' + esc(data.ncmVersion) + '). Nothing to change.</div>';
+            body.innerHTML = choice + '<div class="alert alert-success">This page is already NCM-normalized (v' + esc(data.ncmVersion) + '). Nothing to change.</div>';
+            listen();
             return;
         }
-        let html = '<p>The page will be rewritten to ngdp Compatible Markdown (v' + esc(data.ncmVersion) + '). Review the result:</p>';
+        let html = choice + '<p>The page will be rewritten to ngdp Compatible Markdown (v' + esc(data.ncmVersion) + '). Review the result:</p>';
         if (data.warnings && data.warnings.length) {
             html += '<div class="alert alert-warning"><strong>' + data.warnings.length + ' warning(s):</strong><ul class="mb-0">' +
                 data.warnings.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>';
@@ -2058,14 +2073,17 @@ function ngdpNcmConvertOpen() {
             html += '<div class="alert alert-info mb-0">Applying converts the <em>saved</em> page — unsaved editor changes are not included, and the editor reloads afterwards.</div>';
         }
         body.innerHTML = html;
+        listen();
         applyBtn.disabled = false;
         applyBtn.onclick = () => {
             applyBtn.disabled = true;
             applyBtn.textContent = 'Applying…';
+            const choiceBox = body.querySelector('#ncm-convert-jspwiki');
+            if (choiceBox) choiceBox.disabled = true;
             csrfFetch('/admin/convert/execute', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ page })
+                body: JSON.stringify({ page, format: previewFormat })
             }).then(r => r.json()).then(result => {
                 if (result.success) {
                     window.location.reload();
@@ -2082,6 +2100,8 @@ function ngdpNcmConvertOpen() {
     }).catch(() => {
         body.innerHTML = '<div class="alert alert-danger">Preview request failed.</div>';
     });
+    };
+    loadPreview(null);
 }
 
 // #2149: the Upload file dialog. FileManager offers the places this user may

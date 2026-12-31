@@ -61,7 +61,7 @@ describe('private store unlock door (#1448)', () => {
       body: { _csrf: 't', ...(opts.body ?? {}) },
       query: opts.query ?? {},
       userContext: opts.userContext ?? owner,
-      session: opts.session ?? { privateStoreHandle: 'h1' },
+      session: Object.assign(opts.session ?? { privateStoreHandle: 'h1' }, { save: (opts.session?.save ?? ((cb: () => void) => cb())) }),
       ip: '203.0.113.7',
       get: (h: string) => (h.toLowerCase() === 'user-agent' ? 'TestAgent/1.0' : undefined)
     }) as never;
@@ -232,6 +232,22 @@ describe('private store unlock door (#1448)', () => {
     expect(hasUnlockedKey({ privateStoreHandle: session.privateStoreHandle })).toBe(true);
   });
 
+  test('the redirect waits for the session save, so the next request sees the handle (#3397)', async () => {
+    await giveMollyKeys();
+    const session: Record<string, unknown> = {};
+    let release: () => void = () => undefined;
+    session.save = (cb: () => void) => { release = cb; };
+    const res = newRes();
+    await routes.privateStoreUnlock(
+      req({ body: { password: RIGHT_PW, next: '/view/Welcome' }, userContext: { ...owner, privateStoreHandle: undefined }, session }),
+      res
+    );
+    expect(typeof session.privateStoreHandle).toBe('string');
+    expect(res.redirect).not.toHaveBeenCalled();
+    release();
+    expect(res.redirect).toHaveBeenCalledWith('/view/Welcome');
+  });
+
   test('a user with no encrypted store is sent straight back — nothing to unlock', async () => {
     const res = newRes();
     await routes.privateStoreUnlockPage(req({ query: { next: '/view/Home' } }), res);
@@ -309,6 +325,19 @@ describe('private store unlock door (#1448)', () => {
       await routes.privateStoreUnlock(req({ body: { words, next: '/' } }), newRes());
 
       expect(hasUnlockedKey({ privateStoreHandle: 'h1' })).toBe(false);
+    });
+
+    test('the redirect waits for the session save after the words work (#3397)', async () => {
+      const words = await giveMollyKeysWithWords();
+      const session: Record<string, unknown> = {};
+      let release: () => void = () => undefined;
+      session.save = (cb: () => void) => { release = cb; };
+      const res = newRes();
+      await routes.privateStoreUnlock(req({ body: { words, next: '/view/Welcome' }, session }), res);
+      expect(typeof session.privateStoreHandle).toBe('string');
+      expect(res.redirect).not.toHaveBeenCalled();
+      release();
+      expect(res.redirect).toHaveBeenCalledWith('/view/Welcome');
     });
 
     test('a session with no key-bag handle keeps the new one only when the words work', async () => {
