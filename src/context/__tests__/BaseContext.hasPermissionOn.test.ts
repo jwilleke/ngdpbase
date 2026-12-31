@@ -14,6 +14,7 @@ import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import { formatPrivatePageName } from '../../utils/privateStorePath';
 import type { PermissionSubject } from '../../managers/UserManager.js';
+import { markSubject } from '../coreMint';
 
 class TestContext extends BaseContext {
   constructor(engine: EngineLike, subject: PermissionSubject | null) {
@@ -37,7 +38,7 @@ function engine(): EngineLike {
   return e;
 }
 
-const subject = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true }) as PermissionSubject;
+const subject = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true })) as PermissionSubject;
 const ALICE_DIARY = formatPrivatePageName('alice', 'default', 'Diary');
 
 describe('hasPermissionOn (#1539)', () => {

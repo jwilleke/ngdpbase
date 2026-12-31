@@ -16,6 +16,7 @@ import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import { formatPrivatePageName } from '../../utils/privateStorePath';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 const policies = shipped['ngdpbase.access.policies'] as Array<{
@@ -52,13 +53,13 @@ describe('the shipped policies keep a file readable to whoever reads a page ther
     managers.PolicyInformationPoint = pip;
   });
 
-  const caller = (role: string): ActorContext => ({
+  const caller = (role: string): ActorContext => (markSubject({
     username: 'molly',
     roles: role === 'anonymous' ? ['anonymous'] : [role, 'Authenticated', 'All'],
     isAuthenticated: role !== 'anonymous',
     // The role is the one under test; a person with a vault also holds vault-owner, covered by its own row.
     signIn: { aal: 2 }
-  }) as never;
+  })) as never;
 
   test('every shipped role reads a file wherever it reads a page: the public space and its own vault', async () => {
     expect(roles.length).toBeGreaterThan(5);

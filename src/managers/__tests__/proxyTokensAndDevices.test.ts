@@ -28,6 +28,7 @@ import AgentTokenManager from '../AgentTokenManager';
 import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import { CREDENTIALS_KEY_ENV } from '../../providers/BaseCredentialsProvider';
 import type { PermissionSubject } from '../UserManager';
+import { markSubject } from '../../context/coreMint';
 
 // Generated per run: no literal after a key-shaped name.
 const credentialsKey = randomBytes(32).toString('hex');
@@ -40,7 +41,7 @@ const POLICY: Record<string, string[]> = {
 
 const IP = '192.0.2.1';
 const subject = (username: string, over: Partial<PermissionSubject> = {}): PermissionSubject =>
-  ({ username, roles: [`role-of-${username}`], isAuthenticated: true, ipAddress: IP, ...over });
+  (markSubject({ username, roles: [`role-of-${username}`], isAuthenticated: true, ipAddress: IP, ...over }));
 
 interface App { owner: string; grantId: string; name: string; approvedBy: string | null; proxyGrantId: string | null }
 

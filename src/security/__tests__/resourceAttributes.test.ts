@@ -22,6 +22,7 @@ import { formatPrivatePageName, parsePrivatePageName, SHARED_FOLDER_OWNER } from
 import { mayEnterVaultAtDoor } from '../../utils/privateStoreAccess';
 import type { ActorContext } from '../../context/ActorContext';
 import { attr, val } from '../../managers/__tests__/__fixtures__/conditions';
+import { markSubject } from '../../context/coreMint';
 
 const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../', rel), 'utf8')) as Record<string, unknown>;
 const core = read('config/app-default-config.json');
@@ -32,10 +33,10 @@ const shipped: Record<string, unknown> = {
   'ngdpbase.system-category': { ...(core['ngdpbase.system-category'] as object), ...(journal['ngdpbase.system-category'] as object) }
 };
 
-const user = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true });
+const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
 const alice = user('alice', ['editor', 'vault-owner']);
 const editor = user('erin', ['editor']);
-const admin = { ...user('ada', ['admin', 'vault-owner']), signIn: { aal: 2 } }; // #3035: shared-folder-admin applies at AAL2
+const admin = markSubject({ ...user('ada', ['admin', 'vault-owner']), signIn: { aal: 2 } }); // #3035: shared-folder-admin applies at AAL2
 const meta = (category = 'general', author = 'system') => ({ title: 'P', uuid: 'u1', lastModified: '', 'system-category': category, author });
 
 const DIARY = formatPrivatePageName('alice', 'default', 'Diary');
@@ -276,7 +277,7 @@ describe('resource attributes from the vault (#2261 slice 5)', () => {
   describe('shipped policies decide as they did before this slice', () => {
     beforeEach(() => boot());
 
-    const subjects: Array<[string, unknown]> = [['admin', admin], ['editor', editor], ['alice', alice], ['anonymous', { username: 'anonymous', roles: ['anonymous'], isAuthenticated: false }]];
+    const subjects: Array<[string, unknown]> = [['admin', admin], ['editor', editor], ['alice', alice], ['anonymous', markSubject({ username: 'anonymous', roles: ['anonymous'], isAuthenticated: false })]];
     const pages: Array<[string, string, string]> = [['public general', PUBLIC, 'general'], ['documentation', 'Guide', 'documentation'], ['alice vault', DIARY, 'general'], ['alice encrypted vault', SECRET, 'general'], ['shared folder', SHARED, 'general']];
 
     test('twenty representative requests: the same outcomes as on master', async () => {

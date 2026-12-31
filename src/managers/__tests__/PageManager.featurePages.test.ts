@@ -9,13 +9,14 @@ vi.unmock('../PageManager');
 import PageManager from '../PageManager';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import { hiddenByFeature } from '../../utils/pageFeature';
+import { markSubject } from '../../context/coreMint';
 
 const PAGES: Record<string, Record<string, unknown>> = {
   'Using Captures': { title: 'Using Captures', uuid: 'u-cap', 'requires-setting': 'ngdpbase.capture.enabled' },
   Public: { title: 'Public', uuid: 'u-pub' }
 };
 const resolve = (id: string) => Object.keys(PAGES).find((t) => t === id || PAGES[t].uuid === id) ?? null;
-const reader = { username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true };
+const reader = markSubject({ username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true });
 
 function makeManager(captureEnabled: unknown) {
   const provider = {

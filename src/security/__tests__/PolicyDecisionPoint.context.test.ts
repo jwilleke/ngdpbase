@@ -21,6 +21,7 @@ import { jobContextFromRequest, jobContextFromSchedule, toPermissionSubject, typ
 import type { PermissionSubject, ProxyClaim } from '../../managers/UserManager';
 import type { ShareGrant } from '../../types/Share';
 import type { DecisionRequest } from '../../types/Policy';
+import { markSubject } from '../../context/coreMint';
 
 /** What policy grants each account, by name. */
 const POLICY: Record<string, string[]> = {
@@ -33,7 +34,7 @@ const STEP_UP = new Set(['account-security']);
 function makeEngine() {
   const allowed = (subject: { username: string; roles?: string[] }, action: string) =>
     (subject.roles ?? []).includes(`role-of-${subject.username}`) && (POLICY[subject.username] ?? []).includes(action);
-  const resolveSubjectNow = vi.fn(async (u: string) => ({ username: u, roles: [`role-of-${u}`], isAuthenticated: true }));
+  const resolveSubjectNow = vi.fn(async (u: string) => (markSubject({ username: u, roles: [`role-of-${u}`], isAuthenticated: true })));
   const stepUpNeeded = vi.fn((permission: string, signIn: { at?: string } | undefined, _roles: readonly string[], delegated: boolean) =>
     STEP_UP.has(permission) && (delegated || signIn?.at !== 'fresh'));
   const grants = new Map([['g1', { owner: 'mom', proxy: 'jim', permissions: ['page-read', 'page-edit'] }]]);
@@ -49,7 +50,7 @@ function makeEngine() {
       if (name === 'PolicyInformationPoint') {
         return {
           resolveSubjectNow,
-          subjectFor: async (u: string) => (POLICY[u] ? { username: u, roles: [`role-of-${u}`], isAuthenticated: true } : null)
+          subjectFor: async (u: string) => (POLICY[u] ? markSubject({ username: u, roles: [`role-of-${u}`], isAuthenticated: true }) : null)
         };
       }
       if (name === 'AuthManager') return { stepUpNeeded, liveProxyGrant: (id: string) => grants.get(id) ?? null };
@@ -65,7 +66,7 @@ const proxy = (scopes: string[]): ProxyClaim => ({ kind: 'proxy', grantId: 'g1',
 
 /** A request's subject, as the session middleware builds it: roles resolved, sign-in fresh. */
 const requestSubject = (over: Partial<PermissionSubject> = {}): PermissionSubject =>
-  ({ username: 'jim', roles: ['role-of-jim'], isAuthenticated: true, signIn: { at: 'fresh' }, ...over }) as PermissionSubject;
+  (markSubject({ username: 'jim', roles: ['role-of-jim'], isAuthenticated: true, signIn: { at: 'fresh' }, ...over })) as PermissionSubject;
 
 /** The decision, the boolean forms, from the context as given and from the subject converted by hand. */
 async function bothWays(pdp: PolicyDecisionPoint, ctx: JobContext, request: DecisionRequest) {
@@ -154,7 +155,7 @@ describe('a request\'s subject still passes through unchanged (#2022)', () => {
   test('a token, share or proxy request is bounded by its ceiling', async () => {
     const { pdp } = makeEngine();
     expect((await pdp.decide(requestSubject({ viaToken: token(['page-read']) }), { action: 'page-edit' })).reason).toBe('token_scope_deny');
-    expect((await pdp.decide(requestSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false, viaShare: share(['page-read']) }), { action: 'page-read' })).reason).toBe('share');
+    expect((await pdp.decide(requestSubject(markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false, viaShare: share(['page-read']) })), { action: 'page-read' })).reason).toBe('share');
     expect((await pdp.decide(requestSubject({ username: 'mom', roles: ['role-of-mom'], viaProxy: proxy(['page-read']) }), { action: 'page-edit' })).reason).toBe('proxy_scope_deny');
   });
 

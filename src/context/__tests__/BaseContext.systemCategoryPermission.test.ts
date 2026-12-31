@@ -11,6 +11,7 @@ import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import type { PermissionSubject } from '../../managers/UserManager.js';
+import { markSubject } from '../coreMint';
 
 class TestContext extends BaseContext {
   constructor(engine: EngineLike, subject: PermissionSubject | null) {
@@ -50,8 +51,8 @@ const PAGES: Record<string, Record<string, unknown>> = {
   'A System Page': { title: 'A System Page', uuid: 's', 'system-category': 'system' }
 };
 
-const contributor = { username: 'jim', roles: ['contributor'], isAuthenticated: true } as PermissionSubject;
-const reader = { username: 'molly', roles: ['reader'], isAuthenticated: true } as PermissionSubject;
+const contributor = markSubject({ username: 'jim', roles: ['contributor'], isAuthenticated: true }) as PermissionSubject;
+const reader = markSubject({ username: 'molly', roles: ['reader'], isAuthenticated: true }) as PermissionSubject;
 
 describe('hasPermissionOn decides by the page\'s system-category (#1504, #2255)', () => {
   test('a policy on the system-category decides; the category is read case-insensitively', async () => {

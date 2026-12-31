@@ -22,6 +22,7 @@ import { ANONYMOUS_SUBJECT } from '../UserManager';
 import { makeDecider } from './__fixtures__/decider';
 import type { PermissionSubject, JobSubject } from '../UserManager';
 import { toPermissionSubject, jobContextFromRequest } from '../../context/JobContext';
+import { markSubject } from '../../context/coreMint';
 
 const src = fs.readFileSync(path.join(process.cwd(), 'src', 'managers', 'UserManager.ts'), 'utf8');
 
@@ -92,7 +93,7 @@ describe('#1212 a JobSubject resolves roles at the decision', () => {
 
   test('a subject that carries roles is not re-resolved — the request already did that once', async () => {
     const m = makeManager({ jim: [] });
-    const request: PermissionSubject = { username: 'jim', roles: ['editor', 'All'], isAuthenticated: true };
+    const request: PermissionSubject = markSubject({ username: 'jim', roles: ['editor', 'All'], isAuthenticated: true });
     expect(await m.permits(request, 'page-edit')).toBe(true);
   });
 });

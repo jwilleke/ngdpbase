@@ -12,6 +12,7 @@
  */
 
 import PolicyInformationPoint from '../PolicyInformationPoint';
+import { markSubject } from '../../context/coreMint';
 
 function makeEngine() {
   return {
@@ -41,11 +42,11 @@ function ctx(opts: {
   pageMetadata?: Record<string, unknown>;
   username?: string;
 }) {
-  const userContext: Record<string, unknown> = {
+  const userContext: Record<string, unknown> = markSubject({
     username: opts.username ?? 'jim',
     roles: ['editor', 'Authenticated', 'All'],
     isAuthenticated: true
-  };
+  });
   if (opts.scopes) {
     userContext.viaToken = { id: 'tok_test', name: 'claude-laptop', scopes: opts.scopes };
   }

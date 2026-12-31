@@ -8,6 +8,7 @@
  * stamped 'fresh'); its real rule is covered in AuthManager.test.ts.
  */
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
+import { markSubject } from '../../context/coreMint';
 
 const STEP_UP = new Set(['account-security', 'config-manage']);
 
@@ -17,7 +18,7 @@ function makePdp() {
   const engine = {
     getManager: (name: string) => {
       if (name === 'PolicyEvaluator') return { evaluateAccess: vi.fn().mockResolvedValue({ allowed: true, hasDecision: true, policyName: 'grant' }) };
-      if (name === 'PolicyInformationPoint') return { resolveSubjectNow: vi.fn().mockResolvedValue({ username: 'svc', roles: ['admin'], isAuthenticated: true }) };
+      if (name === 'PolicyInformationPoint') return { resolveSubjectNow: vi.fn().mockResolvedValue(markSubject({ username: 'svc', roles: ['admin'], isAuthenticated: true })) };
       if (name === 'AuthManager') return { stepUpNeeded };
       return null;
     }
@@ -26,7 +27,7 @@ function makePdp() {
 }
 
 const person = (signIn?: { at: string }, extra: Record<string, unknown> = {}) =>
-  ({ username: 'molly', roles: ['reader'], isAuthenticated: true, ...(signIn ? { signIn } : {}), ...extra }) as never;
+  (markSubject({ username: 'molly', roles: ['reader'], isAuthenticated: true, ...(signIn ? { signIn } : {}), ...extra })) as never;
 
 describe('#1635 the PDP decides step-up', () => {
   test('a step-up permission is refused, with reason step-up, when the sign-in is not fresh', async () => {
@@ -60,7 +61,7 @@ describe('#1635 the PDP decides step-up', () => {
 
   test('work with no request (a JobSubject) is not asked: it has no sign-in to be fresh', async () => {
     const { pdp, stepUpNeeded } = makePdp();
-    const job = { username: 'svc', isAuthenticated: true, resolveRolesNow: true } as never;
+    const job = markSubject({ username: 'svc', isAuthenticated: true, resolveRolesNow: true }) as never;
     expect(await pdp.permits(job, 'config-manage')).toBe(true);
     expect(stepUpNeeded).not.toHaveBeenCalled();
   });

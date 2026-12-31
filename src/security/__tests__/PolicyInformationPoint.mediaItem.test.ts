@@ -15,6 +15,7 @@
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import type { ShareGrant } from '../../types/Share';
+import { markSubject } from '../../context/coreMint';
 
 let issuerHolds: string[] = ['asset-read'];
 let denials: Array<Record<string, unknown>> = [];
@@ -63,9 +64,9 @@ const grant: ShareGrant = {
   expiresAt: null
 };
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false };
-const viaShare = (over: Partial<ShareGrant> = {}) => ({ ...anonymous, viaShare: { ...grant, ...over } });
-const editor = { username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false });
+const viaShare = (over: Partial<ShareGrant> = {}) => (markSubject({ ...anonymous, viaShare: { ...grant, ...over } }));
+const editor = markSubject({ username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true });
 
 const item = (over: Record<string, unknown> = {}) =>
   ({ id: 'm1', filePath: '/x/a.jpg', metadata: { keywords: ['trip'] }, ...over }) as never;

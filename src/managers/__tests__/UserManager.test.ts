@@ -11,8 +11,9 @@ import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import type { WikiEngine } from '../../types/WikiEngine';
 import { randomUUID } from 'node:crypto';
+import { markSubject } from '../../context/coreMint';
 /** #1179: the account writes take the actor's context — a request subject here. */
-const ACTOR = { username: 'root', roles: ['admin'], isAuthenticated: true, ipAddress: '203.0.113.7' };
+const ACTOR = markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true, ipAddress: '203.0.113.7' });
 
 
 // Mock ConfigurationManager
@@ -359,7 +360,7 @@ describe('UserManager', () => {
       mockRoles.resolveUserRoles = vi.fn().mockResolvedValue([]);
 
       const result = await pdp.permits(
-        { username: 'jane', roles: ['admin'], isAuthenticated: true },
+        markSubject({ username: 'jane', roles: ['admin'], isAuthenticated: true }),
         'admin-system'
       );
 
@@ -396,7 +397,7 @@ describe('UserManager', () => {
       // record on disk wouldn't grant it. Fast path must trust the caller —
       // session middleware is the source of truth for roles.
       await pdp.permits(
-        { username: 'mallory', roles: ['super-admin'], isAuthenticated: true },
+        markSubject({ username: 'mallory', roles: ['super-admin'], isAuthenticated: true }),
         'admin-system'
       );
 
@@ -405,11 +406,11 @@ describe('UserManager', () => {
       // Verify the roles array was passed through to PolicyEvaluator verbatim
       expect(policyEvaluator.evaluateAccess).toHaveBeenCalledWith(
         expect.objectContaining({
-          userContext: expect.objectContaining({
+          userContext: expect.objectContaining(markSubject({
             username: 'mallory',
             roles: ['super-admin'],
             isAuthenticated: true
-          })
+          }))
         })
       );
     });
@@ -425,13 +426,13 @@ describe('UserManager', () => {
       userManager.provider.getUser = vi.fn().mockResolvedValue({ username: 'jim', isActive: true });
       mockRoles.resolveUserRoles = vi.fn().mockResolvedValue(['editor']);
 
-      await pdp.permits({ username: 'jim', isAuthenticated: true, resolveRolesNow: true }, 'page-edit');
+      await pdp.permits(markSubject({ username: 'jim', isAuthenticated: true, resolveRolesNow: true }), 'page-edit');
 
       // #2018: core's own read, under the system context.
       expect(mockRoles.resolveUserRoles).toHaveBeenCalledWith(expect.objectContaining({ origin: 'boot' }), 'jim');
       expect(policyEvaluator.evaluateAccess).toHaveBeenCalledWith(
         expect.objectContaining({
-          userContext: expect.objectContaining({ username: 'jim', roles: ['editor'], isAuthenticated: true })
+          userContext: expect.objectContaining(markSubject({ username: 'jim', roles: ['editor'], isAuthenticated: true }))
         })
       );
     });
@@ -441,7 +442,7 @@ describe('UserManager', () => {
       userManager.provider.getUser = vi.fn().mockResolvedValue({ username: 'jim', isActive: true });
       mockRoles.resolveUserRoles = vi.fn().mockResolvedValue([]);
 
-      await pdp.permits({ username: 'jim', isAuthenticated: true, resolveRolesNow: true }, 'admin-system');
+      await pdp.permits(markSubject({ username: 'jim', isAuthenticated: true, resolveRolesNow: true }), 'admin-system');
 
       const seen = policyEvaluator.evaluateAccess.mock.calls[0][0].userContext.roles;
       expect(seen).not.toContain('admin');
@@ -454,12 +455,12 @@ describe('UserManager', () => {
       userManager.provider.getUser = vi.fn().mockResolvedValue(null);
       mockRoles.resolveUserRoles = vi.fn();
 
-      await pdp.permits({ username: 'ghost', isAuthenticated: true, resolveRolesNow: true }, 'page-edit');
+      await pdp.permits(markSubject({ username: 'ghost', isAuthenticated: true, resolveRolesNow: true }), 'page-edit');
 
       expect(mockRoles.resolveUserRoles).not.toHaveBeenCalled();
       expect(policyEvaluator.evaluateAccess).toHaveBeenCalledWith(
         expect.objectContaining({
-          userContext: expect.objectContaining({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false })
+          userContext: expect.objectContaining(markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }))
         })
       );
     });
@@ -482,15 +483,15 @@ describe('UserManager', () => {
       userManager.provider.getUser = vi.fn();
       mockRoles.resolveUserRoles = vi.fn();
 
-      await pdp.permits({ username: 'svc-ngdpbase', isAuthenticated: true, resolveRolesNow: true }, 'page-create');
+      await pdp.permits(markSubject({ username: 'svc-ngdpbase', isAuthenticated: true, resolveRolesNow: true }), 'page-create');
 
       expect(userManager.provider.getUser).not.toHaveBeenCalled();
       expect(mockRoles.resolveUserRoles).not.toHaveBeenCalled();
       expect(policyEvaluator.evaluateAccess).toHaveBeenCalledWith(
         expect.objectContaining({
-          userContext: expect.objectContaining({
+          userContext: expect.objectContaining(markSubject({
             username: 'svc-ngdpbase', roles: ['admin'], isAuthenticated: true
-          })
+          }))
         })
       );
     });
@@ -498,14 +499,14 @@ describe('UserManager', () => {
     test('the name matches case-insensitively, like the user store (#631)', async () => {
       const policyEvaluator = installSystemPrincipal(true);
       userManager.provider.getUser = vi.fn();
-      await pdp.permits({ username: 'SVC-NGDPBASE', isAuthenticated: true, resolveRolesNow: true }, 'page-read');
+      await pdp.permits(markSubject({ username: 'SVC-NGDPBASE', isAuthenticated: true, resolveRolesNow: true }), 'page-read');
       expect(userManager.provider.getUser).not.toHaveBeenCalled();
       expect(policyEvaluator.evaluateAccess.mock.calls[0][0].userContext.roles).toContain('admin');
     });
 
     test('ngdpbase.system.roles is read, not assumed — a narrower list is honoured (#631)', async () => {
       const policyEvaluator = installSystemPrincipal(true, 'svc-ngdpbase', ['editor']);
-      await pdp.permits({ username: 'svc-ngdpbase', isAuthenticated: true, resolveRolesNow: true }, 'page-edit');
+      await pdp.permits(markSubject({ username: 'svc-ngdpbase', isAuthenticated: true, resolveRolesNow: true }), 'page-edit');
       const roles = policyEvaluator.evaluateAccess.mock.calls[0][0].userContext.roles;
       expect(roles).toEqual(['editor']);
       expect(roles).not.toContain('admin');
@@ -517,7 +518,7 @@ describe('UserManager', () => {
       // name with its own roles gets its own roles — the store cannot hold
       // such a user anyway, because createUser reserves the name.
       const policyEvaluator = installSystemPrincipal(true);
-      await pdp.permits({ username: 'svc-ngdpbase', roles: ['reader'], isAuthenticated: true }, 'page-read');
+      await pdp.permits(markSubject({ username: 'svc-ngdpbase', roles: ['reader'], isAuthenticated: true }), 'page-read');
       expect(policyEvaluator.evaluateAccess.mock.calls[0][0].userContext.roles).toEqual(['reader']);
     });
 

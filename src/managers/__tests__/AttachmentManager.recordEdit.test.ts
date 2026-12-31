@@ -18,9 +18,10 @@ vi.unmock('../FileSystemProvider');
 import AttachmentManager from '../AttachmentManager';
 import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/recordSite';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const user = (username: string, roles: string[]): ActorContext =>
-  ({ username, roles, isAuthenticated: true, privateStoreHandle: `${username}-sid` }) as never;
+  (markSubject({ username, roles, isAuthenticated: true, privateStoreHandle: `${username}-sid` })) as never;
 const BYTES = Buffer.from([1, 2, 3, 4]);
 const STORE = 'photos';
 const place = { owner: 'molly', store: STORE };
@@ -64,7 +65,7 @@ describe('mayEditAttachment for a file record (#3274)', () => {
   });
 
   const publicRecord = (metadata: Record<string, unknown> = {}) =>
-    site.pm.saveFileRecord({ name: 'Menu.pdf', bytes: BYTES, encodingFormat: 'application/pdf', metadata: { 'system-category': 'general', ...metadata } }, { username: 'admin', isAuthenticated: true });
+    site.pm.saveFileRecord({ name: 'Menu.pdf', bytes: BYTES, encodingFormat: 'application/pdf', metadata: { 'system-category': 'general', ...metadata } }, markSubject({ username: 'admin', isAuthenticated: true }));
 
   test('a public record: asset-edit decides; the uploader of the record has no exception', async () => {
     const saved = await publicRecord({ uploadedBy: 'eve', author: 'eve' });

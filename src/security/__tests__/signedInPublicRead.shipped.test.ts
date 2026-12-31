@@ -23,12 +23,13 @@ import AuthManager from '../../managers/AuthManager.js';
 import { formatPrivatePageName, parsePrivatePageName } from '../../utils/privateStorePath';
 import { mayEnterVaultAtDoor } from '../../utils/privateStoreAccess';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
 const meta = (extra: Record<string, unknown> = {}) =>
   ({ title: 'P', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system', ...extra });
-const anonymous = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
 
 describe('#2929 a signed-in person keeps public read (shipped policies)', () => {
   let pip: PolicyInformationPoint;
@@ -68,7 +69,7 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
 
   /** The request subject of a password (AAL1) session for an account holding `roles`. */
   const passwordSession = (username: string, roles: string[]) =>
-    ({ username, isAuthenticated: true, ...am.subjectRoles(roles, 1) });
+    (markSubject({ username, isAuthenticated: true, ...am.subjectRoles(roles, 1) }));
 
   const may = (subject: unknown, action: string, pageMetadata: unknown, pageName = 'Grandpa of the Future') =>
     pip.checkPagePermissionWithContext({ pageName, userContext: subject, pageMetadata }, action);
@@ -91,7 +92,7 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
     for (const action of ['admin-system', 'admin-users', 'admin-roles']) expect(await pdp.permits(jim, action)).toBe(false);
     expect(await may(jim, 'edit', meta())).toBe(false);
     // The same account signed in with a passkey holds them.
-    const passkey = { username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin', 'vault-owner'], 2) };
+    const passkey = markSubject({ username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin', 'vault-owner'], 2) });
     expect(await pdp.permits(passkey, 'admin-system')).toBe(true);
   });
 
@@ -112,7 +113,7 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
     const READS = ['page-read', 'asset-read', 'search-page'];
     // As bearerAuth's contextFor builds it: the account's roles at the token's level, its scopes alongside.
     const tokenActor = (viaToken: Record<string, unknown>) =>
-      ({ username: 'jim', isAuthenticated: true, roles: am.rolesAtSignIn(['admin', 'vault-owner'], 1).kept, viaToken });
+      (markSubject({ username: 'jim', isAuthenticated: true, roles: am.rolesAtSignIn(['admin', 'vault-owner'], 1).kept, viaToken }));
     const actors = {
       'agent token': () => tokenActor({ id: 't1', name: 'mcp', scopes: [...READS, 'admin-system'] }),
       'OAuth access token': () => tokenActor({ id: 't2', name: 'oauth', clientId: 'c1', audience: 'https://example.test/api', scopes: [...READS, 'admin-system'] })

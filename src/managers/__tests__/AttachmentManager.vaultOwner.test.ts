@@ -22,9 +22,10 @@ import { storeMetaPath } from '../../utils/privateStorePath';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import { clearUnlockedPrivateStores } from '../../utils/privateStoreUnlock';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
-const subject = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true }) as ActorContext;
+const subject = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true })) as ActorContext;
 
 describe('vault files answer to vault-owner (#1539)', () => {
   let tmp: string;

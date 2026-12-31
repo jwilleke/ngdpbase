@@ -30,15 +30,16 @@ import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from 
 import { FILE_DATA_TOPIC, ATTACHMENT_DATA_TOPIC } from '../../cache/CacheDependencies';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
+import { markSubject } from '../../context/coreMint';
 
 const user = (username: string, roles: string[]): ActorContext =>
-  ({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` }) as never;
+  (markSubject({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` })) as never;
 const MOLLY = user('molly', ['rd', 'wr', 'up', 'dl', 'vault-owner']);
 const EVE = user('eve', ['rd', 'vault-owner']);
 /** May change a file (asset-edit) but not delete one. */
 const FILER = user('fay', ['rd', 'fe']);
 const NOBODY = user('nora', []);
-const ANON = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
+const ANON = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
 const STORE = 'photos';
 const PUBLIC: FilePlace = { kind: 'public' };
 const MOLLYS: FilePlace = { kind: 'vault', owner: 'molly', vault: STORE };

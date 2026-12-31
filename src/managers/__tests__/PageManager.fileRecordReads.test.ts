@@ -15,9 +15,10 @@ vi.unmock('../FileSystemProvider');
 import fs from 'fs-extra';
 import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/recordSite';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
-const user = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true }) as never;
-const ADMIN = { username: 'admin', isAuthenticated: true } as never;
+const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
+const ADMIN = markSubject({ username: 'admin', isAuthenticated: true }) as never;
 const EVE = user('eve', ['rd']);
 const NOBODY = user('nora', []);
 const BYTES = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x80]);

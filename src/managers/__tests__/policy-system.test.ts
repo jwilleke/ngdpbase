@@ -14,6 +14,7 @@ import path from 'path';
 import WikiEngine from '../../WikiEngine';
 import type { WikiConfig } from '../../types/Config';
 import type { Policy } from '../../types/Policy';
+import { markSubject } from '../../context/coreMint';
 
 describe('Policy System Integration', () => {
   let engine;
@@ -177,11 +178,11 @@ describe('Policy System Integration', () => {
       const editorContext = {
         pageName: 'TestPage',  // PolicyEvaluator expects pageName, not resource
         action: 'edit',
-        userContext: {  // PolicyEvaluator expects userContext, not user
+        userContext: markSubject({  // PolicyEvaluator expects userContext, not user
           username: 'test-editor',
           roles: ['editor'],
           isAuthenticated: true
-        }
+        })
       };
 
       const result = await policyEvaluator.evaluateAccess(editorContext);
@@ -194,11 +195,11 @@ describe('Policy System Integration', () => {
       const anonymousContext = {
         pageName: 'TestPage',
         action: 'edit',
-        userContext: {
+        userContext: markSubject({
           username: 'anonymous',
           roles: [],
           isAuthenticated: false
-        }
+        })
       };
 
       const result = await policyEvaluator.evaluateAccess(anonymousContext);
@@ -211,11 +212,11 @@ describe('Policy System Integration', () => {
       const viewContext = {
         pageName: 'TestPage',
         action: 'view',
-        userContext: {
+        userContext: markSubject({
           username: 'test-editor',
           roles: ['editor'],
           isAuthenticated: true
-        }
+        })
       };
 
       const result = await policyEvaluator.evaluateAccess(viewContext);
@@ -228,11 +229,11 @@ describe('Policy System Integration', () => {
       const systemPageContext = {
         pageName: 'SystemConfiguration',  // Matches "System*" pattern
         action: 'edit',
-        userContext: {
+        userContext: markSubject({
           username: 'test-editor',
           roles: ['editor'],
           isAuthenticated: true
-        }
+        })
       };
 
       const result = await policyEvaluator.evaluateAccess(systemPageContext);
@@ -248,11 +249,11 @@ describe('Policy System Integration', () => {
       // #632: migrated from deprecated 4-arg `checkPagePermission` to the
       // canonical `checkPagePermissionWithContext`. Both routed through
       // PolicyEvaluator so the integration outcome is the same.
-      const user = {
+      const user = markSubject({
         username: 'test-editor',
         roles: ['editor'],
         isAuthenticated: true
-      };
+      });
       const wikiContext = {
         pageName: 'TestPage',
         content: '# Test Page Content\n\nThis is a test page.',

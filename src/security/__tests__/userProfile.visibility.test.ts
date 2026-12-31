@@ -13,13 +13,14 @@ import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import type { Policy } from '../../types/Policy';
+import { markSubject } from '../../context/coreMint';
 
 const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../', rel), 'utf8')) as Record<string, unknown>;
 const shipped = read('config/app-default-config.json');
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false };
-const reader = { username: 'rae', roles: ['reader', 'vault-owner'], isAuthenticated: true };
-const admin = { username: 'ada', roles: ['admin', 'vault-owner'], isAuthenticated: true };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
+const reader = markSubject({ username: 'rae', roles: ['reader', 'vault-owner'], isAuthenticated: true });
+const admin = markSubject({ username: 'ada', roles: ['admin', 'vault-owner'], isAuthenticated: true });
 
 const meta = (category: string, author = 'rae') => ({ title: 'P', uuid: 'u1', lastModified: '', 'system-category': category, author });
 const profile = meta('user-profile');

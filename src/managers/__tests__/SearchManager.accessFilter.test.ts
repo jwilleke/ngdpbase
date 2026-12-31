@@ -25,6 +25,7 @@ import PageManager from '../PageManager';
 import PolicyEvaluator from '../PolicyEvaluator';
 import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')
@@ -52,10 +53,10 @@ const PAGES: Record<string, Meta> = {
   'Treasury Ledger': page('Treasury Ledger', { 'system-category': 'treasury' })
 };
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false };
-const reader = { username: 'rita', roles: ['reader'], isAuthenticated: true };
-const editor = { username: 'ed', roles: ['editor'], isAuthenticated: true };
-const admin = { username: 'root', roles: ['admin'], isAuthenticated: true };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
+const reader = markSubject({ username: 'rita', roles: ['reader'], isAuthenticated: true });
+const editor = markSubject({ username: 'ed', roles: ['editor'], isAuthenticated: true });
+const admin = markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true });
 const SUBJECTS: Array<[string, Record<string, unknown>]> = [
   ['anonymous', anonymous], ['reader', reader], ['editor', editor], ['admin', admin]
 ];

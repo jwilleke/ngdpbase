@@ -15,7 +15,7 @@
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
-import { markJobContext } from '../../context/coreMint';
+import { markJobContext, markSubject } from '../../context/coreMint';
 import { jobContextFromSchedule, jobContextFromRequest, type JobContext } from '../../context/JobContext';
 
 const JOB = 'accounting-dues.issue-invoices';
@@ -78,7 +78,7 @@ describe('a job named by a policy acts as itself (#1999)', () => {
 
   test('its subject is job:<id>, with no roles', async () => {
     const { pip } = await build([jobPolicy]);
-    expect(await pip.resolveSubjectNow('svc', JOB)).toEqual({ username: `job:${JOB}`, roles: [], isAuthenticated: true, job: JOB });
+    expect(await pip.resolveSubjectNow('svc', JOB)).toEqual(markSubject({ username: `job:${JOB}`, roles: [], isAuthenticated: true, job: JOB }));
   });
 
   test('a page question answers for the job too, not for the system principal', async () => {
@@ -111,13 +111,13 @@ describe('a job no policy names keeps the system principal\'s roles (#1999)', ()
 describe('only the system principal acts as a job (#1999)', () => {
   test('a request\'s context naming a job decides with that user\'s own roles, never the job\'s grants', async () => {
     const { pdp } = await build([jobPolicy]);
-    const forged = { ...jobContextFromRequest({ username: 'mallory' }), job: JOB };
+    const forged = markSubject({ ...jobContextFromRequest({ username: 'mallory' }), job: JOB });
     expect(await pdp.permits(forged, 'ledger-read')).toBe(false);
   });
 
   test('a role policy never matches a job, and a job policy never matches a role', async () => {
     const { pdp } = await build([jobPolicy, adminPolicy]);
-    const admin = { username: 'ada', roles: ['admin'], isAuthenticated: true };
+    const admin = markSubject({ username: 'ada', roles: ['admin'], isAuthenticated: true });
     expect(await pdp.permits(admin, 'ledger-read')).toBe(false);
   });
 });

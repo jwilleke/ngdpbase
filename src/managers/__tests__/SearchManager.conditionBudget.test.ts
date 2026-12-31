@@ -24,6 +24,7 @@ import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import { attr, val } from './__fixtures__/conditions';
 import { projectDocumentsConfig } from './__fixtures__/projectDocumentsConfig';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -57,7 +58,7 @@ describe(`search over ${CANDIDATES} candidates with conditions (#2261 slice 6)`,
   names.forEach((name, i) => {
     corpus[name] = { title: name, uuid: `u-${i}`, 'system-category': 'project-document', author: `author-${i % 50}`, department: i % 2 ? 'engineering' : 'sales' };
   });
-  const searcher = { username: 'lena', roles: ['member'], isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-03-10T13:00:00Z', aal: 2 } };
+  const searcher = markSubject({ username: 'lena', roles: ['member'], isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-03-10T13:00:00Z', aal: 2 } });
 
   const build = async (policies: unknown[]) => {
     const config = { ...projectDocumentsConfig(shipped), 'ngdpbase.access.policies': policies, 'ngdpbase.search.access-filter.max-candidates': CANDIDATES };

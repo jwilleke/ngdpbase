@@ -20,6 +20,7 @@ import PageManager from '../../managers/PageManager';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import { formatPrivatePageName, SHARED_FOLDER_OWNER } from '../../utils/privateStorePath';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 /** The shipped configuration: it declares the resource types and permissions the policies are written in. */
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
@@ -53,8 +54,8 @@ const SHARED_DEFAULT = {
 };
 const POLICIES = [pair('r', 'rd', 'read'), pair('w', 'wr', 'edit'), pair('d', 'dl', 'delete'), VAULT_OWNER, SHARED_DEFAULT];
 
-const user = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true }) as never;
-const anonymous = (): ActorContext => ({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
+const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
+const anonymous = (): ActorContext => (markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false })) as never;
 
 const PLACES: Record<string, string> = {
   public: 'Quarterly',
@@ -203,11 +204,11 @@ describe('a file record meets the same delegation ceilings, in asset-* names (#3
     vi.spyOn(pdp, 'userHoldsPermission').mockImplementation(async (_u: string, action: string) => held.includes(action));
     vi.spyOn(pdp as never, 'issuerHoldsInVault').mockImplementation((async (_u: string, action: string) => held.includes(action)));
     managers.PolicyDecisionPoint = pdp;
-    managers.PolicyInformationPoint = { subjectFor: async (u: string) => ({ username: u, roles: ['r'], isAuthenticated: true }), resolveSubjectNow: async (u: string) => ({ username: u, roles: ['r'], isAuthenticated: true }) };
+    managers.PolicyInformationPoint = { subjectFor: async (u: string) => (markSubject({ username: u, roles: ['r'], isAuthenticated: true })), resolveSubjectNow: async (u: string) => (markSubject({ username: u, roles: ['r'], isAuthenticated: true })) };
     return new PolicyInformationPoint(engine);
   }
 
-  const signedIn = (extra: Record<string, unknown>) => ({ username: 'jim', roles: ['editor', 'Authenticated'], isAuthenticated: true, ...extra }) as never;
+  const signedIn = (extra: Record<string, unknown>) => (markSubject({ username: 'jim', roles: ['editor', 'Authenticated'], isAuthenticated: true, ...extra })) as never;
   const meta2 = { title: 'Doc', uuid: 'u-doc', lastModified: '', 'system-category': 'general', 'user-keywords': ['trip'] } as never;
 
   beforeEach(() => {
@@ -229,12 +230,12 @@ describe('a file record meets the same delegation ceilings, in asset-* names (#3
   test('a share: its actions name asset-read for a file, page-read for a page, and the issuer must hold the one asked', async () => {
     const pip = ceilingPip();
     await pip.initialize();
-    const share = (action: string) => ({
+    const share = (action: string) => (markSubject({
       username: 'Anonymous',
       roles: ['anonymous', 'All'],
       isAuthenticated: false,
       viaShare: { id: 's1', issuer: 'jim', actions: [action], resources: [{ type: 'page', pattern: 'keyword:trip' }], expiresAt: null }
-    }) as never;
+    })) as never;
     // The control: with the policy that gives anonymous nothing, a share is the only way in.
     expect(await pip.pageAffordanceFor(share('page-read'), 'Doc', 'view', meta2)).toBe(true);
     expect(await pip.pageAffordanceFor(share('page-read'), 'Doc', 'view', meta2, 'file')).toBe(false);
@@ -247,10 +248,10 @@ describe('a file record meets the same delegation ceilings, in asset-* names (#3
   test('a proxy: the grant must carry asset-read to open a file, and revoking it ends it', async () => {
     const pip = ceilingPip();
     await pip.initialize();
-    const proxy = (scopes: string[]) => ({
+    const proxy = (scopes: string[]) => (markSubject({
       username: 'mom', roles: ['r'], isAuthenticated: true, signIn: { at: 'fresh' }, aalCap: 1,
       viaProxy: { kind: 'proxy', grantId: 'g1', actor: 'jim', scopes }
-    }) as never;
+    })) as never;
     expect(await pip.pageAffordanceFor(proxy(['page-read', 'asset-read']), 'Doc', 'view', meta2, 'file')).toBe(true);
     expect(await pip.pageAffordanceFor(proxy(['page-read']), 'Doc', 'view', meta2, 'file')).toBe(false);
     proxyGrants.delete('g1');

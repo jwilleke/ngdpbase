@@ -19,6 +19,7 @@ import RegionCache from '../../cache/RegionCache';
 import NodeCacheAdapter from '../../cache/NodeCacheAdapter';
 import InsertPlugin from '../InsertPlugin';
 import { parsePluginParameters } from '../../utils/pluginCalls';
+import { markSubject } from '../../context/coreMint';
 
 type Meta = Record<string, unknown>;
 
@@ -33,8 +34,8 @@ const CONTENT: Record<string, string> = {
   OccupantsSecret: 'MEMBERS-ONLY-TEXT'
 };
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false };
-const member = { username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false });
+const member = markSubject({ username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true });
 
 describe('Insert and a page\'s audience (#2550)', () => {
   let adapter: NodeCacheAdapter;

@@ -46,16 +46,16 @@ import { isReservedUsername } from '../../utils/username';
 import { jobContextFromRequestWithReason, jobContextFromSystem } from '../../context/JobContext';
 import type { WikiEngine } from '../../types/WikiEngine';
 import type { ContactDetailsInput } from '../../types/Person';
-import { markJobContext } from '../../context/coreMint';
+import { markJobContext, markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
 interface Recorded { eventType: string; user: string; action: string; resource?: string; metadata: Record<string, unknown> }
 
-const ADMIN = { username: 'root', roles: ['admin'], isAuthenticated: true, ipAddress: '203.0.113.7' };
-const EDITOR = { username: 'ed', roles: ['editor'], isAuthenticated: true };
-const USER_ADMIN = { username: 'ua', roles: ['user-admin'], isAuthenticated: true };
-const DEMO_ADMIN = { username: 'demo', roles: ['demo-admin'], isAuthenticated: true };
+const ADMIN = markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true, ipAddress: '203.0.113.7' });
+const EDITOR = markSubject({ username: 'ed', roles: ['editor'], isAuthenticated: true });
+const USER_ADMIN = markSubject({ username: 'ua', roles: ['user-admin'], isAuthenticated: true });
+const DEMO_ADMIN = markSubject({ username: 'demo', roles: ['demo-admin'], isAuthenticated: true });
 /** Core's own read (#2018): the system context, for the site's principal 'svc'. */
 const SYS = jobContextFromSystem('svc', 'test: read as core');
 
@@ -139,7 +139,7 @@ async function makeSite(opts: { mail?: boolean; extraPolicies?: unknown[]; tmp?:
 
 /** The account's own signed-in subject: its live roles, as the session middleware would give them. */
 async function subjectOf(site: Awaited<ReturnType<typeof makeSite>>, username: string) {
-  return { username, roles: await site.roles.resolveUserRoles(SYS, username), isAuthenticated: true };
+  return markSubject({ username, roles: await site.roles.resolveUserRoles(SYS, username), isAuthenticated: true });
 }
 
 function linkToken(site: Awaited<ReturnType<typeof makeSite>>): string {
@@ -171,7 +171,7 @@ describe('contacts in core (#1930)', () => {
     const holders = async (permission: string): Promise<string[]> => {
       const out: string[] = [];
       for (const role of roleNames) {
-        if (await pdp.permits({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' }, permission)) out.push(role);
+        if (await pdp.permits(markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' }), permission)) out.push(role);
       }
       return out.sort();
     };
@@ -284,7 +284,7 @@ describe('contacts in core (#1930)', () => {
   });
 
   test('an admin\'s role name says nothing: a subject without the grant is refused even when named root', async () => {
-    await expect(site.persons.create({ username: 'root', roles: ['reader'], isAuthenticated: true }, { name: 'X' }))
+    await expect(site.persons.create(markSubject({ username: 'root', roles: ['reader'], isAuthenticated: true }), { name: 'X' }))
       .rejects.toBeInstanceOf(ContactRefusedError);
   });
 
@@ -595,7 +595,7 @@ describe('every lookup takes the caller\'s context (#2018)', () => {
     const pdp = site.engine.getManager<PolicyDecisionPoint>('PolicyDecisionPoint')!;
     const decide = vi.spyOn(pdp, 'decide');
     const subject = await pip.subjectFor('sam');
-    expect(subject).toMatchObject({ username: 'sam', isAuthenticated: true });
+    expect(subject).toMatchObject(markSubject({ username: 'sam', isAuthenticated: true }));
     expect(subject?.roles).toContain('reader');
     expect(decide).not.toHaveBeenCalled();
   });
@@ -631,7 +631,7 @@ describe('searchUsers decides search-user (#2018)', () => {
     const pdp = site.engine.getManager<PolicyDecisionPoint>('PolicyDecisionPoint')!;
     const holders: string[] = [];
     for (const role of roleNames) {
-      if (await pdp.permits({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' }, 'search-user')) holders.push(role);
+      if (await pdp.permits(markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' }), 'search-user')) holders.push(role);
     }
     expect(holders.sort()).toEqual(['admin', 'contributor', 'demo-admin', 'editor', 'executive', 'reader', 'user-admin', 'vault-owner']);
 
@@ -639,17 +639,17 @@ describe('searchUsers decides search-user (#2018)', () => {
     // user-read (UserLookupPlugin, /api/users/search); every user may search,
     // so an ordinary user must not hold it.
     for (const ordinary of ['vault-owner', 'reader', 'contributor', 'anonymous']) {
-      expect(await pdp.permits({ username: 'u', roles: [ordinary], isAuthenticated: ordinary !== 'anonymous' }, 'user-read')).toBe(false);
+      expect(await pdp.permits(markSubject({ username: 'u', roles: [ordinary], isAuthenticated: ordinary !== 'anonymous' }), 'user-read')).toBe(false);
     }
   });
 
   test('a vault-owner-only user may search (the people picker); anonymous and a subject with no role are refused', async () => {
-    const owner = { username: 'olive', roles: ['vault-owner'], isAuthenticated: true };
+    const owner = markSubject({ username: 'olive', roles: ['vault-owner'], isAuthenticated: true });
     expect((await site.accounts.searchUsers('', {}, owner)).map((u) => u.username)).toEqual(expect.arrayContaining(['pat', 'sam']));
 
-    const anonymous = { username: 'anonymous', roles: ['anonymous'], isAuthenticated: false };
+    const anonymous = markSubject({ username: 'anonymous', roles: ['anonymous'], isAuthenticated: false });
     await expect(site.accounts.searchUsers('pat', {}, anonymous)).rejects.toMatchObject({ name: 'ContactRefusedError', permission: 'search-user' });
-    await expect(site.accounts.searchUsers('pat', {}, { username: 'nobody', roles: [], isAuthenticated: true })).rejects.toBeInstanceOf(ContactRefusedError);
+    await expect(site.accounts.searchUsers('pat', {}, markSubject({ username: 'nobody', roles: [], isAuthenticated: true }))).rejects.toBeInstanceOf(ContactRefusedError);
   });
 
   test('the system context is allowed without a policy question, a role filter included', async () => {

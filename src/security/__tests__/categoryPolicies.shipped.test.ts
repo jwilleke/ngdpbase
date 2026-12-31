@@ -18,6 +18,7 @@ import type { ActorContext } from '../../context/ActorContext';
 import type { Policy } from '../../types/Policy';
 import { pageWritePoliciesToReview } from '../../utils/pageWritePolicies';
 import { recordIsAbout } from '../../providers/BaseAuditProvider';
+import { markSubject } from '../../context/coreMint';
 
 const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../', rel), 'utf8')) as Record<string, unknown>;
 const core = read('config/app-default-config.json');
@@ -28,7 +29,7 @@ const shipped: Record<string, unknown> = {
   'ngdpbase.system-category': { ...(core['ngdpbase.system-category'] as object), ...(journal['ngdpbase.system-category'] as object) }
 };
 
-const user = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true });
+const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
 const editor = user('erin', ['editor', 'vault-owner']);
 const contributor = user('carl', ['contributor', 'vault-owner']);
 const admin = user('ada', ['admin', 'vault-owner']);
@@ -171,10 +172,10 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
     const PLANS = formatPrivatePageName('alice', 'default', 'Plans');
     const WRITES = ['page-create', 'page-edit', 'page-delete', 'share-create', 'asset-upload', 'asset-delete'];
     const ROLES: Record<string, string[]> = { alice: ['editor', 'vault-owner'], rita: ['reader', 'vault-owner'], erin: ['editor', 'vault-owner'] };
-    const acting = (actor: string) => ({
+    const acting = (actor: string) => (markSubject({
       username: 'alice', roles: ROLES.alice, isAuthenticated: true,
       viaProxy: { kind: 'proxy', grantId: `g-${actor}`, actor, scopes: [...WRITES, 'page-read', 'vault-proxy'] }
-    }) as unknown as ActorContext;
+    })) as unknown as ActorContext;
 
     beforeEach(() => {
       Object.assign(managers, {

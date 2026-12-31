@@ -17,6 +17,7 @@ import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import { formatPrivatePageName, SHARED_FOLDER_OWNER } from '../../utils/privateStorePath';
+import { markSubject } from '../../context/coreMint';
 
 const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../', rel), 'utf8')) as Record<string, unknown>;
 const core = read('config/app-default-config.json');
@@ -27,14 +28,14 @@ const shipped: Record<string, unknown> = {
   'ngdpbase.system-category': { ...(core['ngdpbase.system-category'] as object), ...(journal['ngdpbase.system-category'] as object) }
 };
 
-const user = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true });
+const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
 const editor = user('erin', ['editor', 'vault-owner']);
 const contributor = user('carl', ['contributor', 'vault-owner']);
 const admin = user('ada', ['admin', 'vault-owner']);
 const reader = user('rita', ['reader', 'vault-owner']);
 const userAdmin = user('uma', ['user-admin', 'vault-owner']);
 const executive = user('xena', ['executive', 'vault-owner']);
-const anonymous = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
 const meta = (category: string | undefined, author = 'system') =>
   ({ title: 'P', uuid: 'u1', lastModified: '', ...(category ? { 'system-category': category } : {}), author });
 
