@@ -13,6 +13,7 @@
 import PolicyInformationPoint from '../../../security/PolicyInformationPoint';
 import { readPageThroughDoor, mayShowPageThroughDoor } from '../../../__tests__/__fixtures__/pageReadDoor';
 import WikiTagHandler from '../WikiTagHandler';
+import { markSubject } from '../../../context/coreMint';
 
 const PAGES: Record<string, Record<string, unknown>> = {
   AdminsOnly: { title: 'AdminsOnly', uuid: 'a1', lastModified: '', audience: ['admin'] },
@@ -67,8 +68,8 @@ function contextFor(engine: ReturnType<typeof makeEngine>, userContext: unknown)
   } as never;
 }
 
-const reader = { username: 'bob', roles: ['reader'], isAuthenticated: true };
-const admin = { username: 'root', roles: ['admin'], isAuthenticated: true };
+const reader = markSubject({ username: 'bob', roles: ['reader'], isAuthenticated: true });
+const admin = markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true });
 
 describe('#1431 <wiki:Include> honours the included page\'s audience', () => {
   // #1622: the include itself, through the page-read door — true when the

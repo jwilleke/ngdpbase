@@ -16,6 +16,7 @@ import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import { formatPrivatePageName, parsePrivatePageName } from '../../utils/privateStorePath';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -23,7 +24,7 @@ const DIARY = formatPrivatePageName('alice', 'default', 'Diary');
 const vaultMeta = { title: 'Diary', uuid: 'd1', lastModified: '', 'system-category': 'general' };
 const publicMeta = { title: 'Main', uuid: 'm1', lastModified: '', 'system-category': 'general' };
 
-const alice = (roles: string[]) => ({ username: 'alice', roles, isAuthenticated: true });
+const alice = (roles: string[]) => (markSubject({ username: 'alice', roles, isAuthenticated: true }));
 
 describe('vault pages answer to policy, not to ownership alone (#1539)', () => {
   let pip: PolicyInformationPoint;
@@ -68,7 +69,7 @@ describe('vault pages answer to policy, not to ownership alone (#1539)', () => {
   });
 
   test('ownership still refuses everyone else — an admin holding vault-owner gets nothing in alice’s vault', async () => {
-    const bob = { username: 'bob', roles: ['admin', 'vault-owner'], isAuthenticated: true };
+    const bob = markSubject({ username: 'bob', roles: ['admin', 'vault-owner'], isAuthenticated: true });
     expect(await decide(bob, 'view')).toBe(false);
     expect(await decide(bob, 'edit')).toBe(false);
   });

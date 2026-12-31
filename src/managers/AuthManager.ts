@@ -116,6 +116,7 @@ import { isEmail } from '../types/guards.js';
 import { jobContextFromRequestWithReason } from '../context/JobContext.js';
 import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
 import { EMAIL_FACTOR_LABEL } from '../channels/types.js';
+import { markSubject } from '../context/coreMint.js';
 import type { AuthenticationRecordSummary } from './AuditManager.js';
 import type NotificationManager from './NotificationManager.js';
 import type IdentityManager from './IdentityManager.js';
@@ -3809,13 +3810,14 @@ class AuthManager extends BaseManager {
         if (!subject) return;
         const reach = await this.aalReachFor(username);
         const roles = this.rolesAtSignIn(subject.roles, signIn?.aal ?? 1, reach.now).kept;
-        await pages.convertLegacyAccessOnSignIn?.({
+        // #3116: a spread is a new, unmarked object; mark the copy so the page door accepts it.
+        await pages.convertLegacyAccessOnSignIn?.(markSubject({
           ...subject,
           roles,
           ...(ipAddress ? { ipAddress } : {}),
           ...(typeof privateStoreHandle === 'string' && privateStoreHandle ? { privateStoreHandle } : {}),
           ...(signIn ? { signIn } : {})
-        });
+        }));
       })().catch((err: unknown) => logger.warn(`[AuthManager] The clean-up of a person's private pages after sign-in did not finish; the sign-in was not affected: ${err instanceof Error ? err.message : String(err)}`));
     });
   }

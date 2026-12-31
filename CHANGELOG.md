@@ -13,11 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3150__: after the fresh sign-in prompt, a restored form opens whatever hid it (a collapsed section, tab or panel) and one note at the top of the page says the entries were put back and names the button to press again. The shared `reauthDraft.restore` does this itself, so a page no longer needs its own `onRestore`, `noteIn` or `noteAfter` (those options are gone; only Admin Configuration and Profile passed them, and they no longer do). Nothing is sent until the person presses the button again.
+
 - __#3165__: a backup no longer carries the pending new database key (`NGDPBASE_DATABASE_KEY_NEXT`) in its copy of the instance `.env`, and a restore keeps this site's own pending key line. Part of #3165.
 
 - __#2363__: an account with no password, signed in by email link, no longer sees "with a password alone" in the red enrol banner or the step-down banner; they say "with your current sign-in" and "as you are now". The banner and `/auth/reauth` now take what an account can add from one shared helper, so both give the same advice.
 
 - __#3276__: with `ngdpbase.files.storage=records`, Delete on a file kept as a record (file picker, profile page, orphan files list) now deletes it through `FileManager` instead of answering 404 and deleting nothing. The default `legacy` setting is unchanged.
+
+- __#2620__, __#2619__: an enabled add-on whose `config/default-config.json` or `domainDefaults` sets any `ngdpbase.auth.` key (or a bare `ngdpbase.auth` entry), as `authentik-bearer.*`, `cloudflare-access.*` or `passkey.*`, is no longer loaded, and the log names the key; before, it could register a bearer sign-in provider of its own with a `default-role` of `admin`. `ngdpbase.auth.factors` in an add-on's `config/default-config.json` is still allowed. An add-on that set such a key stops loading after the upgrade: an add-on keeps the settings of a sign-in method of its own in its own namespace (`ngdpbase.addons.<slug>.*`), and the operator sets a key under `ngdpbase.auth` in their own config file, which is not checked
 
 - __#3401__: a staged whole-site restore onto a fresh install now restores vault and shared-folder attachments before those folders exist, enables SQLite when the backup has databases, and takes the database key from the backup only when this site has none. Add-on files, databases and enabled settings are restored even for add-ons that are not installed yet, and admins are told which add-ons to install and which environment variables on the host override restored settings. Slice 3 of #3398.
 
@@ -44,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - __#1711__: the site-wide default currency is `ngdpbase.default.currency`, an ISO 4217 code shipped as `USD`. Add-ons read this one setting. Startup logs an error when the value is not three uppercase letters.
+
+- __#3451__: an outsider without an account follows one request through a private link emailed when an add-on files it with `outsiderEmail`, including anonymous submissions to forms that need review. The link shows only that request and allows replies and withdrawals; handlers and the outsider can have it resent. Only its hash is stored (migration `20261231010000`), and it stops working when the request is closed, rejected or withdrawn.
 
 - __#3029__: requests can be routed, assigned and forwarded (RequestManager slice 3 of #2227). Each request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`: a permission, an email group named there, or code the add-on registers with `host.registerRouteHandler`. `assign` moves a request to `assigned` and `forward` hands it to another handler; both are asked of the PDP by the request's permission and write one history row with from, to and time. `listQueue` follows the current handler, so a forwarded request leaves the previous handler's queue. Notices stay generic. Requests with no routing behave as before. New audit events `review-assigned` and `review-forwarded`; migration `20261230120000`.
 

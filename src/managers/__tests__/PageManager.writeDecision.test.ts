@@ -31,7 +31,7 @@ import PageManager, { PageRuleRefusedError, PageWriteRefusedError, SHARED_CATEGO
 import PolicyEvaluator from '../PolicyEvaluator';
 import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyInformationPoint from '../../security/PolicyInformationPoint';
-import { markJobContext } from '../../context/coreMint';
+import { markJobContext, markSubject } from '../../context/coreMint';
 import { jobContextForOwner, jobContextFromRequest, jobContextFromSystem } from '../../context/JobContext';
 import BackgroundJobManager, { type JobRunContext } from '../BackgroundJobManager';
 import { buildAddonHost } from '../../utils/addonHost';
@@ -53,7 +53,7 @@ const ROLES: Record<string, string[]> = {
   jim: ['editor', 'vault-owner']
 };
 
-const request = (username: string) => ({ username, roles: ROLES[username], isAuthenticated: true, signIn: { at: 'fresh' } });
+const request = (username: string) => (markSubject({ username, roles: ROLES[username], isAuthenticated: true, signIn: { at: 'fresh' } }));
 const ALICE_DIARY = formatPrivatePageName('alice', 'default', 'Diary');
 
 type Stored = { content: string; metadata: Record<string, unknown> };
@@ -307,7 +307,7 @@ describe('PageManager write door (#1815)', () => {
 
   describe('a proxy, within and beyond its grant', () => {
     const claim = (scopes: string[]): ProxyClaim => ({ kind: 'proxy', grantId: 'g1', actor: 'jim', scopes } as ProxyClaim);
-    const forMom = (scopes: string[]) => ({ ...request('mom'), viaProxy: claim(scopes) });
+    const forMom = (scopes: string[]) => markSubject({ ...request('mom'), viaProxy: claim(scopes) });
 
     beforeEach(() => {
       site.grants.set('g1', { owner: 'mom', proxy: 'jim', permissions: ['page-read', 'page-edit', 'vault-proxy'] });

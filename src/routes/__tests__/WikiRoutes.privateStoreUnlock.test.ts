@@ -16,6 +16,8 @@ import { TEST_PRIVATE_STORE_KDF, createUserKeys } from '../../utils/privateStore
 import { privateUserKeysPath } from '../../utils/privateStorePath';
 import { clearUnlockedPrivateStores, hasUnlockedKey } from '../../utils/privateStoreUnlock';
 import { randomUUID } from 'node:crypto';
+import { decisionSubject } from '../../context/ActorContext';
+import { markRequestSubject, markSubject } from '../../context/coreMint';
 // Test passwords are made when the test runs, never written in the source:
 // a literal reads to a secret scanner as a hardcoded credential (#1758).
 const RIGHT_PW = `pw-${randomUUID()}`;
@@ -47,6 +49,7 @@ describe('private store unlock door (#1448)', () => {
   let buildMissingStoreSearchIndexes: ReturnType<typeof vi.fn>;
   let purgeExpiredOwnPrivateTrash: ReturnType<typeof vi.fn>;
   let convertLegacyAccessOnSignIn: ReturnType<typeof vi.fn>;
+  let managers: Record<string, unknown>;
 
   /** The restart case: the session still names a key-bag handle, the bag is empty. */
   const owner = { username: 'molly', roles: ['reader'], isAuthenticated: true, privateStoreHandle: 'h1' };
@@ -87,7 +90,7 @@ describe('private store unlock door (#1448)', () => {
     purgeExpiredOwnPrivateTrash = vi.fn(async () => 0);
     convertLegacyAccessOnSignIn = vi.fn(async () => ({ converted: 0, left: 0 }));
     throttle = null;
-    const managers: Record<string, unknown> = {
+    managers = {
       ConfigurationManager: {
         getProperty: (_key: string, def: unknown) => def,
         getResolvedDataPath: () => pagesDir
@@ -96,7 +99,7 @@ describe('private store unlock door (#1448)', () => {
       AuthManager: { authenticate },
       // #1456: an unlock moves the owner's sealed pages into their stores' own indexes.
       PolicyInformationPoint: {
-        subjectFor: vi.fn(async (username: string) => ({ username, roles: ['Authenticated'], isAuthenticated: true }))
+        subjectFor: vi.fn(async (username: string) => markSubject({ username, roles: ['Authenticated'], isAuthenticated: true }))
       },
       PageManager: {
         adoptUserPageCatalog,
@@ -163,6 +166,36 @@ describe('private store unlock door (#1448)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(convertLegacyAccessOnSignIn).toHaveBeenCalledTimes(1);
     expect(convertLegacyAccessOnSignIn).toHaveBeenCalledWith(expect.objectContaining({ username: 'molly', privateStoreHandle: 'h1' }));
+  });
+
+  // #3116: the page door decides through decisionSubject, which refuses a copy core did not mark.
+  // Each method below is the real decisionSubject, so a spread that drops the mark fails here.
+  describe('what an unlock hands the page door is a subject core made (#3116)', () => {
+    test('the clean-up after unlock, the catalog, the vault conversions and the link migration all pass decisionSubject', async () => {
+      await giveMollyKeys();
+      const door = async (ctx: unknown): Promise<unknown> => decisionSubject(ctx);
+      const pageManager = managers.PageManager as Record<string, unknown>;
+      adoptUserPageCatalog.mockImplementation(door);
+      migratePrivateLinks.mockImplementation(door);
+      buildMissingStoreSearchIndexes.mockImplementation(door);
+      convertLegacyAccessOnSignIn.mockImplementation(door);
+      const convertVaultAuthorship = vi.fn(door);
+      const convertVaultUploaders = vi.fn(door);
+      pageManager.convertVaultAuthorship = convertVaultAuthorship;
+      managers.AttachmentManager = { convertVaultUploaders };
+      const marked = markRequestSubject({ username: 'molly', roles: ['reader'], isAuthenticated: true, privateStoreHandle: 'h1' });
+      const res = newRes();
+      await routes.privateStoreUnlock(req({ body: { password: RIGHT_PW, next: '/view/Journal' }, userContext: marked }), res);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(res.redirect).toHaveBeenCalledWith('/view/Journal');
+      for (const fn of [adoptUserPageCatalog, convertLegacyAccessOnSignIn]) {
+        expect(fn).toHaveBeenCalledTimes(1);
+        await expect(fn.mock.results[0].value).resolves.toMatchObject({ username: 'molly', privateStoreHandle: 'h1' });
+      }
+      // The vault conversions catch a refusal and only log it, so read what they returned.
+      await expect(convertVaultAuthorship.mock.results[0].value).resolves.toMatchObject({ username: 'molly' });
+      await expect(convertVaultUploaders.mock.results[0].value).resolves.toMatchObject({ username: 'molly' });
+    });
   });
 
   test('a clean-up that fails after an unlock does not fail the unlock', async () => {

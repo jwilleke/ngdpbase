@@ -18,6 +18,7 @@ import PolicyInformationPoint from '../../security/PolicyInformationPoint';
 import { CREDENTIALS_KEY_ENV } from '../../providers/BaseCredentialsProvider';
 import { effectiveAal } from '../../utils/policyAttributes';
 import { permitsInSharedFolder } from '../../utils/sharedFolderAccess';
+import { markSubject } from '../../context/coreMint';
 
 const ORIGIN = 'https://wiki.example.com';
 const RP_ID = 'wiki.example.com';
@@ -57,7 +58,7 @@ function softwareAuthenticator(rpId = RP_ID, origin = ORIGIN) {
 describe('passkeys end to end (#448)', () => {
   let dir: string;
   const savedKey = process.env[CREDENTIALS_KEY_ENV];
-  const molly = { username: 'molly', roles: ['reader'], isAuthenticated: true } as never;
+  const molly = markSubject({ username: 'molly', roles: ['reader'], isAuthenticated: true }) as never;
 
   const started = async (baseUrl = ORIGIN, explicit = true) => {
     const managers: Record<string, unknown> = {
@@ -117,7 +118,7 @@ describe('passkeys end to end (#448)', () => {
     const { id, device } = await enrol(am);
     const signInRecord = am.signInRecord(await signIn(am, device));
     // The request subject as src/app.ts builds it: the sign-in record, capped by what the account can reach now.
-    const subject = async () => ({ username: 'molly', roles: ['admin', 'vault-owner'], isAuthenticated: true, signIn: signInRecord, aalCap: (await am.aalReachFor('molly')).now }) as never;
+    const subject = async () => (markSubject({ username: 'molly', roles: ['admin', 'vault-owner'], isAuthenticated: true, signIn: signInRecord, aalCap: (await am.aalReachFor('molly')).now })) as never;
 
     const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
     const managers: Record<string, unknown> = { ConfigurationManager: { getProperty: (k: string, d: unknown) => (k in shipped ? shipped[k] : d) } };
