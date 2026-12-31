@@ -56,6 +56,7 @@ import {
   SHARED_PAGE_NAME_PREFIX,
   SHARED_FOLDER_OWNER,
   isSharedFolderOwner,
+  privateUserDir,
   PRIVATE_SLUG_PREFIX
 } from '../utils/privateStorePath.js';
 import {
@@ -4587,6 +4588,34 @@ class PageManager extends BaseManager implements CatalogSource {
       return md['system-category'] === 'user-profile' && typeof md.author === 'string' && authorReferences.includes(md.author);
     });
     return this.deleteRecorded(ctx, candidates, 'account-deleted');
+  }
+
+  /**
+   * Remove the vaults of a person who deleted their own account (#3140, slice 4
+   * of #2007): the whole `{privateroot}/{user}` directory, which holds their
+   * stores, pages, history, files, comments and wrapped keys. Only that one
+   * person's directory is reached; shared folders are another owner's. Call it
+   * with a system job, never the person's own context. A failure is counted and
+   * logged, never thrown.
+   */
+  async removeUserVaults(ctx: ActorContext, username: string): Promise<{ vaults: number; failed: number }> {
+    if (!ctx) {
+      throw new Error('PageManager.removeUserVaults requires an ActorContext');
+    }
+    if (typeof username !== 'string' || username.trim() === '' || isSharedFolderOwner(username)) {
+      throw new Error('PageManager.removeUserVaults needs the username of the account whose vaults go; none was given, so nothing was removed');
+    }
+    const { pagesDirectory, layout } = this.vaultPaths();
+    const userDir = privateUserDir(pagesDirectory, username, layout);
+    const stores = await listStoreIds(pagesDirectory, username, layout);
+    try {
+      await fse.remove(userDir);
+    } catch (err) {
+      logger.error(`[PageManager] The vaults of ${username} were not removed (${stores.length} vault(s)): ${errorClassOf(err)} (#3140)`);
+      return { vaults: 0, failed: Math.max(1, stores.length) };
+    }
+    logger.info(`[PageManager] Removed ${stores.length} vault(s) of ${username}, who deleted their own account (#3140)`);
+    return { vaults: stores.length, failed: 0 };
   }
 
   /**
