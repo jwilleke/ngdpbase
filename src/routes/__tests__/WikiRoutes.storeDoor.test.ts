@@ -488,7 +488,7 @@ describe('GET /admin/stores (#1414)', () => {
         AddonsManager: { storeOwnerState: () => 'disabled' }
       } as Record<string, unknown>)[name] ?? null
     });
-    vi.spyOn(routes, 'createWikiContext').mockImplementation(() => ({ userContext: { username: 'root' } }) as never);
+    vi.spyOn(routes, 'createWikiContext').mockImplementation(() => ({ userContext: { username: 'root' }, hasPermission: async () => true }) as never);
     vi.spyOn(routes as unknown as { hasAdminViewAccess: () => Promise<boolean> }, 'hasAdminViewAccess').mockResolvedValue(true);
     vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({});
     const res = newRes();
@@ -532,7 +532,7 @@ describe('GET /admin/stores (#1414)', () => {
         } as Record<string, unknown>)[name] ?? null
       });
       const admin = { username: 'root', roles: ['admin', 'Authenticated'], isAuthenticated: true };
-      vi.spyOn(routes, 'createWikiContext').mockImplementation(() => ({ userContext: admin }) as never);
+      vi.spyOn(routes, 'createWikiContext').mockImplementation(() => ({ userContext: admin, hasPermission: async () => true }) as never);
       vi.spyOn(routes as unknown as { hasAdminViewAccess: () => Promise<boolean> }, 'hasAdminViewAccess').mockResolvedValue(true);
       vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({ currentUser: admin, allowRegistration: true });
       const res = newRes();
