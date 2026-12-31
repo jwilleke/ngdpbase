@@ -38,6 +38,7 @@ import { enabledEntries } from '../utils/configFiles.js';
 import { resetPasswordWrapWithMnemonic, rewrapUserKeysOnPasswordChange } from '../utils/privateStoreUnlock.js';
 import { USER_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import type NotificationManager from './NotificationManager.js';
+import { markSubject } from '../context/coreMint.js';
 
 // #1179: the account writes below take an `ActorContext` — the request's
 // subject or a JobContext — mandatory and positional. `AuditActor`, the
@@ -158,11 +159,11 @@ export interface ProxyClaim {
  * `check-permission-subject.ts` free to reject every inline literal — an
  * escape hatch nobody can reach by accident.
  */
-export const ANONYMOUS_SUBJECT: PermissionSubject = {
+export const ANONYMOUS_SUBJECT: PermissionSubject = markSubject({
   username: 'Anonymous',
   roles: ['anonymous'],
   isAuthenticated: false
-};
+});
 
 /*
  * There is deliberately no ASSERTED subject (#1435).
