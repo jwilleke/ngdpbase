@@ -1,7 +1,7 @@
 import type { StoreFileIO } from '../utils/privateStoreFiles.js';
 import type { UserCatalogPage } from '../utils/privateStoreCatalogs.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
-import type { SiteRestoreStaging } from '../managers/BaseManager.js';
+import type { BackupArchiveTarget, ManagerRestoreOptions, SiteRestoreStaging } from '../managers/BaseManager.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import type { FileRecordChange, FileRecordInput, RecordListEntry } from '../utils/fileRecords.js';
 import type { FileVersionEntry } from './Version.js';
@@ -75,14 +75,14 @@ export interface BaseProvider {
    * Backup provider data
    * @returns Promise resolving to backup data
    */
-  backup?(): Promise<Record<string, unknown>>;
+  backup?(archive?: (part: string) => BackupArchiveTarget): Promise<Record<string, unknown>>;
 
   /**
    * Restore provider data from backup
    * @param backupData - Backup data from backup() method
    * @returns Promise that resolves when restore is complete
    */
-  restore?(backupData: Record<string, unknown>): Promise<void>;
+  restore?(backupData: Record<string, unknown>, reader?: ManagerRestoreOptions['readArchive']): Promise<void>;
 
   /**
    * Stage a restore of provider data beside its live files for the next start,
@@ -90,7 +90,8 @@ export interface BaseProvider {
    */
   stageRestore?(
     backupData: Record<string, unknown>,
-    siteRestore: SiteRestoreStaging
+    siteRestore: SiteRestoreStaging,
+    reader?: ManagerRestoreOptions['readArchive']
   ): Promise<{ privateOmitted?: { reason: string; files: number; bytes: number } } | void>;
 }
 

@@ -7,7 +7,8 @@ import type IdentityManager from '../managers/IdentityManager.js';
 import { mkdirSync, rmSync } from 'node:fs';
 import fs from 'fs-extra';
 import path from 'path';
-import type { SiteRestoreStaging, StagedSwap } from '../managers/BaseManager.js';
+import type { BackupArchiveTarget, SiteRestoreStaging, StagedSwap } from '../managers/BaseManager.js';
+import type { PrivateArchiveReader } from './privateStoreBackup.js';
 import { parsePageFrontmatter } from '../utils/pageFrontmatter.js';
 import { v4 as uuidv4 } from 'uuid';
 import logger from '../utils/logger.js';
@@ -3773,8 +3774,8 @@ class VersioningFileProvider extends FileSystemProvider {
    * public trash (#1409). Private stores travel whole, trash and history
    * included, through the parent's private-store backup (#1387).
    */
-  async backup(): Promise<VersioningBackupData> {
-    const backupData: VersioningBackupData = await super.backup();
+  async backup(archive?: (part: string) => BackupArchiveTarget): Promise<VersioningBackupData> {
+    const backupData: VersioningBackupData = await super.backup(archive);
     backupData.versions = await this.readVersionFiles(this.pagesVersionsDir);
     backupData.requiredPagesVersions = await this.readVersionFiles(this.requiredPagesVersionsDir);
     backupData.trash = await this.readTrash();
@@ -3854,7 +3855,8 @@ class VersioningFileProvider extends FileSystemProvider {
    */
   override async stageRestore(
     backupData: VersioningBackupData,
-    siteRestore: SiteRestoreStaging
+    siteRestore: SiteRestoreStaging,
+    reader?: PrivateArchiveReader
   ): Promise<{ privateOmitted?: VersioningBackupData['privateOmitted'] }> {
     if (!this.pagesDirectory || !this.requiredPagesDirectory) {
       throw new Error('VersioningFileProvider not initialized - directories not set');
@@ -3865,7 +3867,7 @@ class VersioningFileProvider extends FileSystemProvider {
     if (indexStaged) rmSync(indexStaged, { force: true });
     mkdirSync(pagesStaged, { recursive: true });
     try {
-      const outcome = await this.populateStagedPagesDir(pagesStaged, backupData);
+      const outcome = await this.populateStagedPagesDir(pagesStaged, backupData, reader);
 
       // Version histories under pages/<versionsDir>
       if (Array.isArray(backupData.versions)) {
@@ -3930,8 +3932,8 @@ class VersioningFileProvider extends FileSystemProvider {
    * Restore pages, then write their version histories back (#1380). A backup
    * made before #1380 has no history and restores pages only.
    */
-  async restore(backupData: VersioningBackupData): Promise<void> {
-    await super.restore(backupData);
+  async restore(backupData: VersioningBackupData, reader?: PrivateArchiveReader): Promise<void> {
+    await super.restore(backupData, reader);
     const written = await this.writeVersionFiles(this.pagesVersionsDir, backupData.versions)
       + await this.writeVersionFiles(this.requiredPagesVersionsDir, backupData.requiredPagesVersions);
     this.versionCache.clear();

@@ -29,7 +29,7 @@ const credentialsKey = randomBytes(32).toString('hex');
 
 /** What each account holds. */
 const HOLDS: Record<string, string[]> = {
-  ann: ['proxy-grant', 'account-security', 'page-read', 'page-edit'],
+  ann: ['proxy-grant', 'account-security', 'account-delete', 'page-read', 'page-edit'],
   bob: ['proxy-grant', 'page-read'],
   cat: ['proxy-grant', 'page-read'],
   admin: ['proxy-grant', 'user-edit', 'page-read', 'admin-system']
@@ -39,7 +39,10 @@ const STEP_UP = new Set(['proxy-grant']);
 interface Subj { username: string; isAuthenticated: boolean; roles: string[]; stale?: boolean; ipAddress?: string }
 const subject = (username: string, over: Partial<Subj> = {}): never => ({ username, roles: ['reader'], isAuthenticated: true, ipAddress: '192.0.2.1', ...over }) as never;
 
-const CATALOG = { 'page-read': { description: 'View pages', label: 'Read pages' } };
+const CATALOG = {
+  'page-read': { description: 'View pages', label: 'Read pages' },
+  'account-delete': { description: 'Delete your own account', label: 'Delete account' }
+};
 
 describe('AuthManager — proxy grants, slice 1 (#1762)', () => {
   let dir: string;
@@ -119,6 +122,13 @@ describe('AuthManager — proxy grants, slice 1 (#1762)', () => {
   test('a grant including proxy-grant says the proxy may give others access', async () => {
     const made = await am.grantProxy(subject('ann'), { owner: 'ann', proxy: 'bob', permissions: ['page-read', 'proxy-grant'] });
     expect(made.mayRedelegate).toBe(true);
+  });
+
+  test('account-delete is refused on a grant, and not offered on the give form (#3155)', async () => {
+    await expect(am.grantProxy(subject('ann'), { owner: 'ann', proxy: 'bob', permissions: ['page-read', 'account-delete'] })).rejects.toThrow(/account-delete is never delegated/);
+    expect(await am.listProxyGrants(subject('ann'), { asOwner: 'ann' })).toEqual([]);
+    expect(audited.filter(e => e.eventType === 'proxy-grant')).toEqual([]);
+    expect((await am.proxyGrantOptions(subject('ann'), 'ann')).map(o => o.name)).not.toContain('account-delete');
   });
 
   test('all three are refused while proxy access is off', async () => {

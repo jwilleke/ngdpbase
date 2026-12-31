@@ -14,7 +14,7 @@ import { workingParts } from '../utils/pluginCalls.js';
 import { SeededShippedPages, type DeclinedShippedPage } from '../utils/seededShippedPages.js';
 import { limitsLeftByUpgrade, type AccessLimits } from '../utils/legacyPageAccess.js';
 import { adminsAreRoleAdmin, backUpBeforeRewrite, clipText, CouldNotTellError, exactReplacement, failureForLog, readSignInDone, withReplacement, writeSignInDone, type Replacement, type SiteFacts } from '../utils/upgradeLeftovers.js';
-import BaseManager, { BackupData, type ManagerRestoreOptions, type ManagerStats, type ManagerStatus } from './BaseManager.js';
+import BaseManager, { BackupData, type ManagerBackupOptions, type ManagerRestoreOptions, type ManagerStats, type ManagerStatus } from './BaseManager.js';
 import logger from '../utils/logger.js';
 import { CORE_PAGE_PROVIDER_KEY } from '../context/corePageProviderKey.js';
 import { WikiEngine } from '../types/WikiEngine.js';
@@ -7094,7 +7094,7 @@ class PageManager extends BaseManager implements CatalogSource {
    *
    * @returns {Promise<BackupData>} Backup data from provider
    */
-  async backup(): Promise<BackupData> {
+  async backup(options?: ManagerBackupOptions): Promise<BackupData> {
     logger.info('[PageManager] Starting backup...');
 
     if (!this.#provider) {
@@ -7111,14 +7111,18 @@ class PageManager extends BaseManager implements CatalogSource {
     try {
       let providerBackup: Record<string, unknown> | null = null;
       if (this.#provider.backup) {
-        providerBackup = await this.#provider.backup();
+        providerBackup = await (options?.archive ? this.#provider.backup(options.archive) : this.#provider.backup());
       }
 
+      const warnings = Array.isArray(providerBackup?.privateWarnings)
+        ? (providerBackup.privateWarnings as unknown[]).filter((w): w is string => typeof w === 'string')
+        : [];
       return {
         managerName: 'PageManager',
         timestamp: new Date().toISOString(),
         providerClass: this.providerClass,
-        providerBackup: providerBackup
+        providerBackup: providerBackup,
+        ...(warnings.length > 0 ? { warnings } : {})
       };
     } catch (error) {
       logger.error('[PageManager] Backup failed:', error);
@@ -7165,7 +7169,9 @@ class PageManager extends BaseManager implements CatalogSource {
         if (typeof this.#provider.stageRestore !== 'function') {
           throw new Error(`PageManager: provider ${this.providerClass ?? 'unknown'} does not support staged restore`);
         }
-        const result = await this.#provider.stageRestore(backupData.providerBackup as Record<string, unknown>, options.siteRestore);
+        const result = options.readArchive
+          ? await this.#provider.stageRestore(backupData.providerBackup as Record<string, unknown>, options.siteRestore, options.readArchive)
+          : await this.#provider.stageRestore(backupData.providerBackup as Record<string, unknown>, options.siteRestore);
         logger.warn('📄 Pages staged — applied at the next start with the rest of the site restore (#3399)');
         if (result?.privateOmitted) {
           const message = `This backup omitted all private stores (${result.privateOmitted.reason}), so private vaults and shared folders were not staged.`;
@@ -7181,7 +7187,8 @@ class PageManager extends BaseManager implements CatalogSource {
       }
 
       if (backupData.providerBackup && this.#provider.restore) {
-        await this.#provider.restore(backupData.providerBackup as Record<string, unknown>);
+        if (options?.readArchive) await this.#provider.restore(backupData.providerBackup as Record<string, unknown>, options.readArchive);
+        else await this.#provider.restore(backupData.providerBackup as Record<string, unknown>);
         logger.info('[PageManager] Restore completed successfully');
       } else {
         logger.warn('[PageManager] No provider backup data found in backup or provider does not support restore');
