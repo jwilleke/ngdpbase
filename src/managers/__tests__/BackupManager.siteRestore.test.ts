@@ -471,12 +471,11 @@ describe('a site restore stages every part together (#1876)', () => {
   describe('a staged key that .env does not hold yet (#3430)', () => {
     const OTHER_KEY = 'some-other-key-not-a-secret';
 
-    /** Make the staged databases look as if they were staged under OTHER_KEY: what a key change leaves before .env is edited. */
+    /** Make the staged restore look as if its databases were staged under OTHER_KEY: what a key change leaves before .env is edited. */
     const stagedUnder = (key: string | null): void => {
-      const file = manifestPath(paths().db);
-      const m = JSON.parse(fs.readFileSync(file, 'utf8'));
-      m.targetKeyFingerprint = key === null ? databaseKeyFingerprint(process.env[DATABASE_KEY_ENV] ?? '') : databaseKeyFingerprint(key);
-      fs.writeFileSync(file, JSON.stringify(m));
+      const m = JSON.parse(fs.readFileSync(paths().siteRestore, 'utf8'));
+      m.databaseKeyFingerprint = databaseKeyFingerprint(key ?? process.env[DATABASE_KEY_ENV] ?? '');
+      fs.writeFileSync(paths().siteRestore, JSON.stringify(m));
     };
 
     const liveIsUnchanged = (site: { database: DatabaseManager }): void => {

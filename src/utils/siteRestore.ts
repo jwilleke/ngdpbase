@@ -48,6 +48,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { SiteRestoreStaging, StagedRestoreAtStart, StagedSwap } from '../managers/BaseManager.js';
+import { DATABASE_KEY_ENV, databaseKeyFingerprint } from './databaseKey.js';
 import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 
 /** The config key naming the site restore manifest. */
@@ -78,7 +79,22 @@ export interface SiteRestoreManifest {
   stagedBy: string;
   /** The backup of the live data taken just before staging: restoring it undoes this one. */
   safetyBackup?: string;
+  /**
+   * #3430: the fingerprint of the database key the staged databases are under
+   * (never the key). While `NGDPBASE_DATABASE_KEY` has another, no part is
+   * applied: the whole restore stays staged until `.env` is corrected.
+   */
+  databaseKeyFingerprint?: string;
+  /** Set while the restore waits on the database key, so the record says why it was not applied. */
+  waiting?: { reason: string; since: string };
   parts: SiteRestorePart[];
+}
+
+/** Why a committed restore must wait on the database key, or null when `.env` holds the key its databases are under (#3430). */
+export function keyWaitReason(manifest: SiteRestoreManifest): string | null {
+  if (manifest.state !== 'staged' || !manifest.databaseKeyFingerprint) return null;
+  if (manifest.databaseKeyFingerprint === databaseKeyFingerprint(process.env[DATABASE_KEY_ENV] ?? '')) return null;
+  return `the staged databases are under a database key that ${DATABASE_KEY_ENV} does not hold yet: set it to the new key in <FAST_STORAGE>/.env and restart; nothing was applied, and every part stays staged`;
 }
 
 /** The staged copy of a live path: beside it, so staging and applying name the same path. */
@@ -147,7 +163,7 @@ export function stagingFor(file: string, manager: string): SiteRestoreStaging {
 }
 
 /** The commit: every part is staged. */
-export function commitSiteRestore(file: string): SiteRestoreManifest {
+export function commitSiteRestore(file: string, databaseKeyFingerprint?: string): SiteRestoreManifest {
   const manifest = readSiteRestore(file);
   if (!manifest || manifest.state !== 'staging') throw new Error('No site restore is being staged');
   for (const part of manifest.parts) {
@@ -155,6 +171,7 @@ export function commitSiteRestore(file: string): SiteRestoreManifest {
     if (missing.length > 0) throw new Error(`${part.manager} recorded staged files that are not there: ${missing.map((s) => path.basename(s.staged)).join(', ')}`);
   }
   manifest.state = 'staged';
+  if (databaseKeyFingerprint) manifest.databaseKeyFingerprint = databaseKeyFingerprint;
   writeSiteRestore(file, manifest);
   return manifest;
 }
@@ -189,6 +206,7 @@ export function setAsidePath(staged: string): void {
 export type PartGate =
   | { decision: 'none' }
   | { decision: 'apply'; part: SiteRestorePart; manifest: SiteRestoreManifest }
+  | { decision: 'wait'; reason: string; part: SiteRestorePart }
   | { decision: 'set-aside'; reason: string; part?: SiteRestorePart };
 
 /**
@@ -215,6 +233,18 @@ export function gatePart(file: string, manager: string): PartGate {
   }
   if (manifest.state === 'refused') {
     return { decision: 'set-aside', reason: manifest.reason ?? 'the site restore was refused', part };
+  }
+  const waitReason = keyWaitReason(manifest);
+  if (waitReason) {
+    if (!manifest.waiting) {
+      manifest.waiting = { reason: waitReason, since: new Date().toISOString() };
+      writeSiteRestore(file, manifest);
+    }
+    return { decision: 'wait', reason: waitReason, part };
+  }
+  if (manifest.waiting) {
+    delete manifest.waiting;
+    writeSiteRestore(file, manifest);
   }
   const setAsideAlready = manifest.parts.filter((p) => p.status === 'set-aside').map((p) => p.manager);
   if (setAsideAlready.length > 0) {
@@ -287,6 +317,8 @@ export function applyPartAtStart(
     for (const s of strays) setAsidePath(s);
     return { applied: [], refused: `staged files with no site restore naming them (an interrupted staging): ${strays.map((s) => path.basename(s)).join(', ')} — set aside as *.incomplete` };
   }
+  // #3430: waiting on the database key, so nothing of this part is touched.
+  if (gate.decision === 'wait') return null;
   if (gate.decision === 'set-aside') {
     for (const swap of gate.part?.swaps ?? []) setAsidePath(swap.staged);
     for (const s of options.strays?.() ?? []) setAsidePath(s);
@@ -337,6 +369,8 @@ export function finishSiteRestoreAtBoot(file: string): SiteRestoreManifest | nul
   } catch {
     manifest = null;
   }
+  // #3430: a restore waiting on the database key is left whole for the restart after `.env` is corrected.
+  if (manifest && keyWaitReason(manifest)) return null;
   if (manifest) {
     if (manifest.state === 'staging') refuse(file, manifest, manifest.parts[0], 'the site restore was still being staged when the server stopped (interrupted staging)');
     const pending = manifest.parts.filter((p) => !p.status);

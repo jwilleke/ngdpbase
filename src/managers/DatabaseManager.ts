@@ -805,6 +805,10 @@ class DatabaseManager extends BaseManager {
     if (gate.decision === 'set-aside') {
       outcome = setAsideStagedRestore(file, `the site restore it belongs to was not applied: ${gate.reason}`);
       gate.settle('set-aside', gate.reason);
+    } else if (gate.decision === 'wait') {
+      // #3430: the site restore this belongs to waits on the database key as a whole; nothing here is moved or settled.
+      keptStaged = true;
+      outcome = { applied: [], refused: `the site restore is waiting on the database key: ${gate.reason}` };
     } else if (stagedManifest?.targetKeyFingerprint && stagedManifest.targetKeyFingerprint !== currentKeyFingerprint) {
       keptStaged = true;
       outcome = {
