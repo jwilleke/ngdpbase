@@ -122,9 +122,18 @@ cmd_update() { # <site> <apply> <skip-backup>
   fi
   [ "$apply" = 1 ] || return 0
   cd "$dir" || die "cannot cd $dir"
+  # Shared checkout (#3428): the merge below creates new directories and files
+  # before ./server.sh update runs, so it needs the same umask 007 there. The
+  # caller's umask is put back before ./server.sh update, which decides its own.
+  local caller_umask
+  caller_umask=$(umask)
+  case "$(git config --get core.sharedRepository 2>/dev/null || true)" in
+    group | true | yes | on | 1) umask 007 ;;
+  esac
   git fetch --tags origin || die "$key: fetch failed, nothing changed"
   git merge-base --is-ancestor HEAD "$TAG" || die "$key: $TAG is not a fast-forward of this checkout, nothing changed"
   git merge --ff-only "$TAG" || die "$key: ff merge refused, nothing changed"
+  umask "$caller_umask"
   # `update master` = git checkout master (no pull), so the site lands exactly on the tag, on the master branch.
   if [ "$key" = yourphr ]; then
     PUID=480 PGID=501 ./server.sh update master
@@ -148,6 +157,10 @@ cmd_addons_pull() { # <apply>: run BEFORE update fairways, so Fairways restarts 
   echo "NOTE: $dir is also on the add-on path of Accounting Dev and the addons test instance. Their running processes keep the code they loaded until their own restart in this run."
   [ "$apply" = 1 ] || return 0
   cd "$dir" || die "cannot cd $dir"
+  # Shared checkout (#3428): the merge, npm install and build below create files here.
+  case "$(git config --get core.sharedRepository 2>/dev/null || true)" in
+    group | true | yes | on | 1) umask 007 ;;
+  esac
   git fetch "$ADDONS_REPO_URL" main || die "fetch failed, nothing changed"
   git merge --ff-only FETCH_HEAD || die "ff merge refused, nothing changed"
   git merge-base --is-ancestor "$ADDONS_MIN_SHA" HEAD || die "HEAD does not contain $ADDONS_MIN_SHA"

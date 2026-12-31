@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
+
 - __#1704__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen; the two convert forms stop the browser's own submit in their listeners. Nothing changes on screen. Step 5 of 6.
 
 - __#3399__: pages (including version history, public trash, private vaults, shared folders, and public file records) now participate in BackupManager's staged site restore and swap in at the next start, all or nothing, with strict path containment and sealed-vault checks. Slice 1 of #3398.
@@ -28,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#2494__: a failed sign-in address or delivery choice, attachment delete or journal page shows one plain sentence instead of the error's own text, and the full error goes to the server log. A refusal written for the person, such as "Add an email address first", is still shown. A web address whose host cannot be reached now says so when imported.
 
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
+
+### Fixed
+
+- __#3428__: on a shared checkout (`core.sharedRepository=group`), `./server.sh update` and the merge and add-on pull in `scripts/release-update-sites.sh` now run with umask 007, so new folders are 770 and new files such as `addons/*/package*.json` are 660 and the next operator can still write them. `./server.sh update` puts the caller's umask back while it stops and starts the site, and other checkouts keep the caller's umask. Existing files are not changed.
 
 ### Added
 
