@@ -1,11 +1,10 @@
 {
   "name": "ngdpbase",
-  "version": "5.70.28",
+  "version": "5.70.30",
   "description": "JSPWiki-style wiki with advanced search capabilities",
   "author": "",
   "license": "Apache-2.0",
   "scripts": {
-    "restore": "node dist/src/restore.js",
     "start": "NODE_ENV=production node dist/src/app.js",
     "start:dev": "NODE_ENV=development node dist/src/app.js",
     "start:prod": "NODE_ENV=production node dist/src/app.js",

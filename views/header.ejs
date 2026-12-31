@@ -611,6 +611,14 @@
                             <%- leftMenu %>
                         </div>
                     <% } %>
+                    <%# #3479: one "My Private Pages" entry linking to /my/vaults, for a signed-in person who has a vault or may open a shared folder. getCommonTemplateData decides (showMyPrivatePagesLink); the phone menu copies this sidebar, so it shows there too. %>
+                    <% if (typeof showMyPrivatePagesLink !== 'undefined' && showMyPrivatePagesLink) { %>
+                    <div class="my-private-pages-sidebar mt-2">
+                      <ul class="list-unstyled mb-0">
+                        <li><a href="/my/vaults" class="my-private-pages-link d-flex align-items-center"><i class="fas fa-eye-slash me-2" aria-hidden="true"></i>My Private Pages</a></li>
+                      </ul>
+                    </div>
+                    <% } %>
                     <% if (typeof currentUser !== 'undefined' && currentUser && currentUser.isAuthenticated) {
                        // #785: entries may be legacy {pageName, title} or unified {url, title, pageName?}.
                        // Derive href from p.url when present; fall back to /view/<pageName> for legacy.

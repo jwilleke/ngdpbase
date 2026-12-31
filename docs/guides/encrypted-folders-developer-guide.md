@@ -85,7 +85,7 @@ A refused reader gets the same 404 as a folder that is not there.
 
 | Page | Who | Shows | Does not show |
 | --- | --- | --- | --- |
-| `/my/vaults` | The user | Each vault, its pages and a badge: Encrypted, Not encrypted (a plain kind) or Needs attention (a sealed kind `unopened` or `mismatch`), a note when a sealed kind is `unopened` or `mismatch`, and one Encrypt button on each vault that is not encrypted | Shared folders |
+| `/my/vaults` | The user | Each vault, its pages and a badge: Encrypted, Not encrypted (a plain kind) or Needs attention (a sealed kind `unopened` or `mismatch`), a note when a sealed kind is `unopened` or `mismatch`, and one Encrypt button on each vault that is not encrypted. The left menu links here through one My Private Pages entry for a signed-in person with a vault or a readable shared folder (#3479). It is not shown to anonymous visitors, to a person with neither a vault nor a readable shared folder, or while acting for someone else. | Shared folders |
 | A vault or shared-folder page, and its Page Information | Whoever may read the page | The same badge in the page header, and a Store row (Vault or Shared folder) with an Encryption row | Anything for a page the viewer cannot read |
 | `/stores/<kind>` | The user | The vault door: password, then 12 words | |
 | `/admin/backup` | Admin | The organisation words, the shared-folders key, `.env` and key downloads, the form to make a folder | |
