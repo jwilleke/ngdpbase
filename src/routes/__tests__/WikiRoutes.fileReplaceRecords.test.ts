@@ -240,6 +240,8 @@ describe('POST /files/replace on a file record (#3276)', () => {
       const bin = (await fs.readdir(dir)).find(f => f.endsWith('.bin')) ?? '';
       const sealed = await fs.readFile(path.join(dir, bin));
       clearUnlockedPrivateStores();
+      // The stub reports no locked vaults; the real AttachmentManager reports a sealed vault whose key is not held (#3376).
+      (site.managers.AttachmentManager as { lockedVaultIds: () => Promise<string[]> }).lockedVaultIds = async () => [STORE];
       const out = await call(MOLLY, `vault:${STORE}`, 'Secret.png', png());
       expect(out.status).toBe(403);
       expect(JSON.stringify(out.body)).not.toContain('Secret');
