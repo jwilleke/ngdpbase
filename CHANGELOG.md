@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#3482__: /my/vaults links each vault's name to the vault and puts a + Add button on every vault card; the journal card opens today's journal entry, and a locked vault asks the person to unlock it first. A Shared folders section lists the folders the person may open. The /my list pages and notifications no longer show a Back to Profile button.
+
 - __#3032__: requests are escalated automatically by the `core.request-sla-escalation` maintenance job, every five minutes, using the add-on's SLA rules. Each step fires once and keeps the request's status; targets and CC addresses get an alert, and the requester gets a generic note. An add-on may file a request with its own `sla` settings (migration `20261231160000`).
 
 - __#1711__: the site-wide default currency is `ngdpbase.default.currency`, an ISO 4217 code shipped as `USD`. Add-ons read this one setting. Startup logs an error when the value is not three uppercase letters.
