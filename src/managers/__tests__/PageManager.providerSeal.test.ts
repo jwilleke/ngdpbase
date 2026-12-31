@@ -2,7 +2,7 @@
  * PageManager provider seal (#3196)
  *
  * `__setProviderForTest` is gated on `NODE_ENV === 'test'`, but in-process code can set that
- * variable itself. Once `initialize()` has booted the real provider, the seam is closed: the
+ * variable itself. Once `initialize()` starts, the seam is closed: the
  * `NODE_ENV` check no longer matters for a live engine.
  */
 
@@ -64,5 +64,51 @@ describe('PageManager provider seal (#3196)', () => {
     process.env.NODE_ENV = 'production';
 
     expect(() => manager.__setProviderForTest(null)).toThrow(/allowed only in tests/);
+  });
+
+  test('after initialize() fails without a ConfigurationManager, __setProviderForTest throws (#3206)', async () => {
+    const manager = new PageManager({
+      getManager: vi.fn(withWriteDoorAllowing(() => null)),
+      getConfig: vi.fn(() => ({ get: vi.fn() }))
+    });
+    process.env.NODE_ENV = 'test';
+    const fake = { getAllPageInfo: async () => [] };
+    manager.__setProviderForTest(fake);
+
+    await expect(manager.initialize()).rejects.toThrow(/PageManager requires ConfigurationManager/);
+
+    expect(() => manager.__setProviderForTest(null)).toThrow(/sealed after initialize\(\)/);
+    expect(manager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)).toBe(fake);
+  });
+
+  test.each([
+    ['the provider name is invalid', '', /Provider name cannot be empty/],
+    ['the provider cannot be loaded', 'ngdpbase-nonexistent-provider-3206', /NgdpbaseNonexistentProvider3206/]
+  ])('after initialize() fails because %s, __setProviderForTest throws (#3206)', async (_case, providerName, message) => {
+    const manager = new PageManager({
+      getManager: vi.fn(withWriteDoorAllowing((name: string) => (name === 'ConfigurationManager' ? { getProperty: (key: string, defaultValue: unknown) => (key === 'ngdpbase.page.provider' ? providerName : mockConfigurationManager.getProperty(key, defaultValue)) } : null))),
+      getConfig: vi.fn(() => ({ get: vi.fn() }))
+    });
+    process.env.NODE_ENV = 'test';
+    const fake = { getAllPageInfo: async () => [] };
+    manager.__setProviderForTest(fake);
+
+    await expect(manager.initialize()).rejects.toThrow(message);
+
+    expect(() => manager.__setProviderForTest(null)).toThrow(/sealed after initialize\(\)/);
+    expect(manager.getCurrentPageProvider(CORE_PAGE_PROVIDER_KEY)).toBe(fake);
+  });
+
+  test('__setProviderForTest throws as soon as initialize() starts (#3206)', async () => {
+    const manager = new PageManager(mockEngine);
+    process.env.NODE_ENV = 'test';
+
+    const starting = manager.initialize();
+    try {
+      expect(() => manager.__setProviderForTest(null)).toThrow(/sealed after initialize\(\)/);
+    } finally {
+      await starting;
+      await manager.shutdown();
+    }
   });
 });
