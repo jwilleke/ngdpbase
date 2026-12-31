@@ -50,7 +50,8 @@ import { offlineGroupMemberRunAllowed } from './utils/offlineRun.js';
 import { CREDENTIALS_KEY_ENV } from './providers/BaseCredentialsProvider.js';
 import { BACKUP_KEY_ENV } from './utils/backupKey.js';
 import { SHARED_FOLDERS_KEY_ENV } from './utils/sharedFoldersKey.js';
-import { applyInstanceEnvAtStart, applyStagedCustomConfigAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
+import { applyInstanceEnvAtStart, applyStagedCustomConfigAtStart, envOverrides, recordEnvOverridesAtStart, siteRestoreFileAtBoot } from './utils/instanceEnvBackup.js';
+import { setAmbientEnvNames } from './utils/ambientEnv.js';
 import { instanceDataLocationRefusal, applyStorageDefaults, resolveInstanceDataFolder, STORAGE_ENV_NAMES, isSet } from './utils/instanceDataLocation.js';
 import { configFilePaths } from './utils/configFiles.js';
 
@@ -62,6 +63,7 @@ for (const name of STORAGE_ENV_NAMES) if (!isSet(process.env[name])) delete proc
 
 /** The variables set before any `.env` was read (#1876): a restored `.env` never overrides them. */
 const ambientEnvNames = new Set(Object.keys(process.env));
+setAmbientEnvNames(ambientEnvNames);
 
 /**
  * Where the per-instance .env lives, or undefined when neither FAST_STORAGE nor the
@@ -163,7 +165,19 @@ try {
     for (const name of Object.keys(dotenv.parse(restored.applied.before))) if (!ambientEnvNames.has(name)) delete process.env[name];
     for (const [name, value] of Object.entries(dotenv.parse(restored.applied.after))) if (!ambientEnvNames.has(name)) process.env[name] = value;
     dotenv.config({ path: rootEnvPath, quiet: true });
-    console.warn('[startup] Restore applied: the instance .env from the backup (the previous one is kept as .env.pre-restore; the backup and database key lines were kept) (#1876)');
+    console.warn('[startup] Restore applied: the instance .env from the backup (the previous one is kept as .env.pre-restore; the backup key line was kept, and this site\'s database key line when it had one) (#1876)');
+    // #3401: name what on this host overrides a restored value. Never the values.
+    try {
+      let rootEnv: Record<string, string> = {};
+      try { rootEnv = dotenv.parse(fs.readFileSync(rootEnvPath)); } catch { /* no root .env */ }
+      const overrides = envOverrides(restored.applied.after, process.env, ambientEnvNames, rootEnv);
+      if (overrides.length > 0) {
+        console.warn('[startup] Restore: environment variables on this host override values restored into the instance .env: ' + overrides.join(', ') + ' (#3401)');
+        recordEnvOverridesAtStart(siteFileBeforeRestore ?? siteRestoreFileAtBoot(instanceDir), overrides);
+      }
+    } catch (err) {
+      console.warn('[startup] The environment overrides of the restored .env could not be recorded: ' + (err as Error).message);
+    }
   }
 } catch (err) {
   console.error('🔥🔥🔥 FATAL: the staged restore of the instance .env could not be checked: ' + (err as Error).message);
