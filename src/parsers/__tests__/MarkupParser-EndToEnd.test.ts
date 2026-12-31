@@ -288,6 +288,21 @@ Check out [Wikipedia:Wiki] and [JSPWiki:PluginDevelopment] for more info.
       expect(markupParser.getHandlerTypeFromId('WikiFormHandler')).toBeNull();
     });
 
+    test('a site config that still sets handlers.form.enabled boots without the form handler (#3257)', async () => {
+      const legacyEngine = new ComprehensiveMockEngine();
+      const config = legacyEngine.managers.get('ConfigurationManager');
+      const baseGetProperty = config.getProperty;
+      config.getProperty = (key, defaultValue) => {
+        if (key === 'ngdpbase.markup.handlers.form.enabled') return true;
+        if (key === 'ngdpbase.markup.handlers.form.priority') return 85;
+        return baseGetProperty(key, defaultValue);
+      };
+      const legacyParser = new MarkupParser(legacyEngine);
+
+      await expect(legacyParser.initialize()).resolves.not.toThrow();
+      expect(legacyParser.getHandlers().map(h => h.handlerId)).not.toContain('WikiFormHandler');
+    });
+
     test('should handle complex nested syntax correctly', async () => {
       const content = `
 <wiki:If test="authenticated">
