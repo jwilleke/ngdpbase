@@ -511,6 +511,28 @@ describe('a site restore stages every part together (#1876)', () => {
       await stop(waiting);
     });
 
+    test('a waiting start tells admins once, where to act, in plain words', async () => {
+      const { site, file } = await backedUp();
+      change(site);
+      await site.backup.restoreFromFile(CTX, file);
+      await stop(site);
+      stagedUnder(OTHER_KEY);
+
+      const waiting = await start();
+      await waiting.database.reportAtBoot();
+      const about = notifications.filter((n) => /restore/i.test(n.title));
+      // BackupManager is the only one that tells admins: the database part's own "not applied" notice would repeat it.
+      expect(about.map((n) => n.title)).not.toContain('A database restore was not applied');
+      const told = about.filter((n) => n.title === 'A site restore is waiting for the database key');
+      expect(told).toHaveLength(1);
+      expect(told[0].message).toContain(path.join(fast, '.env'));
+      expect(told[0].message).toContain('Admin → Backup (/admin/backup)');
+      expect(told[0].message).not.toMatch(/<FAST_STORAGE>|#\d+/);
+      // The fault stays, so the dashboard still says why.
+      expect(waiting.database.getManagerStatus()).toMatchObject({ state: 'degraded' });
+      await stop(waiting);
+    });
+
     test('after .env is corrected, the next start applies every part, once', async () => {
       const { site, file } = await backedUp();
       const p = paths();
