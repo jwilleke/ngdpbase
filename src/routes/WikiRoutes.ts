@@ -246,7 +246,7 @@ import type CatalogManager from '../managers/CatalogManager.js';
 import type RoleManager from '../managers/RoleManager.js';
 import type IdentityManager from '../managers/IdentityManager.js';
 import { ContactRefusedError } from '../utils/contactAccess.js';
-import { isOpenStatus, ReviewHandlerFailedError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
+import { isOpenStatus, ReviewHandlerFailedError, ReviewInputError, ReviewNotOpenError, ReviewRefusedError, ReviewsUnavailableError } from '../managers/RequestManager.js';
 import type RequestManager from '../managers/RequestManager.js';
 import type { ReviewRequest } from '../types/Request.js';
 
@@ -9045,6 +9045,14 @@ ${panes}
         return res.render('magic-link-confirm', { ...commonData, token, username: '', accounts, error: '' });
       }
 
+      // #2708: a link to an address with no account yet. authenticate() refuses a name with no
+      // stored account, so ask the provider first; nothing is created or consumed here.
+      const proposed = authManager.pendingNewAccount('magic-link', token);
+      if (proposed) {
+        const commonData = await this.getCommonTemplateData(req);
+        return res.render('magic-link-confirm', { ...commonData, token, username: proposed, accounts: null, newAccount: true, error: '' });
+      }
+
       const result = await authManager.authenticate('magic-link', { token }, this.attemptFrom(req, 'sign-in'));
       if (!result.success) {
         return res.redirect('/login?error=Link+expired+or+already+used');
@@ -11776,7 +11784,7 @@ ${panes}
         await this.adoptSealedPages(state.username, handle);
         this.startCleanupAfterUnlock(req, state.username, handle);
         await this.auditAuthentication(req, state.username, 'success', 'private store unlocked with recovery words');
-        return res.redirect(next);
+        return req.session.save(() => res.redirect(next));
       }
 
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -11794,7 +11802,7 @@ ${panes}
       await this.adoptSealedPages(state.username, handle);
       this.startCleanupAfterUnlock(req, state.username, handle);
       await this.auditAuthentication(req, state.username, 'success', 'private store unlocked');
-      return res.redirect(next);
+      return req.session.save(() => res.redirect(next));
     } catch (err) {
       logger.error('[private-store] unlock failed:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store could not be unlocked. Nothing was changed.');
@@ -20845,7 +20853,7 @@ ${panes}
     if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
     const reviews = this.engine.getManager<RequestManager>('ReviewManager');
     const unavailable = !reviews || reviews.getUnavailableReason() !== null;
-    const requests = unavailable ? [] : await reviews.listOpen(wikiContext.userContext);
+    const requests = unavailable ? [] : await this.reviewsForScreen(reviews, wikiContext.userContext);
     const outcome = unavailable ? { success: '', error: '' } : await this.reviewOutcome(reviews, wikiContext.userContext, req.query.done, req.query.id);
     const commonData = await this.getCommonTemplateData(req);
     res.set('Cache-Control', 'no-store');
@@ -20874,7 +20882,7 @@ ${panes}
     if (!(await this.permitted(wikiContext, 'executive-read', req, res, 'page'))) return;
     const reviews = this.engine.getManager<RequestManager>('ReviewManager');
     const unavailable = !reviews || reviews.getUnavailableReason() !== null;
-    const requests = unavailable ? [] : await reviews.listOpen(wikiContext.userContext);
+    const requests = unavailable ? [] : await this.reviewsForScreen(reviews, wikiContext.userContext);
     const outcome = unavailable ? { success: '', error: '' } : await this.reviewOutcome(reviews, wikiContext.userContext, req.query.done, req.query.id);
     const addons = this.engine.getManager<AddonsManager>('AddonsManager');
     const cards = addons ? await addons.executiveCardsFor(wikiContext.userContext) : [];
@@ -20892,6 +20900,21 @@ ${panes}
     });
   }
 
+  /** The requests on a reviewer screen, with the email results of those routed to an email group (#3033). */
+  private async reviewsForScreen(reviews: RequestManager, viewer: ActorContext): Promise<ReviewRequest[]> {
+    const requests = await reviews.listOpen(viewer);
+    for (const request of requests) {
+      if (request.routedTo?.kind === 'email-group') {
+        try {
+          request.history = (await reviews.getHistory(viewer, request.id)).filter((h) => h.actionType === 'SendAction');
+        } catch (err: unknown) {
+          if (!(err instanceof ReviewRefusedError)) throw err;
+        }
+      }
+    }
+    return requests;
+  }
+
   /** The message for a decision's outcome code (#2072): fixed words, plus the request read from the store under the viewer's check. */
   private async reviewOutcome(reviews: RequestManager, viewer: ActorContext, code: unknown, id: unknown): Promise<{ success: string; error: string }> {
     const none = { success: '', error: '' };
@@ -20899,11 +20922,13 @@ ${panes}
       'choose': { success: '', error: 'Choose Approve or Reject.' },
       'not-open': { success: '', error: 'That request was decided already.' },
       'unavailable': { success: '', error: 'Reviews are not turned on for this site.' },
-      'not-saved': { success: '', error: 'The decision could not be saved. Try again, or ask an administrator.' }
+      'not-saved': { success: '', error: 'The decision could not be saved. Try again, or ask an administrator.' },
+      'email-unavailable': { success: '', error: 'That request is not routed to an email group that is still set up, so no email was sent.' },
+      'email-not-saved': { success: '', error: 'The email result could not be saved. Ask an administrator.' }
     };
     if (typeof code !== 'string') return none;
     if (Object.prototype.hasOwnProperty.call(fixed, code)) return fixed[code];
-    if (!['approved', 'rejected', 'failed'].includes(code) || typeof id !== 'string' || !REVIEW_ID.test(id)) return none;
+    if (!['approved', 'rejected', 'failed', 'email-sent', 'email-failed'].includes(code) || typeof id !== 'string' || !REVIEW_ID.test(id)) return none;
     let request: ReviewRequest | null;
     try {
       request = await reviews.get(viewer, id);
@@ -20911,6 +20936,13 @@ ${panes}
       return none; // not theirs to read: nothing is said about it
     }
     if (!request) return none;
+    if (code === 'email-sent' || code === 'email-failed') {
+      const last = (request.history ?? []).filter((h) => h.actionType === 'SendAction').pop();
+      if (!last) return none;
+      if (code === 'email-sent' && last.actionStatus === 'CompletedActionStatus') return { success: 'Email notice sent again.', error: '' };
+      if (code === 'email-failed' && last.actionStatus === 'FailedActionStatus') return { success: '', error: 'The email could not be sent. You can try again later.' };
+      return none;
+    }
     if (code === 'approved' && (request.status === 'closed' || request.status === 'approved')) return { success: `Approved: ${request.subject}. ${request.outcome ?? ''}`.trim(), error: '' };
     if (code === 'rejected' && request.status === 'rejected') return { success: `Rejected: ${request.subject}.`, error: '' };
     if (code === 'failed' && isOpenStatus(request.status) && request.failure) return { success: '', error: `Not carried out, so "${request.subject}" is still open: ${request.failure}` };
@@ -20968,6 +21000,41 @@ ${panes}
       if (err instanceof ReviewsUnavailableError) { back('unavailable'); return; }
       logger.error(`[reviews] deciding request ${REVIEW_ID.test(id) ? id : '(bad id)'} failed: ${err instanceof Error ? err.name : 'error'}`);
       back('not-saved');
+    }
+  }
+
+  /**
+   * POST /reviews/:id/resend — send the generic email notice again to the
+   * request's current email group (#3033). RequestManager asks for the
+   * request's own permission. The recipient never comes from the form.
+   */
+  async resendReviewEmail(req: Request, res: Response): Promise<void> {
+    const wikiContext = this.createWikiContext(req);
+    if (!(await this.permitted(wikiContext, 'profile-manage', req, res, 'page'))) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const id = String(req.params.id);
+    const returnTo = body.return === 'executive' ? '/executive' : '/reviews';
+    const back = (code: string): void =>
+      res.redirect(`${returnTo}?done=${code}${REVIEW_ID.test(id) ? `&id=${id}` : ''}`);
+    const reviews = this.engine.getManager<RequestManager>('ReviewManager');
+    if (!reviews) { back('unavailable'); return; }
+    try {
+      const result = await reviews.resendEmail(wikiContext.userContext, id);
+      back(result.actionStatus === 'CompletedActionStatus' ? 'email-sent' : 'email-failed');
+    } catch (err: unknown) {
+      if (err instanceof ReviewRefusedError) {
+        if (await wikiContext.holdsPermission(err.permission)) {
+          await this.askForFreshSignIn(wikiContext, err.permission, req, res, 'page');
+          return;
+        }
+        await this.refuse(wikiContext, req, res, 'page', err.permission);
+        return;
+      }
+      if (err instanceof ReviewNotOpenError) { back('not-open'); return; }
+      if (err instanceof ReviewsUnavailableError) { back('unavailable'); return; }
+      if (err instanceof ReviewInputError) { back('email-unavailable'); return; }
+      logger.error(`[reviews] resending email for request ${REVIEW_ID.test(id) ? id : '(bad id)'} failed: ${err instanceof Error ? err.name : 'error'}`);
+      back('email-not-saved');
     }
   }
 
@@ -21964,6 +22031,7 @@ ${panes}
     // #2072: one screen for every request waiting for review.
     app.get('/reviews', (req: Request, res: Response) => void this.reviewsPage(req, res));
     app.post('/reviews/:id/decide', (req: Request, res: Response) => void this.decideReview(req, res));
+    app.post('/reviews/:id/resend', (req: Request, res: Response) => void this.resendReviewEmail(req, res));
     // #2093: the Executive Hub, for holders of executive-read.
     app.get('/executive', (req: Request, res: Response) => void this.executivePage(req, res));
 

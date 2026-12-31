@@ -39,6 +39,8 @@ import { randomUUID } from 'node:crypto';
 import BaseManager from './BaseManager.js';
 import logger from '../utils/logger.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
+import type BackgroundJobManager from './BackgroundJobManager.js';
+import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
 import type { ActorContext } from '../context/ActorContext.js';
 import { actorOf } from '../context/ActorContext.js';
 import { effectiveAal } from '../utils/policyAttributes.js';
@@ -56,6 +58,8 @@ import type {
   RequestRoute,
   RequestRouteHandler,
   RequestStatus,
+  RequestStatusChange,
+  RequestStatusChangeCallback,
   RequestTransitionOptions,
   ReviewDecision,
   ReviewHandler,
@@ -83,6 +87,8 @@ import {
 } from './requestTransitions.js';
 
 export type {
+  RequestStatusChange,
+  RequestStatusChangeCallback,
   RequestActionStatus,
   RequestActionType,
   RequestHandlerRef,
@@ -131,6 +137,25 @@ const SUBJECT_MAX = 200;
 const SUMMARY_MAX = 500;
 const NOTE_MAX = 2000;
 
+/** BackgroundJobManager job that retries failed status-change callbacks (#3031). */
+const CALLBACK_RETRY_JOB = 'core.request-status-callback-retry';
+const CALLBACK_MAX_RETRIES = 3;
+
+interface PendingCallbackRetry {
+  change: RequestStatusChange;
+  retries: number;
+}
+interface CallbackTask {
+  change: RequestStatusChange;
+  retry?: PendingCallbackRetry;
+  finish?: (delivered: boolean) => void;
+}
+interface CallbackDelivery {
+  tasks: CallbackTask[];
+  started: boolean;
+  done: Promise<void>;
+  finish: () => void;
+}
 const NOTE_ACTION_TYPES: ReadonlySet<string> = new Set(['CommentAction', 'AssignAction', 'TransferAction']);
 const ALL_ACTION_TYPES: ReadonlySet<string> = new Set(REQUEST_ACTION_TYPES);
 
@@ -216,7 +241,7 @@ interface ConfigReader {
 }
 
 interface Mailer {
-  sendInBackground(ctx: ActorContext, to: string, subject: string, text: string): void;
+  sendTo(ctx: ActorContext, to: string, subject: string, text: string): Promise<void>;
 }
 
 interface UserLookup {
@@ -348,10 +373,18 @@ class RequestManager extends BaseManager {
   readonly description = 'Requests for review: filed by add-ons, decided by the holders of a permission, carried out by the add-on (#2072)';
 
   private db: Handle | null = null;
-  private readonly handlers = new Map<string, { owner: string; run: ReviewHandler }>();
+  private readonly handlers = new Map<string, { owner: string; run: ReviewHandler; onStatusChange?: RequestStatusChangeCallback }>();
+  /** Status callbacks per request, delivered in order after the request's lock is released (#3031). */
+  private readonly callbackDeliveries = new Map<string, CallbackDelivery>();
+  /** Changes saved by the operation holding each request's lock (#3031). */
+  private readonly collectingChanges = new Map<string, RequestStatusChange[]>();
+  private readonly pendingCallbackRetries = new Map<string, PendingCallbackRetry>();
+  private retryingCallbacks = false;
   /** Code that takes requests routed to it (#3029), by `<slug>.<name>`. */
   private readonly routeHandlers = new Map<string, { owner: string; run: RequestRouteHandler }>();
   private readonly serial = new KeyedSerial();
+  /** Emails per request, one after another, apart from the request's lock: a slow email holds up no other action (#3033). */
+  private readonly emailSerial = new KeyedSerial();
   /** Non-null when requests cannot be kept on this site; shown on the admin dashboard and thrown by every door call. */
   private unavailable: string | null = 'RequestManager has not started';
 
@@ -393,13 +426,16 @@ class RequestManager extends BaseManager {
    * add-on's slug (bound by `addonHost`); `handlerId` must start with
    * `<owner>.`, so one add-on cannot register or replace another's handler.
    */
-  registerHandler(owner: string, handlerId: string, run: ReviewHandler): void {
+  registerHandler(owner: string, handlerId: string, run: ReviewHandler, onStatusChange?: RequestStatusChangeCallback): void {
     const match = PREFIXED_ID.exec(String(handlerId));
     if (!match || match[1] !== owner) {
       throw new Error(`Add-on '${owner}' may register only its own review handlers ('${owner}.<name>'); '${String(handlerId)}' is not one of them`);
     }
     if (typeof run !== 'function') throw new Error(`Review handler '${handlerId}' is not a function`);
-    this.handlers.set(handlerId, { owner, run });
+    if (onStatusChange !== undefined && typeof onStatusChange !== 'function') {
+      throw new Error(`Status-change callback for review handler '${handlerId}' is not a function`);
+    }
+    this.handlers.set(handlerId, onStatusChange ? { owner, run, onStatusChange } : { owner, run });
     logger.info(`[RequestManager] handler registered: ${handlerId}`);
   }
 
@@ -563,7 +599,7 @@ class RequestManager extends BaseManager {
    */
   async assign(ctx: ActorContext, id: string, to?: RequestHandlerRef): Promise<ReviewRequest> {
     const db = this.open();
-    return this.serial.run(String(id), async () => {
+    return this.withStatusChanges(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
       await this.requireDecider(ctx, row.decide_permission);
@@ -680,6 +716,36 @@ class RequestManager extends BaseManager {
   }
 
   /**
+   * Send the generic email notice again to the open request's current email
+   * group (#3033), whether the last one failed or the notice is needed again.
+   * Records the new result in the request's history.
+   *
+   * @throws ReviewRefusedError when `ctx` does not hold the request's permission
+   * @throws ReviewNotOpenError when it does not exist or is terminal
+   * @throws ReviewInputError when it is not routed to an email group still in configuration
+   */
+  async resendEmail(ctx: ActorContext, id: string): Promise<RequestHistoryEntry> {
+    const db = this.open();
+    const read = (): Row => {
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      return row;
+    };
+    await this.requireDecider(ctx, read().decide_permission);
+    return this.emailSerial.run(String(id), async () => {
+      const request = fromRow(read());
+      if (isTerminalStatus(request.status)) throw new ReviewNotOpenError(`This request was ${request.status} already`);
+      const route = request.routedTo;
+      if (route.kind !== 'email-group') throw new ReviewInputError('This request is not routed to an email group');
+      this.resolveRef({ 'email-group': route.target }, request.kind);
+      const result = await this.sendEmail(request, ctx, true);
+      await this.record(AUDIT_EVENT.REVIEW_EMAIL_RESENT, ctx, request, 'review-email-resend',
+        result.actionStatus === 'CompletedActionStatus' ? 'success' : 'failure', { routeKind: route.kind });
+      return result;
+    });
+  }
+
+  /**
    * Append-only schema.org `Action` history rows for one request, oldest first.
    * Returns `[]` when there is no such request.
    *
@@ -716,7 +782,7 @@ class RequestManager extends BaseManager {
     }
     const db = this.open();
     const cleanNote = cleanOptionalNote(options.note);
-    return this.serial.run(String(id), async () => {
+    return this.withStatusChanges(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
       await this.requireDecider(ctx, row.decide_permission);
@@ -839,7 +905,7 @@ class RequestManager extends BaseManager {
   async withdraw(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest> {
     const db = this.open();
     const cleanNote = cleanOptionalNote(note);
-    return this.serial.run(String(id), async () => {
+    return this.withStatusChanges(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
       const actor = actorName(ctx);
@@ -896,7 +962,7 @@ class RequestManager extends BaseManager {
     if (decision !== 'approve' && decision !== 'reject') throw new ReviewInputError(`A decision is 'approve' or 'reject', not '${String(decision)}'`);
     const db = this.open();
     const cleanNote = cleanOptionalNote(note);
-    return this.serial.run(String(id), async () => {
+    return this.withStatusChanges(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
       requireLiveAal2(ctx, row.decide_permission);
@@ -996,6 +1062,203 @@ class RequestManager extends BaseManager {
     });
   }
 
+  // ── Status-change callbacks (#3031) ───────────────────────────────────
+
+  /**
+   * Run a change under the request's lock, then tell the filing add-on about
+   * each saved status change after the lock is released, so the callback may
+   * itself move the request on. A failure after a change was saved (an
+   * approved request whose handler failed) still tells the add-on.
+   */
+  private async withStatusChanges(id: string, task: () => Promise<ReviewRequest>): Promise<ReviewRequest> {
+    const changes: RequestStatusChange[] = [];
+    let delivery: CallbackDelivery | undefined;
+    let behindEarlierDelivery = false;
+    const run = async (): Promise<ReviewRequest> => {
+      this.collectingChanges.set(id, changes);
+      try {
+        return await task();
+      } finally {
+        this.collectingChanges.delete(id);
+        if (changes.length > 0) {
+          behindEarlierDelivery = this.callbackDeliveries.has(id);
+          delivery = this.queueCallbackTasks(id, changes.map((change) => ({ change })));
+        }
+      }
+    };
+    const deliver = async (): Promise<void> => {
+      if (!delivery) return;
+      this.startCallbackDelivery(id, delivery);
+      // An earlier delivery of this request is still sending callbacks and
+      // sends these next. Do not wait for it: this change may have been made
+      // by one of those callbacks, which would then wait for itself.
+      if (!behindEarlierDelivery) await delivery.done;
+    };
+    let value: ReviewRequest;
+    try {
+      value = await this.serial.run(id, run);
+    } catch (err) {
+      await deliver();
+      throw err;
+    }
+    await deliver();
+    return value;
+  }
+
+  private queueCallbackTasks(requestId: string, tasks: CallbackTask[]): CallbackDelivery {
+    let delivery = this.callbackDeliveries.get(requestId);
+    if (!delivery) {
+      let finish: () => void = () => undefined;
+      const done = new Promise<void>((resolve) => { finish = resolve; });
+      delivery = { tasks: [], started: false, done, finish };
+      this.callbackDeliveries.set(requestId, delivery);
+    }
+    delivery.tasks.push(...tasks);
+    return delivery;
+  }
+
+  private startCallbackDelivery(requestId: string, delivery: CallbackDelivery): void {
+    if (delivery.started) return;
+    delivery.started = true;
+    void (async () => {
+      try {
+        while (delivery.tasks.length > 0) {
+          const task = delivery.tasks.shift() as CallbackTask;
+          let delivered = false;
+          try {
+            delivered = await this.deliverStatusChange(task.change, task.retry);
+          } catch {
+            logger.error(`[RequestManager] status callback for request ${task.change.requestId} could not be recorded`);
+          } finally {
+            task.finish?.(delivered);
+          }
+        }
+      } finally {
+        this.callbackDeliveries.delete(requestId);
+        delivery.finish();
+      }
+    })();
+  }
+
+  /** One delivery attempt. Never throws; a failure is written to history and retried as a background job. */
+  private async deliverStatusChange(change: RequestStatusChange, retry?: PendingCallbackRetry): Promise<boolean> {
+    try {
+      const db = this.open();
+      if (!db.prepare('SELECT id FROM review_requests WHERE id = ?').get(change.requestId)) {
+        if (retry) this.pendingCallbackRetries.delete(change.changeId);
+        return false;
+      }
+    } catch {
+      if (retry) this.pendingCallbackRetries.delete(change.changeId);
+      logger.error(`[RequestManager] status callback for request ${change.requestId} dropped: requests are not available`);
+      return false;
+    }
+
+    try {
+      const callback = this.handlers.get(change.handlerId)?.onStatusChange;
+      if (!callback) throw new Error('No status-change callback is registered');
+      await callback(change);
+    } catch {
+      logger.warn(`[RequestManager] status callback ${change.handlerId} failed for request ${change.requestId} (${change.fromStatus} -> ${change.toStatus}); the status change stands`);
+      if (!retry) {
+        this.pendingCallbackRetries.set(change.changeId, { change, retries: 0 });
+        this.callbackHistory(change, false, `Status callback to ${change.handlerId} failed; a background retry is queued.`);
+        await this.enqueueCallbackRetry(change);
+      } else {
+        retry.retries += 1;
+        if (retry.retries >= CALLBACK_MAX_RETRIES) {
+          this.pendingCallbackRetries.delete(change.changeId);
+          this.callbackHistory(change, false, `Status callback retry ${retry.retries} of ${CALLBACK_MAX_RETRIES} to ${change.handlerId} failed; no more retries.`);
+        } else {
+          this.callbackHistory(change, false, `Status callback retry ${retry.retries} of ${CALLBACK_MAX_RETRIES} to ${change.handlerId} failed; it will be retried again.`);
+        }
+      }
+      return false;
+    }
+    if (retry) {
+      this.pendingCallbackRetries.delete(change.changeId);
+      this.callbackHistory(change, true, `Status callback to ${change.handlerId} delivered on retry.`);
+    }
+    return true;
+  }
+
+  private callbackHistory(change: RequestStatusChange, delivered: boolean, note: string): void {
+    try {
+      this.appendHistory(this.open(), {
+        requestId: change.requestId,
+        actionType: 'InformAction',
+        actionStatus: delivered ? 'CompletedActionStatus' : 'FailedActionStatus',
+        fromStatus: change.fromStatus,
+        toStatus: change.toStatus,
+        actor: systemPrincipalOf(this.engine),
+        at: new Date().toISOString(),
+        note
+      }, false);
+    } catch {
+      logger.error(`[RequestManager] could not write status callback history for request ${change.requestId}`);
+    }
+  }
+
+  private callbackJobs(): Pick<BackgroundJobManager, 'registerMaintenance' | 'enqueue' | 'getRegisteredJobIds' | 'getStatus'> | undefined {
+    const jobs = this.engine.getManager<BackgroundJobManager>('BackgroundJobManager');
+    return jobs ?? undefined;
+  }
+
+  private ensureCallbackRetryJob(): ReturnType<RequestManager['callbackJobs']> {
+    const jobs = this.callbackJobs();
+    if (typeof jobs?.registerMaintenance !== 'function' || typeof jobs.enqueue !== 'function') return undefined;
+    if (!jobs.getRegisteredJobIds().includes(CALLBACK_RETRY_JOB)) {
+      // Also runs every minute: a retry that failed again, or one queued while
+      // the previous run was ending, is picked up by the next run.
+      jobs.registerMaintenance({
+        id: CALLBACK_RETRY_JOB,
+        displayName: 'Requests: retry status callbacks',
+        everyMs: 60_000,
+        run: async () => this.retryStatusCallbacks()
+      });
+    }
+    return jobs;
+  }
+
+  private async enqueueCallbackRetry(change: RequestStatusChange): Promise<void> {
+    try {
+      const jobs = this.ensureCallbackRetryJob();
+      if (!jobs) throw new Error('BackgroundJobManager unavailable');
+      const runId = await jobs.enqueue(CALLBACK_RETRY_JOB, systemContext(this.engine, 'Retry a request status-change callback'));
+      const run = jobs.getStatus(runId);
+      if (run?.status === 'failed') throw new Error('Retry job did not start');
+    } catch {
+      logger.error(`[RequestManager] could not queue the status callback retry for request ${change.requestId}`);
+      this.callbackHistory(change, false, `Status callback retry for ${change.handlerId} could not be queued.`);
+    }
+  }
+
+  /** Retry each pending callback at most once per run, in the order they failed. */
+  private async retryStatusCallbacks(): Promise<string> {
+    if (this.retryingCallbacks) return 'Status callback retries already running';
+    this.retryingCallbacks = true;
+    let delivered = 0;
+    let failed = 0;
+    const attempted = new Set<string>();
+    try {
+      for (;;) {
+        const next = [...this.pendingCallbackRetries.values()].find((item) => !attempted.has(item.change.changeId));
+        if (!next) break;
+        attempted.add(next.change.changeId);
+        const ok = await new Promise<boolean>((resolve) => {
+          const requestId = next.change.requestId;
+          const delivery = this.queueCallbackTasks(requestId, [{ change: next.change, retry: next, finish: resolve }]);
+          this.startCallbackDelivery(requestId, delivery);
+        });
+        if (ok) delivered += 1;
+        else failed += 1;
+      }
+    } finally {
+      this.retryingCallbacks = false;
+    }
+    return `${delivered} status callback(s) delivered, ${failed} failed`;
+  }
+
   // ── Inside ─────────────────────────────────────────────────────────────
 
   private open(): Handle {
@@ -1027,7 +1290,8 @@ class RequestManager extends BaseManager {
 
   private appendHistory(
     db: Handle,
-    entry: Omit<RequestHistoryEntry, 'id' | 'fromHandler' | 'toHandler'> & { fromHandler?: RequestRoute | null; toHandler?: RequestRoute | null }
+    entry: Omit<RequestHistoryEntry, 'id' | 'fromHandler' | 'toHandler'> & { fromHandler?: RequestRoute | null; toHandler?: RequestRoute | null },
+    notify = true
   ): RequestHistoryEntry {
     const full: RequestHistoryEntry = { id: randomUUID(), ...entry, fromHandler: entry.fromHandler ?? null, toHandler: entry.toHandler ?? null };
     db.prepare(`INSERT INTO review_request_history
@@ -1035,6 +1299,20 @@ class RequestManager extends BaseManager {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(full.id, full.requestId, full.actionType, full.actionStatus, full.fromStatus, full.toStatus, full.actor, full.at, full.note,
         encodeRoute(full.fromHandler), encodeRoute(full.toHandler));
+    const changes = notify ? this.collectingChanges.get(full.requestId) : undefined;
+    if (changes && full.fromStatus !== null && full.toStatus !== null && full.fromStatus !== full.toStatus) {
+      // Only requests whose handler registered a callback are collected.
+      const handler = db.prepare('SELECT handler_id FROM review_requests WHERE id = ?').get(full.requestId) as { handler_id: string } | undefined;
+      if (handler && this.handlers.get(handler.handler_id)?.onStatusChange) {
+        changes.push(Object.freeze({
+          requestId: full.requestId,
+          handlerId: handler.handler_id,
+          changeId: full.id,
+          fromStatus: full.fromStatus,
+          toStatus: full.toStatus
+        }));
+      }
+    }
     return full;
   }
 
@@ -1141,17 +1419,56 @@ class RequestManager extends BaseManager {
       return;
     }
     if (route.kind === 'email-group') {
-      const mail = this.engine.getManager<Mailer>('EmailManager');
-      if (!mail) {
-        logger.warn(`[RequestManager] no EmailManager; request ${request.id} (${request.kind}) is routed to an email group nobody was told about`);
-        return;
+      try {
+        await this.emailSerial.run(request.id, () => this.sendEmail(request, ctx, false));
+      } catch {
+        logger.error(`[RequestManager] could not write email history for request ${request.id}`);
       }
-      // Generic on purpose, like the in-app notice: the request's words stay in the encrypted store.
-      mail.sendInBackground(ctx, route.target, `A ${request.kind} request needs you`,
-        `A ${request.kind} request needs you. Sign in and open the Reviews page (/reviews) to see it.`);
       return;
     }
     await this.notifyDeciders(request, route.target);
+  }
+
+  /**
+   * One email to the request's email group, through EmailManager, and one
+   * `SendAction` history row with its result (#3033). No outbox and no
+   * automatic retry. Fixed notes only: an SMTP error can carry addresses.
+   */
+  private async sendEmail(request: ReviewRequest, ctx: ActorContext, resent: boolean): Promise<RequestHistoryEntry> {
+    const mail = this.engine.getManager<Mailer>('EmailManager');
+    let sent = false;
+    let note: string;
+    const action = resent ? 'Email notice resend' : 'Email notice';
+    if (!mail) {
+      logger.warn(`[RequestManager] no EmailManager; request ${request.id} (${request.kind}) is routed to an email group nobody was told about`);
+      note = `${action} failed: email is not available.`;
+    } else {
+      try {
+        // Generic on purpose, like the in-app notice: the request's words stay in the database.
+        const subject = `A ${request.kind} request needs you`;
+        await mail.sendTo(ctx, request.routedTo.target, subject,
+          `${subject}. Sign in and open the Reviews page (/reviews) to see it.`);
+        sent = true;
+      } catch {
+        // EmailManager reports a delivery failure (#1916); the history row says it failed.
+      }
+      note = sent
+        ? (resent ? 'Email notice resent.' : 'Email notice sent.')
+        : `${action} failed: the email could not be sent.`;
+    }
+    const db = this.open();
+    const row = db.prepare('SELECT status FROM review_requests WHERE id = ?').get(request.id) as { status: string } | undefined;
+    const status = normalizeStatus(row?.status ?? request.status);
+    return this.appendHistory(db, {
+      requestId: request.id,
+      actionType: 'SendAction',
+      actionStatus: sent ? 'CompletedActionStatus' : 'FailedActionStatus',
+      fromStatus: status,
+      toStatus: status,
+      actor: actorName(ctx),
+      at: new Date().toISOString(),
+      note
+    }, false);
   }
 
   /** Tell the holders of `permission`. Never throws: a notice that cannot be sent is logged. */
