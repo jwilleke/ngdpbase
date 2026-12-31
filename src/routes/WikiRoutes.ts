@@ -20643,8 +20643,20 @@ ${panes}
       // the Encrypt button only on the signed-in admin's own: sealing needs the
       // owner's key, which no administrator holds.
       const vaults = await listVaultStatuses(pagesDirectory, layout);
+      const canSeeSharedFolders = await wikiContext.hasPermission('admin-system');
+      let sharedFoldersNeedRecoveryWords = false;
+      if (canSeeSharedFolders && sharedFoldersEnabled(this.engine)) {
+        const shared = this.engine.getManager<SharedFolderManager>('SharedFolderManager');
+        if (shared && !shared.unavailableReason()) {
+          try {
+            sharedFoldersNeedRecoveryWords = !(await shared.recoveryWordsConfirmed());
+          } catch (err) {
+            logger.warn('Could not check whether the shared folders recovery words are confirmed:', err);
+          }
+        }
+      }
       const commonData = await this.getCommonTemplateData(req);
-      return res.render('admin-stores', { ...commonData, title: 'Private Stores', kinds, vaults, currentUsername: wikiContext.userContext.username });
+      return res.render('admin-stores', { ...commonData, title: 'Private Stores', kinds, vaults, currentUsername: wikiContext.userContext.username, canSeeSharedFolders, sharedFoldersNeedRecoveryWords });
     } catch (err: unknown) {
       logger.error('Error loading private store kinds:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store kinds could not be listed.');
