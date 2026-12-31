@@ -62,9 +62,26 @@ describe('#2097 IdentityManager reference methods', () => {
     expect(await im.usernameOf(SYSTEM, '')).toBeNull();
     expect(await im.describeReference(SYSTEM, 'urn:uuid:jim-1')).toBe('jim (urn:uuid:jim-1)');
     expect(await im.describeReference(SYSTEM, 'orphan:bob')).toBe('bob (no account)');
-    expect(await im.describeReference(SYSTEM, 'urn:uuid:gone')).toBe('urn:uuid:gone (no account)');
+    expect(await im.describeReference(SYSTEM, 'urn:uuid:gone')).toBe('Deleted user');
     expect(await im.describeReference(SYSTEM, 'system')).toBe('system');
     expect(await im.describeReference(SYSTEM, undefined)).toBe('');
+  });
+
+  test('describeReference of a deleted account shows Deleted user and a later same-name account inherits nothing (#3154)', async () => {
+    const accounts: Record<string, string> = { bob: 'urn:uuid:bob-old' };
+    const im = fakeIdentityManager(accounts);
+    const stored = 'urn:uuid:bob-old';
+    delete accounts.bob;
+    expect(await im.describeReference(SYSTEM, stored)).toBe('Deleted user');
+    expect(stored).toBe('urn:uuid:bob-old');
+    accounts.bob = 'urn:uuid:bob-new';
+    expect(await im.describeReference(SYSTEM, stored)).toBe('Deleted user');
+    expect(await im.refersTo(SYSTEM, stored, 'bob')).toBe(false);
+  });
+
+  test('describeReference with the identity store down does not say Deleted user (#3154)', async () => {
+    const im = fakeIdentityManager({ jim: 'urn:uuid:jim-1' }, { down: true });
+    expect(await im.describeReference(SYSTEM, 'urn:uuid:jim-1')).toBe('urn:uuid:jim-1 (no account)');
   });
 
   test('usernameOf with the identity store down is null and does not throw', async () => {
