@@ -1,7 +1,7 @@
 ---
 name: RequestManager
 description: One core way to review requests — an add-on files one naming the permission whose holders decide; they are notified, approve or reject on /reviews, and the add-on's handler carries an approval out (#2072)
-dateModified: '2026-12-14'
+dateModified: '2026-12-30'
 category: managers
 code: src/managers/RequestManager.ts
 ---
@@ -34,7 +34,7 @@ It asks for everything else:
 | `assign(ctx, id, to?)` | a holder of the request's permission (`pdp.decide`) | Moves it to `assigned`, routed to `to` or its current handler; one `AssignAction` row; records `review-assigned` |
 | `forward(ctx, id, to, note?)` | a holder of the request's permission (`pdp.decide`) | Hands it to another handler, status unchanged; one `TransferAction` row; records `review-forwarded` |
 | `registerRouteHandler(owner, handlerId, fn)` | core, for an add-on, through `host.registerRouteHandler` | Code that takes requests routed to it; `handlerId` must be `<owner>.<name>` |
-| `registerHandler(owner, handlerId, fn)` | core, for an add-on, through `host.registerReviewHandler` | `handlerId` must be `<owner>.<name>` |
+| `registerHandler(owner, handlerId, fn, onStatusChange?)` | core, for an add-on, through `host.registerReviewHandler` | `handlerId` must be `<owner>.<name>`; optional `onStatusChange` hears every status change |
 
 - `kind` and `handlerId` start with the filing add-on's slug (`accommodation.new-owner`); `host.reviews.fileRequest` holds an add-on to its own slug, and the manager holds a request's `kind` to its handler's add-on.
 - `decidePermission` must be declared in `ngdpbase.permissions.definitions` and grantable; anything else is refused at filing (`ReviewInputError`), since nobody could decide it.
@@ -60,6 +60,12 @@ It asks for everything else:
 - Each assignment and forward writes one history row (`AssignAction`, `TransferAction`) with `fromHandler`, `toHandler`, the actor and the time. `CreateAction` rows carry the first handler as `toHandler`.
 - `listQueue(ctx)` follows the current handler: a permission `ctx` holds, or an email group equal to `ctx`'s account email; code is in no person's queue. A forwarded request leaves the previous handler's queue. `listOpen` (the `/reviews` list) is unchanged.
 - Notices and emails name only the request's kind. The route is kept in `review_requests.routed_to` and the history's `from_handler` and `to_handler` (migration `20261230120000`); rows filed before it stay with their decide permission.
+
+## Status-change callbacks
+
+[#3031](https://github.com/jwilleke/ngdpbase/issues/3031), slice 5 of [#2227](https://github.com/jwilleke/ngdpbase/issues/2227). An add-on may pass a third argument to `host.registerReviewHandler(handlerId, fn, onStatusChange)`. After each status change is saved, RequestManager calls that callback with `{ requestId, handlerId, changeId, fromStatus, toStatus }` only: no subject, summary, details, note or user. This includes rejection and withdrawal. Filing, notes, escalation, forwarding without a status change, and refused changes call nothing. Only the handler named when the request was filed hears it, in order per request, after the request's lock is released.
+
+If the callback throws or rejects, the status change stands. RequestManager writes a failed `InformAction` row to the request's history and queues the BackgroundJobManager job `core.request-status-callback-retry`. That job retries at once and, if needed, every minute, up to three retries; each retry writes a history row. A retry sends the same `changeId`, so the add-on can ignore a repeat; it may arrive after a later change to the same request. Pending retries are held in memory and are lost if the server restarts; the failure stays in the request's history.
 
 ## Complete or not
 
@@ -100,4 +106,4 @@ The Executive Hub (`GET /executive`, for holders of `executive-read`, [#2093](ht
 
 ## Known gaps
 
-- [#2072](https://github.com/jwilleke/ngdpbase/issues/2072): a requester cannot see or withdraw their own request (operator: a future enhancement). A rejection calls no add-on code, so an add-on that keeps its own status for the request (the forms add-on's submission stays `pending`) is not told. The one-at-a-time rule holds within one server process; two processes on one database could both run a handler. Nothing links to `/reviews` but the notification and the help page. A "needs review" form submission is kept as plain JSON by the forms add-on, outside the encrypted store (storage guide). Handlers are forgotten when an add-on fails to load or the site shuts down; turning an add-on off takes effect at the next start, so there is no runtime unload to hook. A request whose permission asks for a fresh sign-in (`step-up`) is left off a reviewer's list until they sign in again, since the list asks `permits`, not `holds`. Association's occupancy forms decide through it ([#2112](https://github.com/jwilleke/ngdpbase/issues/2112), approval applied as the system); a form rejected on `/reviews` shows as rejected on association's own page only when that page next lists. Core's decide carries no decider inputs, so an approval cannot take a value the reviewer types (association uses a 100% share and a username made from the form).
+- [#2072](https://github.com/jwilleke/ngdpbase/issues/2072): a requester cannot see or withdraw their own request (operator: a future enhancement). An add-on that registers no status-change callback is not told of a rejection (the forms add-on's submission stays `pending`). The one-at-a-time rule holds within one server process; two processes on one database could both run a handler. Nothing links to `/reviews` but the notification and the help page. A "needs review" form submission is kept as plain JSON by the forms add-on, outside the encrypted store (storage guide). Handlers are forgotten when an add-on fails to load or the site shuts down; turning an add-on off takes effect at the next start, so there is no runtime unload to hook. A request whose permission asks for a fresh sign-in (`step-up`) is left off a reviewer's list until they sign in again, since the list asks `permits`, not `holds`. Association's occupancy forms decide through it ([#2112](https://github.com/jwilleke/ngdpbase/issues/2112), approval applied as the system); a form rejected on `/reviews` shows as rejected on association's own page only when that page next lists. Core's decide carries no decider inputs, so an approval cannot take a value the reviewer types (association uses a 100% share and a username made from the form).

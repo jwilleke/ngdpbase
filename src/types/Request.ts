@@ -45,7 +45,7 @@ export type RequestPriority = 'routine' | 'urgent' | 'asap' | 'stat';
  * - `CancelAction` — request withdrawn
  * - `ConfirmAction` — execution confirmed (or failed) after approval
  * - `CommentAction` — note or response added without changing status
- * - `InformAction` — request escalated (flag + event, status unchanged)
+ * - `InformAction` — request escalated (flag + event, status unchanged), or a status-change callback failed or was retried
  */
 export type RequestActionType =
   | 'CreateAction'
@@ -178,6 +178,19 @@ export interface ReviewHandlerResult {
  * shown to reviewers as the reason, so write it for them.
  */
 export type ReviewHandler = (request: ReviewRequest, ctx: ActorContext) => Promise<ReviewHandlerResult>;
+
+/** What the filing add-on hears after a status change is saved (#3031): ids and statuses only. */
+export interface RequestStatusChange {
+  readonly requestId: string;
+  readonly handlerId: string;
+  /** The change's history row; the same when a failed callback is retried, so the add-on can ignore a repeat. */
+  readonly changeId: string;
+  readonly fromStatus: RequestStatus;
+  readonly toStatus: RequestStatus;
+}
+
+/** Called on every status change of a request (#3031). A throw leaves the change saved and is retried in the background. */
+export type RequestStatusChangeCallback = (change: RequestStatusChange) => Promise<void> | void;
 
 /** Options for `transitionStatus(ctx, id, toStatus, options)`. */
 export interface RequestTransitionOptions {

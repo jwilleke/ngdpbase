@@ -35,7 +35,7 @@ export type { KeyedSerial } from '../../src/utils/keyedSerial.js';
 // Requests for review (#2072): what `host.reviews` takes and returns, and the handler `host.registerReviewHandler` registers.
 export type {
   AddonReviews, RequestActionStatus, RequestActionType, RequestHandlerRef, RequestHistoryEntry, RequestPriority,
-  RequestRoute, RequestRouteHandler, RequestRouteKind, RequestStatus, RequestTransitionOptions, ReviewDecision, ReviewHandler, ReviewHandlerResult, ReviewRequest, ReviewRequestInput, ReviewStatus
+  RequestRoute, RequestRouteHandler, RequestRouteKind, RequestStatus, RequestStatusChange, RequestStatusChangeCallback, RequestTransitionOptions, ReviewDecision, ReviewHandler, ReviewHandlerResult, ReviewRequest, ReviewRequestInput, ReviewStatus
 } from '../../src/types/Request.js';
 export type {
   default as RequestManager, default as ReviewManager, ReviewRefusedError, ReviewsUnavailableError, ReviewNotOpenError, ReviewInputError, ReviewTransitionError, ReviewHandlerFailedError
