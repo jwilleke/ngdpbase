@@ -22,6 +22,7 @@
       .alert-success { background: #14532d; color: #bbf7d0; }
     }
   </style>
+  <script src="/js/header-actions.js" defer></script>
 </head>
 <body>
   <h1>&#128204; Capture</h1>
@@ -30,7 +31,7 @@
     <div class="alert alert-success">Captured to <strong><%= pageName %></strong>.</div>
     <div class="row-actions">
       <a class="btn" href="<%= viewUrl %>" target="_blank" rel="noopener">Open page</a>
-      <button type="button" onclick="window.close()">Close</button>
+      <button type="button" data-action="windowClose">Close</button>
     </div>
   <% } else { %>
     <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
@@ -46,7 +47,7 @@
       <textarea id="text" name="text"><%= text %></textarea>
       <div class="row-actions">
         <button type="submit" class="primary">Save capture</button>
-        <button type="button" onclick="window.close()">Cancel</button>
+        <button type="button" data-action="windowClose">Cancel</button>
       </div>
     </form>
   <% } %>
