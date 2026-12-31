@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { WikiConfig } from '../types/Config.js';
 import logger from '../utils/logger.js';
+import { getDefaultCurrency } from '../utils/defaultCurrency.js';
 import { CONFIG_KEY_ALLOWLIST, isProbedKey } from '../utils/configKeyAllowlist.js';
 import BaseManager, { BackupData, type ManagerStatus, type ManagerRestoreOptions } from './BaseManager.js';
 import { isSet, STORAGE_ENV_NAMES } from '../utils/instanceDataLocation.js';
@@ -168,6 +169,13 @@ class ConfigurationManager extends BaseManager {
       this.assertContactPageNotLoop();
       this.assertContactRecipientWellFormed();
       this.assertConfiguredAddonsExist();
+      // #1711: report a bad currency at boot without stopping the server, so an
+      // administrator can still sign in and correct it.
+      try {
+        getDefaultCurrency(this);
+      } catch (error) {
+        logger.error(`[config] ${error instanceof Error ? error.message : String(error)}`);
+      }
       this.reportLegacyStoreKeys();
       this.reportLeftoverInterwikiFile();
       logger.info(`ConfigurationManager initialized for environment: ${this.environment}`);
