@@ -186,6 +186,55 @@ describe('#2445 the shared draft helper', () => {
   });
 });
 
+describe('#3150 the shared restore opens whatever hides the form and shows one banner', () => {
+  const NESTED = `<div id="top"></div><main><details id="outer"><summary>Outer</summary><details id="inner"><summary>Inner</summary>
+<div class="tab-pane" id="pane"><div class="collapse" id="panel"><form id="f" class="d-none"><input id="title" name="title" value="start"><button type="submit">Save</button></form></div></div>
+</details></details><button id="pane-tab"></button><form id="g"><input id="other" name="other" value="o"></form></main>`;
+  const stored = (): Record<string, string> => {
+    const before = open(NESTED);
+    el(before, 'title').value = 'typed';
+    el(before, 'other').value = 'typed-other';
+    draft(before).keep('a', before.doc.getElementById('f')!);
+    draft(before).keep('b', before.doc.getElementById('g')!);
+    return kept(before.dom);
+  };
+
+  it('opens every collapsed ancestor, activates the tab, reveals the form and scrolls to it', () => {
+    const back = open(NESTED, { storage: stored() });
+    let scrolled = 0;
+    const form = back.doc.getElementById('f') as HTMLElement;
+    form.scrollIntoView = () => { scrolled++; };
+    expect(draft(back).restore('a', form, { press: 'Save' })).toBe(true);
+    expect((back.doc.getElementById('outer') as HTMLDetailsElement).open).toBe(true);
+    expect((back.doc.getElementById('inner') as HTMLDetailsElement).open).toBe(true);
+    expect(back.shown).toContain('pane-tab');
+    expect(back.doc.getElementById('panel')!.classList.contains('show')).toBe(true);
+    expect(form.classList.contains('d-none')).toBe(false);
+    expect(scrolled).toBe(1);
+    expect(back.sent).toEqual([]);
+  });
+
+  it('shows one banner at the top of the page, even when two forms are restored', () => {
+    const back = open(NESTED, { storage: stored() });
+    draft(back).restore('a', back.doc.getElementById('f')!, { press: 'Save' });
+    draft(back).restore('b', back.doc.getElementById('g')!, { press: 'Send' });
+    const banners = back.doc.querySelectorAll('[data-draft-note]');
+    expect(banners.length).toBe(1);
+    expect(banners[0].closest('form')).toBeNull();
+    expect(back.doc.querySelector('main')!.firstElementChild).toBe(banners[0]);
+    expect(banners[0].textContent).toContain('Nothing has been sent yet');
+  });
+
+  it('leaves a form with nothing hidden alone', () => {
+    const before = open(FORM);
+    fill(before);
+    draft(before).keep('t', before.doc.getElementById('f')!);
+    const back = open(FORM, { storage: kept(before.dom) });
+    expect(draft(back).restore('t', back.doc.getElementById('f')!)).toBe(true);
+    expect(back.shown).toEqual([]);
+  });
+});
+
 /** A page whose script waits for DOMContentLoaded: open it, then let jsdom fire the event. */
 async function openConfig(opts: Parameters<typeof open>[1]): Promise<Page> {
   const p = open(CONFIG, { ...opts, script: CONFIG_SCRIPT });
