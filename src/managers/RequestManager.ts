@@ -35,7 +35,8 @@
  * What leaves it is names only: the notice to deciders names the request's
  * kind, the audit records and the log carry its id, kind and handler.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { SimpleRateLimiter } from '../utils/SimpleRateLimiter.js';
 import BaseManager from './BaseManager.js';
 import logger from '../utils/logger.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
@@ -190,6 +191,18 @@ export class ReviewRefusedError extends Error {
   }
 }
 
+/** Too many attempts to use or resend a private request link (#3451). */
+export class ReviewLinkRateLimitError extends Error {
+  override readonly name = 'ReviewLinkRateLimitError';
+  constructor(readonly retryAfterMs: number) {
+    super('Too many attempts. Try again later.');
+  }
+}
+
+const linkHash = (token: string): string => createHash('sha256').update(token).digest('hex');
+const newLinkToken = (): string => randomBytes(32).toString('base64url');
+const isLinkEmail = (value: string): boolean => value.length <= 254 && /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(value);
+
 /** Requests cannot be kept on this site right now; the message says why and how to fix it. */
 export class ReviewsUnavailableError extends Error {
   override readonly name = 'ReviewsUnavailableError';
@@ -279,6 +292,8 @@ interface Row {
   failed_at: string | null;
   failure: string | null;
   routed_to?: string | null;
+  outsider_email?: string | null;
+  outsider_token_hash?: string | null;
 }
 
 interface HistoryRow {
@@ -400,6 +415,10 @@ class RequestManager extends BaseManager {
   private readonly serial = this.requestSerial();
   /** Emails per request, one after another, apart from the request's lock: a slow email holds up no other action (#3033). */
   private readonly emailSerial = this.requestSerial();
+  /** Every private-link attempt, per client address (#3451). */
+  private readonly linkLimiter = new SimpleRateLimiter({ max: 60, windowMs: 15 * 60 * 1000 });
+  /** Resends of one request's private link (#3451). */
+  private readonly linkResendLimiter = new SimpleRateLimiter({ max: 5, windowMs: 60 * 60 * 1000 });
   /** Non-null when requests cannot be kept on this site; shown on the admin dashboard and thrown by every door call. */
   private unavailable: string | null = 'RequestManager has not started';
 
@@ -550,12 +569,18 @@ class RequestManager extends BaseManager {
       filedBy: actorName(ctx),
       decidedAt: null, decidedBy: null, note: null, outcome: null, failedAt: null, failure: null
     };
+    let outsiderEmail: string | null = null;
+    if (input.outsiderEmail !== undefined) {
+      outsiderEmail = typeof input.outsiderEmail === 'string' ? input.outsiderEmail.trim() : '';
+      if (!isLinkEmail(outsiderEmail)) throw new ReviewInputError('The email address for the private link is not valid');
+    }
+    const linkToken = outsiderEmail ? newLinkToken() : null;
     this.removeExpired();
     db.prepare(`INSERT INTO review_requests
-      (id, kind, handler_id, decide_permission, subject, summary, details, status, priority, escalated, filed_at, filed_by, routed_to)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?, ?)`)
+      (id, kind, handler_id, decide_permission, subject, summary, details, status, priority, escalated, filed_at, filed_by, routed_to, outsider_email, outsider_token_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?, 0, ?, ?, ?, ?, ?)`)
       .run(request.id, request.kind, request.handlerId, permission, request.subject, request.summary, detailsJson, request.priority, request.filedAt, request.filedBy,
-        encodeRoute(request.routedTo));
+        encodeRoute(request.routedTo), outsiderEmail, linkToken ? linkHash(linkToken) : null);
     this.appendHistory(db, {
       requestId: request.id,
       actionType: 'CreateAction',
@@ -570,6 +595,9 @@ class RequestManager extends BaseManager {
     await this.cacheBumps;
     await this.record(AUDIT_EVENT.REVIEW_FILED, ctx, request, 'review-file');
     void this.notifyHandler(request, ctx);
+    if (linkToken) {
+      void this.emailSerial.run(request.id, () => this.sendLinkEmail(request.id, linkToken, ctx)).catch(() => logger.error('[RequestManager] could not record private link email for request ' + request.id));
+    }
     return request;
   }
 
@@ -939,13 +967,18 @@ class RequestManager extends BaseManager {
    * @throws ReviewTransitionError when the current status cannot transition to `withdrawn`
    */
   async withdraw(ctx: ActorContext, id: string, note?: string): Promise<ReviewRequest> {
+    return this.withdrawAs(ctx, id, note);
+  }
+
+  private async withdrawAs(ctx: ActorContext, id: string, note?: string, linkToken?: string): Promise<ReviewRequest> {
     const db = this.open();
     const cleanNote = cleanOptionalNote(note);
     return this.withStatusChanges(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
-      const actor = actorName(ctx);
-      const isRequester = actor !== 'anonymous' && actor === row.filed_by;
+      const actor = linkToken !== undefined ? 'anonymous' : actorName(ctx);
+      if (linkToken !== undefined) this.requireLink(row, linkToken);
+      const isRequester = linkToken !== undefined || (actor !== 'anonymous' && actor === row.filed_by);
       if (!isRequester) {
         await this.requireDecider(ctx, row.decide_permission);
       }
@@ -1287,6 +1320,10 @@ class RequestManager extends BaseManager {
     const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
     if (!row) return null;
     const { requester, decider } = await this.personalAccess(ctx, row);
+    return this.projectView(db, row, requester, decider);
+  }
+
+  private projectView(db: Handle, row: Row, requester: boolean, decider: boolean, byLink = false): PersonalRequestView {
     const full = fromRow(row);
     const history = this.readHistory(db, full.id);
     const open = isOpenStatus(full.status);
@@ -1301,7 +1338,7 @@ class RequestManager extends BaseManager {
       failedAt: null,
       failure: null,
       history: history.flatMap((h): RequestHistoryEntry[] => {
-        const own = h.actor === full.filedBy;
+        const own = h.actor === full.filedBy || (byLink && h.actor === 'anonymous');
         if (h.actionType === 'SendAction') return [];
         const changed = h.fromStatus !== h.toStatus || h.actionType === 'CreateAction';
         if (!changed && !h.sharedReply && h.actionType !== 'InformAction') return [];
@@ -1330,7 +1367,8 @@ class RequestManager extends BaseManager {
       canReply: open,
       canWithdraw: requester && open && canTransition(full.status, 'withdrawn'),
       canDecide,
-      canRetry: decider && full.status === 'approved'
+      canRetry: decider && full.status === 'approved',
+      ...(decider && open && row.outsider_email ? { canResendLink: true } : {})
     };
   }
 
@@ -1340,6 +1378,10 @@ class RequestManager extends BaseManager {
    * a request waiting on them moves it back to `in-progress`.
    */
   async reply(ctx: ActorContext, id: string, text: string): Promise<ReviewRequest> {
+    return this.replyAs(ctx, id, text);
+  }
+
+  private async replyAs(ctx: ActorContext, id: string, text: string, linkToken?: string): Promise<ReviewRequest> {
     if (typeof text !== 'string' || !text.trim()) throw new ReviewInputError('A reply cannot be empty');
     if (text.trim().length > NOTE_MAX) throw new ReviewInputError(`A reply is at most ${NOTE_MAX} characters`);
     const note = text.trim();
@@ -1347,11 +1389,12 @@ class RequestManager extends BaseManager {
     return this.withStatusChanges(String(id), async () => {
       const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
       if (!row) throw new ReviewNotOpenError('There is no such request');
-      const { requester } = await this.personalAccess(ctx, row);
+      if (linkToken !== undefined) this.requireLink(row, linkToken);
+      const { requester } = linkToken !== undefined ? { requester: true } : await this.personalAccess(ctx, row);
       const from = normalizeStatus(row.status);
       if (isTerminalStatus(from)) throw new ReviewNotOpenError(`This request was ${from} already`);
       const now = new Date().toISOString();
-      const actor = actorName(ctx);
+      const actor = linkToken !== undefined ? 'anonymous' : actorName(ctx);
       const entry = this.appendHistory(db, {
         requestId: row.id,
         actionType: 'CommentAction',
@@ -1395,6 +1438,158 @@ class RequestManager extends BaseManager {
     }
     if (typeof note === 'string' && note.trim().length > NOTE_MAX) throw new ReviewInputError(`A note is at most ${NOTE_MAX} characters`);
     return this.withdraw(ctx, id, note);
+  }
+
+  // ── Outsider private links (#3451) ────────────────────────────────────
+
+  private limitLinkClient(ctx: ActorContext): void {
+    if (!ctx) throw new ReviewNotOpenError('This private link is not valid');
+    const limit = this.linkLimiter.consume('client:' + (actorOf(ctx).ipAddress || 'unknown'));
+    if (!limit.allowed) throw new ReviewLinkRateLimitError(limit.retryAfterMs);
+  }
+
+  private linkMatches(row: Row, token: string): boolean {
+    return typeof token === 'string' && /^[A-Za-z0-9_-]{43}$/.test(token) && Boolean(row.outsider_token_hash) && row.outsider_token_hash === linkHash(token) && !isTerminalStatus(normalizeStatus(row.status));
+  }
+
+  private requireLink(row: Row, token: string): void {
+    if (!this.linkMatches(row, token)) throw new ReviewNotOpenError('This private link is not valid');
+  }
+
+  private linkedRow(token: string): Row | null {
+    const db = this.open();
+    if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+    const row = db.prepare('SELECT * FROM review_requests WHERE outsider_token_hash = ?').get(linkHash(token)) as Row | undefined;
+    return row && this.linkMatches(row, token) ? row : null;
+  }
+
+  private writeLinkedRow(ctx: ActorContext, token: string): Row {
+    this.limitLinkClient(ctx);
+    const row = this.linkedRow(token);
+    if (!row) throw new ReviewNotOpenError('This private link is not valid');
+    return row;
+  }
+
+  /** The requester's view of the one request this private link opens; null when it opens none. */
+  async viewByLink(ctx: ActorContext, token: string): Promise<PersonalRequestView | null> {
+    this.limitLinkClient(ctx);
+    const row = this.linkedRow(token);
+    if (!row) return null;
+    const view = this.projectView(this.open(), row, true, false, true);
+    // The link gives the requester's view only, even to a signed-in handler opening it.
+    return { ...view, request: { ...view.request, filedBy: row.filed_by === 'anonymous' ? row.filed_by : '' } };
+  }
+
+  /** Reply as the holder of the private link. The link is checked again under the request's lock. */
+  async replyByLink(ctx: ActorContext, token: string, text: string): Promise<ReviewRequest> {
+    const row = this.writeLinkedRow(ctx, token);
+    return this.replyAs(ctx, row.id, text, token);
+  }
+
+  /** Withdraw the one request this private link opens. */
+  async withdrawByLink(ctx: ActorContext, token: string, note?: string): Promise<ReviewRequest> {
+    const row = this.writeLinkedRow(ctx, token);
+    if (typeof note === 'string' && note.trim().length > NOTE_MAX) throw new ReviewInputError('A note is at most ' + NOTE_MAX + ' characters');
+    return this.withdrawAs(ctx, row.id, note, token);
+  }
+
+  /**
+   * A handler sends the outsider a new private link, to the address the
+   * request was filed with. The new link replaces the old one unless the
+   * email fails. Returns whether the email was sent.
+   */
+  async resendLink(ctx: ActorContext, id: string): Promise<boolean> {
+    const db = this.open();
+    const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(String(id)) as Row | undefined;
+    if (!row) throw new ReviewNotOpenError('There is no such request');
+    await this.requireDecider(ctx, row.decide_permission);
+    const sent = await this.rotateLink(row.id, ctx);
+    await this.record(AUDIT_EVENT.REVIEW_EMAIL_RESENT, ctx, fromRow(row), 'review-link-resend', sent ? 'success' : 'failure');
+    return sent;
+  }
+
+  /**
+   * The outsider asks for a new link with the request's id and the address
+   * they gave. Answers nothing about whether the two matched.
+   */
+  async requestLinkResend(ctx: ActorContext, id: string, email: string): Promise<void> {
+    this.limitLinkClient(ctx);
+    if (typeof id !== 'string' || typeof email !== 'string') return;
+    const row = this.open().prepare('SELECT * FROM review_requests WHERE id = ?').get(id.trim()) as Row | undefined;
+    if (!row?.outsider_email || row.outsider_email.toLowerCase() !== email.trim().toLowerCase()) return;
+    if (isTerminalStatus(normalizeStatus(row.status))) return;
+    try {
+      const sent = await this.rotateLink(row.id, ctx);
+      await this.record(AUDIT_EVENT.REVIEW_EMAIL_RESENT, ctx, fromRow(row), 'review-link-resend', sent ? 'success' : 'failure');
+    } catch (err) {
+      // The same answer to the outsider, so it does not tell whether the details matched.
+      if (!(err instanceof ReviewLinkRateLimitError) && !(err instanceof ReviewNotOpenError)) throw err;
+    }
+  }
+
+  private rotateLink(id: string, ctx: ActorContext): Promise<boolean> {
+    return this.emailSerial.run(id, async () => {
+      const db = this.open();
+      const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(id) as Row | undefined;
+      if (!row) throw new ReviewNotOpenError('There is no such request');
+      if (isTerminalStatus(normalizeStatus(row.status))) throw new ReviewNotOpenError('This request was ' + row.status + ' already');
+      if (!row.outsider_email) throw new ReviewInputError('This request has no outsider email address');
+      const limit = this.linkResendLimiter.consume('request:' + id);
+      if (!limit.allowed) throw new ReviewLinkRateLimitError(limit.retryAfterMs);
+      const token = newLinkToken();
+      const hash = linkHash(token);
+      db.prepare('UPDATE review_requests SET outsider_token_hash = ? WHERE id = ?').run(hash, id);
+      const sent = await this.sendLinkEmail(id, token, ctx, true);
+      if (!sent) {
+        // Only if nothing ended the request meanwhile.
+        db.prepare("UPDATE review_requests SET outsider_token_hash = ? WHERE id = ? AND outsider_token_hash = ? AND status NOT IN ('closed', 'rejected', 'withdrawn')").run(row.outsider_token_hash ?? null, id, hash);
+      }
+      return sent;
+    });
+  }
+
+  /** The confirmation email. Generic words only; the link itself is never written to history or logs. */
+  private async sendLinkEmail(id: string, token: string, ctx: ActorContext, resent = false): Promise<boolean> {
+    const db = this.open();
+    const row = db.prepare('SELECT * FROM review_requests WHERE id = ?').get(id) as Row | undefined;
+    if (!row?.outsider_email || !this.linkMatches(row, token)) return false;
+    const mail = this.engine.getManager<Mailer>('EmailManager');
+    let sent = false;
+    let note = resent ? 'Private link resend failed.' : 'Private link email failed.';
+    if (mail) {
+      try {
+        const configuredBase = this.settings().getProperty('ngdpbase.application.base-url', 'http://localhost:3000');
+        const base = typeof configuredBase === 'string' ? configuredBase.replace(/\/+$/, '') : '';
+        if (!/^https?:\/\//i.test(base)) throw new Error('No site address');
+        const subject = resent ? 'Your new private link to your request' : 'Your request was received';
+        await mail.sendTo(ctx, row.outsider_email, subject, subject + '.\n\nOpen this private link to see your request, reply or withdraw it:\n' + base + '/request-link/' + token + '\n\nKeep this link to yourself. It stops working when the request is closed, rejected or withdrawn.' + (resent ? ' It replaces any earlier link.' : '') + '\n\nRequest ID: ' + id + '\nTo ask for a new link, open ' + base + '/request-link-resend and enter this request ID and your email address.');
+        sent = true;
+      } catch {
+        // Mail errors can carry addresses; history keeps fixed words only.
+      }
+    } else {
+      note = resent ? 'Private link resend failed: email is not available.' : 'Private link email failed: email is not available.';
+    }
+    if (sent) note = resent ? 'Private link resent.' : 'Private link sent.';
+    const current = db.prepare('SELECT status FROM review_requests WHERE id = ?').get(id) as { status: string } | undefined;
+    if (current) {
+      const status = normalizeStatus(current.status);
+      this.appendHistory(
+        this.open(),
+        {
+          requestId: id,
+          actionType: 'SendAction',
+          actionStatus: sent ? 'CompletedActionStatus' : 'FailedActionStatus',
+          fromStatus: status,
+          toStatus: status,
+          actor: resent && actorName(ctx) !== 'anonymous' ? actorName(ctx) : 'anonymous',
+          at: new Date().toISOString(),
+          note
+        },
+        false
+      );
+    }
+    return sent;
   }
 
   // ── Status-change callbacks (#3031) ───────────────────────────────────
