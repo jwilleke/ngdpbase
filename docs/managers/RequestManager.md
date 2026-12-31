@@ -1,7 +1,7 @@
 ---
 name: RequestManager
 description: One core way to review requests — an add-on files one naming the permission whose holders decide; they are notified, approve or reject on /reviews, and the add-on's handler carries an approval out (#2072)
-dateModified: '2026-12-30'
+dateModified: '2026-12-31'
 category: managers
 code: src/managers/RequestManager.ts
 ---
@@ -64,9 +64,34 @@ It asks for everything else:
 
 ## Requester and queue views
 
-[#3030](https://github.com/jwilleke/ngdpbase/issues/3030), slice 4 of [#2227](https://github.com/jwilleke/ngdpbase/issues/2227). `listPersonal(ctx, 'requests' | 'queue', filter)` answers the [MyRequests](../plugins/MyRequestsPlugin.md) and [MyQueue](../plugins/MyQueuePlugin.md) plugins, scoped to `ctx`, which needs `profile-manage`. The requester view holds only requests `ctx` filed. The queue holds requests routed to `ctx`, as `listQueue` does, and those escalated to it: `escalate(ctx, id, note, target)` may name a permission or an email group, kept as `toHandler` on the escalation's history row, and the automatic escalation job is [#3032](https://github.com/jwilleke/ngdpbase/issues/3032).
+[#3030](https://github.com/jwilleke/ngdpbase/issues/3030), slice 4 of [#2227](https://github.com/jwilleke/ngdpbase/issues/2227). `listPersonal(ctx, 'requests' | 'queue', filter)` answers the [MyRequests](../plugins/MyRequestsPlugin.md) and [MyQueue](../plugins/MyQueuePlugin.md) plugins, scoped to `ctx`, which needs `profile-manage`. The requester view holds only requests `ctx` filed. The queue holds requests routed to `ctx`, as `listQueue` does, and those escalated to it: `escalate(ctx, id, note, target)` may name a permission or an email group, kept as `toHandler` on the escalation's history row; see [Automatic SLA escalation](#automatic-sla-escalation).
 
 Due times come from the filing add-on's `ngdpbase.addons.<slug>.sla`, keyed like its routing, with `respond-within` (until a handler first acts), `resolve-within` and optional `pause-while`, as ISO 8601 durations. Durations count weekday hours in `ngdpbase.time-zone`; `stat` counts calendar hours. The clock stops while the request is `waiting-on-requester`. With no entry a request has no due time.
+
+## Automatic SLA escalation
+
+[#3032](https://github.com/jwilleke/ngdpbase/issues/3032), slice 6 of [#2227](https://github.com/jwilleke/ngdpbase/issues/2227). The BackgroundJobManager job `core.request-sla-escalation` runs every five minutes and escalates unfinished requests by the same `ngdpbase.addons.<slug>.sla` rules:
+
+```json
+"ngdpbase.addons.request-response.sla": {
+  "repair": {
+    "respond-within": "P2D",
+    "resolve-within": "P14D",
+    "pause-while": ["waiting-on-requester"],
+    "escalate": [
+      { "after": "P2D", "to": { "permission": "maintenance-lead" } },
+      { "after": "P7D", "to": { "permission": "executive-read" }, "cc": ["board@example.org"] }
+    ]
+  },
+  "default": { "respond-within": "P3D", "resolve-within": "P30D" }
+}
+```
+
+- Each `after` counts from filing on the request's clock and pauses while the request is `waiting-on-requester` (and in any other status its `pause-while` names). Steps run in order.
+- Priority is HL7 FHIR `RequestPriority`: `routine` (default), `urgent`, `asap` and `stat`. Only `stat` counts calendar hours; the others count Monday-to-Friday hours in the site's time zone.
+- The add-on that files a request may pass `sla` with any of these fields. Each field replaces that field of the configured rule, for both displayed deadlines and escalation (migration `20261231160000`). An empty `escalate` list turns escalation off for that request.
+- Each step fires once, across restarts: it sets the escalated flag and writes an `InformAction` history row, leaving the status and current handler as they were. Approved requests are still watched; resolved, closed, rejected and withdrawn requests are not.
+- The target and optional `cc` addresses get a generic alert naming the request's kind. The requester gets only a generic note that more people are looking at the request. Email addresses must be ones the site set in the add-on's routing or SLA configuration. Escalation does not change who may read or decide a request. Alerts are sent once, without automatic retry.
 
 `GET /requests/:id` shows one request to its requester or a holder of its decide permission; anyone else gets 404. The requester sees what they filed, the status history and shared replies. Handlers' own notes, failures and routing remain visible only to holders of the decide permission. `POST /requests/:id/reply` adds a shared reply (`review-replied`); a requester's reply moves a request waiting on them back to `in-progress`. `POST /requests/:id/withdraw` withdraws the requester's request (`review-withdrawn`). Handlers decide from the same page through the existing decision route. Migration `20261231000000` marks shared replies. Every write bumps the `RequestManager` cache topic.
 

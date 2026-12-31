@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#3032__: requests are escalated automatically by the `core.request-sla-escalation` maintenance job, every five minutes, using the add-on's SLA rules. Each step fires once and keeps the request's status; targets and CC addresses get an alert, and the requester gets a generic note. An add-on may file a request with its own `sla` settings (migration `20261231160000`).
+
 - __#1711__: the site-wide default currency is `ngdpbase.default.currency`, an ISO 4217 code shipped as `USD`. Add-ons read this one setting. Startup logs an error when the value is not three uppercase letters.
 
 - __#3451__: an outsider without an account follows one request through a private link emailed when an add-on files it with `outsiderEmail`, including anonymous submissions to forms that need review. The link shows only that request and allows replies and withdrawals; handlers and the outsider can have it resent. Only its hash is stored (migration `20261231010000`), and it stops working when the request is closed, rejected or withdrawn.
