@@ -36,16 +36,30 @@ export const haddockTabbedSection: FixStep = {
     const lines: number[] = [];
     const skip = (i: number): boolean | undefined => map.code[i] || map.html[i];
 
+    // One pass: pair every block opener with its closer, so no opener rescans the page (#3520).
+    const closeOf = new Map<number, number>();
+    const open: number[] = [];
+    for (let j = 0; j < out.length; j++) {
+      if (skip(j)) continue;
+      if (CLOSER.test(out[j])) {
+        const opener = open.pop();
+        if (opener !== undefined) closeOf.set(opener, j);
+      } else if (STYLE_BLOCK_OPENER.test(out[j])) {
+        open.push(j);
+      }
+    }
+
     for (let i = 0; i < out.length; i++) {
       if (skip(i) || !SECTION.test(out[i])) continue;
+      const end = closeOf.get(i);
+      if (end === undefined) continue;
       // Walk to the matching closer; each pane's opener and closer are at depth 1.
       const edits = new Map<number, string>();
       let depth = 1;
       let inPane = false;
       let panes = 0;
-      let end = -1;
       let ok = true;
-      for (let j = i + 1; j < out.length && ok; j++) {
+      for (let j = i + 1; j < end && ok; j++) {
         if (skip(j)) continue;
         const line = out[j];
         const pane = PANE.exec(line);
@@ -59,9 +73,6 @@ export const haddockTabbedSection: FixStep = {
           if (depth === 1 && inPane) {
             edits.set(j, '[{/Tab}]');
             inPane = false;
-          } else if (depth === 0) {
-            end = j;
-            break;
           }
         } else if (STYLE_BLOCK_OPENER.test(line)) {
           if (depth === 1) ok = false;
@@ -70,14 +81,17 @@ export const haddockTabbedSection: FixStep = {
           ok = false;
         }
       }
-      if (!ok || end === -1 || panes === 0 || inPane) continue;
-      edits.set(i, '[{Tabs}]');
-      edits.set(end, '[{/Tabs}]');
-      for (const [n, text] of edits) {
-        out[n] = text;
-        lines.push(n + 1);
+      // The block is settled either way, so the scan moves past it.
+      const settled = end;
+      if (ok && panes > 0 && !inPane && depth === 1) {
+        edits.set(i, '[{Tabs}]');
+        edits.set(end, '[{/Tabs}]');
+        for (const [n, text] of edits) {
+          out[n] = text;
+          lines.push(n + 1);
+        }
       }
-      i = end;
+      i = settled;
     }
     lines.sort((a, b) => a - b);
     return { content: lines.length ? joinLines(out, map.eols) : body, lines };
