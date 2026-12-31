@@ -15,10 +15,11 @@ import PolicyDecisionPoint from '../../security/PolicyDecisionPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import type { Request, Response } from 'express';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
-const user = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true });
+const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
 const admin = user('ada', ['admin', 'vault-owner']);
 const editor = user('erin', ['editor', 'vault-owner']);
 const alice = user('alice', ['reader', 'vault-owner']);

@@ -18,6 +18,7 @@ import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import type { ShareGrant } from '../../types/Share';
+import { markSubject } from '../../context/coreMint';
 
 type Meta = Record<string, unknown>;
 
@@ -100,14 +101,14 @@ function makeEngine() {
   return engine as never;
 }
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false };
-const bob       = { username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true };
-const editor    = { username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true };
-const alice     = { username: 'alice', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true };
-const admin     = { username: 'root', roles: ['admin', 'Authenticated', 'All'], isAuthenticated: true };
-const viaReadToken = { ...editor, viaToken: { id: 't', name: 'ro', scopes: ['page-read'] } };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false });
+const bob       = markSubject({ username: 'bob', roles: ['reader', 'Authenticated', 'All'], isAuthenticated: true });
+const editor    = markSubject({ username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true });
+const alice     = markSubject({ username: 'alice', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true });
+const admin     = markSubject({ username: 'root', roles: ['admin', 'Authenticated', 'All'], isAuthenticated: true });
+const viaReadToken = markSubject({ ...editor, viaToken: { id: 't', name: 'ro', scopes: ['page-read'] } });
 const grant: ShareGrant = { id: 's', issuer: 'jim', actions: ['page-read'], resources: [{ type: 'page', pattern: 'keyword:trip' }], expiresAt: null };
-const viaShare = { ...anonymous, viaShare: grant };
+const viaShare = markSubject({ ...anonymous, viaShare: grant });
 
 const candidates = () => Object.keys(PAGES).map((title) => ({ title, metadata: PAGES[title] as never }));
 

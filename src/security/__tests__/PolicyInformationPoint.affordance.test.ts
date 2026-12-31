@@ -11,6 +11,7 @@
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import logger from '../../utils/logger';
+import { markSubject } from '../../context/coreMint';
 
 /** Every audit record the PIP wrote, through the AuditManager sink. */
 let records: Array<Record<string, unknown>> = [];
@@ -45,8 +46,8 @@ function makeEngine() {
   return engine as never;
 }
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false, ipAddress: IP };
-const editor = { username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true, ipAddress: IP };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false, ipAddress: IP });
+const editor = markSubject({ username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true, ipAddress: IP });
 
 function pageCtx(userContext: Record<string, unknown>, pageMetadata: Record<string, unknown> = { title: 'Volcanoes' }) {
   return { pageName: 'Volcanoes', content: 'body', context: 'view', userContext, pageMetadata } as never;

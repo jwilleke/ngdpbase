@@ -22,6 +22,7 @@ import { shippedLiveChecks } from '../../upgradeChecks/index';
 import logger from '../../utils/logger';
 import type { ActorContext } from '../../context/ActorContext';
 import type { Policy } from '../../types/Policy';
+import { markSubject } from '../../context/coreMint';
 
 const SHIPPED_PATH = path.join(__dirname, '../../../config/app-default-config.json');
 const shipped = fs.readJsonSync(SHIPPED_PATH) as Record<string, unknown>;
@@ -41,13 +42,13 @@ const savedBefore = (id: string, writes: string[], without: string[] = []): Poli
   return { ...policy, actions: [...(policy.actions ?? []), ...writes.filter((w) => !without.includes(w))] };
 };
 
-const user = (username: string, roles: string[]) => ({ username, roles, isAuthenticated: true });
+const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
 const editor = user('erin', ['editor', 'vault-owner']);
 const contributor = user('carl', ['contributor', 'vault-owner']);
 const demoAdmin = user('dee', ['demo-admin', 'vault-owner']);
 const admin = user('ada', ['admin', 'vault-owner']);
 const meta = (category: string, author = 'system') => ({ title: 'P', uuid: 'u1', lastModified: '', 'system-category': category, author });
-const ctx = { username: 'ada', roles: ['admin'], isAuthenticated: true } as unknown as ActorContext;
+const ctx = markSubject({ username: 'ada', roles: ['admin'], isAuthenticated: true }) as unknown as ActorContext;
 
 describe('a narrowed role policy stays narrowed after the category policies arrive (#2270)', () => {
   let tempDir: string;

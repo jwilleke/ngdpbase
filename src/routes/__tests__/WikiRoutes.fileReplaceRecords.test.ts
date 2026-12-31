@@ -26,16 +26,17 @@ import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from 
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 import type { Request } from 'express';
+import { markSubject } from '../../context/coreMint';
 
 const user = (username: string, roles: string[]): ActorContext =>
-  ({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` }) as never;
+  (markSubject({ username, roles, isAuthenticated: true, privateStoreHandle: `sid-${username}` })) as never;
 const MOLLY = user('molly', ['rd', 'wr', 'up', 'vault-owner']);
 const EVE = user('eve', ['rd', 'up', 'vault-owner']);
 /** May upload and read, but not change a file. */
 const UPLOADER = user('una', ['rd', 'up']);
 /** May upload, but read nothing. */
 const BLIND = user('bea', ['up']);
-const ANON = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
+const ANON = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
 const STORE = 'photos';
 const PUBLIC: FilePlace = { kind: 'public' };
 const MOLLYS: FilePlace = { kind: 'vault', owner: 'molly', vault: STORE };

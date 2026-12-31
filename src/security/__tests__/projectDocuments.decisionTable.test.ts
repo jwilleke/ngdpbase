@@ -16,6 +16,7 @@ import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PolicyEvaluator from '../../managers/PolicyEvaluator';
 import PolicyValidator from '../../managers/PolicyValidator';
 import { projectDocumentsConfig } from '../../managers/__tests__/__fixtures__/projectDocumentsConfig';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -27,7 +28,7 @@ const doc = (department?: string) => ({
   ...(department ? { department } : {})
 });
 const signedIn = (username: string, roles: string[], aal: number, extra: Record<string, unknown> = {}) =>
-  ({ username, roles, isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-03-10T13:59:00Z', aal, ...extra } });
+  (markSubject({ username, roles, isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-03-10T13:59:00Z', aal, ...extra } }));
 
 describe('project documents: how it decides (#2261 slice 6, page-based worked example)', () => {
   let pip: PolicyInformationPoint;

@@ -25,9 +25,10 @@ import { coreVetting, vettingWith, withFilesDoor } from '../../test-support/file
 import { resetPdfTextAccounts } from '../../ice/pdfText';
 import { PNG_BYTES, pdfWithPages } from '../../test-support/pdfFixtures';
 import type { ActorContext } from '../../context/ActorContext';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
-const who = (username: string, roles: string[], extra: Record<string, unknown> = {}) => ({ username, roles, isAuthenticated: true, ...extra }) as ActorContext;
+const who = (username: string, roles: string[], extra: Record<string, unknown> = {}) => (markSubject({ username, roles, isAuthenticated: true, ...extra })) as ActorContext;
 const WORD = 'zyxwvutsr';
 const BODY = `Quarterly ${WORD} reconciliation notes for the board meeting`;
 const STORE = 'default';
