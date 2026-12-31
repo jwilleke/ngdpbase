@@ -1960,3 +1960,56 @@ tr:target > td { background-color: var(--bs-warning-bg-subtle); }
   min-width: 44px;
   font-size: 16px;
 }
+
+/* #3030: [{MyRequests}], [{MyQueue}] and the core request page. Mobile first. */
+.personal-requests,
+.request-detail {
+  overflow-wrap: anywhere;
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.request-detail {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+.personal-requests-item {
+  padding-bottom: 0.5rem;
+}
+.personal-requests-link,
+.personal-requests .stat-filter,
+.request-detail a,
+.request-detail button,
+.request-detail summary {
+  min-height: 44px;
+  min-width: 44px;
+}
+.personal-requests-link {
+  display: inline-block;
+  padding: 10px 0;
+}
+.request-detail button,
+.request-detail textarea {
+  font-size: 16px;
+  max-width: 100%;
+}
+.request-detail summary {
+  padding: 10px 0;
+  cursor: pointer;
+}
+.request-detail .request-text {
+  white-space: pre-line;
+}
+.request-detail .request-history {
+  max-height: 70dvh;
+  overflow-y: auto;
+}
+@media (min-width: 768px) {
+  .personal-requests-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-bottom: 0;
+  }
+  .request-detail {
+    max-width: 960px;
+  }
+}

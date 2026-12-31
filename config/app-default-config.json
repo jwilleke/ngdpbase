@@ -2,7 +2,7 @@
   "ngdpbase.application-name": "ngdp-instance",
   "ngdpbase.favicon-path": "/favicon.svg",
   "ngdpbase.application.category": "Digital Platform",
-  "ngdpbase.version": "5.70.7",
+  "ngdpbase.version": "5.70.10",
   "ngdpbase.github.repo": "jwilleke/ngdpbase",
   "ngdpbase.application.base-url": "http://localhost:3000",
   "ngdpbase.encoding": "UTF-8",
@@ -2516,6 +2516,20 @@
     },
     "review-forwarded": {
       "description": "A request was forwarded to another handler (#3029): who forwarded it, its id, kind, handler, permission and the kind of handler it went to; never the note, summary, details or an email address",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "review-replied": {
+      "description": "A reply was added to a request by its requester or a handler (#3030): who replied, its id, kind, handler and permission; never the reply itself",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "review-withdrawn": {
+      "description": "A request was withdrawn (#3030): who withdrew it, its id, kind, handler and permission; never the note, summary or details",
       "grantable": false,
       "audit": {
         "on-failure": "continue"
