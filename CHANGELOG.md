@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+### Changed
+
+- __#3376__: replacing a file in a private vault reports "this vault is locked" only when the vault is locked. A vault read that fails for another reason, such as an I/O error, now answers the route's generic "could not be replaced" message instead of the locked refusal, and the server logs the error name and code at debug level. Part of #3276.
+
 ## [5.70.46] - 2026-12-31
 
 ### Planned
@@ -21,8 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#3508__: added a planning paper, [A knowledge graph of assets, and an ontology for it](docs/planning/asset-graph.md), describing the relations ngdpbase already stores, mapping them to schema.org, and proposing published JSON-LD and a derived, rebuildable index instead of a graph database. No change to how the site runs.
 
 ### Changed
-
-- __#3376__: replacing a file in a private vault reports "this vault is locked" only when the vault is locked. A vault read that fails for another reason, such as an I/O error, now answers the route's generic "could not be replaced" message instead of the locked refusal, and the server logs the error name and code at debug level. Part of #3276.
 
 - __#3403__: backups stream private stores (pages, history, trash, `store.json` and `user-keys.json`) into an archive beside the backup document, encrypted under the backup key when it is set, so private stores of any size are backed up. A private-store backup failure, or a private-store entry left out of the archive, is reported as an incomplete backup. Start-up removes temporary private-store copies left by an interrupted restore. Restores read this archive and still read older backups that embed `privateFiles`. Slice 5 of #3398.
 
