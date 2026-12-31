@@ -91,8 +91,10 @@
 
           <% if (!hasPasskey && !_totp && (needsPasskey || !hasPassword)) { %>
             <%# A passkey first, as before; the app only where it would confirm (at AAL2 it needs the password). %>
-            <% const _add = _ways.addPasskey ? 'a passkey' : (_ways.addTotp && (!needsPasskey || hasPassword)) ? 'an authenticator app' : '';
-               const _outside = Array.isArray(_ways.outside) ? _ways.outside : []; %>
+            <%# #2363: an account with roles awaiting enrolment sees the red banner, which asks the question at the passkey level; this line answers it the same way. %>
+            <% const _adv = signInAddWays(_ways, needsPasskey || (typeof aalEnrolNag !== 'undefined' && Boolean(aalEnrolNag)), hasPassword);
+               const _add = _adv.passkey ? 'a passkey' : _adv.app ? 'an authenticator app' : '';
+               const _outside = _adv.outside; %>
             <p class="mb-0">This account has no way to confirm here<%= needsPasskey ? ' that reaches the level your role needs' : '' %>.
             <% if (_add) { %>Add <%= _add %> on your <a href="/profile">profile</a>, or ask an administrator.<% } else if (_outside.length > 0) { %>Sign out, then sign in with <%= _outside.join(' or ') %>, or ask an administrator.<% } else { %>Ask an administrator.<% } %></p>
           <% } %>
