@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
+- __#3488__: added a planning paper, [Formal verification for permissions, vault keys and restore](docs/planning/formal-verification.md), proposing a pilot on page and file permissions with Lean 4 and tests, followed by TLA+ models of vault keys and restore. No change to how the site runs.
+
 ### Changed
 
 - __#3150__: after the fresh sign-in prompt, a restored form opens whatever hid it (a collapsed section, tab or panel) and one note at the top of the page says the entries were put back and names the button to press again. The shared `reauthDraft.restore` does this itself, so a page no longer needs its own `onRestore`, `noteIn` or `noteAfter` (those options are gone; only Admin Configuration and Profile passed them, and they no longer do). Nothing is sent until the person presses the button again.
