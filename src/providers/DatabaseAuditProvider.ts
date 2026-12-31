@@ -367,6 +367,11 @@ class DatabaseAuditProvider extends BaseAuditProvider {
       const about = options.ownerId
         ? { sql: '(user = ? OR owner = ? OR owner_user = ? OR owner = ?)', params: [person, person, person, options.ownerId] }
         : { sql: '(user = ? OR owner = ? OR owner_user = ?)', params: [person, person, person] };
+      // #3153: a reused username lists none of the earlier account's rows.
+      if (options.since) {
+        about.sql = `${about.sql} AND timestamp >= ?`;
+        about.params.push(options.since);
+      }
       // #1825: the person's own action is theirs as the user with no other actor
       // (recordIsSelfAction). NULL is not a person: COALESCE keeps a row with no user.
       const where = options.view === 'normal'

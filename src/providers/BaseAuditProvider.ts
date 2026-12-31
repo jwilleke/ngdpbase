@@ -152,6 +152,13 @@ export interface PersonEntriesOptions {
    * `total` and `hasMore` count what the view shows.
    */
   view?: 'normal' | 'all';
+  /**
+   * Only rows made at or after this instant (ISO 8601, #3153). Set by the
+   * manager to the reader's account creation time, so a new account with a
+   * reused username lists none of the old account's rows. The log itself is
+   * never changed.
+   */
+  since?: string;
 }
 
 /** Where the chain head is published (#1138), shared by every storing provider. */

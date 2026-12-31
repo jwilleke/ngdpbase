@@ -772,11 +772,14 @@ describe('#1156 the posture is recorded at boot and compared with the previous b
 describe('#1537 searchEntriesAbout', () => {
   const page = { results: [], total: 0, limit: 100, offset: 0, hasMore: false };
 
+  const since = '2026-12-01T10:00:00.000Z';
+  const accounts = { getUser: async () => ({ createdAt: since }) };
+
   function managerWith(grants: Record<string, string[]>) {
     const permits = vi.fn(async ({ username }: { username?: string | null }, permission: string) => (grants[username ?? ''] ?? []).includes(permission));
     const engine = {
       maintenance: new MaintenanceState(),
-      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : null)
+      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'UserManager' ? accounts : null)
     } as unknown as WikiEngine;
     const am = new AuditManager(engine);
     const searchEntriesAbout = vi.fn().mockResolvedValue(page);
@@ -787,7 +790,7 @@ describe('#1537 searchEntriesAbout', () => {
   test('the access view is passed to the provider with the paging, for the person\'s own page (#1825)', async () => {
     const { am, searchEntriesAbout } = managerWith({ jim: ['profile-manage'] });
     await am.searchEntriesAbout('jim', { limit: 25, offset: 25, view: 'normal' }, { username: 'jim', roles: [], isAuthenticated: true });
-    expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 25, offset: 25, view: 'normal' });
+    expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 25, offset: 25, view: 'normal', since });
   });
 
   test('a person reads their own entries with profile-manage, through the PDP with their subject', async () => {
@@ -795,7 +798,7 @@ describe('#1537 searchEntriesAbout', () => {
     const caller = { username: 'jim', roles: [], isAuthenticated: true };
     await expect(am.searchEntriesAbout('jim', { limit: 20, offset: 40 }, caller)).resolves.toEqual(page);
     expect(permits).toHaveBeenCalledWith(caller, 'profile-manage');
-    expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 20, offset: 40 });
+    expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 20, offset: 40, since });
   });
 
   describe('a username that outlives its account (#3153)', () => {
@@ -821,7 +824,7 @@ describe('#1537 searchEntriesAbout', () => {
 
     test('a caller-supplied since cannot reach further back than the account', async () => {
       const { am, searchEntriesAbout } = managerWithAccount({ createdAt: created });
-      await am.searchEntriesAbout('jim', { since: '2020-01-01T00:00:00.000Z' } as never, { username: 'jim', roles: [], isAuthenticated: true });
+      await am.searchEntriesAbout('jim', { since: '2020-01-01T00:00:00.000Z' }, { username: 'jim', roles: [], isAuthenticated: true });
       expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { since: created });
     });
 
@@ -867,7 +870,7 @@ describe('#1537 searchEntriesAbout', () => {
     const identities = fakeIdentityManager({ jim: 'urn:uuid:jim-1' }, { onLookup: (ctx) => lookups.push(ctx) });
     const engine = {
       maintenance: new MaintenanceState(),
-      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'IdentityManager' ? identities : null)
+      getManager: (name: string) => (name === 'PolicyDecisionPoint' ? { permits } : name === 'IdentityManager' ? identities : name === 'UserManager' ? accounts : null)
     } as unknown as WikiEngine;
     const am = new AuditManager(engine);
     const searchEntriesAbout = vi.fn().mockResolvedValue(page);
@@ -875,7 +878,7 @@ describe('#1537 searchEntriesAbout', () => {
     const caller = { username: 'jim', roles: [], isAuthenticated: true };
     // Sabotage check: passing `options` unchanged fails this expectation.
     await am.searchEntriesAbout('jim', { limit: 5 }, caller);
-    expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 5, ownerId: 'urn:uuid:jim-1' });
+    expect(searchEntriesAbout).toHaveBeenCalledWith('jim', { limit: 5, ownerId: 'urn:uuid:jim-1', since });
     // The lookup is core's own, under the system context, after the decision.
     expect(lookups[0]).toMatchObject({ origin: 'boot' });
     // A name with no account still lists the rows by username.

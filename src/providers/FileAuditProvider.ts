@@ -656,6 +656,8 @@ class FileAuditProvider extends BaseAuditProvider {
     const offset = options.offset ?? 0;
     const about = this.auditLogs
       .filter((log) => recordIsAbout(log as unknown as Record<string, unknown>, person, options.ownerId))
+      // #3153: a reused username lists none of the earlier account's rows.
+      .filter((log) => !options.since || log.timestamp >= options.since)
       // #1825: before the page is cut, so `total` and `hasMore` count what the view shows.
       .filter((log) => options.view !== 'normal' || !recordIsSelfAction(log as unknown as Record<string, unknown>, person))
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
