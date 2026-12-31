@@ -9,6 +9,7 @@
 
 import CacheDependencies from '../../cache/CacheDependencies.js';
 import { ANONYMOUS_SUBJECT, type PermissionSubject } from '../../managers/UserManager.js';
+import { carryMark, markSubject } from '../../context/coreMint.js';
 import { BaseContext } from '../../context/BaseContext.js';
 
 /**
@@ -204,7 +205,9 @@ function pageContextToWikiContextLike(pc: PageContext, engine: WikiEngine, conte
     // A legacy fixture that named a user and nothing else gets the CLOSED
     // defaults — no roles, not authenticated — never a widened one. Nothing
     // here asserts authority; it is the shape a nobody has.
-    userContext = { roles: [], isAuthenticated: false, ...(userContext ?? {}), username: pc.userName };
+    const folded = { roles: [], isAuthenticated: false, ...(userContext ?? {}), username: pc.userName };
+    // Nothing was given: the closed default is core's own. A subject was: the fold is as core's own as it was.
+    userContext = userContext ? carryMark(userContext, folded) : markSubject(folded);
   }
   // One page decision for both the door (`canAccess`, records) and the
   // affordance (`mayShow`, #1668 — records nothing); the same evaluator.

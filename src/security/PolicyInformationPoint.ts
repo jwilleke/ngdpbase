@@ -14,6 +14,7 @@ import { SENSITIVE_USER_FIELDS } from '../types/User.js';
 import type { VaultDecider } from '../utils/privateStoreAccess.js';
 import { decisionSubject, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
+import { carryMark, markSubject } from '../context/coreMint.js';
 import logger from '../utils/logger.js';
 import { AUDIT_EVENT } from '../utils/auditEventNames.js';
 import { recordAuditEvent, type AuditEventSink } from '../utils/auditEvents.js';
@@ -325,13 +326,13 @@ class PolicyInformationPoint extends BaseManager {
 
   /** The anonymous visitor. Lowercase `anonymous` is the role the policies name (#1059). */
   anonymousSubject(): UserContext {
-    return {
+    return markSubject({
       username: 'Anonymous',
       displayName: 'Anonymous User',
       roles: ['anonymous'],
       isAuthenticated: false,
       authenticated: false
-    };
+    });
   }
 
   /**
@@ -366,7 +367,7 @@ class PolicyInformationPoint extends BaseManager {
     const declared = configManager?.getProperty(SYSTEM_ROLES_KEY, ['admin']);
     const roles = Array.isArray(declared) ? declared.filter((r): r is string => typeof r === 'string') : ['admin'];
     // permission-subject-ignore: the system principal — name from .env, roles from the catalog (#631).
-    return { username: this.systemPrincipalName(), roles: [...roles], isAuthenticated: true };
+    return markSubject({ username: this.systemPrincipalName(), roles: [...roles], isAuthenticated: true });
   }
 
   /**
@@ -384,7 +385,7 @@ class PolicyInformationPoint extends BaseManager {
       username
     );
     // permission-subject-ignore: THE resolution site — roles come from the store, now.
-    return { ...user, username, roles: [...roles], isAuthenticated: true, authenticated: true };
+    return markSubject({ ...user, username, roles: [...roles], isAuthenticated: true, authenticated: true });
   }
 
   /**
@@ -403,17 +404,17 @@ class PolicyInformationPoint extends BaseManager {
       // system principal's context can act as a job.
       if (job && this.policyDecisionPoint().namesJob(job)) {
         // permission-subject-ignore: the job's own subject — no roles, matched by its `job` policies (#1999).
-        return { username: `job:${job}`, roles: [], isAuthenticated: true, job };
+        return markSubject({ username: `job:${job}`, roles: [], isAuthenticated: true, job });
       }
       return this.systemSubject();
     }
     const subject = username ? await this.subjectFor(username) : null;
     if (!subject) {
       // permission-subject-ignore: the anonymous subject, copied so the constant is never mutated.
-      return { username: 'Anonymous', roles: [...(ANONYMOUS_SUBJECT.roles ?? [])], isAuthenticated: false };
+      return markSubject({ username: 'Anonymous', roles: [...(ANONYMOUS_SUBJECT.roles ?? [])], isAuthenticated: false });
     }
     // permission-subject-ignore: resolved above, from the store.
-    return { username: subject.username, roles: subject.roles, isAuthenticated: true };
+    return markSubject({ username: subject.username, roles: subject.roles, isAuthenticated: true });
   }
 
   /**
@@ -473,8 +474,8 @@ class PolicyInformationPoint extends BaseManager {
     // permission-subject-ignore: matching only — the roles are resolved now, from the store.
     const now = await this.resolveSubjectNow(userContext.username, jobOf(userContext));
     // #1999: a job that acts as itself is matched as `job:<id>`, never as the system principal.
-    if (now.job) return { username: now.username, roles: now.roles ?? [], job: now.job } as unknown as UserContext;
-    return this.withIdentityId({ username: userContext.username, roles: now.roles ?? [] } as UserContext);
+    if (now.job) return markSubject({ username: now.username, roles: now.roles ?? [], job: now.job }) as unknown as UserContext;
+    return this.withIdentityId(carryMark(userContext, { username: userContext.username, roles: now.roles ?? [] }) as UserContext);
   }
 
   /**
@@ -490,7 +491,7 @@ class PolicyInformationPoint extends BaseManager {
     if (typeof identities?.identityIdOf !== 'function') return userContext;
     const identityId = await identities.identityIdOf(systemContext(this.engine, 'match a page access list: the subject identity @id (#2097)'), username);
     // permission-subject-ignore: matching only — the same subject, with the @id its account holds.
-    return identityId ? { ...userContext, identityId } : userContext;
+    return identityId ? carryMark(userContext, { ...userContext, identityId }) : userContext;
   }
 
   /**

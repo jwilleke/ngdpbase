@@ -30,7 +30,7 @@ import { jobContextFromRequest, jobContextFromRequestWithReason } from '../conte
 import { actorOf, type ActorAttribution, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
 import { searchPageBar } from '../utils/searchBarMenus.js';
-import { markRequestSubject } from '../context/coreMint.js';
+import { carryMark, markRequestSubject } from '../context/coreMint.js';
 import { CORE_PAGE_PROVIDER_KEY, type CorePageProviderKey } from '../context/corePageProviderKey.js';
 import { resolveEgressPolicy } from '../http/egressPolicy.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
@@ -11802,7 +11802,7 @@ ${panes}
     if (!convert) return;
     const caller = req.userContext;
     if (!caller || caller.username !== username) return;
-    const subject = { ...caller, privateStoreHandle: handle };
+    const subject = carryMark(caller, { ...caller, privateStoreHandle: handle });
     setImmediate(() => {
       void Promise.resolve()
         .then(() => convert(subject))
@@ -11833,7 +11833,7 @@ ${panes}
     const pageManager = this.engine.getManager('PageManager');
     const subject = await pip.subjectFor(username);
     if (!subject) throw new Error(`No active account '${username}' to unlock stores for`);
-    const ctx = { ...subject, privateStoreHandle: handle };
+    const ctx = carryMark(subject, { ...subject, privateStoreHandle: handle });
     await pageManager.adoptUserPageCatalog(ctx);
     // #2097: the vault's page authorship and file uploaders become identity
     // @ids now that its key is live; once per vault, never failing the unlock.

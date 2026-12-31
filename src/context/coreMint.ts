@@ -18,6 +18,8 @@
  * What this does not close: a plain `{ username, isAuthenticated }` handed
  * straight to a core manager is still a `PermissionSubject` by shape, which
  * is the structural boundary `docs/security-developer-guide.md` states.
+ * (#3116 marks the subjects core builds, and a later step makes
+ * `decisionSubject` refuse one that is not marked.)
  */
 
 const minted = new WeakSet<object>();
@@ -31,6 +33,28 @@ const minted = new WeakSet<object>();
 export function markRequestSubject<T extends object>(subject: T): T {
   minted.add(subject);
   return Object.freeze(subject);
+}
+
+/**
+ * Mark a subject core built (the PolicyInformationPoint's, a share's, the
+ * anonymous constant) and leave it writable, which `markRequestSubject` does
+ * not: core and its tests still extend these (#3116).
+ */
+export function markSubject<T extends object>(subject: T): T {
+  minted.add(subject);
+  return subject;
+}
+
+/**
+ * Mark `copy` when it is a copy of a subject core made. A spread is a new
+ * object, so the mark does not follow it; the places that copy a subject on
+ * purpose (adding a private-store handle, an identity @id, a username) call
+ * this so the copy is as core's own as what it was copied from. A copy of
+ * something unmarked stays unmarked: this never turns a literal into a
+ * subject core made (#3116).
+ */
+export function carryMark<T extends object>(from: unknown, copy: T): T {
+  return isCoreMinted(from) ? markSubject(copy) : copy;
 }
 
 /** Mark a job context core made, or a copy of one it made. Not frozen: core and the job manager still fill fields in. */
