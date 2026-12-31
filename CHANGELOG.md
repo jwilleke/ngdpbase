@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#3400__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.
 
+- __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
+
 - __#1704__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen; the two convert forms stop the browser's own submit in their listeners. Nothing changes on screen. Step 5 of 6.
 
 - __#3399__: pages (including version history, public trash, private vaults, shared folders, and public file records) now participate in BackupManager's staged site restore and swap in at the next start, all or nothing, with strict path containment and sealed-vault checks. Slice 1 of #3398.
@@ -32,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
 
 ### Added
+
+- __#3029__: requests can be routed, assigned and forwarded (RequestManager slice 3 of #2227). Each request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`: a permission, an email group named there, or code the add-on registers with `host.registerRouteHandler`. `assign` moves a request to `assigned` and `forward` hands it to another handler; both are asked of the PDP by the request's permission and write one history row with from, to and time. `listQueue` follows the current handler, so a forwarded request leaves the previous handler's queue. Notices stay generic. Requests with no routing behave as before. New audit events `review-assigned` and `review-forwarded`; migration `20261230120000`.
 
 - __#1494__: App Health (`[{AppHealthPlugin}]`) gains an admin-only (`admin-system`) report-only __Page file compliance__ check reusing shared rules in `src/utils/pageCompliance.ts` (and bringing `scripts/check-metadata-compliance.ts` into `tsconfig.json`). Admins can select rows or __Select all__, preview per-page fixes in a native `<dialog>`, and bulk __Convert to NCM__ via `POST /admin/convert/bulk/preview` and `POST /admin/convert/bulk/execute` with image localization off and one audited version per page; private pages are listed and converted only in their owner's session. Non-admins see neither the check nor the action.
 
