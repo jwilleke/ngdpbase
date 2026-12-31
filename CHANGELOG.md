@@ -13,10 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- __#3167__: ingest and the MCP create and update tools accept `format: 'jspwiki'` to convert JSPWiki lists, `~` escapes and numbered footnotes. Convert to NCM does the same for an older page imported from JSPWiki, or when the editor ticks `Convert as JSPWiki` in the preview. The converted page records `jspwikiConverted: true` so a later conversion keeps its Markdown. Without a declared source, nothing changes.
-
-- __#3400__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.
-
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
 
 - __#1704__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen; the two convert forms stop the browser's own submit in their listeners. Nothing changes on screen. Step 5 of 6.
@@ -37,11 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- __#3450__: `[{MyRequests}]` and `[{MyQueue}]` list, on any page, the requests the viewer filed and the requests waiting on them, with status, priority, SLA and kind filters (RequestManager slice 4 of #2227). The core page `/requests/:id` shows a request and takes replies and withdrawals. New audit events `review-replied` and `review-withdrawn`; migration `20261231000000`.
-- __#3033__: every email a request sends to an email group records whether it was sent or failed as a `SendAction` row in the request's history (RequestManager slice 7 of #2227). Reviewers can use __Resend email__ on `/reviews` and the Executive Hub to send the generic notice again to the current email group; that result is recorded too.
-
-- __#3031__: the add-on that filed a request can register a status-change callback with `host.registerReviewHandler(handlerId, fn, onStatusChange)` (RequestManager slice 5 of #2227). It hears every saved status change, rejection and withdrawal included, with ids and statuses only. A failed callback leaves the change in place, writes a history row and is retried up to three times by a BackgroundJobManager job.
-
 - __#3029__: requests can be routed, assigned and forwarded (RequestManager slice 3 of #2227). Each request type's handler is set in its add-on's `ngdpbase.addons.<slug>.routing`: a permission, an email group named there, or code the add-on registers with `host.registerRouteHandler`. `assign` moves a request to `assigned` and `forward` hands it to another handler; both are asked of the PDP by the request's permission and write one history row with from, to and time. `listQueue` follows the current handler, so a forwarded request leaves the previous handler's queue. Notices stay generic. Requests with no routing behave as before. New audit events `review-assigned` and `review-forwarded`; migration `20261230120000`.
 
 - __#1494__: App Health (`[{AppHealthPlugin}]`) gains an admin-only (`admin-system`) report-only __Page file compliance__ check reusing shared rules in `src/utils/pageCompliance.ts` (and bringing `scripts/check-metadata-compliance.ts` into `tsconfig.json`). Admins can select rows or __Select all__, preview per-page fixes in a native `<dialog>`, and bulk __Convert to NCM__ via `POST /admin/convert/bulk/preview` and `POST /admin/convert/bulk/execute` with image localization off and one audited version per page; private pages are listed and converted only in their owner's session. Non-admins see neither the check nor the action.
@@ -59,6 +50,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#1854 (#3240)__: a file of the exact name beats a page that matches it only loosely; `[Missing.pdf]` and the Image and ATTACH plugins show one "File not found" marker instead of a Create page link or their own wording; `GET /files/public/:name` and `GET /files/vault/:owner/:vault/:name` serve a file by place and name, with the same headers as `/attachments/:id`.
 
 - Future enhancements
+
+## [5.70.9] - 2026-12-31
+
+### Added
+
+- __#3450 (#3456)__: `[{MyRequests}]` and `[{MyQueue}]` list, on any page, the requests the viewer filed and the requests waiting on them, with status, priority, SLA and kind filters (RequestManager slice 4 of #2227). The core page `/requests/:id` shows a request and takes replies and withdrawals. New audit events `review-replied` and `review-withdrawn`; migration `20261231000000`.
+- __#3033 (#3448)__: every email a request sends to an email group records whether it was sent or failed as a `SendAction` row in the request's history (RequestManager slice 7 of #2227). Reviewers can use __Resend email__ on `/reviews` and the Executive Hub to send the generic notice again to the current email group; that result is recorded too.
+- __#3031 (#3438)__: the add-on that filed a request can register a status-change callback with `host.registerReviewHandler(handlerId, fn, onStatusChange)` (RequestManager slice 5 of #2227). It hears every saved status change, rejection and withdrawal included, with ids and statuses only. A failed callback leaves the change in place, writes a history row and is retried up to three times by a BackgroundJobManager job.
+- __#3116 (#3445)__: the subjects core builds (user, channel, parse and job contexts) are marked as core-minted, so the policy information point can tell them from a subject an add-on built.
+
+### Changed
+
+- __#3400 (#3412)__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.
+- __#3167 (#3452)__: ingest and the MCP create and update tools accept `format: 'jspwiki'` to convert JSPWiki lists, `~` escapes and numbered footnotes. Convert to NCM does the same for an older page imported from JSPWiki, or when the editor ticks `Convert as JSPWiki` in the preview. The converted page records `jspwikiConverted: true` so a later conversion keeps its Markdown. Without a declared source, nothing changes.
+- __#3364 (#3416)__: `[name]` and `[text|name]` links count as file links in the orphan-files and referring-pages views.
+
+### Fixed
+
+- __#3397 (#3414)__: the private-store unlock saves the session before it redirects, so the "Vault locked" indicator shows on the page it returns to for a passkey session with no vault copy.
+- __#2708 (#3436)__: a magic link to an address with no account shows its confirmation page first, leaves no failed-sign-in record, and the POST still creates the account and signs in.
+- __#3153 (#3435)__: a new account with a reused username lists no audit rows or sign-in activity from the old account.
+- __#3282 (#3444)__: the forms and elasticsearch admin routes show plain sentences in place of the error's own text.
+
+### Documentation
+
+- __#3434__: the own-records permissions are split by who holds the records.
 
 ## [5.70.4] - 2026-12-30
 
