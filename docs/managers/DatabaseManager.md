@@ -114,6 +114,7 @@ const db = databaseManager.openAddonDatabase<SqliteHandle>('accounting', {
 - __`.env` already holds the new key but the staged files were set aside__ (for example a site restore record that cannot be read): the application database fails to open, and the maintenance reason says a key change was staged but not applied, and to put the old key back in `.env`, not to correct a key that is right.
 - __`readReplacedApplicationDatabase`__ (#1876) returns null, with a logged note, when the key changed: the kept `*.pre-restore` file is under the old key, which the start no longer has.
 - `NGDPBASE_DATABASE_KEY_NEXT` is read from the environment or the instance `.env`, never from config. Logs, notifications and the manifest carry the fingerprint only.
+- __The pending key stays out of backups and restores__ ([#3165](https://github.com/jwilleke/ngdpbase/issues/3165)): the `.env` copy in a backup leaves out `NGDPBASE_DATABASE_KEY_NEXT`, and a restore keeps the live line and never takes the backup's. After a key change applies, the notification says to remove the variable, delete the `*.pre-restore` files once the site is checked, and, if the old key leaked, change `NGDPBASE_BACKUP_KEY` and take a fresh backup.
 - __Not done yet__ (the rest of #2078): the audit event for the change, the operator procedure, and the page or command that calls it.
 
 ### Known gaps
