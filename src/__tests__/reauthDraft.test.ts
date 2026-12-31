@@ -225,6 +225,30 @@ describe('#3150 the shared restore opens whatever hides the form and shows one b
     expect(banners[0].textContent).toContain('Nothing has been sent yet');
   });
 
+  it('opens nothing and shows no banner when no field was filled', () => {
+    const draftOf = (user: string, ageMs: number, fields: Record<string, string>): string =>
+      JSON.stringify({ user, at: Date.now() - ageMs, fields });
+    const cases: Record<string, string> = {
+      'a draft of another account': draftOf('bob', 0, { title: 'typed' }),
+      'a draft older than ten minutes': draftOf('alice', 11 * 60 * 1000, { title: 'typed' }),
+      'a draft with no field this form has': draftOf('alice', 0, { elsewhere: 'typed' })
+    };
+    for (const [name, stored] of Object.entries(cases)) {
+      const back = open(NESTED, { storage: { 'ngdpbase.draft.a': stored } });
+      let scrolled = 0;
+      const form = back.doc.getElementById('f') as HTMLElement;
+      form.scrollIntoView = () => { scrolled++; };
+      expect(draft(back).restore('a', form, { press: 'Save' }), name).toBe(false);
+      expect((back.doc.getElementById('outer') as HTMLDetailsElement).open, name).toBe(false);
+      expect((back.doc.getElementById('inner') as HTMLDetailsElement).open, name).toBe(false);
+      expect(back.shown, name).toEqual([]);
+      expect(back.doc.getElementById('panel')!.classList.contains('show'), name).toBe(false);
+      expect(form.classList.contains('d-none'), name).toBe(true);
+      expect(scrolled, name).toBe(0);
+      expect(back.doc.querySelector('[data-draft-note]'), name).toBeNull();
+    }
+  });
+
   it('leaves a form with nothing hidden alone', () => {
     const before = open(FORM);
     fill(before);
