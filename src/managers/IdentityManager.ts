@@ -18,6 +18,8 @@ import { KeyedSerial } from '../utils/keyedSerial.js';
 import { IdentityStoreUnavailableError } from '../utils/identityStoreUnavailable.js';
 import { systemContext, systemPrincipalOf } from '../context/bootActions.js';
 
+const DELETED_USER_LABEL = 'Deleted user';
+
 interface PersonProviderConstructor {
   new (engine: WikiEngine): PersonProvider;
 }
@@ -930,7 +932,9 @@ class IdentityManager extends BaseManager {
    * How a stored reference to a user is shown to people (#2097, operator
    * 2026-10-26): the username followed by the id, `jim (urn:uuid:3f6c…)`. An
    * orphan shows as `jim (no account)`, an `@id` whose account is gone as
-   * `urn:uuid:… (no account)`; anything else (a username not yet converted,
+   * `Deleted user` (#3154; the stored `@id` is unchanged, so a later account
+   * with the same username inherits nothing), one the store could not look up
+   * as `urn:uuid:… (no account)`; anything else (a username not yet converted,
    * `anonymous`, the system principal) as it is. Resolved when shown, never
    * stored. Never throws for a store that is down.
    *
@@ -944,8 +948,16 @@ class IdentityManager extends BaseManager {
     if (stored.startsWith(ORPHAN_PREFIX)) return `${stored.slice(ORPHAN_PREFIX.length)} (no account)`;
     if (!stored.startsWith(IDENTITY_ID_PREFIX)) return stored;
     const lookup = systemContext(this.engine, `show who a page or file names: their username (#2097; shown to ${actorOf(ctx).user})`);
-    const username = await this.usernameOf(lookup, stored);
-    return username ? `${username} (${stored})` : `${stored} (no account)`;
+    let username: string | null;
+    try {
+      username = await this.usernameOf(lookup, stored, { strict: true });
+    } catch (error) {
+      logger.warn(`👤 The identity store could not look up a referenced account: ${error instanceof Error ? error.message : String(error)} (#3154)`);
+      return `${stored} (no account)`;
+    }
+    if (username) return `${username} (${stored})`;
+    logger.debug(`👤 A reference to a deleted account is shown as ${DELETED_USER_LABEL} (#3154)`);
+    return DELETED_USER_LABEL;
   }
 
   private requireProvider(): PersonProvider {
