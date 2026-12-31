@@ -44,4 +44,17 @@ describe('haddock-tabbed-section', () => {
     const r = runFixes('%%tabbedSection\n%%tab-A\nx\n%%\n%%');
     expect(r.content).toBe("[{Tabs}]\n[{Tab name='A'}]\nx\n[{/Tab}]\n[{/Tabs}]");
   });
+
+  it('scans an unbalanced page in linear time (#3520)', () => {
+    const md = '%%tabbedSection\n%%tab-A\n'.repeat(20000);
+    const start = Date.now();
+    const r = apply(md);
+    expect(Date.now() - start).toBeLessThan(1000);
+    expect(r).toEqual({ content: md, lines: [] });
+  });
+
+  it('still converts a balanced block that follows an unclosed opener', () => {
+    const r = apply('%%tabbedSection\nx\n%%tabbedSection\n%%tab-A\ny\n/%\n/%');
+    expect(r.content).toBe("%%tabbedSection\nx\n[{Tabs}]\n[{Tab name='A'}]\ny\n[{/Tab}]\n[{/Tabs}]");
+  });
 });
