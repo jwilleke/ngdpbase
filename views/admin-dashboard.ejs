@@ -362,6 +362,35 @@
             </div>
         </div>
 
+        <% const storageAdmin = typeof can === 'function' && can('admin-system'); %>
+        <% const storageReader = storageAdmin || (typeof can === 'function' && can('admin-read')); %>
+        <% if (storageReader) { %>
+        <div class="col-12 col-md-6 mb-4" data-testid="admin-private-stores-card">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h2 class="h5 mb-0"><i class="fas fa-database" aria-hidden="true"></i> Private stores</h2>
+                </div>
+                <div class="card-body d-flex flex-column align-items-start">
+                    <p>See the kinds of private storage available on this site and the vaults people have.</p>
+                    <a href="/admin/stores" class="btn btn-outline-info admin-storage-link mt-auto">Open Private stores</a>
+                </div>
+            </div>
+        </div>
+        <% } %>
+        <% if (storageAdmin) { %>
+        <div class="col-12 col-md-6 mb-4" data-testid="admin-shared-folders-card">
+            <div class="card h-100">
+                <div class="card-header">
+                    <h2 class="h5 mb-0"><i class="fas fa-folder-open" aria-hidden="true"></i> Shared folders</h2>
+                </div>
+                <div class="card-body d-flex flex-column align-items-start">
+                    <p>Create folders for sharing pages and choose who can read or change them.</p>
+                    <a href="/admin/shared-folders" class="btn btn-outline-info admin-storage-link mt-auto" data-testid="admin-shared-folders-link">Open Shared folders</a>
+                </div>
+            </div>
+        </div>
+        <% } %>
+
         <!-- Administrative Tools -->
         <div class="col-12 mb-4">
             <div class="card h-100">
@@ -387,12 +416,6 @@
                                 <i class="fas fa-database"></i> Backup
                             </a>
                             <a href="/view/backup" class="text-muted small" title="Documentation" target="_blank"><i class="fas fa-question-circle"></i></a>
-                        </span>
-
-                        <span class="d-inline-flex align-items-center gap-1">
-                            <a href="/admin/shared-folders" class="btn btn-outline-info btn-sm" data-testid="admin-shared-folders-link">
-                                <i class="fas fa-folder-open"></i> Shared folders
-                            </a>
                         </span>
 
                         <span class="d-inline-flex align-items-center gap-1">
@@ -556,9 +579,6 @@
                             <% } %>
                             <a href="/admin/addons" class="btn btn-sm btn-outline-primary">
                                 <i class="fas fa-puzzle-piece"></i> Manage Add-ons
-                            </a>
-                            <a href="/admin/stores" class="btn btn-sm btn-outline-secondary">
-                                <i class="fas fa-database"></i> Private Stores
                             </a>
                             <a href="/admin/jobs" class="btn btn-sm btn-outline-secondary">
                                 <i class="fas fa-clock"></i> Scheduled Jobs

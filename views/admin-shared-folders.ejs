@@ -4,6 +4,11 @@
 
     <%- include('_page-heading', { icon: 'fas fa-folder-open', title: 'Shared folders', back: { href: '/admin', label: 'Back to Dashboard' } }) %>
 
+    <nav class="mb-3" aria-label="Other storage">
+        <span>Shared folders are a kind of store.</span>
+        <a href="/admin/stores" class="btn btn-outline-info admin-storage-link ms-sm-2">Open Private stores</a>
+    </nav>
+
     <% if (success) { %>
         <div class="alert alert-success alert-dismissible fade show" role="alert">
             <i class="fas fa-check-circle"></i> <%= success %>
@@ -27,7 +32,12 @@
     </p>
 
     <% if (unavailable) { %>
-        <div class="alert alert-warning" id="shared-folders-unavailable"><%= unavailable %></div>
+        <div class="alert alert-warning" id="shared-folders-unavailable">
+            <p class="mb-0">Shared folders cannot be opened right now. Ask the person who runs this server to check the shared folders and restore access to them.</p>
+            <a href="/admin/backup#shared-folders-key" class="alert-link admin-storage-link">Check shared folders on Admin → Backup</a>
+        </div>
+    <% } else if (!locals.off && !wordsConfirmed) { %>
+        <%- include('_shared-folders-recovery-notice') %>
     <% } %>
 
     <%# #3066: a site that turned shared folders off (ngdpbase.shared-folders.enabled) makes no folder and asks for no words; an empty folder it already holds can still be removed below. %>
@@ -38,7 +48,7 @@
         <div class="card-header"><h5 class="mb-0"><i class="fas fa-folder-plus"></i> Make a shared folder</h5></div>
         <div class="card-body">
             <% if (!wordsConfirmed) { %>
-            <p class="mb-0" id="shared-folders-words-needed">A folder can be made once the shared folders' recovery words are made and confirmed, on <a href="/admin/backup#shared-folders-key">Admin → Backup</a>.</p>
+            <p class="mb-0" id="shared-folders-words-needed">To create a folder, first create the shared folders' recovery words and confirm that you saved them. <a href="/admin/backup#shared-folders-key" class="admin-storage-link">Go to recovery words</a></p>
             <% } else { %>
             <form method="POST" action="/admin/shared-folders" id="shared-folders-make" class="row g-2 mb-0">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
