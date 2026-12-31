@@ -43,6 +43,10 @@
                     </form>
                 </div>
                 <div class="card-body">
+                    <label for="convert-jspwiki" class="d-flex align-items-center gap-2 mb-3" style="min-height:44px;font-size:16px;cursor:pointer;">
+                        <input type="checkbox" class="form-check-input m-0 flex-shrink-0" id="convert-jspwiki" style="width:24px;height:24px;">
+                        <span>Convert as JSPWiki (numbered lists, ~ escapes and [1] footnotes)</span>
+                    </label>
                     <h6>Warnings</h6>
                     <ul id="convert-warnings" class="list-unstyled small text-warning"></ul>
                     <h6 class="mt-3">Proposed NCM</h6>
@@ -65,27 +69,45 @@
   const changedBadge = document.getElementById('convert-changed-badge');
   const status = document.getElementById('convert-status');
   let currentPage = null;
+  let currentFormat = null;
+  let previewSeq = 0;
+  const jspwiki = document.getElementById('convert-jspwiki');
 
   function esc(s) { const d = document.createElement('div'); d.textContent = String(s == null ? '' : s); return d.innerHTML; }
 
-  form.addEventListener('submit', async function (e) {
+  form.addEventListener('submit', function (e) {
     e.preventDefault();
     const page = pageInput.value.trim();
     if (!page) return;
     status.innerHTML = '';
+    preview(page);
+  });
+
+  jspwiki.addEventListener('change', function () {
+    if (!currentPage) return;
+    preview(currentPage, jspwiki.checked ? 'jspwiki' : 'markdown');
+  });
+
+  async function preview(page, format) {
+    const seq = ++previewSeq;
+    document.getElementById('convert-apply-btn').disabled = true;
+    jspwiki.disabled = true;
     try {
       const r = await csrfFetch('/admin/convert/preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ page })
+        body: JSON.stringify(format ? { page, format } : { page })
       });
       const data = await r.json();
+      if (seq !== previewSeq) return;
       if (!data.success) {
         status.innerHTML = '<div class="alert alert-danger">' + esc(data.error) + '</div>';
         result.style.display = 'none';
         return;
       }
       currentPage = data.page;
+      jspwiki.checked = data.jspwiki === true;
+      currentFormat = jspwiki.checked ? 'jspwiki' : 'markdown';
       document.getElementById('convert-page-label').textContent = data.page;
       changedBadge.textContent = data.changed ? 'will change' : 'already NCM (no change)';
       changedBadge.className = 'badge ' + (data.changed ? 'bg-warning text-dark' : 'bg-secondary');
@@ -97,9 +119,11 @@
       document.getElementById('convert-proposed').textContent = data.proposed;
       result.style.display = '';
     } catch (e) {
-      status.innerHTML = '<div class="alert alert-danger">Preview failed: ' + esc(e.message) + '</div>';
+      if (seq === previewSeq) status.innerHTML = '<div class="alert alert-danger">Preview failed: ' + esc(e.message) + '</div>';
+    } finally {
+      if (seq === previewSeq) jspwiki.disabled = false;
     }
-  });
+  }
 
   document.getElementById('convert-apply-form').addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -109,7 +133,7 @@
       const r = await csrfFetch('/admin/convert/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ page: currentPage })
+        body: JSON.stringify(currentFormat ? { page: currentPage, format: currentFormat } : { page: currentPage })
       });
       const data = await r.json();
       if (!data.success) {

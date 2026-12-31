@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3167__: ingest and the MCP create and update tools accept `format: 'jspwiki'` to convert JSPWiki lists, `~` escapes and numbered footnotes. Convert to NCM does the same for an older page imported from JSPWiki, or when the editor ticks `Convert as JSPWiki` in the preview. The converted page records `jspwikiConverted: true` so a later conversion keeps its Markdown. Without a declared source, nothing changes.
+
 - __#3400__: a whole-site restore now stages user accounts, the custom settings file, and the user-keywords vocabulary, and puts them in place at the next start with the rest of the restore. Sessions are not restored. At that start the search index is rebuilt from the restored pages, and the page index is rebuilt from those pages. Slice 2 of #3398.
 
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
@@ -35,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#3450__: `[{MyRequests}]` and `[{MyQueue}]` list, on any page, the requests the viewer filed and the requests waiting on them, with status, priority, SLA and kind filters (RequestManager slice 4 of #2227). The core page `/requests/:id` shows a request and takes replies and withdrawals. New audit events `review-replied` and `review-withdrawn`; migration `20261231000000`.
 - __#3033__: every email a request sends to an email group records whether it was sent or failed as a `SendAction` row in the request's history (RequestManager slice 7 of #2227). Reviewers can use __Resend email__ on `/reviews` and the Executive Hub to send the generic notice again to the current email group; that result is recorded too.
 
 - __#3031__: the add-on that filed a request can register a status-change callback with `host.registerReviewHandler(handlerId, fn, onStatusChange)` (RequestManager slice 5 of #2227). It hears every saved status change, rejection and withdrawal included, with ids and statuses only. A failed callback leaves the change in place, writes a history row and is retried up to three times by a BackgroundJobManager job.

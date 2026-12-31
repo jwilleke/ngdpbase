@@ -11,13 +11,14 @@ import PageManager from '../../../managers/PageManager';
 
 const real = new PageManager({ getManager: () => null });
 
-interface EngineLike { getManager(name: string): unknown }
+interface EngineLike {
+  getManager(name: string): unknown;
+}
 
 /** Add the real `convertPageToNcm` and `completeNcmConversion` to a PageManager mock, in place. */
 export function withRealPageConvert<T extends Record<string, unknown>>(pageManager: T, engine?: EngineLike): T {
   return Object.assign(pageManager, {
-    convertPageToNcm: vi.fn((raw: string) => real.convertPageToNcm(raw)),
-    completeNcmConversion: vi.fn((...args: Parameters<PageManager['completeNcmConversion']>) =>
-      new PageManager((engine ?? { getManager: () => null })).completeNcmConversion(...args))
+    convertPageToNcm: vi.fn((raw: string, options?: Parameters<PageManager['convertPageToNcm']>[1]) => (options ? real.convertPageToNcm(raw, options) : real.convertPageToNcm(raw))),
+    completeNcmConversion: vi.fn((...args: Parameters<PageManager['completeNcmConversion']>) => new PageManager(engine ?? { getManager: () => null }).completeNcmConversion(...args))
   });
 }
