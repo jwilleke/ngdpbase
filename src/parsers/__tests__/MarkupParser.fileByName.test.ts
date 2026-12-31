@@ -160,6 +160,13 @@ describe('a bracket link to a file name in the page render (#3231)', () => {
     expect(html).not.toContain(`/attachments/${ID}`);
   });
 
+  test('a markdown link or image to a file name is a plain relative link, not a link to the file (#3364)', async () => {
+    const html = await read('[the labs](labs.txt) and ![a pic](labs.txt)');
+    expect(html).toContain('<a href="labs.txt">the labs</a>');
+    expect(html).toContain('<img src="labs.txt" alt="a pic">');
+    expect(html).not.toContain(`/attachments/${ID}`);
+  });
+
   test('every link on the page is answered by one file read, not one per link', async () => {
     await read('[a.pdf] [b.pdf] [c.pdf] [labs.txt] [the labs|labs.txt]');
     expect(listCalls).toBe(1);
