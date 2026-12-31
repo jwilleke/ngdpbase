@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import type { BackupPartRecord, ManagerRestoreOptions } from '../managers/BaseManager.js';
 import { extractTreeArchive, listTreeArchive, readHead } from '../utils/treeArchive.js';
 import { isSafePathSegment, isValidStoreId } from '../utils/privateStorePath.js';
+import { secretFileMode, shareWithGroup } from '../utils/secretFileMode.js';
 
 export type PrivateArchiveReader = NonNullable<ManagerRestoreOptions['readArchive']>;
 
@@ -139,8 +140,8 @@ export async function placePrivateFile(source: string, destinationRoot: string, 
   }
   const temp = path.join(current, '.' + parts[parts.length - 1] + '.restore.' + randomUUID());
   try {
-    const mode = (await fs.stat(source)).mode & 0o777;
-    await pipeline(fs.createReadStream(source), fs.createWriteStream(temp, { flags: 'wx', mode }));
+    await pipeline(fs.createReadStream(source), fs.createWriteStream(temp, { flags: 'wx', mode: secretFileMode() }));
+    shareWithGroup(temp, 'file');
     await fs.rename(temp, target);
   } finally {
     await fs.remove(temp);
