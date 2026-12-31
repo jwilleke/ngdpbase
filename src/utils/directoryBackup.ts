@@ -197,7 +197,7 @@ export function partRecordIn(entry: BackupData | undefined, declared: BackupFold
   return data && typeof data === 'object' ? (data as Record<string, unknown>)[part] : undefined;
 }
 
-function isPartRecord(value: unknown): value is BackupPartRecord {
+export function isPartRecord(value: unknown): value is BackupPartRecord {
   return Boolean(value) && typeof value === 'object' && (value as BackupPartRecord).format === 1 && 'archive' in (value as object);
 }
 
@@ -309,4 +309,19 @@ export function applyDeclaredPartsAtStart(manager: string, declared: BackupFolde
   if (outcome.refused) logger.error(`[${manager}] A staged restore was NOT applied: ${outcome.refused} (#1876)`);
   for (const a of outcome.applied) logger.warn(`[${manager}] Restore applied: ${a.live} (previous kept as ${path.basename(a.kept)}) (#1876)`);
   return { ...outcome, ...(backupTakenAt ? { backupTakenAt } : {}) };
+}
+
+/** #3401: read the instance .env a backup holds, through a private scratch folder that is always removed. */
+export async function readBackupEnv(data: BackupPartRecord, directory: string): Promise<string> {
+  const { backupKey } = readablePart('BackupManager', data);
+  const { mkdtempSync, readFileSync } = await import('node:fs');
+  const os = await import('node:os');
+  const scratch = mkdtempSync(path.join(os.tmpdir(), 'ngdpbase-restore-env-'));
+  try {
+    await extractTreeArchive(path.join(directory, data.archive), path.join(scratch, 'env'), { backupKey });
+    const file = path.join(scratch, 'env', '.env');
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
