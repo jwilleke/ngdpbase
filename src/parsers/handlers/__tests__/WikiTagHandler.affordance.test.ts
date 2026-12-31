@@ -34,7 +34,7 @@ function makeEngine(): WikiEngine {
   const engine = {
     getManager: (name: string): unknown => {
       if (name === 'ConfigurationManager') {
-        return { getProperty: (_k: string, d: unknown) => d, isInitialized: () => true };
+        return { getProperty: (k: string, d: unknown) => (k === 'ngdpbase.system.principal' ? 'system' : d), isInitialized: () => true };
       }
       if (name === 'PolicyEvaluator') {
         // Everyone may read; only an `editor` may edit.
@@ -46,6 +46,9 @@ function makeEngine(): WikiEngine {
           }
         };
       }
+      // The PIP reads the roles an account holds from the role store; the stub answers.
+      if (name === 'UserManager') return { getUser: async (n: string) => (n === 'ed' ? { username: 'ed', isActive: true } : null) };
+      if (name === 'RoleManager') return { resolveUserRoles: async (_ctx: unknown, n: string) => (n === 'ed' ? ['editor', 'Authenticated', 'All'] : []) };
       if (name === 'PolicyDecisionPoint') return pdp;
       if (name === 'PolicyInformationPoint') return pip;
       if (name === 'PageManager') return pageManager;

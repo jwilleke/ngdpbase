@@ -43,7 +43,10 @@ function makeEngine(withAcl = true) {
       if (name === 'PageManager') return pageManager;
       if (name === 'PolicyEvaluator') return evaluator;
       if (name === 'PolicyInformationPoint') return withAcl ? acl : null;
-      if (name === 'ConfigurationManager') return { getProperty: (_k: string, d: unknown) => d };
+      if (name === 'ConfigurationManager') return { getProperty: (k: string, d: unknown) => (k === 'ngdpbase.system.principal' ? 'system' : d) };
+      // The PIP reads the roles an account holds from the role store; the stub answers.
+      if (name === 'UserManager') return { getUser: async (n: string) => (n in HELD ? { username: n, isActive: true } : null) };
+      if (name === 'RoleManager') return { resolveUserRoles: async (_ctx: unknown, n: string) => HELD[n] ?? [] };
       return null;
     }
   };
@@ -68,6 +71,8 @@ function contextFor(engine: ReturnType<typeof makeEngine>, userContext: unknown)
   } as never;
 }
 
+/** The roles each account holds in the stub role store. */
+const HELD: Record<string, string[]> = { bob: ['reader'], root: ['admin'] };
 const reader = markSubject({ username: 'bob', roles: ['reader'], isAuthenticated: true });
 const admin = markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true });
 
