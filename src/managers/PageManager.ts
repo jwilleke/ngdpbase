@@ -756,7 +756,7 @@ class PageManager extends BaseManager implements CatalogSource {
   #provider: PageProvider | null = null;
 
   /**
-   * True once `initialize()` has settled the provider (#3196). From then on `__setProviderForTest` refuses, whatever
+   * True once `initialize()` starts (#3196, #3206). From then on `__setProviderForTest` refuses, whatever
    * `NODE_ENV` says: in-process code can set that variable itself, so the check alone is not a boundary.
    */
   #providerSealed = false;
@@ -800,6 +800,9 @@ class PageManager extends BaseManager implements CatalogSource {
    * // Loads FileSystemProvider by default
    */
   async initialize(config: Record<string, unknown> = {}): Promise<void> {
+    // #3196, #3206: close the test seam before the first await, so nothing in this process can swap the provider
+    // during start-up or after a start that failed.
+    this.#providerSealed = true;
     await super.initialize(config);
 
     const configManager = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
@@ -811,7 +814,6 @@ class PageManager extends BaseManager implements CatalogSource {
     const pageEnabled = configManager.getProperty('ngdpbase.page.enabled', true) as boolean;
     if (!pageEnabled) {
       logger.info('📄 PageManager: Page storage disabled by configuration');
-      this.#providerSealed = true;
       return;
     }
 
@@ -844,9 +846,6 @@ class PageManager extends BaseManager implements CatalogSource {
       logger.error(`📄 Failed to initialize page provider: ${this.providerClass}`, error);
       throw error;
     }
-
-    // #3196: the provider is booted; close the test seam so nothing in this process can swap it afterwards.
-    this.#providerSealed = true;
 
     // #3100: a seal that stopped part-way (a crash between its two renames) leaves a `.sealing-*` or `.pre-seal-*` folder beside the
     // vault. Put the original back or remove the stale copy before anything reads or reports on the vaults. Never throws.
@@ -1845,7 +1844,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * Hand a test's provider to a real PageManager (#3126). The field is private, so
    * a test cannot assign it; this is the one seam. It throws outside
    * `NODE_ENV=test`, so production code cannot swap a provider through it. It also throws once
-   * `initialize()` has booted the provider (#3196), because code in the same process can set `NODE_ENV`
+   * `initialize()` started (#3196, #3206), because code in the same process can set `NODE_ENV`
    * itself; a test swaps the provider before `initialize()`, or never calls it.
    *
    * @param provider - The provider the test wants this manager to use
