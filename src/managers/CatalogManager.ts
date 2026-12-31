@@ -15,7 +15,7 @@
 
 import path from 'path';
 import fs from 'fs-extra';
-import BaseManager, { type BackupData, type ManagerStats } from './BaseManager.js';
+import BaseManager, { type BackupData, type ManagerStats, type ManagerRestoreOptions, type SiteRestoreStaging } from './BaseManager.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from './ConfigurationManager.js';
 import type { CatalogProvider, CatalogTerm } from '../types/Catalog.js';
@@ -288,6 +288,9 @@ class CatalogManager extends BaseManager {
 
   async initialize(config: Record<string, unknown> = {}): Promise<void> {
     await super.initialize(config);
+
+    // #3400: a staged keyword list goes in before any provider reads it.
+    await this.applyStagedKeywordsAtStart();
 
     // Always register the default (config-driven) provider
     const defaultProvider = new DefaultCatalogProvider(this.engine);
@@ -612,7 +615,66 @@ class CatalogManager extends BaseManager {
   /**
    * #896: restore instance vocabulary store(s) written by backup().
    */
-  async restore(backupData: BackupData): Promise<void> {
+  /** Keyword list restore staged for the next start (#3400). */
+  override restoreIsStaged(): boolean {
+    return true;
+  }
+
+  private keywordStorePath(): string | null {
+    const cfg = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    if (!cfg?.getInstanceDataFolder) return null;
+    return path.join(cfg.getInstanceDataFolder(), 'vocabulary', 'user-keywords.json');
+  }
+
+  private async applyStagedKeywordsAtStart(): Promise<void> {
+    const livePath = this.keywordStorePath();
+    if (!livePath) return;
+    const live = path.resolve(livePath);
+    // A partial configuration manager cannot locate the site restore manifest.
+    const cfg = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
+    if (typeof cfg?.getResolvedDataPath !== 'function') return;
+    const { applyStagedPartAtStart } = await import('./BackupManager.js');
+    const outcome = applyStagedPartAtStart(this.engine, 'CatalogManager', {
+      allowed: (swap) => path.resolve(swap.live) === live,
+      mayBeStaged: () => [live]
+    });
+    if (outcome?.refused) {
+      logger.error('[CatalogManager] Staged keyword restore refused: ' + outcome.refused);
+    } else if (outcome && outcome.applied.length > 0) {
+      logger.info('[CatalogManager] Applied staged keyword list restore (#3400)');
+    }
+  }
+
+  private async stageKeywordStore(backupData: BackupData, siteRestore: SiteRestoreStaging): Promise<void> {
+    const data = backupData.data as { vocabularyStores?: Record<string, Record<string, UserKeywordConfig>> } | null;
+    const stores = data?.vocabularyStores;
+    const ukStore = stores && typeof stores === 'object' ? stores['user-keywords'] : undefined;
+    if (!ukStore || typeof ukStore !== 'object' || Array.isArray(ukStore)) {
+      logger.warn('[CatalogManager] The backup has no user-keywords store; the keyword list is left as it is');
+      return;
+    }
+    const livePath = this.keywordStorePath();
+    if (!livePath) throw new Error('CatalogManager: no keyword store path; nothing was staged');
+    const live = path.resolve(livePath);
+    const staged = siteRestore.stagedPathFor(live);
+    const { rmSync, mkdirSync, writeFileSync } = await import('node:fs');
+    try {
+      rmSync(staged, { force: true });
+      mkdirSync(path.dirname(staged), { recursive: true });
+      writeFileSync(staged, JSON.stringify(ukStore, null, 2), 'utf8');
+      siteRestore.record([{ live, staged }]);
+      logger.warn('[CatalogManager] Keyword list staged - applied at the next start with the rest of the site restore (#3400)');
+    } catch (err) {
+      rmSync(staged, { force: true });
+      throw new Error('CatalogManager restore was not staged: ' + (err as Error).message, { cause: err });
+    }
+  }
+
+  async restore(backupData: BackupData, options?: ManagerRestoreOptions): Promise<void> {
+    if (options?.siteRestore) {
+      await this.stageKeywordStore(backupData, options.siteRestore);
+      return;
+    }
     await super.restore(backupData);
     const data = backupData.data as { vocabularyStores?: Record<string, Record<string, UserKeywordConfig>> } | null;
     const stores = data?.vocabularyStores;
