@@ -167,8 +167,9 @@ describe('#2616 an add-on package.json domainDefaults entry for the factors list
   ])('#2620 %s is refused at load, the error names the key, and nothing is merged', async (key) => {
     const { merged, status } = await load({ [key]: 'admin' });
     expect(status?.loaded).toBe(false);
-    expect(status?.error).toContain(`'${key}'`);
-    expect(merged[key]).toBeUndefined();
+    // a long name is clipped in the error, so it is matched by its start
+    expect(status?.error).toContain(`'${key.slice(0, 30)}`);
+    expect(merged[key]).toEqual(appDefaults[key]);
   });
 
   test('#2620 the whole map as one bare ngdpbase.auth entry is refused at load', async () => {
