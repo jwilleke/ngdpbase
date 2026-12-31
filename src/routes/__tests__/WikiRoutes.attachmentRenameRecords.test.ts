@@ -20,12 +20,13 @@ import { coreVetting } from '../../test-support/filesDoor';
 import { AttachmentRenameError } from '../../utils/attachmentRename';
 import type { ActorContext } from '../../context/ActorContext';
 import type { Request } from 'express';
+import { markSubject } from '../../context/coreMint';
 
-const user = (username: string, roles: string[]): ActorContext => ({ username, roles, isAuthenticated: true }) as never;
+const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
 const MOLLY = user('molly', ['rd', 'wr', 'up']);
 const READER = user('rita', ['rd']);
 const NO_READ = user('nina', ['up']);
-const ANON = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false } as never;
+const ANON = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
 
 const pair = (id: string, role: string, verbs: string[]) => ({
   id, name: id, priority: 50, effect: 'allow',

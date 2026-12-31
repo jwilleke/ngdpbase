@@ -24,12 +24,13 @@ import PolicyInformationPoint from '../security/PolicyInformationPoint';
 import PolicyDecisionPoint from '../security/PolicyDecisionPoint';
 import FileAuditProvider from '../providers/FileAuditProvider';
 import type { ProxyClaim } from '../managers/UserManager';
+import { markSubject } from '../context/coreMint';
 
 const IP = '203.0.113.9';
 const claim: ProxyClaim = { kind: 'proxy', grantId: 'pg-1', actor: 'jim', scopes: ['page-read', 'page-edit', 'asset-read'] };
 /** Mom's account, acted on by Jim under grant pg-1. */
-const momViaJim = { username: 'mom', roles: ['Authenticated', 'All'], isAuthenticated: true, ipAddress: IP, viaProxy: claim };
-const mom = { username: 'mom', roles: ['Authenticated', 'All'], isAuthenticated: true, ipAddress: IP };
+const momViaJim = markSubject({ username: 'mom', roles: ['Authenticated', 'All'], isAuthenticated: true, ipAddress: IP, viaProxy: claim });
+const mom = markSubject({ username: 'mom', roles: ['Authenticated', 'All'], isAuthenticated: true, ipAddress: IP });
 
 describe('#1762 slice 3: the one place a row\'s "who" comes from', () => {
   test('actorOf a proxy subject: user = represented, actor = proxy, grant in metadata', () => {

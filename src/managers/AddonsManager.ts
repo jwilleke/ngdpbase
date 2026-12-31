@@ -70,7 +70,7 @@ import { dependencyEntries, dependencyProblem, formatDependency, type AddonDepen
 import { buildAddonHost, type AddonHost } from '../utils/addonHost.js';
 import { DataSourceRegistry } from '../utils/dataSources.js';
 import { ConsentRequiredError } from '../types/Consent.js';
-import { addonProblemSubject, FACTORS_KEY, PERMISSIONS_KEY, ROLES_KEY, SITE_OWNED_AUTH_KEYS } from '../utils/addonConfigLayer.js';
+import { addonProblemSubject, FACTORS_KEY, PERMISSIONS_KEY, ROLES_KEY, isSiteOwnedAuthKey } from '../utils/addonConfigLayer.js';
 import { clipNames } from '../utils/pageWritePolicies.js';
 import { readAccessWords } from '../utils/addonAccessWords.js';
 import { releaseText } from '../utils/addonPageSync.js';
@@ -2133,12 +2133,13 @@ class AddonsManager extends BaseManager {
     if (!configManager) return;
 
     // #2585: a value here replaces the key whole, unchecked, so the site's
-    // step-up and magic-link settings (#2633) and permission map are refused, as in the add-on's
-    // config/default-config.json (#2200, #2584). Thrown, the add-on is not loaded.
+    // step-up, magic-link (#2633) and provider (#2620) settings and permission map are refused, as in the add-on's
+    // config/default-config.json (#2200, #2584). ngdpbase.auth.factors has its own refusal below, also here.
+    // Thrown, the add-on is not loaded.
     const siteOwned = Object.keys(addon.manifest.domainDefaults)
-      .filter((key) => [...SITE_OWNED_AUTH_KEYS, PERMISSIONS_KEY].some((own) => key === own || key.startsWith(`${own}.`)));
+      .filter((key) => isSiteOwnedAuthKey(key) || key === PERMISSIONS_KEY || key.startsWith(`${PERMISSIONS_KEY}.`));
     if (siteOwned.length > 0) {
-      throw new Error(`its domainDefaults entry ${clipNames(siteOwned, 20, "'")} is refused, being the site's own step-up, magic-link or permission setting; an add-on declares its own permissions, and their step-up, in its config/default-config.json`);
+      throw new Error(`its domainDefaults entry ${clipNames(siteOwned, 20, "'")} is refused, being one of the site's own sign-in settings (step-up, magic-link or a provider) or its permission map; an add-on declares its own permissions, and their step-up, in its config/default-config.json, and keeps the settings of a sign-in method of its own in its own namespace, not under 'ngdpbase.auth'; the site sets a key under 'ngdpbase.auth' in its own config file, which is not checked`);
     }
     // #2587: nor the site's role map, whose required-aal levels a value here
     // would replace, admin's AAL2 with them.

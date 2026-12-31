@@ -29,6 +29,7 @@ import { clearUnlockedPrivateStores, dekFor, setUnlockedDek, unlockPrivateStores
 import { jobContextFromRequest, toPermissionSubject } from '../../context/JobContext';
 import type { ProxyClaim } from '../../managers/UserManager';
 import { randomBytes } from 'node:crypto';
+import { markSubject } from '../../context/coreMint';
 
 /** What policy grants each person, by name. */
 const POLICY: Record<string, string[]> = {
@@ -56,7 +57,7 @@ function makeEngine() {
         };
       }
       if (name === 'PolicyInformationPoint') {
-        const subj = (u: string) => ({ username: u, roles: [`role-of-${u}`], isAuthenticated: true });
+        const subj = (u: string) => (markSubject({ username: u, roles: [`role-of-${u}`], isAuthenticated: true }));
         return { subjectFor: async (u: string) => (POLICY[u] ? subj(u) : null), resolveSubjectNow: async (u: string) => subj(u) };
       }
       if (name === 'AuthManager') return { stepUpNeeded, liveProxyGrant: (id: string) => grants.get(id) ?? null };
@@ -74,7 +75,7 @@ const claim = (over: Partial<ProxyClaim> = {}): ProxyClaim =>
 
 /** Jim acting for mom: mom's name and roles, jim's sign-in and cap. */
 const actingForMom = (over: Partial<ProxyClaim> = {}, extra: Record<string, unknown> = {}) =>
-  ({ username: 'mom', roles: ['role-of-mom'], isAuthenticated: true, signIn: { at: 'fresh' }, aalCap: 1, viaProxy: claim(over), ...extra }) as never;
+  (markSubject({ username: 'mom', roles: ['role-of-mom'], isAuthenticated: true, signIn: { at: 'fresh' }, aalCap: 1, viaProxy: claim(over), ...extra })) as never;
 
 beforeEach(() => {
   grants = new Map([['g1', { owner: 'mom', proxy: 'jim', permissions: ['page-read', 'page-edit', 'page-delete', 'account-security', 'vault-proxy'] }]]);
@@ -110,7 +111,7 @@ describe('PDP proxy ceiling (#1762 slice 2)', () => {
   test('proxy_revoked: a grant for another person or actor, or narrower than the claim, does not stand in', async () => {
     const { pdp } = makeEngine();
     expect((await pdp.decide(actingForMom({ actor: 'cat' }), { action: 'page-read' })).reason).toBe('proxy_revoked');
-    expect((await pdp.decide({ ...(actingForMom() as object), username: 'dad' }, { action: 'page-read' })).reason).toBe('proxy_revoked');
+    expect((await pdp.decide(markSubject({ ...(actingForMom() as object), username: 'dad' }), { action: 'page-read' })).reason).toBe('proxy_revoked');
     expect((await pdp.decide(actingForMom({ scopes: ['page-read', 'asset-read'] }), { action: 'page-read' })).reason).toBe('proxy_revoked');
   });
 
@@ -191,7 +192,7 @@ describe('private container under a proxy (#1762 slice 2)', () => {
     try {
       unlockPrivateStores(handle, 'mom', kek);
       setUnlockedDek(handle, 'default', dek);
-      const owner = { username: 'mom', roles: [], isAuthenticated: true, privateStoreHandle: handle } as never;
+      const owner = markSubject({ username: 'mom', roles: [], isAuthenticated: true, privateStoreHandle: handle }) as never;
       expect(dekFor(owner, 'mom', 'default')?.equals(dek)).toBe(true);
       expect(dekFor(actingForMom({ scopes: ['page-read', 'vault-proxy'] }, { privateStoreHandle: handle }), 'mom', 'default')).toBeUndefined();
     } finally {

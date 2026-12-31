@@ -30,6 +30,7 @@ import PolicyInformationPoint from '../PolicyInformationPoint';
 import { PageAudienceRefusedError } from '../../managers/PageManager';
 import logger from '../../utils/logger';
 import { CORE_PAGE_PROVIDER_KEY } from '../../context/corePageProviderKey';
+import { markSubject } from '../../context/coreMint';
 
 const shipped = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')
@@ -55,10 +56,10 @@ const PAGES: Record<string, Meta> = {
 const ADDONS: Record<string, Meta> = { phr: { perPerson: true }, ledger: {}, dormant: { perPerson: true } };
 const SITE_ENABLED = ['phr', 'ledger'];
 
-const pat = { username: 'pat', roles: ['reader'], isAuthenticated: true };     // phr on
-const olly = { username: 'olly', roles: ['reader'], isAuthenticated: true };   // phr off
-const root = { username: 'root', roles: ['admin'], isAuthenticated: true };    // admin, phr off
-const anonymous = { username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false };
+const pat = markSubject({ username: 'pat', roles: ['reader'], isAuthenticated: true });     // phr on
+const olly = markSubject({ username: 'olly', roles: ['reader'], isAuthenticated: true });   // phr off
+const root = markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true });    // admin, phr off
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
 
 /** What each subject may open, from the rule. */
 const EXPECTED: Array<[string, Record<string, unknown>, string[]]> = [
@@ -198,13 +199,13 @@ describe('page audience addon:<slug> (#1964)', () => {
   });
 
   test('an anonymous subject never matches, even carrying the name of someone with it on', async () => {
-    const posing = { username: 'pat', roles: ['anonymous'], isAuthenticated: false };
+    const posing = markSubject({ username: 'pat', roles: ['anonymous'], isAuthenticated: false });
     expect(await pip.canUserAccessPage(posing, 'Health Notes', 'view')).toBe(false);
     expect(await pageManager.listPagesFor(posing)).toEqual(['Open Page']);
   });
 
   test('a role or username spelled addon:phr does not match the entry', async () => {
-    const spoof = { username: 'addon:phr', roles: ['reader', 'addon:phr'], isAuthenticated: true };
+    const spoof = markSubject({ username: 'addon:phr', roles: ['reader', 'addon:phr'], isAuthenticated: true });
     expect(await pip.canUserAccessPage(spoof, 'Health Notes', 'view')).toBe(false);
   });
 
@@ -259,7 +260,7 @@ describe('page audience addon:<slug> (#1964)', () => {
   describe('an audience covers every action; admins are the exception (operator, 2026-10-23); access: is not read (#2255)', () => {
     // An editor holds page-edit, page-delete and page-rename by policy, so
     // only the audience can refuse them.
-    const ed = { username: 'ed', roles: ['editor'], isAuthenticated: true };
+    const ed = markSubject({ username: 'ed', roles: ['editor'], isAuthenticated: true });
     const decide = (subject: unknown, title: string, action: string): Promise<boolean> =>
       pip.checkPagePermissionWithContext({ pageName: title, content: '', userContext: subject, pageMetadata: corpus[title] }, action);
 
@@ -355,13 +356,13 @@ describe('page audience addon:<slug> (#1964)', () => {
 
       test('a member of the audience gets through the door', async () => {
         // An editor, as ed is: the door also asks may they edit at all (#1815), and a reader may not.
-        await pageManager.savePage('Health Notes', 'new body', { ...corpus['Health Notes'] }, { ...pat, roles: ['editor'] }, { skipValidation: true, skipConflictCheck: true });
+        await pageManager.savePage('Health Notes', 'new body', { ...corpus['Health Notes'] }, markSubject({ ...pat, roles: ['editor'] }), { skipValidation: true, skipConflictCheck: true });
         expect(written).toEqual(['Health Notes']);
       });
 
       test('a page with no audience is not refused for an audience', async () => {
         // An editor, as ed is: the door also asks may they edit at all (#1815), and a reader may not.
-        await pageManager.savePage('Open Page', 'new body', { ...corpus['Open Page'] }, { ...olly, roles: ['editor'] }, { skipValidation: true, skipConflictCheck: true });
+        await pageManager.savePage('Open Page', 'new body', { ...corpus['Open Page'] }, markSubject({ ...olly, roles: ['editor'] }), { skipValidation: true, skipConflictCheck: true });
         expect(written).toEqual(['Open Page']);
       });
     });

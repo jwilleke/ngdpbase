@@ -16,6 +16,7 @@ import PolicyInformationPoint from '../PolicyInformationPoint';
 import PolicyDecisionPoint from '../PolicyDecisionPoint';
 import PageManager from '../../managers/PageManager';
 import type { ShareGrant } from '../../types/Share';
+import { markSubject } from '../../context/coreMint';
 
 /** What jim holds live. Mutated to simulate a revoked role. */
 let issuerHolds: string[] = ['page-read', 'page-edit'];
@@ -70,11 +71,11 @@ const grant: ShareGrant = {
 };
 
 function ctx(opts: { share?: Partial<ShareGrant>; noShare?: boolean; pageMetadata?: Record<string, unknown> | null; content?: string }) {
-  const userContext: Record<string, unknown> = {
+  const userContext: Record<string, unknown> = markSubject({
     username: 'Anonymous',
     roles: ['anonymous', 'All'],
     isAuthenticated: false
-  };
+  });
   if (!opts.noShare) {
     userContext.viaShare = { ...grant, ...(opts.share ?? {}) };
   }
@@ -205,12 +206,12 @@ describe('PolicyInformationPoint share ceiling — vault links (#1388)', () => {
       pageName,
       content: 'hello',
       context: 'view',
-      userContext: {
+      userContext: markSubject({
         username: 'Anonymous',
         roles: ['anonymous'],
         isAuthenticated: false,
         viaShare: { ...grant, issuer, resources }
-      },
+      }),
       pageMetadata: { uuid, private: true, author: 'jim' }
     } as never;
   }

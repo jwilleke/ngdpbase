@@ -20,6 +20,7 @@ import WikiRoutes from '../../../routes/WikiRoutes';
 import { readPageThroughDoor, mayShowPageThroughDoor } from '../../../__tests__/__fixtures__/pageReadDoor';
 import WikiTagHandler from '../WikiTagHandler';
 import type { WikiEngine } from '../../../types/WikiEngine';
+import { markSubject } from '../../../context/coreMint';
 
 let records: Array<Record<string, unknown>> = [];
 
@@ -64,8 +65,8 @@ function makeEngine(): WikiEngine {
   return engine;
 }
 
-const anonymous = { username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false };
-const editor = { username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true };
+const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous', 'All'], isAuthenticated: false });
+const editor = markSubject({ username: 'ed', roles: ['editor', 'Authenticated', 'All'], isAuthenticated: true });
 
 /** auditDenial is fire-and-forget; let it land. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

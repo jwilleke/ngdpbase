@@ -20,7 +20,7 @@ import { listTreeArchive, writeTreeArchive } from '../../utils/treeArchive';
 import Database from 'better-sqlite3-multiple-ciphers';
 import { applyInstanceEnvAtStart } from '../../utils/instanceEnvBackup';
 import BackupManager from '../BackupManager';
-import DatabaseManager, { BACKUP_KEY_ENV, DATABASE_KEY_ENV } from '../DatabaseManager';
+import DatabaseManager, { BACKUP_KEY_ENV, DATABASE_KEY_ENV, databaseKeyFingerprint } from '../DatabaseManager';
 import RoleManager from '../RoleManager';
 import IdentityManager from '../IdentityManager';
 import OrganizationManager from '../OrganizationManager';
@@ -466,5 +466,113 @@ describe('a site restore stages every part together (#1876)', () => {
     expect(leftovers(/\.staged$/)).toEqual([]);
     expect(site.database.getStagedRestore()).toBeNull();
     await stop(site);
+  });
+
+  describe('a staged key that .env does not hold yet (#3430)', () => {
+    const OTHER_KEY = 'some-other-key-not-a-secret';
+
+    /** Make the staged restore look as if its databases were staged under OTHER_KEY: what a key change leaves before .env is edited. */
+    const stagedUnder = (key: string | null): void => {
+      const m = JSON.parse(fs.readFileSync(paths().siteRestore, 'utf8'));
+      m.databaseKeyFingerprint = databaseKeyFingerprint(key ?? process.env[DATABASE_KEY_ENV] ?? '');
+      fs.writeFileSync(paths().siteRestore, JSON.stringify(m));
+    };
+
+    const liveIsUnchanged = (site: { database: DatabaseManager }): void => {
+      const p = paths();
+      expect(JSON.parse(fs.readFileSync(path.join(p.roles, 'editor.json'), 'utf8')).member).toEqual([]);
+      expect(fs.readdirSync(p.persons).sort()).toEqual(['alice.json', 'mallory.json']);
+      expect(fs.existsSync(path.join(p.pool, `${ATTACHMENT_ID}.png`))).toBe(false);
+      expect(site.database.getHandle<Db>().prepare('SELECT COUNT(*) AS n FROM notes').get()).toEqual({ n: 2 });
+    };
+
+    test('a fingerprint mismatch applies none of the parts: every part stays staged together and the record is waiting', async () => {
+      const { site, file } = await backedUp();
+      const p = paths();
+      change(site);
+      await site.backup.restoreFromFile(CTX, file);
+      await stop(site);
+      stagedUnder(OTHER_KEY);
+
+      const waiting = await start();
+      liveIsUnchanged(waiting);
+      expect(fs.existsSync(`${p.roles}.staged`)).toBe(true);
+      expect(fs.existsSync(`${p.footnotes}.staged`)).toBe(true);
+      expect(fs.existsSync(`${p.db}.staged`)).toBe(true);
+      expect(fs.existsSync(manifestPath(p.db))).toBe(true);
+      expect(leftovers(/\.incomplete$|\.pre-restore$/)).toEqual([]);
+      const record = JSON.parse(fs.readFileSync(p.siteRestore, 'utf8'));
+      expect(record.state).toBe('staged');
+      expect(record.waiting).toMatchObject({ reason: expect.stringContaining('database key') });
+      expect(record.parts.every((part: { status?: string }) => !part.status)).toBe(true);
+      expect(waiting.backup.getStagedSiteRestore()).toMatchObject({ waiting: expect.any(Object) });
+      expect(notifications.map((n) => n.title)).toContain('A site restore is waiting for the database key');
+      expect(fs.existsSync(`${p.siteRestore}.last`)).toBe(false);
+      await stop(waiting);
+    });
+
+    test('a waiting start tells admins once, where to act, in plain words', async () => {
+      const { site, file } = await backedUp();
+      change(site);
+      await site.backup.restoreFromFile(CTX, file);
+      await stop(site);
+      stagedUnder(OTHER_KEY);
+
+      const waiting = await start();
+      await waiting.database.reportAtBoot();
+      const about = notifications.filter((n) => /restore/i.test(n.title));
+      // BackupManager is the only one that tells admins: the database part's own "not applied" notice would repeat it.
+      expect(about.map((n) => n.title)).not.toContain('A database restore was not applied');
+      const told = about.filter((n) => n.title === 'A site restore is waiting for the database key');
+      expect(told).toHaveLength(1);
+      expect(told[0].message).toContain(path.join(fast, '.env'));
+      expect(told[0].message).toContain('Admin → Backup (/admin/backup)');
+      expect(told[0].message).not.toMatch(/<FAST_STORAGE>|#\d+/);
+      // The fault stays, so the dashboard still says why.
+      expect(waiting.database.getManagerStatus()).toMatchObject({ state: 'degraded' });
+      await stop(waiting);
+    });
+
+    test('after .env is corrected, the next start applies every part, once', async () => {
+      const { site, file } = await backedUp();
+      const p = paths();
+      change(site);
+      await site.backup.restoreFromFile(CTX, file);
+      await stop(site);
+      stagedUnder(OTHER_KEY);
+      await stop(await start());
+      stagedUnder(null);
+
+      const restarted = await start();
+      expect(JSON.parse(fs.readFileSync(path.join(p.roles, 'editor.json'), 'utf8')).member).toEqual([{ '@id': 'https://acme.example/people/alice#person' }]);
+      expect(fs.readdirSync(p.persons)).toEqual(['alice.json']);
+      expect(fs.readFileSync(path.join(p.pool, `${ATTACHMENT_ID}.png`)).equals(POOL_BYTES)).toBe(true);
+      expect(restarted.database.getHandle<Db>().prepare('SELECT body FROM notes').all()).toEqual([{ body: 'in the backup' }]);
+      expect(leftovers(/\.staged$/)).toEqual([]);
+      expect(fs.existsSync(p.siteRestore)).toBe(false);
+      expect(notifications.filter((n) => n.title === 'A site restore was applied')).toHaveLength(1);
+      expect(fs.readdirSync(`${p.persons}.pre-restore`).sort()).toEqual(['alice.json', 'mallory.json']);
+      await stop(restarted);
+    });
+
+    test('cancelling a waiting restore removes every staged part', async () => {
+      const { site, file } = await backedUp();
+      const p = paths();
+      change(site);
+      await site.backup.restoreFromFile(CTX, file);
+      await stop(site);
+      stagedUnder(OTHER_KEY);
+
+      const waiting = await start();
+      await waiting.backup.cancelStagedSiteRestore(CTX);
+      expect(leftovers(/\.staged$/)).toEqual([]);
+      expect(fs.existsSync(p.siteRestore)).toBe(false);
+      expect(fs.existsSync(manifestPath(p.db))).toBe(false);
+      liveIsUnchanged(waiting);
+      await stop(waiting);
+      const after = await start();
+      liveIsUnchanged(after);
+      await stop(after);
+    });
   });
 });
