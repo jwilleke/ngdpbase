@@ -210,6 +210,7 @@
             }
         }
     </style>
+  <script src="/js/header-actions.js" defer></script>
 </head>
 <body>
     <!-- Reader View Actions -->
@@ -217,10 +218,10 @@
         <a href="<%= pageUrl(pageName) %>" class="btn btn-sm btn-outline-primary" title="Exit Reader View">
             <i class="fas fa-times"></i>
         </a>
-        <button onclick="window.print()" class="btn btn-sm btn-outline-secondary" title="Print">
+        <button data-action="windowPrint" class="btn btn-sm btn-outline-secondary" title="Print">
             <i class="fas fa-print"></i>
         </button>
-        <button onclick="copyPageContent()" class="btn btn-sm btn-outline-info" title="Copy Content">
+        <button data-action="copyPageContent" class="btn btn-sm btn-outline-info" title="Copy Content">
             <i class="fas fa-copy"></i>
         </button>
     </div>
