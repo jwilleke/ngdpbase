@@ -245,6 +245,12 @@ export interface AuthProvider {
   accountChoices?(handle: string): string[] | null;
 
   /**
+   * #2708: the proposed username for a live flow that will create its account
+   * on completion, or null. Read without consuming or creating.
+   */
+  pendingNewAccount?(handle: string): string | null;
+
+  /**
    * Create the account behind a first-time credential (#1049).
    *
    * Called before `verify()` on flows that provision on first sign-in, because
