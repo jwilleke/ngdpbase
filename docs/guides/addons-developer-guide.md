@@ -366,12 +366,17 @@ __A permission that only lets someone see something__ (a calendar's events, a li
 }
 ```
 
-__A permission over a user's own records__ ("your receipts", "your health record", "your residency") is always granted to every user, the same way in every add-on (operator, 2026-10-24): name the role every account is given, never site roles and never a list of every role. Core gives every account the roles in `ngdpbase.user.account-roles` (shipped: `vault-owner`), new accounts when they are created and older ones once at the next start ([#1539](https://github.com/jwilleke/ngdpbase/issues/1539)); core's own `signed-in-self-service` policy grants `profile-manage` the same way. Put the grant in your own policy:
+__A permission over a user's own records__ comes in two kinds, and `vault-owner` carries only the first ([#2603](https://github.com/jwilleke/ngdpbase/issues/2603); [ngdpbase-addons#60](https://github.com/jwilleke/ngdpbase-addons/issues/60)). Core gives every account the roles in `ngdpbase.user.account-roles` (shipped: `vault-owner`), new accounts when they are created and older ones once at the next start ([#1539](https://github.com/jwilleke/ngdpbase/issues/1539)); core's own `signed-in-self-service` policy grants `profile-manage` the same way. A role every account holds opens a permission to everyone, so ask what the permission reaches:
+
+- __The signed-in person's own data__ ("your receipts", "your health record", "your billing statements"): grant it to `vault-owner`, the role every account is given, never to site roles and never to a list of every role (a list misses any role added later). This is safe only when your manager limits every read to records whose `owner` is the caller, by the caller's identity and not by anything the request names. Check that in the code, not only in the config: a permission on `vault-owner` whose manager returns more than the caller's own records shows them to every account.
+- __Records tied to a unit, a household or another person__ ("your residency", the people who live in your unit): never `vault-owner`. Grant it to the roles that identify the person to those records, which your add-on declares and assigns (accommodation's `owner` and `occupant` are the worked example, [ngdpbase-addons#60](https://github.com/jwilleke/ngdpbase-addons/issues/60)). A role every account holds would open another person's records to anyone with an account.
+
+Put the grant for the first kind in your own policy:
 
 ```json
 {
   "id": "my-addon-self-service",
-  "name": "My addon: every user's own records",
+  "name": "My addon: every user's own data",
   "effect": "allow",
   "subjects": [{ "type": "role", "value": "vault-owner" }],
   "resources": [{ "type": "page", "pattern": "*" }],
@@ -381,7 +386,7 @@ __A permission over a user's own records__ ("your receipts", "your health record
 
 - Never declare a core policy's `id` (such as `signed-in-self-service`) to add to it: policies merge by `id`, so that changes core's own policy, and the change outlives your add-on.
 - Never use `user`, `group`, `attribute`, `anonymous` or `admin` as a subject type: a decision matches only `role`, `job`, `authenticated` and `anyone` subjects, so such a policy grants nothing, and the validator refuses it. `{ "type": "authenticated" }` (any signed-in user) and `{ "type": "anyone" }` (every caller, anonymous included) take no `value`; prefer a role your add-on declares, and use these two only where the grant is meant to reach every signed-in user or everyone.
-- A list of every role by name misses any role added later; name the every-account role.
+- A list of every role by name misses any role added later; for the signed-in person's own data, name the every-account role.
 
 __A permission your scheduled job needs__ goes to the job itself, not to a role ([#1999](https://github.com/jwilleke/ngdpbase/issues/1999), operator 2026-10-22). Name the job as the policy's subject, with only what its work needs:
 
