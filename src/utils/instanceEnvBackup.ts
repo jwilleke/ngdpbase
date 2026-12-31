@@ -36,8 +36,8 @@ import { secretFileMode, shareWithGroup } from './secretFileMode.js';
 /** The part's name in the site restore manifest: BackupManager owns the `.env` part. */
 export const INSTANCE_ENV_PART = 'BackupManager';
 
-/** The lines a restore keeps from the live file, never from the backup. */
-export const KEPT_ON_RESTORE: readonly string[] = [BACKUP_KEY_ENV, DATABASE_KEY_ENV];
+/** The lines a restore keeps from the live file, never from the backup: the backup key, the database key and the pending new database key (#3165). */
+export const KEPT_ON_RESTORE: readonly string[] = [BACKUP_KEY_ENV, DATABASE_KEY_ENV, DATABASE_KEY_NEXT_ENV];
 
 /** The instance `.env`: the one file ngdpbase writes generated secrets into (#1194). */
 export function instanceEnvPath(instanceDataDir: string): string {
@@ -93,7 +93,7 @@ export function envForBackup(content: string): string {
 export function mergeRestoredEnv(restored: string, live: string): string {
   const kept = live.split('\n').filter((line) => assigns(line, KEPT_ON_RESTORE));
   const body = withoutAssignments(restored, KEPT_ON_RESTORE).replace(/\n*$/, '\n');
-  return kept.length === 0 ? body : `${body}# Kept from this site when a backup was restored (#1876): the backup key, and the database key the restored databases were staged under.\n${kept.join('\n')}\n`;
+  return kept.length === 0 ? body : `${body}# Kept from this site when a backup was restored (#1876): the backup key, the database key the restored databases were staged under, and the pending new database key.\n${kept.join('\n')}\n`;
 }
 
 /**
