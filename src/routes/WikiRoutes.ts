@@ -23,6 +23,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import fse from 'fs-extra';
 import matter from 'gray-matter';
+import { sourceFormatError, type PageConvertOptions } from '../converters/ncm/jspwikiSource.js';
 import { guardedFetch } from '../http/guardedFetch.js';
 import { AuditQueryForbiddenError } from '../managers/AuditManager.js';
 import { ANONYMOUS_SUBJECT, AccountDeleteRefused, type PermissionSubject, type UserUpdateInput, type UserUpdateFn } from '../managers/UserManager.js';
@@ -549,7 +550,7 @@ interface IPageManager {
     options?: PageSaveOptions
   ): Promise<PageSaveResult>;
   /** #1332: NCM conversion with every fix step — Convert to NCM and ingest go through here. */
-  convertPageToNcm(raw: string): PageConvertResult;
+  convertPageToNcm(raw: string, options?: PageConvertOptions): PageConvertResult;
   /** #1486: the NCM door's writing half — images, footnotes. */
   completeNcmConversion(content: string, target: { pageName: string; uuid?: string }, ctx: ActorContext, options?: { dryRun?: boolean; localizeImages?: boolean }): Promise<{ content: string; warnings: string[] }>;
 
@@ -14190,8 +14191,10 @@ ${panes}
       // (below), about that page (#1539: a vault page by the vault check).
 
       const body = req.body as {
-        pageName?: unknown; markdown?: unknown; category?: unknown; keywords?: unknown;
+        pageName?: unknown; markdown?: unknown; category?: unknown; keywords?: unknown; format?: unknown;
       };
+      const formatError = sourceFormatError(body?.format);
+      if (formatError) return res.status(400).json({ success: false, error: formatError });
       let pageName = typeof body.pageName === 'string' ? body.pageName.trim() : '';
       const markdown = typeof body.markdown === 'string' ? body.markdown : '';
       if (!pageName) {
@@ -14277,7 +14280,9 @@ ${panes}
       // Normalize Markdown → NCM (links + table up-convert + ncmVersion stamp),
       // mirroring the MCP create path. The page door then sets `author`
       // from the WikiContext user (immutable across edits — decision A).
-      const ncm = pageManager.convertPageToNcm(matter.stringify(markdown, metadata));
+      const ncm = body.format === 'jspwiki'
+        ? pageManager.convertPageToNcm(matter.stringify(markdown, metadata), { format: 'jspwiki' })
+        : pageManager.convertPageToNcm(matter.stringify(markdown, metadata));
       const ncmDoc = matter(ncm.content, {});
       const ncmWarnings = ncm.warnings.map(w => `${w.kind}: ${w.detail}`);
 
@@ -20015,8 +20020,11 @@ ${panes}
       }
       // #1179: localizing uploads on the editor's behalf; a request with no subject has nobody to act as.
       if (!wikiContext.userContext) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
+      const format = (req.body as { format?: unknown }).format;
+      const formatError = sourceFormatError(format, true);
+      if (formatError) return res.status(400).json({ success: false, error: formatError });
       const original = matter.stringify(page.content, page.metadata);
-      const ncm = pageManager.convertPageToNcm(original);
+      const ncm = pageManager.convertPageToNcm(original, format === 'jspwiki' || format === 'markdown' ? { format } : { useStoredSource: true });
       // #1486: the door's writing half, as a dry run — the preview shows
       // images localized and footnotes moved, and stores nothing.
       const fn = await pageManager.completeNcmConversion(
@@ -20030,6 +20038,7 @@ ${panes}
         page: pageName,
         changed: fn.content !== original,
         ncmVersion: ncm.ncmVersion,
+        jspwiki: ncm.jspwiki === true,
         original,
         proposed: fn.content,
         warnings: [...ncm.warnings.map(w => `${w.kind}: ${w.detail}`), ...fn.warnings]
@@ -20071,8 +20080,11 @@ ${panes}
       }
       // #1179: localizing uploads on the editor's behalf; a request with no subject has nobody to act as.
       if (!wikiContext.userContext) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
+      const format = (req.body as { format?: unknown }).format;
+      const formatError = sourceFormatError(format, true);
+      if (formatError) return res.status(400).json({ success: false, error: formatError });
       const original = matter.stringify(page.content, page.metadata);
-      const ncm = pageManager.convertPageToNcm(original);
+      const ncm = pageManager.convertPageToNcm(original, format === 'jspwiki' || format === 'markdown' ? { format } : { useStoredSource: true });
       // #1486: the door's writing half — images become attachments of this
       // page, footnote definitions move to its list.
       const fn = await pageManager.completeNcmConversion(
@@ -20210,7 +20222,7 @@ ${panes}
             continue;
           }
           const original = matter.stringify(page.content, page.metadata);
-          const ncm = pageManager.convertPageToNcm(original);
+          const ncm = pageManager.convertPageToNcm(original, { useStoredSource: true });
           // #1494: image localization stays off in bulk, matching the CLI migration.
           const fn = await pageManager.completeNcmConversion(
             ncm.content,
