@@ -2702,6 +2702,13 @@
         "on-failure": "refuse"
       }
     },
+    "database-key-change": {
+      "description": "A staged database key change settled at start: who staged it, when, and whether it was applied or failed; a change still waiting for the key is audited when it settles, not while it waits; never either key and not the key fingerprint (#3430)",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
     "backup-restore-applied": {
       "description": "A staged restore (site or databases-only) put in place at start: which backup, when it was taken, who started the restore and which parts were applied; written into the restored audit log, so the log itself says a restore happened (#1876)",
       "grantable": false,
