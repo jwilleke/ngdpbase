@@ -7113,9 +7113,16 @@ ${panes}
       // same on-failure: refuse rule. The ordering guarantee is unchanged: the manager
       // records BEFORE the provider destroys anything and rethrows on failure,
       // so a delete whose record cannot be written still does not happen.
+      // #3276: a file kept as a record deletes through FileManager, which asks the same
+      // walk and records the delete first; anything else keeps the old pool's path.
+      const files = this.engine.getManager<FileManager>('FileManager');
+      const asRecord = !!files && await files.hasRecord(attachmentId, currentUser);
+      logger.info(`[attachments] attachment.delete.requested id=${attachmentId} store=${asRecord ? 'records' : 'legacy'}`);
       let deleted: boolean;
       try {
-        deleted = await attachmentManager.deleteAttachment(attachmentId, currentUser, wikiContext);
+        deleted = asRecord && files
+          ? await files.delete(attachmentId, currentUser, wikiContext)
+          : await attachmentManager.deleteAttachment(attachmentId, currentUser, wikiContext);
       } catch (delErr) {
         // Only an unwritable RECORD becomes a 503 with that message; anything
         // else is a delete failure and belongs to the outer catch, which says
@@ -7129,6 +7136,11 @@ ${panes}
       }
 
       if (!deleted) {
+        if (asRecord) {
+          // FileManager.delete writes no audit record for a file that is not there.
+          logger.info(`[attachments] attachment.delete.refused status=404 id=${attachmentId}`);
+          return res.status(404).json({ success: false, error: 'Attachment not found' });
+        }
         // The audit says it was deleted and it was not. Say so loudly rather
         // than leaving the log quietly overstating what happened.
         logger.error(
@@ -7147,6 +7159,7 @@ ${panes}
       });
     } catch (err: unknown) {
       if ((getErrorMessage(err) || '').startsWith('Permission denied')) {
+        logger.info(`[attachments] attachment.delete.refused status=403 id=${req.params.attachmentId}`);
         return this.refuse(this.createWikiContext(req), req, res, 'json', 'asset-delete');
       }
       // #2838: an add-on still holds this file; its message says which and what to do.
