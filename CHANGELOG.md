@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
 
+### Fixed
+
+- __#3481__: the Private Stores admin page (`/admin/stores`) keeps the signed-in admin in the header instead of showing Login and Register. The Encrypt button still appears only on that admin's own vaults.
+
 ### Added
 
 - __#3451__: an outsider without an account follows one request through a private link emailed when an add-on files it with `outsiderEmail`, including anonymous submissions to forms that need review. The link shows only that request and allows replies and withdrawals; handlers and the outsider can have it resent. Only its hash is stored (migration `20261231010000`), and it stops working when the request is closed, rejected or withdrawn.
