@@ -9032,6 +9032,14 @@ ${panes}
         return res.render('magic-link-confirm', { ...commonData, token, username: '', accounts, error: '' });
       }
 
+      // #2708: a link to an address with no account yet. authenticate() refuses a name with no
+      // stored account, so ask the provider first; nothing is created or consumed here.
+      const proposed = authManager.pendingNewAccount('magic-link', token);
+      if (proposed) {
+        const commonData = await this.getCommonTemplateData(req);
+        return res.render('magic-link-confirm', { ...commonData, token, username: proposed, accounts: null, newAccount: true, error: '' });
+      }
+
       const result = await authManager.authenticate('magic-link', { token }, this.attemptFrom(req, 'sign-in'));
       if (!result.success) {
         return res.redirect('/login?error=Link+expired+or+already+used');
