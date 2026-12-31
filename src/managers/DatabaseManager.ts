@@ -44,7 +44,7 @@ import type BaseDatabaseProvider from '../providers/BaseDatabaseProvider.js';
 import SqliteDatabaseProvider, { DEFAULT_BUSY_TIMEOUT_MS, type SqliteHandle } from '../providers/SqliteDatabaseProvider.js';
 import DATABASE_MIGRATIONS from '../providers/databaseMigrations.js';
 import type { Migration } from '../providers/sqliteMigrations.js';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { actorOf, type ActorContext } from '../context/ActorContext.js';
 import { systemContext } from '../context/bootActions.js';
 import { recordAuditEvent } from '../utils/auditEvents.js';
@@ -92,6 +92,8 @@ export interface DatabaseBackupData {
   /** `backupKeyFingerprint()` of the key the files are encrypted under. */
   keyFingerprint?: string;
   databases: DatabaseBackupEntry[];
+  /** #3401: the databases were encrypted when the backup was taken. */
+  encrypted?: boolean;
   /** Declared databases with no file yet (an add-on that never opened it). */
   absent: string[];
   /** Databases that could not be copied; the backup carries the others. */
@@ -178,6 +180,8 @@ interface AddonDatabase {
 class DatabaseManager extends BaseManager {
   private provider: BaseDatabaseProvider | null = null;
   private databaseFile: string | null = null;
+  /** #3401: where a restore staged databases while this site had databases disabled; the next start enables SQLite there. */
+  private disabledRestoreFile: string | null = null;
   private busyTimeoutMs = DEFAULT_BUSY_TIMEOUT_MS;
   private readonly addonDatabases = new Map<string, AddonDatabase>();
   /** What the start did with a staged restore (#1723), reported once the notifications exist. */
@@ -505,6 +509,7 @@ class DatabaseManager extends BaseManager {
     const data: DatabaseBackupData = {
       format: 1,
       keyFingerprint: backupKeyFingerprint(backupKey),
+      ...(key ? { encrypted: true } : {}),
       databases: outcome.written.map((w) => {
         const s = byName.get(w.name)!;
         return { name: w.name, kind: s.kind, ...(s.owner ? { owner: s.owner } : {}), file: path.basename(w.target), sizeBytes: w.sizeBytes, tables: w.tables };
@@ -531,7 +536,14 @@ class DatabaseManager extends BaseManager {
    */
   override async restore(backupData: BackupData, options?: ManagerRestoreOptions): Promise<void> {
     await super.restore(backupData);
-    await this.stageRestore(backupData, options, process.env[DATABASE_KEY_ENV] ?? '', false);
+    await this.stageRestore(backupData, options, options?.restoredDatabaseKey || process.env[DATABASE_KEY_ENV] || '', false);
+  }
+
+  /** #3401: whether this site has databases disabled (ngdpbase.database.provider is none). */
+  databasesDisabled(): boolean {
+    if (this.provider || this.unavailable || this.databaseFile) return false;
+    const configured = this.engine.getManager<ConfigurationManager>('ConfigurationManager')?.getProperty('ngdpbase.database.provider', 'none');
+    return (typeof configured === 'string' ? configured : 'none').toLowerCase() === 'none';
   }
 
   /**
@@ -583,10 +595,13 @@ class DatabaseManager extends BaseManager {
     // #1892 D2: a restore is how a damaged database is put right, so it is
     // allowed while the application database can't be opened, but never
     // without the key: what it stages would then be unencrypted.
-    if (this.unavailable && !(process.env[DATABASE_KEY_ENV] ?? '')) {
+    if (this.unavailable && !(process.env[DATABASE_KEY_ENV] ?? '') && !options?.restoredDatabaseKey) {
       throw new Error(`The application database is not available and ${DATABASE_KEY_ENV} is not set, so nothing was staged: a restore now would put the databases back unencrypted. Set ${DATABASE_KEY_ENV} in <FAST_STORAGE>/.env (or the environment) and restart first; if that opens the database, no restore is needed (#1892)`);
     }
-    if (!this.databaseFile || (!this.provider && !this.unavailable)) {
+    // #3401: a site restore onto a site with databases disabled stages them, and BackupManager stages SQLite as the provider.
+    const enabling = !keyChange && Boolean(options?.siteRestore && options.enableSqliteAt) && this.databasesDisabled();
+    const databaseFile = enabling ? options!.enableSqliteAt! : this.databaseFile;
+    if (!databaseFile || (!enabling && !this.provider && !this.unavailable)) {
       throw new Error("The backup holds databases, but this site has none open — set ngdpbase.database.provider to 'sqlite' first (#1723)");
     }
     if (!options?.directory) {
@@ -603,7 +618,7 @@ class DatabaseManager extends BaseManager {
     if (staged && !options.replaceStaged) {
       throw new Error(`A restore from ${staged.source || staged.backup} is already staged (by ${staged.stagedBy || 'unknown'}, ${staged.stagedAt}). Cancel it, or replace it; nothing was changed (#1723)`);
     }
-    const dir = path.dirname(this.databaseFile);
+    const dir = path.dirname(databaseFile);
     const declarations = this.declarations();
     const stages: DatabaseStage[] = [];
     const skipped: string[] = [];
@@ -613,16 +628,20 @@ class DatabaseManager extends BaseManager {
       }
       let live: string;
       if (entry.name === APPLICATION) {
-        live = this.databaseFile;
+        live = databaseFile;
       } else {
         const owner = entry.name.startsWith('addon-') ? entry.name.slice('addon-'.length) : '';
         if (!ADDON_SLUG.test(owner)) {
           throw new Error(`The backup holds a database '${entry.name}' this build does not know; nothing was staged (#1723)`);
         }
         const declared = declarations.filter((d) => d.owner === owner);
-        if (declared.length === 0) {
+        // #3401: a site restore keeps an add-on's database on disk until the add-on is installed.
+        if (declared.length === 0 && (!options.siteRestore || keyChange)) {
           skipped.push(entry.name);
           continue;
+        }
+        if (declared.length === 0 && !targetKey && data.encrypted) {
+          throw new Error("Database '" + owner + "' was encrypted in the backup, but " + DATABASE_KEY_ENV + ' is not set — it is never restored unencrypted; nothing was staged (#3401)');
         }
         if (!targetKey && declared.some((d) => d.encrypt === 'required')) {
           throw new Error(`Database '${owner}' is declared encrypt "required", but ${DATABASE_KEY_ENV} is not set — it is never restored unencrypted; nothing was staged (#1723)`);
@@ -640,7 +659,11 @@ class DatabaseManager extends BaseManager {
     }
 
     // A restore staged earlier and not yet applied is replaced by this one.
-    const manifestFile = manifestPath(this.databaseFile);
+    const manifestFile = manifestPath(databaseFile);
+    if (enabling) {
+      mkdirSync(dir, { recursive: true });
+      this.disabledRestoreFile = databaseFile;
+    }
     for (const previous of this.getStagedRestore()?.databases ?? []) rmSync(stagedPath(previous.live), { force: true });
     rmSync(manifestFile, { force: true });
     try {
@@ -717,8 +740,9 @@ class DatabaseManager extends BaseManager {
 
   /** The restore staged and waiting for the next start, or null. */
   getStagedRestore(): StagedRestoreManifest | null {
-    if (!this.databaseFile) return null;
-    const file = manifestPath(this.databaseFile);
+    const databaseFile = this.databaseFile ?? this.disabledRestoreFile;
+    if (!databaseFile) return null;
+    const file = manifestPath(databaseFile);
     if (!existsSync(file)) return null;
     try {
       return JSON.parse(readFileSync(file, 'utf8')) as StagedRestoreManifest;
@@ -735,7 +759,8 @@ class DatabaseManager extends BaseManager {
    */
   async cancelStagedRestore(ctx: ActorContext): Promise<StagedRestoreManifest> {
     const staged = this.getStagedRestore();
-    if (!staged || !this.databaseFile) throw new Error('No database restore is staged');
+    const databaseFile = this.databaseFile ?? this.disabledRestoreFile;
+    if (!staged || !databaseFile) throw new Error('No database restore is staged');
     const who = actorOf(ctx);
     await recordAuditEvent(this.engine.getManager('AuditManager'), {
       eventType: AUDIT_EVENT.BACKUP_RESTORE_CANCEL,
@@ -748,7 +773,7 @@ class DatabaseManager extends BaseManager {
       metadata: { ...who.metadata, stagedAt: staged.stagedAt, stagedBy: staged.stagedBy, databases: staged.databases.map((d) => d.name) }
     });
     for (const d of staged.databases) rmSync(stagedPath(d.live), { force: true });
-    rmSync(manifestPath(this.databaseFile), { force: true });
+    rmSync(manifestPath(databaseFile), { force: true });
     logger.warn(`[DatabaseManager] Staged restore from ${staged.source || staged.backup} cancelled by ${who.user} (#1723)`);
     return staged;
   }
