@@ -9837,14 +9837,14 @@ exports[`#1340 JSPWiki conversion corpus > haddock/tabbedSection-panes:convert 1
 "---
 ncmVersion: 2
 ---
-%%tabbedSection
-%%tab-FirstTab
+[{Tabs}]
+[{Tab name='FirstTab'}]
 First tab content.
-/%
-%%tab-SecondTab
+[{/Tab}]
+[{Tab name='SecondTab'}]
 Second tab content.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
@@ -9854,14 +9854,14 @@ importedFrom: jspwiki
 jspwikiConverted: true
 ncmVersion: 2
 ---
-%%tabbedSection
-%%tab-FirstTab
+[{Tabs}]
+[{Tab name='FirstTab'}]
 First tab content.
-/%
-%%tab-SecondTab
+[{/Tab}]
+[{Tab name='SecondTab'}]
 Second tab content.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
