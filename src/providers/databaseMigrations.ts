@@ -178,6 +178,16 @@ const DATABASE_MIGRATIONS: Migration[] = [
       db.exec('ALTER TABLE review_request_history ADD COLUMN from_handler TEXT');
       db.exec('ALTER TABLE review_request_history ADD COLUMN to_handler TEXT');
     }
+  },
+  {
+    // #3030: replies written on the core request page are seen by the
+    // requester and the handlers. Every earlier note stays the handlers' own.
+    id: '20261231000000',
+    description: 'reviews: shared replies in review_request_history',
+    up: (db) => {
+      db.exec('ALTER TABLE review_request_history ADD COLUMN shared_reply INTEGER NOT NULL DEFAULT 0');
+      db.exec('CREATE INDEX review_requests_by_filer ON review_requests (filed_by, filed_at)');
+    }
   }
 ];
 
