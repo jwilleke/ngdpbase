@@ -8,6 +8,9 @@
 
             <form id="createForm" action="/create" method="POST">
                 <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <% if (typeof targetVault !== 'undefined' && targetVault) { %>
+                    <input type="hidden" id="targetVault" name="target-vault" value="<%= targetVault %>" data-default-category="<%= typeof siteDefaultCategory !== 'undefined' ? siteDefaultCategory : defaultCategory %>">
+                <% } %>
                 <%# #3076: one dialog for every place a page can go. The list holds the public option for a reader who may
                     create a public page, the reader's vault, and each shared folder the reader may file in; each says whether
                     what is kept there is encrypted. The server asks again for what is chosen. %>
@@ -171,7 +174,22 @@
                 }
             }
             if (category) category.disabled = destination.value.indexOf('shared:') === 0;
+            const target = document.getElementById('targetVault');
+            if (target) {
+                const chosen = category ? vaults[category.value] : null;
+                if (category && category.tagName === 'SELECT' && chosen) target.value = chosen.vault;
+                target.disabled = destination.value !== 'vault';
+            }
         }
+        destination.addEventListener('change', () => {
+            const target = document.getElementById('targetVault');
+            if (target && category && category.tagName === 'INPUT') {
+                const wanted = destination.value === 'vault'
+                    ? Object.keys(vaults).find((c) => vaults[c].vault === target.value)
+                    : target.dataset.defaultCategory;
+                if (wanted) category.value = wanted;
+            }
+        });
         apply();
         destination.addEventListener('change', apply);
         if (category) category.addEventListener('change', apply);
