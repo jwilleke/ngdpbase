@@ -128,6 +128,68 @@ export function leaksIn(output: string, entryPoint: EntryPoint): string[] {
     .map((l) => l.name);
 }
 
+/**
+ * Corpus entries the funnel does not convert yet: `<entry id>:<entry point>`
+ * to the issue that closes it and the leak it must show. The gap is visible
+ * here, in one place.
+ */
+export const KNOWN_GAPS: Readonly<Record<string, { issue: string; leak: string }>> = {
+  // JSPWiki import converts [{SET}]; the funnel does not yet (honouring the [[ escape).
+  'plugin/set:convert': { issue: '#2865', leak: '[{SET}]' },
+  // [{SET}] the funnel does not convert yet.
+  // #3167 converts this entry's footnotes when JSPWiki is declared; its [{SET}] remains.
+  'core/link-dispatch:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/plugin-body--nested-variable:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/variable--escaped-value:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--spaces:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--unquoted-spaces:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--variable-ref:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--then-paragraph:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--invalid:convert': { issue: '#2865', leak: '[{SET}]' },
+  'core/metadata-set--alias:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/prettify-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/prettify-nonum-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/table-page-style:convert': { issue: '#2865', leak: '[{SET}]' },
+  'haddock/wiki-slides:convert': { issue: '#2865', leak: '[{SET}]' },
+  // '' inside a word.
+  'core/italic--midword:convert': { issue: '#2968', leak: "''italic''" },
+  'core/italic--midword:jspwiki-import': { issue: '#2968', leak: "''italic''" },
+  // {{{ }}} inline forms.
+  'core/code-inline--not-nested:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--not-nested:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--multiline:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-inline--multiline:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer--spaced:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/code-escape-closer--spaced:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  'core/stray-close-braces--triple:convert': { issue: '#2969', leak: '{{{ }}}' },
+  'core/stray-close-braces--triple:jspwiki-import': { issue: '#2969', leak: '{{{ }}}' },
+  // {{{ }}} block forms.
+  'core/code-block--double-brace-inside:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--single-brace-inside:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--unclosed:convert': { issue: '#2970', leak: '{{{ }}}' },
+  'core/code-block--text-after-closer:jspwiki-import': { issue: '#2970', leak: '{{{ }}}' },
+  // empty ** item.
+  'core/list-nesting--empty-second-level:convert': { issue: '#2971', leak: '* bullet' },
+  // ;term forms.
+  'core/definition-list--term-only:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--term-only:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--smiley-line:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--smiley-line:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--url-term:convert': { issue: '#2972', leak: ';term:def' },
+  'core/definition-list--url-term:jspwiki-import': { issue: '#2972', leak: ';term:def' },
+  // bare %% closer in text.
+  'core/style-close-stray:convert': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray:jspwiki-import': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray--digit-after:convert': { issue: '#2973', leak: 'bare %% closer' },
+  'core/style-close-stray--digit-after:jspwiki-import': { issue: '#2973', leak: 'bare %% closer' },
+  // invalid [{SET}] forms in JSPWiki import.
+  'core/metadata-set--unquoted-spaces:jspwiki-import': { issue: '#2974', leak: '[{SET}]' },
+  'core/metadata-set--invalid:jspwiki-import': { issue: '#2974', leak: '[{SET}]' }
+};
+
 const SYNTAX_DIR = path.join(__dirname, 'jspwiki-syntax');
 
 const readSyntax = (name: string): string => readFileSync(path.join(SYNTAX_DIR, name), 'utf8');
