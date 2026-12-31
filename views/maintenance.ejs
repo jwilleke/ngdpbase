@@ -60,6 +60,7 @@
       border-radius: 4px;
     }
   </style>
+  <script src="/js/header-actions.js" defer></script>
 </head>
 <body>
   <div class="container">
@@ -107,10 +108,10 @@
         </div>
 
         <div class="text-center">
-          <button class="btn btn-primary me-2" onclick="window.location.reload()">
+          <button class="btn btn-primary me-2" data-action="reloadPage">
             <i class="fas fa-refresh me-1"></i>Try Again
           </button>
-          <button class="btn btn-outline-secondary" onclick="window.history.back()">
+          <button class="btn btn-outline-secondary" data-action="historyBack">
             <i class="fas fa-arrow-left me-1"></i>Go Back
           </button>
         </div>
