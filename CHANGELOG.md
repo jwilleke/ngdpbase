@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- __#3155__: giving someone access to act for you (a proxy grant) now refuses the `account-delete` permission with "account-delete is never delegated: only the person deletes their own account", and the give-access form no longer offers it. Deleting an account was already refused for a proxy session and its Delete account card was already hidden there, so a grant carrying it promised nothing; grants already stored are not rewritten.
+
 - __#3257__: the JSPWiki-style form handler (`WikiFormHandler`, for `[{FormOpen}]`, `[{FormInput}]` and `[{FormClose}]`) is retired, along with its `ngdpbase.markup.handlers.form.*` settings and `public/js/wiki-form-validate.js`. It never rendered on a real page, because those names are read as plugin calls first, so a page that still holds the syntax shows `Plugin 'FormOpen' not found` before and after. Use the forms add-on (`[{Form id='...'}]`) to put a form on a page. A site config that still sets the removed keys starts as before.
 
 - __#3150__: after the fresh sign-in prompt, a restored form opens whatever hid it (a collapsed section, tab or panel) and one note at the top of the page says the entries were put back and names the button to press again. The shared `reauthDraft.restore` does this itself, so a page no longer needs its own `onRestore`, `noteIn` or `noteAfter` (those options are gone; only Admin Configuration and Profile passed them, and they no longer do). Nothing is sent until the person presses the button again.
