@@ -767,7 +767,7 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       process.env[DATABASE_KEY_ENV] = NEW_KEY;
       const restarted = await start();
       await restarted.reportAtBoot();
-      const notice = notifications.at(-1)!;
+      const notice = notifications.at(-1);
       expect(notice).toMatchObject({ level: 'success', title: 'A database key change was applied' });
       expect(notice.message).toMatch(/Remove NGDPBASE_DATABASE_KEY_NEXT from .*\.env/);
       expect(notice.message).toMatch(/delete the \*\.pre-restore files/);
