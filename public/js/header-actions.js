@@ -12,6 +12,9 @@
  *   data-prevent-default                          stop the link navigating (it used `return false`)
  *   data-hide-offcanvas                           hide the enclosing offcanvas after the action
  *
+ * Built-in actions (#1704 step 6): historyBack, windowClose, windowPrint, reloadPage and
+ * selectSelf (select the text of the input that was clicked) need no page function.
+ *
  * Two more kinds of control (#1704 step 4):
  *
  *   <select data-change-action="navigateToValue">   goes to the chosen option's value when it is on this origin
@@ -36,6 +39,17 @@
       var tm = window.themeManager;
       return tm && typeof tm.cycleTheme === 'function' ? function () { tm.cycleTheme(); } : null;
     },
+    historyBack: builtin(function () { window.history.back(); }),
+    windowClose: builtin(function () { window.close(); }),
+    windowPrint: builtin(function () { window.print(); }),
+    reloadPage: builtin(function () { window.location.reload(); }),
+    selectSelf: builtin(function (el) { if (typeof el.select === 'function') el.select(); }),
+    // A link that only has to stay put, such as a bookmarklet to drag to the toolbar.
+    stayPut: builtin(function () {}),
+    deletePage: plain('deletePage'),
+    resetPreferences: plain('resetPreferences'),
+    copyPageContent: plain('copyPageContent'),
+    showView: withArgs('showView', function (el) { return [el.getAttribute('data-arg')]; }),
     openEmojiPicker: plain('openEmojiPicker'),
     showUploadFile: plain('showUploadFile'),
     toggleLeftMenu: plain('toggleLeftMenu'),
@@ -72,6 +86,11 @@
       var fn = lookup(name);
       return fn ? function () { fn(); } : null;
     };
+  }
+
+  // A browser call that needs no page function, run on the control that was clicked.
+  function builtin(call) {
+    return function (el) { return function () { call(el); }; };
   }
 
   function withArgs(name, argsOf) {

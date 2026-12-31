@@ -13,12 +13,13 @@
     code { background: #8882; padding: .1rem .3rem; border-radius: 4px; font-size: .85em; overflow-wrap: anywhere; }
     .note { font-size: .85rem; opacity: .8; }
   </style>
+  <script src="/js/header-actions.js" defer></script>
 </head>
 <body>
   <h1>&#128204; Capture Bookmarklet</h1>
   <p>One-click capture of the page you're reading — URL, title, and any text you've selected — into a wiki page.</p>
 
-  <a class="bookmarklet" href="<%= bookmarklet %>" onclick="return false;">&#128204; Capture to <%= applicationName %></a>
+  <a class="bookmarklet" href="<%= bookmarklet %>" data-action="stayPut" data-prevent-default>&#128204; Capture to <%= applicationName %></a>
 
   <ol>
     <li>Drag the button above to your browser's bookmarks / favorites bar.</li>
