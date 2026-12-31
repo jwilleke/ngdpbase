@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#1711__: the site-wide default currency is `ngdpbase.default.currency`, an ISO 4217 code shipped as `USD`. Add-ons read this one setting. Startup logs an error when the value is not three uppercase letters.
+
 - __#3451__: an outsider without an account follows one request through a private link emailed when an add-on files it with `outsiderEmail`, including anonymous submissions to forms that need review. The link shows only that request and allows replies and withdrawals; handlers and the outsider can have it resent. Only its hash is stored (migration `20261231010000`), and it stops working when the request is closed, rejected or withdrawn.
 
 - __#3402__: `node dist/src/restore.js <backup>` restores a downloaded backup onto a fresh host, on bare metal, in Docker or in Kubernetes, before the first start or while the site is stopped. It verifies the backup and its key, stages the restore into this host's `FAST_STORAGE` and `SLOW_STORAGE`, and prints what the operator still has to do. Slice 4 of #3398.
