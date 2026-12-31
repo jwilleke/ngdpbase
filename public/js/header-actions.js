@@ -44,6 +44,8 @@
     windowPrint: builtin(function () { window.print(); }),
     reloadPage: builtin(function () { window.location.reload(); }),
     selectSelf: builtin(function (el) { if (typeof el.select === 'function') el.select(); }),
+    // A link that only has to stay put, such as a bookmarklet to drag to the toolbar.
+    stayPut: builtin(function () {}),
     deletePage: plain('deletePage'),
     resetPreferences: plain('resetPreferences'),
     copyPageContent: plain('copyPageContent'),
