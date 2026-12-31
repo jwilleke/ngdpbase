@@ -27,7 +27,7 @@ export function submissionsTable(form: FormDefinition, submissions: FormSubmissi
 }
 
 export default function adminRoutes(engine: WikiEngine, _addon: unknown, host: AddonHost): Router {
-  const { ApiContext, ApiError, sendApiError } = host;
+  const { ApiContext, ApiError, sendApiError, plainRouteError } = host;
   const router = engine.createRouter();
 
   function fdm(): FormsDataManager | undefined {
@@ -60,7 +60,7 @@ export default function adminRoutes(engine: WikiEngine, _addon: unknown, host: A
         });
       } catch (err) {
         if (err instanceof ApiError) { sendApiError(res, err, 'text'); return; }
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The list of forms could not be shown. Try again in a moment.'));
       }
     })();
   });
@@ -88,7 +88,7 @@ export default function adminRoutes(engine: WikiEngine, _addon: unknown, host: A
         });
       } catch (err) {
         if (err instanceof ApiError) { sendApiError(res, err, 'text'); return; }
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The submissions could not be shown. Try again in a moment.'));
       }
     })();
   });
@@ -115,7 +115,7 @@ export default function adminRoutes(engine: WikiEngine, _addon: unknown, host: A
         });
       } catch (err) {
         if (err instanceof ApiError) { sendApiError(res, err, 'text'); return; }
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'That submission could not be shown. Try again in a moment.'));
       }
     })();
   });
@@ -141,7 +141,7 @@ export default function adminRoutes(engine: WikiEngine, _addon: unknown, host: A
         res.send(exporter.toCsv(headers, rows));
       } catch (err) {
         if (err instanceof ApiError) { sendApiError(res, err, 'text'); return; }
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The submissions could not be exported. Try again in a moment.'));
       }
     })();
   });
@@ -169,7 +169,7 @@ export default function adminRoutes(engine: WikiEngine, _addon: unknown, host: A
         res.redirect(`/addons/forms?flash=cleared&form=${encodeURIComponent(formId)}&count=${count}`);
       } catch (err) {
         if (err instanceof ApiError) { sendApiError(res, err, 'text'); return; }
-        res.status(500).send(String(err));
+        res.status(500).send(plainRouteError(req, err, 'The submissions could not be cleared. Try again in a moment.'));
       }
     })();
   });
@@ -196,7 +196,7 @@ export default function adminRoutes(engine: WikiEngine, _addon: unknown, host: A
         res.json({ ok: true });
       } catch (err) {
         if (err instanceof ApiError) { sendApiError(res, err); return; }
-        res.status(500).json({ ok: false, error: String(err) });
+        res.status(500).json({ ok: false, error: plainRouteError(req, err, 'The status could not be changed. Try again in a moment.') });
       }
     })();
   });

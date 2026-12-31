@@ -33,6 +33,18 @@ export function markRequestSubject<T extends object>(subject: T): T {
   return Object.freeze(subject);
 }
 
+/**
+ * Mark a subject core built outside a request (the PIP's account, system,
+ * job and anonymous subjects, a job's own subject), so the managers' entry
+ * accepts it (#3116). Unlike `markRequestSubject` it does not freeze: some
+ * callers still fill fields in afterwards. A copy is a new object and is
+ * unmarked; whoever copies one on purpose marks the copy again.
+ */
+export function markSubject<T extends object>(subject: T): T {
+  minted.add(subject);
+  return subject;
+}
+
 /** Mark a job context core made, or a copy of one it made. Not frozen: core and the job manager still fill fields in. */
 export function markJobContext<T extends object>(ctx: T): T {
   minted.add(ctx);

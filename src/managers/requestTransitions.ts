@@ -89,7 +89,8 @@ export const REQUEST_ACTION_TYPES: readonly RequestActionType[] = Object.freeze(
   'CancelAction',
   'ConfirmAction',
   'CommentAction',
-  'InformAction'
+  'InformAction',
+  'SendAction'
 ]);
 
 export function isRequestStatus(value: unknown): value is RequestStatus {
