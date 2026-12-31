@@ -164,7 +164,6 @@ __ngdpbase API v5.43.0__
 - [parsers/handlers/LinkParserHandler](parsers/handlers/LinkParserHandler/README.md)
 - [parsers/handlers/PluginSyntaxHandler](parsers/handlers/PluginSyntaxHandler/README.md)
 - [parsers/handlers/VariableSyntaxHandler](parsers/handlers/VariableSyntaxHandler/README.md)
-- [parsers/handlers/WikiFormHandler](parsers/handlers/WikiFormHandler/README.md)
 - [parsers/handlers/WikiLinkHandler](parsers/handlers/WikiLinkHandler/README.md)
 - [parsers/handlers/WikiStyleHandler](parsers/handlers/WikiStyleHandler/README.md)
 - [parsers/handlers/WikiTableHandler](parsers/handlers/WikiTableHandler/README.md)

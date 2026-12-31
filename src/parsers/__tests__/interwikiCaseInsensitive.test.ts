@@ -41,7 +41,6 @@ function makeEngine(caseSensitive: boolean) {
     'ngdpbase.markup.caching': false,
     'ngdpbase.markup.handlers.plugin.enabled': false,
     'ngdpbase.markup.handlers.wikitag.enabled': false,
-    'ngdpbase.markup.handlers.form.enabled': false,
     'ngdpbase.markup.handlers.interwiki.enabled': false,
     'ngdpbase.markup.handlers.linkparser.enabled': true,
     'ngdpbase.filters.enabled': true,
