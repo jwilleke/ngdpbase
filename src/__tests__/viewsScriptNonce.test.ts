@@ -10,9 +10,7 @@
  *
  * Add-on views follow the whole contract (#1706): besides the nonce, no
  * inline event handler and no `javascript:` URL, which no nonce can allow.
- * Core views get those two checks when #1704 has moved their handlers to
- * listeners; until then each view it has moved is listed in MIGRATED_CORE_VIEWS
- * and held to them, and the rest are held to the nonce only.
+ * Core views are held to the same two checks (#1704).
  */
 
 import fs from 'fs';
@@ -37,26 +35,6 @@ const addonViewDirs = fs.readdirSync(path.join(ROOT, 'addons'), { withFileTypes:
 
 const addonTemplates = addonViewDirs.flatMap(templatesUnder);
 const templates = [...templatesUnder(path.join(ROOT, 'views')), ...addonTemplates];
-
-/**
- * Core views whose inline handlers #1704 has moved to delegated listeners.
- * Each slice adds its views here; when every core view is on the list, core
- * views are checked like add-on views and this list goes.
- */
-const MIGRATED_CORE_VIEWS = [
-  // slice 1: confirm before submit, now public/js/confirm-submit.js
-  '_approved-apps', '_delegations', '_proxy-grants', '_shared-link-actions', 'admin-interwiki', 'admin-addons', 'my-shares',
-  // slice 2: the header's buttons and menu items, now public/js/header-actions.js
-  'header',
-  // slice 3: the admin dashboard, audit log and required-pages screens (public/js/admin-actions.js), and the
-  // reset, shared-folder and my-list confirms (confirm-submit.js)
-  'admin-required-pages', 'admin-dashboard', 'admin-audit', 'admin-configuration', 'admin-shared-folders', 'my-list',
-  // slice 4: the editor and media screens (header-actions.js), and the asset picker's result buttons
-  '_basicEditor', '_asset-picker', 'media-item', 'files', 'shared-folder', 'media-keyword', 'media-search', 'media-year',
-  '_media-card', 'share-album',
-  // step 5: the admin screens (organizations, users, calendar, convert, diff, attachments, logs)
-  'admin-organizations', 'admin-users', 'admin-calendar', 'admin-convert', 'admin-diff', 'admin-attachments', 'admin-logs'
-].map((name) => path.join(ROOT, 'views', `${name}.ejs`));
 
 describe('inline scripts carry the response nonce (#1703)', () => {
   test('the guard finds a script without it, and passes one with it or a data block', () => {
@@ -122,8 +100,14 @@ describe('add-on views have no inline handler or javascript: URL (#1706)', () =>
   });
 });
 
-describe('core views moved off inline handlers keep none (#1704)', () => {
-  test.each(MIGRATED_CORE_VIEWS.map((f) => [path.relative(ROOT, f), f]))('%s', (_name, file) => {
+describe('core views have no inline handler or javascript: URL (#1704)', () => {
+  const coreTemplates = templatesUnder(path.join(ROOT, 'views'));
+
+  test('there are core views to check', () => {
+    expect(coreTemplates.length).toBeGreaterThan(50);
+  });
+
+  test.each(coreTemplates.map((f) => [path.relative(ROOT, f), f]))('%s', (_name, file) => {
     const source = fs.readFileSync(file, 'utf8');
     expect(inlineHandlers(source)).toEqual([]);
     expect(javascriptUrls(source)).toEqual([]);

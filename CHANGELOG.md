@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#3423__: the root lockfile moves to `js-yaml` 4.3.3 and 3.15.3 (the `gray-matter` override) and `ws` 8.23.4, clearing three new high advisories that failed the lockfile audit on every pull request. `pm2` is unchanged.
 
+- __#1704__: the last core views with inline `onclick=` handlers (reader, capture, capture bookmarklet, install reset, maintenance, page diff, edit backup, profile reset, attachments browser, shared-link address boxes) now run through `public/js/header-actions.js` and `data-confirm`, and `viewsScriptNonce.test.ts` holds every core view to no inline handler and no `javascript:` URL. Nothing changes on screen. Step 6 of 6.
+
 - __#1704__: the organizations, users, calendar, convert, diff, attachments and logs admin screens no longer use inline `onclick=`, `oninput=`, `onchange=` or `onsubmit=` handlers, which a strict script-src blocks. Their buttons run through `public/js/admin-actions.js`, with a separate list of names for each screen; the two convert forms stop the browser's own submit in their listeners. Nothing changes on screen. Step 5 of 6.
 
 - __#3399__: pages (including version history, public trash, private vaults, shared folders, and public file records) now participate in BackupManager's staged site restore and swap in at the next start, all or nothing, with strict path containment and sealed-vault checks. Slice 1 of #3398.
