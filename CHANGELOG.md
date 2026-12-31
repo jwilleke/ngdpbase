@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- __#3450__: `[{MyRequests}]` and `[{MyQueue}]` list, on any page, the requests the viewer filed and the requests waiting on them, with status, priority, SLA and kind filters (RequestManager slice 4 of #2227). The core page `/requests/:id` shows a request and takes replies and withdrawals. New audit events `review-replied` and `review-withdrawn`; migration `20261231000000`.
 - __#3033__: every email a request sends to an email group records whether it was sent or failed as a `SendAction` row in the request's history (RequestManager slice 7 of #2227). Reviewers can use __Resend email__ on `/reviews` and the Executive Hub to send the generic notice again to the current email group; that result is recorded too.
 
 - __#3031__: the add-on that filed a request can register a status-change callback with `host.registerReviewHandler(handlerId, fn, onStatusChange)` (RequestManager slice 5 of #2227). It hears every saved status change, rejection and withdrawal included, with ids and statuses only. A failed callback leaves the change in place, writes a history row and is retried up to three times by a BackgroundJobManager job.

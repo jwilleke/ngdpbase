@@ -2521,6 +2521,20 @@
         "on-failure": "continue"
       }
     },
+    "review-replied": {
+      "description": "A reply was added to a request by its requester or a handler (#3030): who replied, its id, kind, handler and permission; never the reply itself",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
+    "review-withdrawn": {
+      "description": "A request was withdrawn (#3030): who withdrew it, its id, kind, handler and permission; never the note, summary or details",
+      "grantable": false,
+      "audit": {
+        "on-failure": "continue"
+      }
+    },
     "review-email-resent": {
       "description": "A request's generic email notice was sent again to its current email group (#3033): who sent it, its id, kind, handler and permission; never the summary, details or an email address",
       "grantable": false,

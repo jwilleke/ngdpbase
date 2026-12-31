@@ -209,6 +209,8 @@
   "POST /profile/totp",
   "POST /recover-password",
   "POST /register",
+  "POST /requests/:id/reply",
+  "POST /requests/:id/withdraw",
   "POST /reviews/:id/decide",
   "POST /reviews/:id/resend",
   "POST /save/:page",
