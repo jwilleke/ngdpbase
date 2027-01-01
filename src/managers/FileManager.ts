@@ -812,7 +812,7 @@ class FileManager extends BaseManager {
    *
    * Recorded in the audit log before anything is removed, which must succeed (an `AUDIT_WRITE_FAILED` error, nothing
    * removed). A sealed vault's file is recorded by id and store only and is removed unopened; no log line or message
-   * carries a file name. The file is removed outright: it has no trash. Its search entry is left to #3307.
+   * carries a file name. The file is removed outright: it has no trash. Its search document is removed with it (#3307).
    *
    * @throws Error 'Permission denied: …' when the walk refuses; an `AUDIT_WRITE_FAILED` error when the record cannot be written
    */

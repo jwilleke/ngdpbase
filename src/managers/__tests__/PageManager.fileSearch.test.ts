@@ -274,7 +274,7 @@ describe('file records share the search index with pages (#3275)', () => {
       const spy = vi.spyOn(fs, 'readFile').mockImplementation(((file: unknown, ...rest: unknown[]) => {
         reads.push(String(file));
         return (fs.promises.readFile as (...a: unknown[]) => unknown)(file, ...rest);
-      }) as never);
+      }));
       try {
         await site.provider.refreshPageList();
       } finally {
@@ -314,6 +314,9 @@ describe('file records share the search index with pages (#3275)', () => {
 
     test("at startup, a store's file document with no record is removed, page and file documents that stand are kept, and a second run writes nothing", async () => {
       const place = { owner: 'molly', store: 'plain' };
+      // A store is visited once it holds a page.
+      site.managers.ValidationManager = { ...(site.managers.ValidationManager as object), generatePrivateSlug: () => 'vaults--molly-plain-contents' };
+      await site.provider.savePage(formatPrivatePageName('molly', 'plain', 'Contents'), 'what is in here', {}, MOLLY);
       const saved = await pm.saveFileRecord({ name: 'Scan.pdf', bytes: BYTES, encodingFormat: 'application/pdf', place }, MOLLY);
       const docs = await site.provider.readStoreSearchDocuments!(MOLLY, 'molly', 'plain');
       const [orphan, pageKey] = [randomUUID(), randomUUID()];

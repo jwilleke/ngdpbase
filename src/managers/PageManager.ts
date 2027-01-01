@@ -2075,7 +2075,7 @@ class PageManager extends BaseManager implements CatalogSource {
    * is in a vault that cannot be read, answers false, as a page that is not there does. One the walk refuses,
    * asked `asset-delete`, throws. `beforeDelete` runs after the walk allowed it and before anything is
    * removed, so a delete that cannot be recorded is not done: if it throws, nothing is removed. The record
-   * is removed outright; a file has no trash. Search is not touched here (#3307).
+   * is removed outright; a file has no trash. Its search document goes too (#3307); a failed index step is logged and does not fail the delete.
    *
    * @throws Error 'Permission denied: …' when the walk refuses the delete
    */
@@ -2099,7 +2099,18 @@ class PageManager extends BaseManager implements CatalogSource {
         throw new Error('Permission denied: you may not delete this file');
       }
       await options.beforeDelete?.(found);
-      return provider.deleteFileRecord?.(uuid, ctx, found.place) ?? false;
+      const removed = (await provider.deleteFileRecord?.(uuid, ctx, found.place)) ?? false;
+      if (removed) {
+        const title = typeof found.metadata.title === 'string' ? found.metadata.title : '';
+        await this.reconcileSharedIndexes({
+          ctx,
+          name: null,
+          uuid,
+          previousName: found.place ? formatPrivatePageName(found.place.owner, found.place.store, title) : fileSearchKey(uuid),
+          file: true
+        });
+      }
+      return removed;
     });
   }
 
@@ -4781,6 +4792,16 @@ class PageManager extends BaseManager implements CatalogSource {
     // assets or page render depends on it.
     if (change.file) {
       const shared = isPublic(name) ? name : null;
+      // #3307: a deleted public file leaves the shared index under its old key.
+      if (name === null && previousName !== null) {
+        const index = isPublic(previousName) ? 'shared' : 'store';
+        const removed = isPublic(previousName)
+          ? Boolean(search) && await step('search remove', () => search?.removePageFromIndex(previousName))
+          : storeIndexed;
+        if (removed) logger.info('[PageManager] File record removed from the index', { uuid: change.uuid, index });
+        else logger.warn('[PageManager] File record not removed from the index', { uuid: change.uuid, index });
+        return [];
+      }
       const index = shared === null ? 'store' : 'shared';
       const indexed = shared === null
         ? storeIndexed
@@ -5039,22 +5060,29 @@ class PageManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * Mark the file documents of a store whose search index already exists (#3308).
+   * Mark the file documents of a store whose search index already exists (#3308), and remove one whose record is gone (#3307).
    *
    * An index saved before the marker existed holds a file's document with none, and a store
    * can hold a record with no document. The record ids come from the folder listing alone; a
    * record is read only when it has no document. Written once, and only when something
    * changed, so a second run writes nothing.
    *
-   * @returns How many documents were marked or added
+   * @returns How many documents were marked, added or removed
    */
   private async reconcileStoreFileDocuments(ctx: ActorContext, owner: string, store: string): Promise<number> {
     const provider = this.#provider;
     if (!provider?.listFileRecordIds || !provider.readStoreSearchDocuments || !provider.writeStoreSearchDocuments) return 0;
     const ids = await provider.listFileRecordIds(owner, store);
-    if (ids.length === 0) return 0;
     const documents = await provider.readStoreSearchDocuments(ctx, owner, store);
     let changed = 0;
+    // #3307: a file document whose record is gone (a delete that failed to reach the index) is removed; listing only.
+    const held = new Set(ids);
+    for (const [id, document] of Object.entries(documents)) {
+      if (document.kind === 'file' && !held.has(id)) {
+        delete documents[id];
+        changed++;
+      }
+    }
     for (const id of ids) {
       const document = documents[id];
       if (document) {
@@ -5108,7 +5136,7 @@ class PageManager extends BaseManager implements CatalogSource {
       try {
         if (await provider.hasStoreSearchIndex(storeOwner, store)) {
           const marked = await this.reconcileStoreFileDocuments(ctx, storeOwner, store);
-          if (marked > 0) logger.info(`[PageManager] Marked ${marked} file document(s) in the search index of a private store of ${storeOwner} (#3308)`);
+          if (marked > 0) logger.info(`[PageManager] Reconciled ${marked} file document(s) in the search index of a private store of ${storeOwner} (#3308, #3307)`);
           continue;
         }
         const documents = await this.rebuildStoreSearchIndex(ctx, storeOwner, store);
@@ -5153,9 +5181,16 @@ class PageManager extends BaseManager implements CatalogSource {
    */
   isSharedIndexable(identifier: string): boolean {
     // #3275: a public file's `files/{uuid}` key; a page holding that name never takes its place.
-    if (fileUuidOfSearchKey(identifier)) return !this.pageExists(identifier, ANONYMOUS_SUBJECT);
+    // #3307: and it needs a record behind it, so a document whose record is gone is not indexable.
+    const fileUuid = fileUuidOfSearchKey(identifier);
+    if (fileUuid) return this.publicFileRecordExists(fileUuid) && !this.pageExists(identifier, ANONYMOUS_SUBJECT);
     // #1456: a private page is in no shared index, whether or not its store is sealed.
     return parsePrivatePageName(identifier) === null && this.pageExists(identifier, ANONYMOUS_SUBJECT);
+  }
+
+  /** Whether a public file record with this id exists (#3307). Synchronous and in memory, and asked of no reader: who may open it is the page walk's. */
+  publicFileRecordExists(uuid: string): boolean {
+    return this.#provider?.hasPublicFileRecord?.(uuid) ?? false;
   }
 
   /**

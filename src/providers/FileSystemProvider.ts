@@ -196,6 +196,8 @@ class FileSystemProvider extends BasePageProvider {
 
   /** UUID index (UUID -> canonical title) */
   protected uuidIndex: Map<string, string>;
+  /** #3307: the ids of the public file records (`{uuid}.file` in the pages directory), from the page walk's listing; no record is opened. */
+  private publicFileRecordIds = new Set<string>();
 
   /** Slug index (slug -> canonical title) */
   protected slugIndex: Map<string, string>;
@@ -387,6 +389,15 @@ class FileSystemProvider extends BasePageProvider {
     // that PageManager seeds from at the end of start-up; listing it here served
     // pages the site has no copy of, before install and after a deletion.
     const allFiles = await this.walkDir(this.pagesDirectory);
+
+    const publicRecords = new Set<string>();
+    const pagesRoot = path.resolve(this.pagesDirectory);
+    for (const f of allFiles) {
+      if (!f.endsWith(FILE_RECORD_EXT) || path.resolve(path.dirname(f)) !== pagesRoot) continue;
+      const id = path.basename(f, FILE_RECORD_EXT);
+      if (isUuid(id)) publicRecords.add(id);
+    }
+    this.publicFileRecordIds = publicRecords;
 
     const mdFiles = allFiles.filter(f => f.toLowerCase().endsWith('.md'))
       .filter(f => this.isScannablePageFile(f));
@@ -1915,7 +1926,14 @@ class FileSystemProvider extends BasePageProvider {
       throw new Error('File records are off: set ngdpbase.files.storage to "records" to store a file as a record');
     }
     const { dir, io } = await this.fileRecordTarget(ctx, input.place, true);
-    return writeFileRecord(dir, io, this.encoding, input);
+    const saved = await writeFileRecord(dir, io, this.encoding, input);
+    if (!input.place) this.publicFileRecordIds.add(saved.uuid);
+    return saved;
+  }
+
+  /** Whether a public file record with this id is in the pages directory (#3307). In memory, for the shared index's synchronous question; who may open it is not asked. */
+  hasPublicFileRecord(uuid: string): boolean {
+    return this.publicFileRecordIds.has(uuid);
   }
 
   /** Change a held record in place (#3276); refused unless `ngdpbase.files.storage` is `records`, and nothing is written then. */
@@ -1933,7 +1951,9 @@ class FileSystemProvider extends BasePageProvider {
       throw new Error('File records are off: set ngdpbase.files.storage to "records" to delete a file record');
     }
     const { dir } = await this.fileRecordTarget(ctx, place, true);
-    return removeFileRecord(dir, uuid);
+    const removed = await removeFileRecord(dir, uuid);
+    if (!place) this.publicFileRecordIds.delete(uuid);
+    return removed;
   }
 
   /** A file's front matter and bytes, or null when this place has no such record. */
