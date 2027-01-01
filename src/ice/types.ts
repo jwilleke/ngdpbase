@@ -233,6 +233,8 @@ export interface IceVetResult {
   warnings?: IceWarning[];
   /** The shim that cleaned it, when one did. */
   cleanedBy?: string;
+  /** The upload as it came, when the site keeps the original of a cleaned spreadsheet (#2166); absent otherwise. */
+  original?: Buffer;
   /** A PDF's embedded text layer (#2767), read after its bytes showed it is one; absent for any other file. */
   text?: PdfTextLayer;
   /** Why a PDF has no {@link IceVetResult.text}: over a limit, encrypted, truncated or unreadable. The file is kept all the same. */

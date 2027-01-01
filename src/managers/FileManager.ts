@@ -83,7 +83,12 @@ function entryAuthor(entry: RecordListEntry): string | undefined {
  * vetting cleaned it, what was removed (one note per kind), so the uploader
  * can be told.
  */
-export type PutResult = AttachmentMetadata & { cleaned?: string[]; warnings?: string[] };
+export type PutResult = AttachmentMetadata & {
+  cleaned?: string[];
+  warnings?: string[];
+  /** The name the untouched upload was kept under beside the cleaned copy, when the site keeps originals (#2166). */
+  originalKept?: string;
+};
 
 /** A place the Upload file dialog offers (#2149): its key in the form, the words the user reads, and the place. */
 export interface UploadPlace {
@@ -549,7 +554,55 @@ class FileManager extends BaseManager {
     await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
     // #1183, #2149: recorded here, at the owner's door, so every write path is covered.
     await this.recordFileEvent('upload', ctx, { ...stored.record, ...(cleaned.length > 0 ? { cleaned } : {}), ...(warnings.length > 0 ? { warnings } : {}) }, options.wikiContext);
-    return { ...stored.metadata, ...(cleaned.length > 0 ? { cleaned } : {}), ...(warnings.length > 0 ? { warnings } : {}) };
+    const original = await this.keepOriginal(ctx, place, file.info.originalName, vetted, async (copyName, bytes) => {
+      await this.assertNameFree(ctx, place, copyName, bytes);
+      const copy = await attachments.storeInPlace(ctx, place, { bytes, info: { ...file.info, originalName: copyName, mimeType: vetted.mediaType, size: bytes.length } }, options);
+      await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
+      await this.recordFileEvent('upload', ctx, copy.record, options.wikiContext);
+    });
+    const told = [...warnings, ...original.warnings];
+    return {
+      ...stored.metadata,
+      ...(cleaned.length > 0 ? { cleaned } : {}),
+      ...(told.length > 0 ? { warnings: told } : {}),
+      ...(original.kept ? { originalKept: original.kept } : {})
+    };
+  }
+
+  /**
+   * Keep the untouched upload beside the cleaned copy (#2166), when vetting handed it back because the site keeps
+   * originals of cleaned spreadsheets. `store` puts one file in the same place by the same door as the cleaned copy, so
+   * its readers are the cleaned copy's. The copy is named `<name> (original)<ext>`. It is an extra: when it cannot be
+   * stored (its name is taken, a disk error) the cleaned copy stays stored and the uploader is told, in words, that the
+   * original was not kept. Logged by reason, never by file name.
+   */
+  private async keepOriginal(
+    ctx: ActorContext,
+    place: FilePlace,
+    name: string,
+    vetted: { original?: Buffer },
+    store: (copyName: string, bytes: Buffer) => Promise<void>
+  ): Promise<{ kept?: string; warnings: string[] }> {
+    if (!vetted.original) return { warnings: [] };
+    const copyName = FileManager.originalCopyName(name);
+    try {
+      await store(copyName, vetted.original);
+      return { kept: copyName, warnings: [] };
+    } catch (err) {
+      const taken = err instanceof FileNameTaken;
+      logger.warn(`📎 The original of a cleaned spreadsheet was not kept for ${ctx.username} in ${FileManager.describePlace(place)}: ${taken ? 'its name is taken' : err instanceof Error ? err.name : 'store failed'}`);
+      return {
+        warnings: [taken
+          ? `The original was not kept beside the cleaned copy: a file named "${copyName}" is already here. Rename or delete it and upload the file again to keep the original too.`
+          : 'The original was not kept beside the cleaned copy: it could not be stored.']
+      };
+    }
+  }
+
+  /** `Budget.xlsx` → `Budget (original).xlsx`. */
+  private static originalCopyName(name: string): string {
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? `${name.slice(0, dot)} (original)${name.slice(dot)}` : `${name} (original)`;
   }
 
   /**
@@ -592,7 +645,7 @@ class FileManager extends BaseManager {
     ctx: ActorContext,
     place: FilePlace,
     name: string,
-    vetted: { bytes: Buffer; mediaType: string; text?: { text: string; needsOcr: number[] } | null; removed: { detail: string }[]; warnings?: { detail: string }[] },
+    vetted: { bytes: Buffer; mediaType: string; text?: { text: string; needsOcr: number[] } | null; removed: { detail: string }[]; warnings?: { detail: string }[]; original?: Buffer },
     options: PutOptions
   ): Promise<PutResult> {
     const pages = this.engine.getManager<PageManager>('PageManager');
@@ -630,6 +683,11 @@ class FileManager extends BaseManager {
     const url = place.kind === 'vault'
       ? `/files/vault/${encodeURIComponent(place.owner)}/${encodeURIComponent(place.vault)}/${encodeURIComponent(name)}`
       : `/files/public/${encodeURIComponent(name)}`;
+    // #2166: the untouched upload beside the cleaned copy, a record of its own in the same place.
+    const original = await this.keepOriginal(ctx, place, name, vetted, async (copyName, bytes) => {
+      await this.putRecord(ctx, place, copyName, { bytes, mediaType: vetted.mediaType, text: null, removed: [] }, options);
+    });
+    const told = [...warnings, ...original.warnings];
     return {
       identifier: uuid, id: uuid, name, filename: name, url,
       encodingFormat: vetted.mediaType, mimeType: vetted.mediaType,
@@ -637,7 +695,8 @@ class FileManager extends BaseManager {
       description: options.description ?? '',
       ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {}),
       ...(cleaned.length > 0 ? { cleaned } : {}),
-      ...(warnings.length > 0 ? { warnings } : {})
+      ...(told.length > 0 ? { warnings: told } : {}),
+      ...(original.kept ? { originalKept: original.kept } : {})
     };
   }
 

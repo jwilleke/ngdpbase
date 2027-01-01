@@ -2379,6 +2379,12 @@ async function uploadFileSubmit(modal) {
             warned.appendChild(notes);
             statusDiv.appendChild(warned);
         }
+        if (typeof result.originalKept === 'string' && result.originalKept) {
+            const kept = document.createElement('div');
+            kept.className = 'alert alert-info mt-2 mb-0';
+            kept.textContent = 'The original, as you uploaded it, is kept as ' + result.originalKept + '. It still has its formulas, so they can run when someone opens it.';
+            statusDiv.appendChild(kept);
+        }
         const markup = "[{ATTACH src='" + result.name + "'}]";
         const code = document.createElement('code');
         code.className = 'd-block mt-2';

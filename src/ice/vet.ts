@@ -52,6 +52,8 @@ export interface VetOptions {
   pdfText?: PdfTextLimits | null;
   /** Who the file comes from, for the fairness of the PDF reading (#2774); without it the read is counted against nobody. */
   source?: PdfReadSource;
+  /** Whether the untouched upload is handed back beside the cleaned bytes when the shim with this id cleaned the file (#2166). */
+  keepsOriginal?: (shimId: string) => boolean;
 }
 
 /**
@@ -81,6 +83,7 @@ export async function vetFile(shims: readonly RegisteredShim[], upload: IceUploa
     removed: result.removed,
     ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
     ...(result.removed.length > 0 ? { cleanedBy: shim.id } : {}),
+    ...(result.removed.length > 0 && options.keepsOriginal?.(shim.id) ? { original: upload.bytes } : {}),
     ...textLayer
   };
 }

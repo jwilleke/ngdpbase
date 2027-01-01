@@ -265,7 +265,7 @@ describe('FileManager on records (#3276)', () => {
       const stored = await putXlsx('Budget.xlsx', await workbook());
       expect(await names(MOLLY)).toEqual(['Budget (original).xlsx', 'Budget.xlsx']);
       expect(stored.originalKept).toBeUndefined();
-      expect(stored.warnings).toEqual([expect.stringMatching(/original .* was not kept.*already/i)]);
+      expect(stored.warnings).toEqual([expect.stringMatching(/original was not kept.*already/i)]);
     });
   });
 

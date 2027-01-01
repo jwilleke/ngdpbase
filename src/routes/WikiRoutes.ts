@@ -6627,7 +6627,8 @@ ${panes}
         url: stored.url,
         encodingFormat: stored.encodingFormat,
         cleaned: stored.cleaned ?? [],
-        warnings: stored.warnings ?? []
+        warnings: stored.warnings ?? [],
+        ...(stored.originalKept ? { originalKept: stored.originalKept } : {})
       });
     } catch (err: unknown) {
       if (err instanceof IceVetRefused) return res.status(422).json({ success: false, error: err.message });
