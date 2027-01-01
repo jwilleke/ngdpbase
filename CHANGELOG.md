@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.55] - 2027-01-01
+
+### Added
+
+- __#3495__: the footer, admin dashboard and admin System Information show the build commit beside the version, linked to the commit on GitHub; GET /api/version returns the version and commit.
+
 ## [5.70.54] - 2027-01-01
 
 ### Fixed
@@ -111,8 +117,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#3481__: the Private Stores admin page (`/admin/stores`) keeps the signed-in admin in the header instead of showing Login and Register. The Encrypt button still appears only on that admin's own vaults.
 
 ### Added
-
-- __#3495__: the footer, admin dashboard and admin System Information show the build commit beside the version, linked to the commit on GitHub; GET /api/version returns the version and commit.
 
 - __#3483__: the admin dashboard shows Private stores and Shared folders cards, the two pages link to each other, and both tell admins to create and confirm the shared folders' recovery words before creating a shared folder.
 
