@@ -102,6 +102,17 @@ describe("packZip — verified by extracting with Python's zipfile (#1387)", () 
     expect(Buffer.compare(await fs.readFile(path.join(out, 'random.bin')), random)).toBe(0);
   });
 
+  test('an entry marked stored is written uncompressed even when it would deflate (#2166)', async () => {
+    const body = Buffer.from('application/vnd.oasis.opendocument.spreadsheet'.repeat(20));
+    const archive = await packZip([{ path: 'mimetype', bytes: body, stored: true }, { path: 'b.md', bytes: body }]);
+
+    expect(archive.readUInt16LE(8)).toBe(0);                 // first local header: method 0, stored
+    expect(archive.readUInt32LE(18)).toBe(body.length);      // stored size is the size
+    expect(archive.indexOf(body)).toBe(30 + 'mimetype'.length);
+    const out = await extract(archive);
+    expect(Buffer.compare(await fs.readFile(path.join(out, 'mimetype')), body)).toBe(0);
+  });
+
   test('nested paths are recreated', async () => {
     const entries: ZipEntry[] = [
       { path: 'attachments/photo.jpg', bytes: BINARY },
@@ -279,6 +290,21 @@ describe('readZip — verified against archives Python wrote (#1472)', () => {
     expect(entries.map(e => e.path)).toEqual(['vault/Café notes.md', 'vault/attachments/photo.jpg']);
     expect(entries[0].bytes.toString('utf8')).toContain('title: Café notes');
     expect(entries[1].bytes.equals(BINARY)).toBe(true);
+  });
+
+  test('names of the members it leaves out are listed, so a caller can refuse an archive that lost one (#2166)', async () => {
+    const archive = await packZip([
+      { path: 'docs/', bytes: Buffer.alloc(0) },
+      { path: 'a.md', bytes: Buffer.from('one') },
+      { path: '__MACOSX/._a.md', bytes: Buffer.from('junk') },
+      { path: 'sub/.DS_Store', bytes: Buffer.from('junk') }
+    ]);
+    const omitted: string[] = [];
+
+    const entries = readZip(archive, LIMITS, undefined, undefined, 0, omitted);
+
+    expect(entries.map(e => e.path)).toEqual(['a.md']);
+    expect(omitted).toEqual(['docs/', '__MACOSX/._a.md', 'sub/.DS_Store']);
   });
 
   test('a streamed archive (data descriptors) reads the same', async () => {
