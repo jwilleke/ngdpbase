@@ -544,7 +544,7 @@ describe('#2739 the page variables read the provider with the core key', () => {
 
 /**
  * #3117: `[{$commit}]` and `[{$builddate}]` come from dist/build-info.json, which
- * `npm run build` writes. A missing or unreadable file gives `unknown`.
+ * `npm run build` writes. A missing or unreadable file gives an empty commit and an unknown build date.
  */
 describe('#3117 build info variables', () => {
   let dir: string;
@@ -576,7 +576,7 @@ describe('#3117 build info variables', () => {
   test('a missing build-info.json gives unknown and warns', async () => {
     const warn = vi.spyOn(logger, 'warn');
     const vm = await makeInitializedManager();
-    expect(vm.expandVariables('[{$commit}]')).toBe('unknown');
+    expect(vm.expandVariables('[{$commit}]')).toBe('');
     expect(vm.expandVariables('[{$builddate}]')).toBe('unknown');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('build info unavailable'), expect.any(Object));
   });
@@ -584,14 +584,14 @@ describe('#3117 build info variables', () => {
   test('an unparsable build-info.json gives unknown', async () => {
     writeBuildInfo('{not json');
     const vm = await makeInitializedManager();
-    expect(vm.expandVariables('[{$commit}]')).toBe('unknown');
+    expect(vm.expandVariables('[{$commit}]')).toBe('');
     expect(vm.expandVariables('[{$builddate}]')).toBe('unknown');
   });
 
   test('a field that is not a string gives unknown', async () => {
     writeBuildInfo(JSON.stringify({ commit: 42 }));
     const vm = await makeInitializedManager();
-    expect(vm.expandVariables('[{$commit}]')).toBe('unknown');
+    expect(vm.expandVariables('[{$commit}]')).toBe('');
     expect(vm.expandVariables('[{$builddate}]')).toBe('unknown');
   });
 

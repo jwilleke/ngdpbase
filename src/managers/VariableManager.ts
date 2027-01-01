@@ -122,7 +122,7 @@ class VariableManager extends BaseManager {
       logger.info('[VAR] build info loaded', info);
       return info;
     } catch (err) {
-      logger.warn('[VAR] build info unavailable; [{$commit}] and [{$builddate}] will read "unknown". Run `npm run build` to write dist/build-info.json.', {
+      logger.warn('[VAR] build info unavailable; [{$commit}] will be empty and [{$builddate}] will read "unknown". Run `npm run build` to write dist/build-info.json.', {
         file,
         error: err instanceof Error ? err.message : String(err)
       });
@@ -147,9 +147,9 @@ class VariableManager extends BaseManager {
       return configManager?.getProperty('ngdpbase.version', '1.0.0') as string ?? '1.0.0';
     });
     // Build info: dist/build-info.json, written after tsc by scripts/write-build-info.mjs (#3117).
-    // Read once here; a missing or unreadable file reads as `unknown`.
+    // Read once here; a missing or unreadable file gives an empty commit and an `unknown` build date.
     const buildInfo = this.readBuildInfo();
-    this.registerVariable('commit', (_context) => buildInfo.commit);
+    this.registerVariable('commit', (_context) => /^[0-9a-f]{4,40}$/.test(buildInfo.commit) ? buildInfo.commit : '');
     this.registerVariable('builddate', (_context) => buildInfo.builddate);
     this.registerVariable('baseurl', (_context) => {
       return configManager?.getProperty('ngdpbase.application.base-url', 'http://localhost:3000') as string ?? 'http://localhost:3000';

@@ -1399,6 +1399,7 @@ class WikiRoutes {
       currentUrl: string;
       leftMenu?: string;
       footer?: string;
+      buildVersion?: { version: string; commit: string; commitUrl: string };
       systemCategoryDefs?: Record<string, unknown>;
       knowledgeRoleDefs?: Record<string, unknown>;
       titleRule?: { source: string; message: string };
@@ -1518,6 +1519,9 @@ class WikiRoutes {
       templateData.leftMenu = '';
     }
 
+    const buildVersion = this.buildVersion();
+    templateData.buildVersion = buildVersion;
+
     // Load Footer — #952: resolved via explicit config, with the legacy
     // slug-convention chain as a deprecated fallback.
     try {
@@ -1542,9 +1546,16 @@ class WikiRoutes {
       // #950: see the LeftMenu note above — chrome renders unconditionally.
 
       if (footerCtx !== null && footerContent !== null) {
+        // Add the commit while rendering so existing and customized footers show it
+        // without an administrator having to sync or edit the Footer page.
+        const versionPattern = /v\[\{\$(version|ngdpbaseversion)\}\]/gi;
+        const renderedFooter = buildVersion.commit && !/\[\{\$commit\}\]/i.test(footerContent)
+          ? footerContent.replace(versionPattern, (match) =>
+            match + ' ([' + buildVersion.commit + '|' + buildVersion.commitUrl + '])')
+          : footerContent;
         templateData.footer = await renderingManager.textToHTML(
           footerCtx,
-          footerContent
+          renderedFooter
         );
       } else {
         templateData.footer = '';
@@ -21910,6 +21921,26 @@ ${panes}
     }
   }
 
+  /** #3495: the running release and the commit recorded by its build. */
+  private buildVersion(): { version: string; commit: string; commitUrl: string } {
+    const configManager = this.engine.getManager('ConfigurationManager');
+    const version = String(configManager?.getProperty('ngdpbase.version', '1.0.0') ?? '1.0.0');
+    // The commit is cosmetic: a missing, partial or failing VariableManager omits it.
+    let value = '';
+    try {
+      const variables = this.engine.getManager('VariableManager');
+      if (typeof variables?.getVariable === 'function') value = variables.getVariable('commit') ?? '';
+    } catch {
+      value = '';
+    }
+    const commit = /^[0-9a-f]{4,40}$/.test(value) ? value : '';
+    const configuredRepo = configManager?.getProperty('ngdpbase.github.repo', 'jwilleke/ngdpbase');
+    const repo = typeof configuredRepo === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(configuredRepo)
+      ? configuredRepo
+      : 'jwilleke/ngdpbase';
+    return { version, commit, commitUrl: commit ? 'https://github.com/' + repo + '/commit/' + commit : '' };
+  }
+
   /**
    * Register all routes with the Express app
    * @param {Express} app - Express application instance
@@ -21922,6 +21953,12 @@ ${panes}
     app.post('/api/preview', (req: Request, res: Response) => this.previewPage(req, res));
     logger.debug('ROUTES DEBUG: Registering /api/test route');
     app.get('/api/test', (_req: Request, res: Response) => res.json({ message: 'API working!' }));
+    // #3495: public, like the version and commit the footer shows every visitor.
+    app.get('/api/version', (_req: Request, res: Response) => {
+      const { version, commit } = this.buildVersion();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ version, commit });
+    });
 
     // Slice 6c of #760 (#767) — SKOS vocabulary publishing.
     app.get('/api/catalog/vocabulary/', (req: Request, res: Response) =>
