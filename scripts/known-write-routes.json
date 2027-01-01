@@ -32,6 +32,7 @@
   "POST /admin/attachments/rebuild",
   "POST /admin/backup/config",
   "POST /admin/backup/create",
+  "POST /admin/backup/key-change",
   "POST /admin/backup/key/saved",
   "POST /admin/backup/restore",
   "POST /admin/backup/restore/cancel",

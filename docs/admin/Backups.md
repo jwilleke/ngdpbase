@@ -475,7 +475,7 @@ The current design is elegant for metadata backups but may need a companion syst
 
 ## Changing the database key (#3156)
 
-Admin → Backup → **Change the database key** stages the databases of a stored backup under a new key. It needs the same permission as a restore, asks for the site name to be typed, and refuses a token, a share or a proxy grant acting for someone else. The new key is read only from `NGDPBASE_DATABASE_KEY_NEXT` in the instance `.env` file (or the environment), never from the page. The change is optional: a site that runs unencrypted keeps working as it does now.
+Admin → Backup → __Change the database key__ stages the databases of a stored backup under a new key. It needs the same permission as a restore, asks for the site name to be typed, and refuses a token, a share or a proxy grant acting for someone else. The new key is read only from `NGDPBASE_DATABASE_KEY_NEXT` in the instance `.env` file (or the environment), never from the page. The change is optional: a site that runs unencrypted keeps working as it does now.
 
 The steps are the same in every case:
 
