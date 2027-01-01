@@ -2,8 +2,11 @@
  * Load `bootstrap-env.ts` for an offline script, and name `--as-group-member`
  * when the run-as guard refuses it (#3548). The guard's own message stays
  * server-neutral; `bootstrap-env` prints it and calls `process.exit`, so the
- * exit is turned into a throw for the length of the import.
+ * exit is turned into a throw for the length of the import. Any other error is
+ * rethrown untouched.
  */
+class BootstrapExit extends Error {}
+
 type Sink = { error: (message: string) => void; exit: (code: number) => void };
 
 export async function loadBootstrapEnv(
@@ -14,7 +17,7 @@ export async function loadBootstrapEnv(
   const realError = console.error;
   let refusal = '';
   process.exit = ((code?: number) => {
-    throw new Error(`bootstrap-env exited with ${code ?? 0}`);
+    throw new BootstrapExit(`bootstrap-env exited with ${code ?? 0}`);
   }) as typeof process.exit;
   console.error = (...args: unknown[]) => {
     refusal += `${args.join(' ')}\n`;
@@ -23,7 +26,8 @@ export async function loadBootstrapEnv(
   let refused = false;
   try {
     await load();
-  } catch {
+  } catch (e) {
+    if (!(e instanceof BootstrapExit)) throw e;
     refused = true;
   } finally {
     process.exit = realExit;
