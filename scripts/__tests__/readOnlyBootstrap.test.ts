@@ -36,6 +36,18 @@ describe('#3548 loadBootstrapEnv', () => {
     expect(exit).not.toHaveBeenCalled();
   });
 
+  test('an error that is not an exit is rethrown with nothing printed and no exit', async () => {
+    const err: string[] = [];
+    const exit = vi.fn();
+    await expect(
+      loadBootstrapEnv(async () => {
+        throw new Error('Cannot find module ./config');
+      }, { error: (m) => err.push(m), exit })
+    ).rejects.toThrow('Cannot find module ./config');
+    expect(err).toEqual([]);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
   test('process.exit is restored afterwards', async () => {
     const before = process.exit;
     await loadBootstrapEnv(async () => undefined, { error: () => undefined, exit: vi.fn() });
