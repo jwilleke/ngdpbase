@@ -40,6 +40,9 @@ export interface SearchResult {
 
   /** Additional metadata */
   metadata: Record<string, unknown>;
+
+  /** `'file'` when the hit is a file record's document; absent for a page (#3308). */
+  kind?: 'file';
 }
 
 /**

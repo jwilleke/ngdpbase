@@ -167,6 +167,8 @@ interface IndexedDocument {
   creator?: string;
   /** Frontmatter audience principals (#626) — populated for all pages, consulted at search time when isPrivate */
   audience?: string[];
+  /** 'file' on a public file record's document (#3308). Set by the indexer from the file-save path only, never read from front matter. */
+  kind?: 'file';
 }
 
 /**
@@ -489,6 +491,9 @@ class MiniSearchProvider extends BaseSearchProvider {
     // filter can honor it (mirrors ElasticsearchSearchProvider). Populated
     // unconditionally; consulted only when isPrivate at search time.
     const audience = toStrArr(metadata['audience']);
+    // #3308: the marker comes from the indexer's own call (top level of the page data), and only for a
+    // `files/{uuid}` key. A page's front matter or its name cannot set it.
+    const kind = pageData.kind === 'file' && fileUuidOfSearchKey(pageName) !== null ? 'file' as const : undefined;
 
     return {
       id: pageName,
@@ -510,7 +515,8 @@ class MiniSearchProvider extends BaseSearchProvider {
       editor: toStr(metadata.editor) || undefined,
       isPrivate: isPrivate || undefined,
       creator: isPrivate ? creator : undefined,
-      audience: audience.length > 0 ? audience : undefined
+      audience: audience.length > 0 ? audience : undefined,
+      ...(kind ? { kind } : {})
     };
   }
 
@@ -570,6 +576,21 @@ class MiniSearchProvider extends BaseSearchProvider {
       }
     }
 
+    // #3308: an index saved before the marker existed holds file documents with none. Mark each
+    // `files/{uuid}` document in place by its key (no record is read), and save once if any changed.
+    // A second start finds nothing to mark and writes nothing.
+    let marked = 0;
+    for (const [name, doc] of Object.entries(this.documents)) {
+      if (doc.kind === undefined && fileUuidOfSearchKey(name) !== null) {
+        doc.kind = 'file';
+        marked++;
+      }
+    }
+    if (marked > 0) {
+      logger.info(`[MiniSearchProvider] Marked ${marked} persisted file document(s) as files`);
+      await this.persistDocuments();
+    }
+
     // The purge above can empty the map — an instance whose persisted index
     // held only private documents. There is then nothing warm to rebuild
     // from, so the cold path below reads the public pages (#1458).
@@ -615,7 +636,7 @@ class MiniSearchProvider extends BaseSearchProvider {
       }
       // #3275: the public file records share the index with the pages.
       for (const file of (await pageManager.listSharedFileSearchData?.()) ?? []) {
-        documents[file.name] = this.buildDocumentFromPageData(file.name, { content: file.content, metadata: file.metadata });
+        documents[file.name] = this.buildDocumentFromPageData(file.name, { content: file.content, metadata: file.metadata, kind: 'file' });
       }
 
       this.documents = documents;
@@ -687,7 +708,8 @@ class MiniSearchProvider extends BaseSearchProvider {
               created: doc.created,
               author: doc.author,
               editor: doc.editor
-            }
+            },
+            ...(doc.kind ? { kind: doc.kind } : {})
           };
         })
         .filter((r): r is NonNullable<typeof r> => r !== null)
@@ -822,7 +844,8 @@ class MiniSearchProvider extends BaseSearchProvider {
             created: this.documents[name].created,
             author: this.documents[name].author,
             editor: this.documents[name].editor
-          }
+          },
+          ...(this.documents[name].kind ? { kind: this.documents[name].kind } : {})
         }));
     }
 

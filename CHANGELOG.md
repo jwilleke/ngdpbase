@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.60] - 2027-01-01
+
+### Fixed
+
+- __#3308__: a search hit for a file opens the file. Its link was a page link that returned 404 for a public file. A file's search document now carries `kind: 'file'`, set by the indexer from the file-save path alone, in the shared index and in a vault's own index; the hit's link is `/view/files/{uuid}` in the search page, the asset picker and the search plugin. An index saved before this change is marked at the next start, with no record read, and a vault's index repair keeps its file documents.
+
 ## [5.70.59] - 2027-01-01
 
 ### Changed

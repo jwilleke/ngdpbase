@@ -31,6 +31,8 @@ export interface StoreSearchDocument {
   /** Frontmatter `author` and `editor` as stored (an identity @id or a username, #2097); absent in an index saved before #2302. */
   author?: string;
   editor?: string;
+  /** `'file'` when the document is a file's, set by the indexer alone (#3308); a page's has none. */
+  kind?: 'file';
 }
 
 /** The file: `{ version, documents: { [uuid]: StoreSearchDocument } }`. */
@@ -89,6 +91,8 @@ export function storeSearchDocument(args: {
   title: string;
   content: string;
   metadata?: Record<string, unknown>;
+  /** Set by the indexer for a file; never read from `metadata`, which a page's author controls. */
+  kind?: 'file';
 }): StoreSearchDocument {
   const metadata = args.metadata ?? {};
   const tags = [...toStrArr(metadata['tags']), ...toStrArr(metadata['user-keywords'])];
@@ -101,7 +105,8 @@ export function storeSearchDocument(args: {
     category: toStr(metadata['system-category']),
     lastModified: toStr(metadata['lastModified']),
     ...(toStr(metadata['author']) ? { author: toStr(metadata['author']) } : {}),
-    ...(toStr(metadata['editor']) ? { editor: toStr(metadata['editor']) } : {})
+    ...(toStr(metadata['editor']) ? { editor: toStr(metadata['editor']) } : {}),
+    ...(args.kind === 'file' ? { kind: 'file' as const } : {})
   };
 }
 
