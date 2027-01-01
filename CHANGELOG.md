@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+### Changed
+
+- __#3521__: the sign-in activity tests build their dates from the current year, so they no longer fail after a year change. No change to how the site runs.
+
 ## [5.70.46] - 2026-12-31
 
 ### Planned
