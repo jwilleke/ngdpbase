@@ -18,11 +18,14 @@ let records: Array<Record<string, unknown>> = [];
 
 const IP = '203.0.113.7';
 
+/** The PIP under test, registered so the PDP can ask it for roles. */
+let registeredPip: unknown;
+
 function makeEngine() {
   const engine = {
     getManager: (name: string): unknown => {
       if (name === 'ConfigurationManager') {
-        return { getProperty: (_k: string, d: unknown) => d, isInitialized: () => true };
+        return { getProperty: (k: string, d: unknown) => (k === 'ngdpbase.system.principal' ? 'system' : d), isInitialized: () => true };
       }
       if (name === 'PolicyEvaluator') {
         // Everyone may read; only an `editor` may edit or delete; anything else
@@ -36,6 +39,10 @@ function makeEngine() {
         };
       }
       if (name === 'PolicyDecisionPoint') return pdp;
+      if (name === 'PolicyInformationPoint') return registeredPip;
+      // The PDP asks the PIP for the roles an account holds; the stub role store says ed is an editor.
+      if (name === 'UserManager') return { getUser: async (u: string) => (u === 'ed' ? { username: u, isActive: true } : null) };
+      if (name === 'RoleManager') return { resolveUserRoles: async (_ctx: unknown, u: string) => (u === 'ed' ? ['editor', 'Authenticated', 'All'] : []) };
       if (name === 'AuditManager') {
         return { logAuditEvent: async (e: Record<string, unknown>) => { records.push(e); return 'evt'; } };
       }
@@ -63,6 +70,7 @@ describe('PolicyInformationPoint page affordance vs door (#1668)', () => {
     records = [];
     vi.mocked(logger.info).mockClear();
     pip = new PolicyInformationPoint(makeEngine());
+    registeredPip = pip;
     await pip.initialize();
   });
 
