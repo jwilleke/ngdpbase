@@ -13,19 +13,29 @@
  * `ngdpbase.files.storage` at `records` in memory only.
  *
  * Usage:
- *   npm run files:migration:copy
+ *   npm run files:migration:copy -- --apply   # copies; needed since #3548
  *   npm run files:migration:copy -- --dry     # the plan only, nothing written
+ *   npm run files:migration:copy -- --dry --as-group-member      # as a member of the site's group, no sudo
+ *   npm run files:migration:copy -- --apply --as-group-member    # the same for the real copy
  *   npm run files:migration:copy -- --as jim  # who is running it (default: the shell user)
  */
 
-import '../src/bootstrap-env.js';
 import os from 'os';
-import FileManager from '../src/managers/FileManager.js';
-import { jobContextFromOperator } from '../src/context/JobContext.js';
-import { formatFileCopyReport } from '../src/utils/fileMigrationPlan.js';
+import { optInForCopyArgs } from '../src/utils/offlineRun.js';
+import { loadBootstrapEnv } from './lib/readOnlyBootstrap.js';
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  if (!argv.includes('--dry') && !argv.includes('--apply')) {
+    process.stderr.write('files migration copy writes file records: re-run with --apply, or with --dry for the plan only.\n');
+    process.exit(1);
+  }
+  // #3548: a member of the site's group runs `--dry --as-group-member` or `--apply --as-group-member`; set before the guard loads.
+  optInForCopyArgs(argv);
+  await loadBootstrapEnv();
+  const { default: FileManager } = await import('../src/managers/FileManager.js');
+  const { jobContextFromOperator } = await import('../src/context/JobContext.js');
+  const { formatFileCopyReport } = await import('../src/utils/fileMigrationPlan.js');
   const i = argv.indexOf('--as');
   const operator = i !== -1 && argv[i + 1] ? argv[i + 1] : os.userInfo().username;
   const dry = argv.includes('--dry');
