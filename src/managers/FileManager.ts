@@ -888,9 +888,15 @@ class FileManager extends BaseManager {
       return refuse('FORBIDDEN', 'Permission denied: files in that place are not kept as records');
     }
     const where = FileManager.whereOf(place);
-    // A locked vault throws on the way to its files: refused, as history is, and not a server error.
-    const holding = await pages.heldFileRecords(ctx, where).catch((err: unknown) => {
+    // A locked vault throws on the way to its files: refused, as history is, and not a server error. Any other failure stands (#3376).
+    const holding = await pages.heldFileRecords(ctx, where).catch(async (err: unknown) => {
       if (place.kind !== 'vault') throw err;
+      if (!(await this.lockedPlacesFor(ctx)).some((p) => samePlace(p.place, place))) {
+        // Name and code only: the message can name a path in the vault.
+        const e = err as { name?: unknown; code?: unknown } | null;
+        logger.debug(`[FileManager] file.replace.read-failed name=${String(e?.name)} code=${String(e?.code)}`);
+        throw err;
+      }
       return refuse('FORBIDDEN', 'Permission denied: this vault is locked, so its files cannot be changed');
     });
     const held = holding.find((f) => sameFileName(f.name, file.info.originalName));

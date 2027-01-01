@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.52] - 2027-01-01
+
+### Changed
+
+- __#3376__: replacing a file in a private vault reports "this vault is locked" only when the vault is locked. A vault read that fails for another reason, such as an I/O error, now answers the route's generic "could not be replaced" message instead of the locked refusal, and the server logs the error name and code at debug level. Part of #3276.
+
 ## [5.70.51] - 2026-12-31
 
 ### Changed
