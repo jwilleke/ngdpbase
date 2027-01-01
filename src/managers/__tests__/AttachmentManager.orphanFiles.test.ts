@@ -43,7 +43,7 @@ describe('#3319 orphan files', () => {
 
   const bytes = (t: string) => Buffer.from(t);
   const upload = async (name: string, text: string) =>
-    (await manager.uploadAttachment(bytes(text), { originalName: name, mimeType: 'text/plain', size: bytes(text).length }, person('jim'), {})).identifier as string;
+    (await manager.uploadAttachment(bytes(text), { originalName: name, mimeType: 'text/plain', size: bytes(text).length }, person('jim'), { place: { kind: 'public' } })).identifier as string;
   const orphans = async () => (await manager.orphanFilesFor(person('jim'))).map((f) => f.name).sort();
 
   beforeEach(async () => {
@@ -237,7 +237,7 @@ describe('#3319 orphan files', () => {
   test('a file in the person\'s own vault is listed when no page links it, and not when a page of the vault does', async () => {
     vaultPages = [DIARY];
     pageText.set(DIARY, '');
-    const upl = (name: string) => manager.uploadAttachment(bytes(name), { originalName: name, mimeType: 'text/plain', size: name.length }, person('jim'), { private: true, store: 'default', description: 'x' });
+    const upl = (name: string) => manager.uploadAttachment(bytes(name), { originalName: name, mimeType: 'text/plain', size: name.length }, person('jim'), { place: { kind: 'vault', owner: 'jim', vault: 'default' }, description: 'x' });
     await upl('vault-linked.txt');
     await upl('vault-loose.txt');
     pageText.set(DIARY, "[{Image src='vault-linked.txt'}]");

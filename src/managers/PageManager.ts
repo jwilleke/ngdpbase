@@ -4281,7 +4281,7 @@ class PageManager extends BaseManager implements CatalogSource {
     content: string,
     target: { pageName: string; uuid?: string },
     ctx: ActorContext,
-    options: { dryRun?: boolean; localizeImages?: boolean } = {}
+    options: { dryRun?: boolean; localizeImages?: boolean; filePlace?: import('../types/File.js').FilePlace } = {}
   ): Promise<{ content: string; warnings: string[] }> {
     const dryRun = options.dryRun === true;
     const warnings: string[] = [];
@@ -4290,7 +4290,9 @@ class PageManager extends BaseManager implements CatalogSource {
     if (options.localizeImages) {
       const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
       if (attachments) {
-        const img = await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun);
+        const img = options.filePlace !== undefined
+          ? await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun, options.filePlace)
+          : await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun);
         text = img.content;
         warnings.push(...img.warnings);
       }

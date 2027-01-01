@@ -43,7 +43,7 @@ describe('AttachmentManager.getStoreFileText: the text of a kept PDF (#2814)', (
 
   /** What an add-on's `keepOriginal` does: keep the file in the user's vault through the upload door. */
   const keep = async (ctx: ActorContext, name: string, bytes: Buffer, mimeType = 'application/pdf') =>
-    attachments.uploadAttachment(bytes, { originalName: name, mimeType, size: bytes.length }, ctx, { private: true, store: STORE, description: 'original' });
+    attachments.uploadAttachment(bytes, { originalName: name, mimeType, size: bytes.length }, ctx, { place: { kind: 'vault', owner: ctx.username, vault: STORE }, description: 'original' });
 
   beforeEach(async () => {
     resetPdfTextAccounts();

@@ -136,7 +136,7 @@ describe('ImportManager — the media types a receiver keeps (#2061)', () => {
     }
 
     handed = [];
-    target = (keep) => ({ private: true, store: 'vault', ...(keep ? { keep } : {}) });
+    target = (keep) => ({ place: { kind: 'vault', owner: 'molly', vault: 'vault' }, ...(keep ? { keep } : {}) });
     importManager.registerReceiver('vaultrec', receiver('vaultrec', ['application/json']));
   });
 
@@ -170,20 +170,20 @@ describe('ImportManager — the media types a receiver keeps (#2061)', () => {
   });
 
   test('an ordinary vault upload is not marked a download', async () => {
-    await attachments.uploadAttachment(Buffer.from('hello'), { originalName: 'n.txt', mimeType: 'text/plain', size: 5 }, MOLLY, { private: true, store: 'vault' });
+    await attachments.uploadAttachment(Buffer.from('hello'), { originalName: 'n.txt', mimeType: 'text/plain', size: 5 }, MOLLY, { place: { kind: 'vault', owner: 'molly', vault: 'vault' } });
     const [entry] = await attachments.getPrivateStoreAttachments(MOLLY);
     expect(entry.download).toBeUndefined();
   });
 
   test('the same type is refused into the shared pool', async () => {
-    target = (keep) => ({ ...(keep ? { keep } : {}) });
+    target = (keep) => ({ place: { kind: 'public' }, ...(keep ? { keep } : {}) });
     await expect(importManager.enqueueUpload(request([{ name: 'Patient.json', bytes: PATIENT, mediaType: 'application/json' }]), MOLLY))
       .rejects.toThrow(/'application\/json' not allowed/);
     expect(handed[0]).toBeDefined();
   });
 
   test('the same type is refused into another add-on\'s vault', async () => {
-    target = (keep) => ({ private: true, store: 'othervault', ...(keep ? { keep } : {}) });
+    target = (keep) => ({ place: { kind: 'vault', owner: 'molly', vault: 'othervault' }, ...(keep ? { keep } : {}) });
     await expect(importManager.enqueueUpload(request([{ name: 'Patient.json', bytes: PATIENT, mediaType: 'application/json' }]), MOLLY))
       .rejects.toBeInstanceOf(ImportUploadRefused);
     expect(await storeFiles('othervault')).toEqual([]);
@@ -191,7 +191,7 @@ describe('ImportManager — the media types a receiver keeps (#2061)', () => {
 
   test('the same type is refused for an ordinary upload into that vault', async () => {
     await expect(attachments.uploadAttachment(PATIENT, { originalName: 'Patient.json', mimeType: 'application/json', size: PATIENT.length }, MOLLY,
-      { private: true, store: 'vault' })).rejects.toThrow(/'application\/json' not allowed/);
+      { place: { kind: 'vault', owner: 'molly', vault: 'vault' } })).rejects.toThrow(/'application\/json' not allowed/);
     expect(await storeFiles('vault')).toEqual([]);
   });
 
@@ -214,7 +214,7 @@ describe('ImportManager — the media types a receiver keeps (#2061)', () => {
     const keep = handed[0];
     expect(keep).toBeDefined();
     const upload = (k: OriginalKeep) => attachments.uploadAttachment(PATIENT, { originalName: 'Patient.json', mimeType: 'application/json', size: PATIENT.length }, MOLLY,
-      { private: true, store: 'vault', keep: k });
+      { place: { kind: 'vault', owner: 'molly', vault: 'vault' }, keep: k });
     await expect(upload(keep as OriginalKeep)).rejects.toEqual(refusedAsNotAllowed);
     const forged: OriginalKeep = { receiver: 'vaultrec.records', addon: 'vaultrec', user: 'molly', types: ['application/json'] };
     await expect(upload(forged)).rejects.toEqual(refusedAsNotAllowed);

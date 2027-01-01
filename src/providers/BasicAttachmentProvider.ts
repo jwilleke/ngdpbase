@@ -18,7 +18,6 @@ import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { pdfTextLimits } from '../ice/pdfText.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { ActorContext } from '../context/ActorContext.js';
-import type AttachmentManager from '../managers/AttachmentManager.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
 import type { BackupArchiveTarget, ManagerRestoreOptions, SiteRestoreStaging, StagedRestoreAtStart } from '../managers/BaseManager.js';
@@ -2509,18 +2508,27 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
   }
 
   /**
-   * AssetProvider.store() — routed through the asset-upload door,
-   * AttachmentManager.uploadAttachment (#1629), so it gets the same
-   * permission check, destination rules and audit record as every upload.
+   * AssetProvider.store() — routed through FileManager.put (#1629, #3466),
+   * requiring an explicit destination (never inferred from a page).
    */
   async store(buffer: Buffer, info: AssetInput, ctx: ActorContext): Promise<AssetRecord> {
-    const attachmentManager = this.engine.getManager<AttachmentManager>('AttachmentManager');
-    if (!attachmentManager) throw new Error('[BasicAttachmentProvider] AttachmentManager is not available');
-    const meta = await attachmentManager.uploadAttachment(
-      buffer,
-      { originalName: info.originalName, mimeType: info.mimeType, size: info.size },
+    if (!info?.place) {
+      throw new Error('Choose where this file goes before uploading.');
+    }
+    const fileManager = this.engine.getManager<{
+      put: (
+        ctx: ActorContext,
+        place: import('../types/File.js').FilePlace,
+        file: { bytes: Buffer; info: { originalName: string; mimeType: string; size: number } },
+        options?: { description?: string }
+      ) => Promise<{ id?: unknown; identifier?: unknown }>;
+        }>('FileManager');
+    if (!fileManager) throw new Error('[BasicAttachmentProvider] FileManager is not available');
+    const meta = await fileManager.put(
       ctx,
-      { pageName: info.pageName, description: info.description }
+      info.place,
+      { bytes: buffer, info: { originalName: info.originalName, mimeType: info.mimeType, size: info.size } },
+      { description: info.description }
     );
     const rawId: unknown = meta.id ?? meta.identifier;
     const id = typeof rawId === 'string' ? rawId : '';

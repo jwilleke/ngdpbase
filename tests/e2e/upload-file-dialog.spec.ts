@@ -58,11 +58,16 @@ test.describe('Upload file dialog (#2149)', () => {
     await expect(dialog).not.toContainText(/Attach to this page|Private \(/);
 
     const offered = await page.request.get('/files/places?path=%2F', { headers: { Accept: 'application/json' } });
-    const body = await offered.json() as { places: Array<{ key: string; label: string }>; defaultKey: string };
+    const body = await offered.json() as { places: Array<{ key: string; label: string; encrypted?: boolean }>; defaultKey: string | null };
     expect(body.places.map(p => p.key)).toContain('public');
-    // The select is exactly the server's offer, with its default selected.
-    await expect(page.locator('#uploadFilePlace option')).toHaveText(body.places.map(p => p.label));
-    await expect(page.locator('#uploadFilePlace')).toHaveValue(body.defaultKey);
+    // The select is exactly the server's offer, with no destination chosen yet.
+    expect(body.defaultKey).toBeNull();
+    await expect(page.locator('#uploadFilePlace option')).toHaveText([
+      'Choose where this file goes…',
+      ...body.places.map(p => p.label + (typeof p.encrypted === 'boolean' ? (p.encrypted ? ' (Encrypted)' : ' (Not encrypted)') : ''))
+    ]);
+    await expect(page.locator('#uploadFilePlace')).toHaveValue('');
+    await expect(page.locator('#uploadFileSubmit')).toBeDisabled();
   });
 
   test('a place the user was not offered is refused', async ({ page }) => {
@@ -86,7 +91,7 @@ test.describe('Upload file dialog (#2149)', () => {
     uploadedIds.push(result.attachmentId);
 
     const status = page.locator('#uploadFileStatus');
-    await expect(status).toContainText(`Uploaded ${NAME} to Public files.`);
+    await expect(status).toContainText(`Uploaded ${NAME} to Public files (Not encrypted).`);
     await expect(status).toContainText('This file was cleaned before it was kept:');
     await expect(status).toContainText('removed 1 script element');
     await expect(status).toContainText('removed 1 event handler');
@@ -107,6 +112,8 @@ test.describe('Upload file dialog (#2149)', () => {
     await expect(page.locator('#uploadFilePlace')).toBeEnabled();
     const name = `e2e-upload-${randomUUID().slice(0, 8)}.txt`;
     await page.locator('#uploadFileInput').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`plain text ${name}`) });
+    await expect(page.locator('#uploadFileSubmit')).toBeDisabled();
+    await page.locator('#uploadFilePlace').selectOption('public');
     const answer = page.waitForResponse(r => r.url().endsWith('/files/upload') && r.request().method() === 'POST');
     await page.locator('#uploadFileSubmit').click();
     const result = await (await answer).json() as { success: boolean; attachmentId: string; cleaned: string[] };

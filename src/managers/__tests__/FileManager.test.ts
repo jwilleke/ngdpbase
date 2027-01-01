@@ -227,7 +227,7 @@ describe('FileManager — today\'s attachments as file records (#1852)', () => {
 
   test('#2097 a vault files index converts when the vault is opened', async () => {
     const labs = await attachments.uploadAttachment(PDF, { originalName: 'labs.pdf', mimeType: 'application/pdf', size: PDF.length }, MOLLY, {
-      private: true, store: 'phr'
+      place: { kind: 'vault', owner: 'molly', vault: 'phr' }
     });
     expect((await files.get(labs.identifier, MOLLY))?.author).toBe('molly');
     await withIdentities({ molly: 'urn:uuid:molly-1' });
@@ -253,10 +253,10 @@ describe('FileManager — today\'s attachments as file records (#1852)', () => {
 
   test('a vault attachment is a file in that vault: owned by the vault\'s owner, the category that declares the vault', async () => {
     const labs = await attachments.uploadAttachment(PDF, { originalName: 'labs.pdf', mimeType: 'application/pdf', size: PDF.length }, MOLLY, {
-      private: true, store: 'phr', description: 'labs'
+      place: { kind: 'vault', owner: 'molly', vault: 'phr' }, description: 'labs'
     });
     const note = await attachments.uploadAttachment(PNG, { originalName: 'note.png', mimeType: 'image/png', size: PNG.length }, MOLLY, {
-      private: true, store: 'default'
+      place: { kind: 'vault', owner: 'molly', vault: 'default' }
     });
 
     const byId = new Map((await files.list(MOLLY)).map((f) => [f.id, f]));
@@ -278,9 +278,9 @@ describe('FileManager — today\'s attachments as file records (#1852)', () => {
 
   test('a viewer never sees another person\'s vault: not listed, not by id, not by name', async () => {
     const labs = await attachments.uploadAttachment(PDF, { originalName: 'labs.pdf', mimeType: 'application/pdf', size: PDF.length }, MOLLY, {
-      private: true, store: 'phr'
+      place: { kind: 'vault', owner: 'molly', vault: 'phr' }
     });
-    const pub = await attachments.uploadAttachment(PNG, { originalName: 'route.png', mimeType: 'image/png', size: PNG.length }, MOLLY, {});
+    const pub = await attachments.uploadAttachment(PNG, { originalName: 'route.png', mimeType: 'image/png', size: PNG.length }, MOLLY, { place: { kind: 'public' } });
     // Bob and the admin have vaults of their own, so "nothing" is the rule at work, not an absent folder.
     await plainVaultFor('bob', 'phr');
     await plainVaultFor('admin', 'phr');
@@ -294,9 +294,9 @@ describe('FileManager — today\'s attachments as file records (#1852)', () => {
   });
 
   test('without asset-read the public place shows nothing; an anonymous visitor reaches no vault', async () => {
-    const pub = await attachments.uploadAttachment(PNG, { originalName: 'route.png', mimeType: 'image/png', size: PNG.length }, MOLLY, {});
+    const pub = await attachments.uploadAttachment(PNG, { originalName: 'route.png', mimeType: 'image/png', size: PNG.length }, MOLLY, { place: { kind: 'public' } });
     const labs = await attachments.uploadAttachment(PDF, { originalName: 'labs.pdf', mimeType: 'application/pdf', size: PDF.length }, MOLLY, {
-      private: true, store: 'phr'
+      place: { kind: 'vault', owner: 'molly', vault: 'phr' }
     });
 
     expect(await files.list(NOBODY)).toEqual([]);
@@ -310,7 +310,7 @@ describe('FileManager — today\'s attachments as file records (#1852)', () => {
 
   test('findByName compares names in Unicode NFC, case kept (#1854)', async () => {
     const nfd = 'Résumé.png'.normalize('NFD');
-    const pub = await attachments.uploadAttachment(PNG, { originalName: nfd, mimeType: 'image/png', size: PNG.length }, MOLLY, {});
+    const pub = await attachments.uploadAttachment(PNG, { originalName: nfd, mimeType: 'image/png', size: PNG.length }, MOLLY, { place: { kind: 'public' } });
     expect((await files.findByName('Résumé.png'.normalize('NFC'), MOLLY)).map((f) => f.id)).toEqual([pub.identifier]);
     expect((await files.findByName(nfd, MOLLY)).map((f) => f.id)).toEqual([pub.identifier]);
     expect(await files.findByName('résumé.png', MOLLY)).toEqual([]);

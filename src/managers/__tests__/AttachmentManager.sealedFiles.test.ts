@@ -89,8 +89,7 @@ describe('AttachmentManager — files in an encrypted store (#1400)', () => {
 
   const upload = (bytes = PDF, ctx = MOLLY, pageName?: string) =>
     manager.uploadAttachment(bytes, { ...FILE, size: bytes.length }, ctx, {
-      private: true,
-      store: STORE,
+      place: { kind: 'vault', owner: ctx.username, vault: STORE },
       description: 'labs',
       ...(pageName ? { pageName } : {})
     });
@@ -167,7 +166,7 @@ describe('AttachmentManager — files in an encrypted store (#1400)', () => {
   });
 
   test('bytes already in the public pool still land in the store — duplicates never cross the boundary', async () => {
-    await manager.uploadAttachment(PDF, FILE, MOLLY, { description: 'public copy' });
+    await manager.uploadAttachment(PDF, FILE, MOLLY, { place: { kind: 'public' }, description: 'public copy' });
     const sealed = await upload();
     expect((await fs.readdir(attachmentsDir())).map((f) => f.replace(/\.pdf$/, ''))).toEqual([sealed.identifier]);
     expect((await manager.getPrivateStoreAttachment(sealed.identifier, MOLLY))?.buffer.equals(PDF)).toBe(true);
