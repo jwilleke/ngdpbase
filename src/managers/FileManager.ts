@@ -22,7 +22,7 @@
 
 import BaseManager from './BaseManager.js';
 import ConfigurationManager from './ConfigurationManager.js';
-import AttachmentManager, { AUDIT_WRITE_FAILED, type AttachmentMetadata, type PutFile, type PutOptions, type RenamePageResult, type UploadOptions } from './AttachmentManager.js';
+import AttachmentManager, { AUDIT_WRITE_FAILED, type AttachmentMetadata, type PutFile, type PutOptions, type RenamePageResult } from './AttachmentManager.js';
 import IdentityManager from './IdentityManager.js';
 import type ImportManager from './ImportManager.js';
 import type PageManager from './PageManager.js';
@@ -90,17 +90,17 @@ function entryAuthor(entry: RecordListEntry): string | undefined {
  */
 export type PutResult = AttachmentMetadata & { cleaned?: string[] };
 
-/** A place the Upload file dialog offers (#2149): its key in the form, the words the user reads, and the place. */
+/** A place the Upload file dialog offers (#2149, #3466): its key in the form, the words the user reads, whether it is encrypted, and the place. */
 export interface UploadPlace {
   key: string;
   label: string;
   place: FilePlace;
+  encrypted: boolean;
 }
 
-/** Where the Upload file dialog was opened (#2149): the page's path, and the page it shows, when there is one. */
+/** Where the Upload file dialog was opened (#2149, #3466): only container paths (e.g. /shared/<folder>), never a page. */
 export interface UploadWhere {
   path?: string;
-  pageName?: string;
 }
 
 function samePlace(a: FilePlace, b: FilePlace): boolean {
@@ -455,7 +455,7 @@ class FileManager extends BaseManager {
     const out: UploadPlace[] = [];
     for (const vault of await attachments.lockedVaultIds(ctx)) {
       const place: FilePlace = { kind: 'vault', owner: ctx.username, vault };
-      out.push({ key: FileManager.placeKey(place), label: this.placeLabel(place), place });
+      out.push({ key: FileManager.placeKey(place), label: this.placeLabel(place), place, encrypted: true });
     }
     return out;
   }
@@ -552,6 +552,7 @@ class FileManager extends BaseManager {
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
     if (!attachments) throw new Error('FileManager requires AttachmentManager');
     if (!ctx) throw new Error('Permission denied: no context supplied');
+    if (!place) throw new Error('Choose where this file goes before uploading.');
     if (!FileManager.isPlace(place)) throw new Error('Not a place a file can be put in');
     if (!(await this.mayPut(ctx, place))) {
       logger.warn(`📎 Permission denied: ${ctx.username} may not put a file in ${FileManager.describePlace(place)}`);
@@ -1069,19 +1070,42 @@ class FileManager extends BaseManager {
 
   // ── The Upload file dialog (#2149) ───────────────────────────────────────
 
+  /** Whether files stored in `place` are encrypted on disk (#3466). */
+  private async isPlaceEncrypted(place: FilePlace): Promise<boolean> {
+    if (place.kind === 'public') return false;
+    if (place.kind === 'shared-folder') {
+      const folders = this.engine?.getManager?.<SharedFolderManager>('SharedFolderManager');
+      return Boolean(await folders?.isEncrypted?.(place.folder));
+    }
+    const pagesDirectory = this.engine ? this.configManager()?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages') : undefined;
+    if (!pagesDirectory) return false;
+    const seal = await readVaultSealState(pagesDirectory, place.owner, place.vault, this.storeLayout());
+    return seal.state === 'sealed';
+  }
+
   /**
-   * What the Upload file dialog offers `ctx` (#2149): every place
+   * What the Upload file dialog offers `ctx` (#2149, #3466): every place
    * {@link placesWritableBy} lists, and nothing else, each with the words the
-   * user reads; and the one selected at first: where they are working
-   * ({@link workingPlaceKey}), else the public place, else the first. Never
-   * inferred from whether a page exists. An affordance: nothing is recorded.
+   * user reads and whether it is encrypted. Never selects a destination from a
+   * page being viewed or edited, and never falls back to the public pool:
+   * `defaultKey` is set only when opened from a shared folder's own view
+   * (`/shared/<folder>`), otherwise `null` so the user explicitly chooses.
+   * An affordance: nothing is recorded.
    */
   async uploadPlaces(ctx: ActorContext, where: UploadWhere = {}): Promise<{ places: UploadPlace[]; defaultKey: string | null }> {
-    const places = (await this.placesWritableBy(ctx)).map((place) => ({ key: FileManager.placeKey(place), label: this.placeLabel(place), place }));
+    const writable = await this.placesWritableBy(ctx);
+    const places: UploadPlace[] = [];
+    for (const place of writable) {
+      places.push({
+        key: FileManager.placeKey(place),
+        label: this.placeLabel(place),
+        place,
+        encrypted: await this.isPlaceEncrypted(place)
+      });
+    }
     const keys = places.map(p => p.key);
-    const working = this.workingPlaceKey(ctx, where);
-    const defaultKey = (working && keys.includes(working) ? working : null)
-      ?? (keys.includes('public') ? 'public' : keys[0] ?? null);
+    const working = this.workingPlaceKey(where);
+    const defaultKey = working && keys.includes(working) ? working : null;
     return { places, defaultKey };
   }
 
@@ -1110,51 +1134,14 @@ class FileManager extends BaseManager {
   }
 
   /**
-   * Where the user is working, as a dialog key (#2149): a shared folder's
-   * list (`/shared/<folder>`) or one of its pages is that folder; a page in
-   * one of their own vaults is that vault. Read from the location, never
-   * from whether a page by that name exists; anywhere else is no place.
+   * Container path context for the Upload file dialog (#2149, #3466): only a
+   * shared folder's own view (`/shared/<folder>`) selects that folder. Never
+   * infers a destination from a page being viewed or edited.
    */
-  private workingPlaceKey(ctx: ActorContext, where: UploadWhere): string | null {
+  private workingPlaceKey(where: UploadWhere): string | null {
     const folderPath = typeof where.path === 'string' ? /^\/shared\/([^/?#]+)/.exec(where.path) : null;
     if (folderPath) return `folder:${decodeURIComponent(folderPath[1])}`;
-    const pageName = typeof where.pageName === 'string' && where.pageName ? where.pageName : null;
-    if (!pageName) return null;
-    const named = parsePrivatePageName(pageName);
-    if (!named) return null;
-    if (isSharedFolderOwner(named.owner)) return `folder:${named.store}`;
-    return named.owner === ctx.username ? `vault:${named.store}` : null;
-  }
-
-  /**
-   * The place today's page-tied upload goes to (#1396, #1398, #2125), until
-   * #2149/#2150 move its callers to a place the user chose: an upload onto a
-   * shared folder's page goes into that folder, saved or not; onto a vault
-   * page into that page's vault, by someone who may edit the page; with the
-   * Private tick into the uploader's own vault (`store`, or their default);
-   * otherwise the public place.
-   */
-  async placeForPageUpload(ctx: ActorContext, options: Pick<UploadOptions, 'pageName' | 'private' | 'store'>): Promise<FilePlace> {
-    const pageName = options.pageName;
-    const named = pageName ? parsePrivatePageName(pageName) : null;
-    if (named && isSharedFolderOwner(named.owner)) return { kind: 'shared-folder', folder: named.store };
-    const pageOwner = pageName
-      ? await this.engine.getManager<PageManager>('PageManager')?.getPrivatePageOwner(pageName, ctx) ?? null
-      : null;
-    if (pageOwner && pageName) {
-      // A private container is its owner's: nobody else writes into it unless
-      // the owner delegated. The page's own decision, refused before any bytes.
-      const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
-      if (!attachments) throw new Error('FileManager requires AttachmentManager');
-      await attachments.assertMayEditPage(ctx, pageName);
-      return { kind: 'vault', owner: pageOwner.creator, vault: pageOwner.store };
-    }
-    if (options.private === true) {
-      // A share visitor has no container of their own to put a private file in.
-      if (ctx.viaShare) throw new Error('Permission denied: a shared link cannot store private files');
-      return { kind: 'vault', owner: ctx.username, vault: options.store ?? this.storeLayout().defaultStoreId };
-    }
-    return { kind: 'public' };
+    return null;
   }
 
   /** May `ctx` put a file in `place`? The existing rule for each kind, asked of its owner. */

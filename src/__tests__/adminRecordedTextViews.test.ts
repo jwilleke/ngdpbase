@@ -139,7 +139,7 @@ describe('Admin → Import', () => {
   test('the preview shows each file\'s paths and format as text, and a failed file\'s reason exactly', async () => {
     const event = `data: ${JSON.stringify({ type: 'progress', index: 0, status: 'failed', error: MARKUP })}\n\n`;
     let sent = false;
-    const win = runPage('admin-import.ejs', { converters: [] }, (url) => url.endsWith('/stream')
+    const win = runPage('admin-import.ejs', { converters: [], filePlaces: [{ key: 'public', label: 'Public files', encrypted: false }] }, (url) => url.endsWith('/stream')
       ? { body: { getReader: () => ({ read: async () => (sent ? { done: true } : (sent = true, { done: false, value: new TextEncoder().encode(event) })) }) } }
       : { json: preview });
     byId(win, 'import-form').dispatchEvent(new win.Event('submit', { cancelable: true }));
@@ -148,6 +148,7 @@ describe('Admin → Import', () => {
     noMarkupIn(tbody);
     expect([...tbody.querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual([MARKUP, MARKUP, MARKUP]);
 
+    byId(win, 'importFilePlace').value = 'public';
     byId(win, 'execute-btn').click();
     await vi.waitFor(() => expect(tbody.querySelector('.bg-danger')).not.toBeNull());
     expect(tbody.querySelector('.bg-danger')?.getAttribute('title')).toBe(MARKUP);

@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1859__: `npm run files:migration:copy` copies the old attachment pool into file records in the public place, and the operator's own unsealed vaults into the same vaults, next to the originals (slice 5 of #1851). Names and owners come from the plan the dry run reports. A second run copies only what is not yet copied, and a record whose bytes are gone is written again. Another person's vault and a sealed vault are skipped and listed, never written to the public place, and the report says the site is not ready to switch while any is listed. `--dry` plans without writing, `--as <name>` names who runs it. The start and end of a run are audited as `file-migration-copy` by identity `@id`. Copied public records are not search-indexed until the site reindexes.
 
+## [5.70.57] - 2027-01-01
+
+### Changed
+
+- __#3466__: every file upload path (the Upload file dialog, `POST /files/upload`, the MCP upload tools, `AssetProvider.store`, and imports) now requires an explicit destination (a writable vault, a shared folder, or the public pool) and refuses uploads with no destination rather than falling back to the public pool. Removed `FileManager.placeForPageUpload`. The Upload file dialog asks "Where does it go?" with encryption state like the new-page form, never deriving a destination from a page. Public files linked from vault pages remain readable. The Import Pages form and both import routes require `filePlace`, and Convert to NCM (admin page and editor) asks where to store remote and embedded images and refuses the conversion without a destination when there are any.
+
 ## [5.70.56] - 2027-01-01
 
 ### Removed

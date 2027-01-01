@@ -28,6 +28,9 @@ const mockEngine = {
     if (name === 'AttachmentManager') {
       return { uploadAttachment: mockUploadAttachment };
     }
+    if (name === 'FileManager') {
+      return { put: mockUploadAttachment };
+    }
     return { getProperty: vi.fn().mockReturnValue('./data/pages') };
   })
 };
@@ -365,7 +368,7 @@ describe('ImportManager', () => {
         targetDir,
         format: 'jspwiki',
         dryRun: false,
-        actorContext: IMPORTER
+        filePlace: { kind: 'public' }
       });
 
       expect(result).not.toBeNull();
@@ -373,14 +376,16 @@ describe('ImportManager', () => {
       expect(result.attachments.imported).toBe(1);
       expect(result.attachments.errors.length).toBe(0);
       expect(mockUploadAttachment).toHaveBeenCalledWith(
-        expect.any(Buffer),
-        expect.objectContaining({
-          originalName: 'photo.jpg',
-          mimeType: 'image/jpeg'
-        }),
         IMPORTER,
+        { kind: 'public' },
         expect.objectContaining({
-          pageName: 'Test Page',
+          bytes: expect.any(Buffer),
+          info: expect.objectContaining({
+            originalName: 'photo.jpg',
+            mimeType: 'image/jpeg'
+          })
+        }),
+        expect.objectContaining({
           description: 'photo.jpg'
         })
       );
@@ -404,14 +409,15 @@ describe('ImportManager', () => {
         sourceDir: testDir,
         targetDir,
         format: 'jspwiki',
-        dryRun: false
+        dryRun: false,
+        filePlace: { kind: 'public' }
       });
 
       // The uploaded buffer should be the version 3 content
-      const uploadedBuffer = mockUploadAttachment.mock.calls[
+      const uploadedFile = mockUploadAttachment.mock.calls[
         mockUploadAttachment.mock.calls.length - 1
-      ][0];
-      expect(uploadedBuffer.toString()).toBe('version3-latest');
+      ][2] as { bytes: Buffer };
+      expect(uploadedFile.bytes.toString()).toBe('version3-latest');
     });
 
     it('should count attachments in dry-run without uploading', async () => {
@@ -1165,6 +1171,9 @@ See [OtherPage] for more.`;
           if (name === 'AttachmentManager') {
             return { uploadAttachment: mockUploadAttachment };
           }
+          if (name === 'FileManager') {
+            return { put: mockUploadAttachment };
+          }
           if (name === 'RenderingManager') {
             return { addPageToCache: vi.fn(), updatePageInLinkGraph: vi.fn() };
           }
@@ -1217,15 +1226,19 @@ See [OtherPage] for more.`;
       const result = await mgr.importSinglePage(sourceFile, {
         actorContext: IMPORTER,
         sourceDir: testDir,
-        private: true
+        private: true,
+        filePlace: { kind: 'vault', owner: 'importer', vault: 'default' }
       });
 
       expect(mockSavePage).not.toHaveBeenCalled();
       expect(mockUploadAttachment).toHaveBeenCalledWith(
-        expect.any(Buffer),
-        expect.objectContaining({ originalName: 'labs.json' }),
         IMPORTER,
-        expect.objectContaining({ private: true })
+        { kind: 'vault', owner: 'importer', vault: 'default' },
+        expect.objectContaining({
+          bytes: expect.any(Buffer),
+          info: expect.objectContaining({ originalName: 'labs.json' })
+        }),
+        expect.any(Object)
       );
       expect(result?.written).toBe(true);
       expect(result?.format).toBe('json');
@@ -1240,15 +1253,19 @@ See [OtherPage] for more.`;
       await mgr.importSinglePage(sourceFile, {
         actorContext: IMPORTER,
         sourceDir: testDir,
-        private: true
+        private: true,
+        filePlace: { kind: 'vault', owner: 'importer', vault: 'default' }
       });
 
       expect(mockSavePage).not.toHaveBeenCalled();
       expect(mockUploadAttachment).toHaveBeenCalledWith(
-        expect.any(Buffer),
-        expect.objectContaining({ originalName: 'labs.xml' }),
         IMPORTER,
-        expect.objectContaining({ private: true })
+        { kind: 'vault', owner: 'importer', vault: 'default' },
+        expect.objectContaining({
+          bytes: expect.any(Buffer),
+          info: expect.objectContaining({ originalName: 'labs.xml' })
+        }),
+        expect.any(Object)
       );
     });
   });

@@ -213,12 +213,6 @@ export interface PutOptions {
 }
 
 /**
- * The page-tied upload's options (#1396, #1398): today's callers name the page
- * they upload onto and the dialog's Private tick, and FileManager turns that
- * into a place (`placeForPageUpload`) until #2149/#2150 move them to a place
- * the user chose.
- */
-/**
  * What storage hands back to FileManager (#2149): the stored file's metadata,
  * and what the upload's audit record says about it, which FileManager records.
  */
@@ -229,14 +223,11 @@ export interface StoredInPlace {
 
 export interface UploadOptions extends PutOptions {
   /**
-   * Private-store destination (#1396): the upload dialog's checkbox. Decides
-   * only when `pageName` is not a private page — an upload onto a private page
-   * is always private, in that page's author's store (#1398). Absent or false
-   * otherwise keeps the public attachments pool.
+   * Explicit destination (#3466): a vault, a shared folder, or the public pool.
+   * Required on every upload; never inferred from a page and never falls back to
+   * the public pool.
    */
-  private?: boolean;
-  /** Store id when private with no private page; default from ConfigurationManager defaultstoreid */
-  store?: string;
+  place: FilePlace;
 }
 
 // #1179: the acting methods below take an `ActorContext` — the request's
@@ -746,7 +737,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     content: string,
     pageName: string,
     ctx: ActorContext,
-    dryRun: boolean
+    dryRun: boolean,
+    place?: FilePlace
   ): Promise<{ content: string; warnings: string[] }> {
     const cm = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     const maxBytes = (cm?.getProperty('ngdpbase.attachment.maxsize', 10485760) as number) || 10485760;
@@ -771,10 +763,13 @@ class AttachmentManager extends BaseManager implements CatalogSource {
           .replace(/[^A-Za-z0-9._-]/g, '_') || 'image';
         const originalName = /\.[A-Za-z0-9]+$/.test(rawBase) ? rawBase : `${rawBase}.${ext}`;
         if (dryRun) return `/attachments/${encodeURIComponent(originalName)}`;
-        const meta = await this.uploadAttachment(
-          bytes,
-          { originalName, mimeType: mime, size: bytes.length },
+        if (!place) {
+          throw new Error('Choose where this file goes before uploading.');
+        }
+        const meta = await this.fileManager().put(
           ctx,
+          place,
+          { bytes, info: { originalName, mimeType: mime, size: bytes.length } },
           { pageName, description: `NCM embedded image from ${sourceUrl}` }
         );
         return (meta.url as string) || `/attachments/${encodeURIComponent((meta.name as string) || originalName)}`;
@@ -797,25 +792,25 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * Upload a file onto a page: the page-tied path its current callers use
-   * (the editor's upload route, imports, NCM image localization, thumbnails).
+   * Upload a file to the destination named by `options.place` (#3466).
    *
-   * #2148: this decides nothing. Where the file goes is FileManager's
-   * (`placeForPageUpload`, kept until #2149/#2150 move these callers to a
-   * place the user chose), and the write is FileManager's one door, `put`,
-   * which asks the permission for that place and then has this manager store
-   * it ({@link storeInPlace}). One write path, not two.
+   * #2148: this decides nothing. The caller must name a destination, and the
+   * write is FileManager's one door, `put`, which asks the permission for that
+   * place and then has this manager store it ({@link storeInPlace}). One write
+   * path, not two.
    *
    * @param fileBuffer - File data
    * @param fileInfo - { originalName, mimeType, size }
    * @param ctx - Who is uploading (#1179): the request's subject, or a JobContext for an in-engine caller. Mandatory and positional.
-   * @param options - The page it is uploaded onto, the private tick and store, description, keep, importedFrom
+   * @param options - The required destination, description, keep, importedFrom
    * @returns Attachment metadata
    */
-  async uploadAttachment(fileBuffer: Buffer, fileInfo: FileInfo, ctx: ActorContext, options: UploadOptions = {}): Promise<AttachmentMetadata> {
+  async uploadAttachment(fileBuffer: Buffer, fileInfo: FileInfo, ctx: ActorContext, options: UploadOptions): Promise<AttachmentMetadata> {
+    if (!options?.place) {
+      throw new Error('Choose where this file goes before uploading.');
+    }
     const files = this.fileManager();
-    const place = await files.placeForPageUpload(ctx, options);
-    return files.put(ctx, place, { bytes: fileBuffer, info: fileInfo }, options);
+    return files.put(ctx, options.place, { bytes: fileBuffer, info: fileInfo }, options);
   }
 
   /** The owner of files (#2148, #2149): every upload goes through its door, and it writes every upload and delete record. */
