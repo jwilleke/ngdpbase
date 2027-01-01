@@ -32,6 +32,8 @@ const OUTSIDE = { 'boolean-equal': [attr('environment:is-business-hours', 'boole
 const INSIDE = { 'boolean-equal': [attr('environment:is-business-hours', 'boolean'), val(true, 'boolean')] };
 const policy = (id: string, effect: 'allow' | 'deny', actions: string[], condition?: unknown, subjects: unknown[] = [{ type: 'anyone' }]) =>
   ({ id, name: id, effect, subjects, resources: [{ type: 'system-category', pattern: 'general' }], actions, ...(condition ? { condition } : {}) });
+/** The stub role store: quinn holds qa. The PDP asks the PIP, which reads it, for every decision. */
+const HELD: Record<string, string[]> = { quinn: ['qa'] };
 const editor = markSubject({ username: 'quinn', roles: ['qa'], isAuthenticated: true });
 const meta = { title: 'P', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system' };
 
@@ -66,6 +68,8 @@ describe('environment attributes (#2261 slice 4, shipped configuration)', () => 
       },
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: (e: Record<string, unknown>) => { audit.push(e); return Promise.resolve(); } },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) },
       PageManager: { checkPrivatePageAccess: () => Promise.resolve(null) }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
