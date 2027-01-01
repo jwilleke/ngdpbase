@@ -43,6 +43,7 @@
 
 import type { SimplePlugin, PluginContext, PluginParams, PluginFormatters } from './types.js';
 import type { PageLink } from '../utils/pluginFormatters.js';
+import { hitUrl } from '../utils/pageUrl.js';
 
 interface SearchParams extends PluginParams {
   query?: string;
@@ -64,6 +65,9 @@ interface SearchResult {
   name?: string;
   title?: string;
   score?: number;
+  /** `'file'` for a file's hit, and a vault file's `uuid` (#3308): see `hitUrl`. */
+  kind?: unknown;
+  uuid?: unknown;
   metadata?: {
     systemCategory?: string;
     [key: string]: unknown;
@@ -134,6 +138,11 @@ function formatCount(f: PluginFormatters, results: SearchResult[]): string {
   return `<span class="search-count">${formatAsCount(results ? results.length : 0)}</span>`;
 }
 
+/** The link of a hit: a file's own link, else its page's (#3308). */
+function resultHref(result: SearchResult): string {
+  return hitUrl({ name: result.name || result.title || 'Unknown', kind: result.kind, uuid: result.uuid });
+}
+
 /**
  * Format search results as a bullet list of titles with links
  * @param results - Search results
@@ -149,7 +158,7 @@ function formatTitles(f: PluginFormatters, results: SearchResult[], options: For
   }
 
   const links: PageLink[] = results.map(result => ({
-    href: `/view/${encodeURIComponent(result.name || result.title || 'Unknown')}`,
+    href: resultHref(result),
     text: result.title || result.name || 'Unknown',
     cssClass: 'wikipage'
   }));
@@ -216,10 +225,9 @@ function formatResultsTable(f: PluginFormatters, results: SearchResult[], option
   html += '</p>\n</div>\n\n';
 
   const rows = results.map(result => {
-    const pageName = result.name || result.title || 'Unknown';
     const title = result.title || result.name || 'Unknown';
     const score = result.score ? result.score.toFixed(3) : '1.000';
-    let pageCell = `<a class="wikipage" href="/view/${encodeURIComponent(pageName)}">${escapeHtml(title)}</a>`;
+    let pageCell = `<a class="wikipage" href="${resultHref(result)}">${escapeHtml(title)}</a>`;
     if (result.metadata?.systemCategory) {
       pageCell += ` <span class="badge badge-secondary">${escapeHtml(result.metadata.systemCategory)}</span>`;
     }

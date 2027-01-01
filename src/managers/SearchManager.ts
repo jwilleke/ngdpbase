@@ -562,6 +562,8 @@ class SearchManager extends BaseManager {
       score: match.score,
       snippet: match.snippet,
       isPrivate: true,
+      // #3308: a vault file's row carries its marker and uuid, so its link is the file's, not a page name.
+      ...(match.document.kind ? { kind: match.document.kind, uuid: match.document.uuid } : {}),
       metadata: {
         lastModified: match.document.lastModified,
         systemCategory: match.document.category,
