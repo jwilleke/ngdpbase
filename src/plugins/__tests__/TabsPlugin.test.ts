@@ -176,4 +176,44 @@ describe('TabsPlugin', () => {
       expect(result).toContain('role="tab"');
     });
   });
+
+  describe('accordion mode (#1344)', () => {
+    const body = "[{Tab name='One'}]Body one[{/Tab}][{Tab name='Two'}]Body two[{/Tab}]";
+    const render = (params: Record<string, unknown>) => TabsPlugin.execute({ bodyContent: body, engine: makeEngine() }, params);
+
+    test('renders Bootstrap accordion items, first open, no nav or persist script', async () => {
+      const result = await render({ mode: 'accordion' });
+      expect(result).toContain('class="accordion ngdp-accordion"');
+      expect(result.match(/class="accordion-item"/g)).toHaveLength(2);
+      expect(result).toContain('class="accordion-button"');
+      expect(result).toContain('class="accordion-collapse collapse show"');
+      expect(result).toContain('Body one');
+      expect(result).toContain('Body two');
+      expect(result).not.toContain('nav-tabs');
+      expect(result).not.toContain('<script');
+      expect(result).not.toContain('data-bs-parent');
+    });
+
+    test('closed=true starts every panel closed', async () => {
+      const result = await render({ mode: 'accordion', closed: 'true' });
+      expect(result).not.toContain('collapse show');
+      expect(result.match(/accordion-button collapsed/g)).toHaveLength(2);
+      expect(result).toContain('aria-expanded="false"');
+    });
+
+    test('escapes the title', async () => {
+      const r = await TabsPlugin.execute({ bodyContent: "[{Tab name='<b>'}]x[{/Tab}]" }, { mode: 'accordion' });
+      expect(r).toContain('&lt;b&gt;');
+      expect(r).not.toContain('<b>');
+    });
+
+    test('style=pills param overrides the configured nav style', async () => {
+      const r = await TabsPlugin.execute({ bodyContent: body, engine: makeEngine(makeConfigManager('tabs')) }, { style: 'pills' });
+      expect(r).toContain('nav-pills');
+    });
+
+    test('no mode keeps the tabs output', async () => {
+      expect(await render({})).toContain('nav-tabs');
+    });
+  });
 });

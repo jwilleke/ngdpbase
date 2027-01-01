@@ -58,3 +58,36 @@ describe('haddock-tabbed-section', () => {
     expect(r.content).toBe("%%tabbedSection\nx\n[{Tabs}]\n[{Tab name='A'}]\ny\n[{/Tab}]\n[{/Tabs}]");
   });
 });
+
+describe('haddock tabs, pills and accordion (#1344)', () => {
+  const panes = '\n%%tab-A\nx\n/%\n%%tab-B\ny\n/%\n/%';
+  const out = (open: string) => `${open}\n[{Tab name='A'}]\nx\n[{/Tab}]\n[{Tab name='B'}]\ny\n[{/Tab}]\n[{/Tabs}]`;
+
+  it.each([
+    ['%%tabs', '[{Tabs}]'],
+    ['%%tabbedAccordion', '[{Tabs}]'],
+    ['%%tabbed-accordion', '[{Tabs}]'],
+    ['%%pills', "[{Tabs style='pills'}]"],
+    ['%%pillsAccordion', "[{Tabs style='pills'}]"],
+    ['%%leftAccordion-info', "[{Tabs style='pills'}]"],
+    ['%%right-accordion', "[{Tabs style='pills'}]"],
+    ['%%accordion', "[{Tabs mode='accordion'}]"],
+    ['%%accordion-danger', "[{Tabs mode='accordion'}]"],
+    ['%%accordion-closed', "[{Tabs mode='accordion' closed='true'}]"],
+    ['%%accordion-success-close', "[{Tabs mode='accordion' closed='true'}]"]
+  ])('maps %s', (opener, tabs) => {
+    expect(apply(opener + panes).content).toBe(out(tabs));
+  });
+
+  it('leaves other classes and unknown accordion suffixes alone', () => {
+    for (const opener of ['%%tabsX', '%%accordion-bogus', '%%accordionish']) {
+      const md = opener + panes;
+      expect(apply(md)).toEqual({ content: md, lines: [] });
+    }
+  });
+
+  it('runs after bare closers are normalised', () => {
+    expect(runFixes('%%accordion\n%%tab-A\nx\n%%\n%%').content)
+      .toBe("[{Tabs mode='accordion'}]\n[{Tab name='A'}]\nx\n[{/Tab}]\n[{/Tabs}]");
+  });
+});
