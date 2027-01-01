@@ -261,14 +261,18 @@ export function sizeWords(bytes: number): string {
  *     capped at that declared size, since a declared size can be wrong.
  *
  * A member over `maxFileBytes` is not an error: it is not inflated, and when
- * the caller passes `skipped` it is listed there with its declared size.
+ * the caller passes `skipped` it is listed there with its declared size. A
+ * member left out because it is a directory or macOS litter is listed, by its
+ * name in the archive, in `omitted` when the caller passes it (#2166), so a
+ * caller that writes the archive back can refuse one that would lose a member.
  */
 export function readZip(
   archive: Buffer,
   limits: ZipReadLimits,
   budget: ZipBudget = { remaining: limits.maxTotalBytes, entriesRemaining: limits.maxEntries },
   skipped?: Array<{ path: string; size: number }>,
-  nameBytesBefore = 0
+  nameBytesBefore = 0,
+  omitted?: string[]
 ): ZipEntry[] {
   const eocd = findEndOfCentralDirectory(archive);
   if (eocd < 0) throw new Error('zipArchive: not a zip archive');
@@ -328,7 +332,10 @@ export function readZip(
     }
 
     const clean = safeMemberPath(name);
-    if (clean === null) continue;       // a directory, or macOS's folder litter
+    if (clean === null) {               // a directory, or macOS's folder litter
+      omitted?.push(name);
+      continue;
+    }
 
     if (method !== 0 && method !== 8) {
       throw new Error(`zipArchive: "${clean}" uses compression method ${method}; only stored and deflate are supported`);

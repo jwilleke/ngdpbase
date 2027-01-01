@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.56] - 2027-01-01
+
+### Added
+
+- __#2166__: an uploaded `.xlsx` or `.ods` has its formulas replaced by their values before it is kept, as a CSV cell already starts with `'`. Two vetting-only shims, `core.xlsx` and `core.ods`, read the archive with `readZip` and write it back with `packZip` (an ODS `mimetype` entry stays first and stored); there is no new dependency. A plain number stays a number (`-5` too), any other cached value becomes an inline string (with a leading `'` when it starts with `= + - @`), a formula with no cached value leaves an empty cell, and ODS `table:formula` and `office:formula` are removed with the displayed value kept. An `.xlsx` that had formulas also loses its calculation chain, which would make Excel offer a repair. A file with no formula is kept as the bytes given. A file that is not a zip, a part that is not well-formed XML or has a document type, and an archive with a member `readZip` leaves out are refused. The note counts formulas only. `readZip` gains an `omitted` list and `packZip` a `stored` entry flag.
+
 ## [5.70.55] - 2027-01-01
 
 ### Added

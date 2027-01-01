@@ -70,16 +70,24 @@ export function parseXmlPart(path: string, bytes: Buffer): XmlNode[] {
 /**
  * Clean one spreadsheet archive. `wants` says which parts may hold formulas;
  * `clean` changes the parsed part in place and returns how many formulas it
- * replaced. `mimetypeFirst` keeps an ODS's `mimetype` entry first and stored.
+ * replaced. A `mimetype` entry is kept first and stored, as an ODS requires.
+ * `finish`, given the entries to write when at least one formula was replaced,
+ * returns the entries to write instead (the .xlsx shim drops its calculation
+ * chain there).
  */
 export async function cleanSpreadsheet(
   bytes: Buffer,
   wants: (path: string, bytes: Buffer) => boolean,
-  clean: (tree: XmlNode[]) => number
+  clean: (tree: XmlNode[]) => number,
+  finish?: (entries: ZipEntry[]) => ZipEntry[]
 ): Promise<{ bytes: Buffer; formulas: number }> {
   const skipped: Array<{ path: string; size: number }> = [];
-  const entries = readZip(bytes, LIMITS, undefined, skipped);
+  const omitted: string[] = [];
+  const entries = readZip(bytes, LIMITS, undefined, skipped, 0, omitted);
   if (skipped.length > 0) throw new Error(`${skipped.length} file${skipped.length === 1 ? '' : 's'} inside it are too large to check`);
+  // A directory entry holds no data. Any other member readZip leaves out (macOS litter) would be lost when the archive is written back.
+  const lost = omitted.filter(name => !name.endsWith('/'));
+  if (lost.length > 0) throw new Error(`it holds ${lost.length} file${lost.length === 1 ? '' : 's'} that cannot be carried over (${lost.slice(0, 3).join(', ')})`);
   let formulas = 0;
   const out: ZipEntry[] = [];
   for (const entry of entries) {
@@ -90,7 +98,14 @@ export async function cleanSpreadsheet(
     formulas += n;
     out.push(n > 0 ? { ...entry, bytes: Buffer.from(builder.build(tree), 'utf8') } : entry);
   }
-  return formulas > 0 ? { bytes: await packZip(out), formulas } : { bytes, formulas };
+  return formulas > 0 ? { bytes: await packZip(finish ? finish(out) : out), formulas } : { bytes, formulas };
+}
+
+/** Rebuild a small part after `edit` changed its parsed tree. */
+export function rebuildXmlPart(entry: ZipEntry, edit: (tree: XmlNode[]) => void): ZipEntry {
+  const tree = parseXmlPart(entry.path, entry.bytes);
+  edit(tree);
+  return { ...entry, bytes: Buffer.from(builder.build(tree), 'utf8') };
 }
 
 export function formulaNote(kind: string, formulas: number): { kind: string; detail: string } {
