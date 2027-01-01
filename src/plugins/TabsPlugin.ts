@@ -1,7 +1,12 @@
+import { randomBytes } from 'node:crypto';
 import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
 
 const TAB_REGEX = /\[\{Tab\s+name='([^']+)'\s*\}\]([\s\S]*?)\[\{\/Tab\}\]/g;
+
+function newGroupId(): string {
+  return randomBytes(4).toString('hex');
+}
 
 function slugify(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -13,7 +18,7 @@ function escapeAttribute(value: string): string {
 
 // Each panel opens on its own, as Haddock's accordion does, so no data-bs-parent.
 function renderAccordion(tabs: Array<{ name: string; slug: string; content: string }>, closed: boolean): string {
-  const uid = Math.random().toString(36).slice(2, 8);
+  const uid = newGroupId();
   const items = tabs.map((t, i) => {
     const open = i === 0 && !closed;
     const id = `acc-${uid}-${t.slug}`;
@@ -51,7 +56,7 @@ const TabsPlugin: SimplePlugin = {
     const style = (typeof params?.style === 'string' && params.style) || (configManager?.getProperty('ngdpbase.tab.style', 'tabs') as string) || 'tabs';
     const persist = configManager?.getProperty('ngdpbase.tab.persist', true) as boolean;
 
-    const uid = Math.random().toString(36).slice(2, 8);
+    const uid = newGroupId();
     const storageKey = `ngdp-tab-${context.pageName ?? 'page'}-${uid}`;
 
     const navClass = style === 'pills' ? 'nav-pills' : style === 'underline' ? 'nav-underline' : 'nav-tabs';
