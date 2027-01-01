@@ -27,8 +27,12 @@ const doc = (department?: string) => ({
   title: 'Plan', uuid: 'u1', lastModified: '', author: 'someone-else', 'system-category': 'project-document',
   ...(department ? { department } : {})
 });
-const signedIn = (username: string, roles: string[], aal: number, extra: Record<string, unknown> = {}) =>
-  (markSubject({ username, roles, isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-03-10T13:59:00Z', aal, ...extra } }));
+/** The stub role store: the roles each account holds, set by `signedIn`. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = {};
+const signedIn = (username: string, roles: string[], aal: number, extra: Record<string, unknown> = {}) => {
+  HELD[username] = roles;
+  return markSubject({ username, roles, isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-03-10T13:59:00Z', aal, ...extra } });
+};
 
 describe('project documents: how it decides (#2261 slice 6, page-based worked example)', () => {
   let pip: PolicyInformationPoint;
@@ -50,7 +54,9 @@ describe('project documents: how it decides (#2261 slice 6, page-based worked ex
       ConfigurationManager: { getProperty: (key: string, def: unknown) => (key in config ? config[key] : def), getUnresolvedProperty: (key: string, def: unknown) => (key in config ? config[key] : def) },
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: () => Promise.resolve() },
-      UserManager: { getUser: (name: string) => Promise.resolve(accounts[name]) },
+      // An account's profile fields (`accounts`) and the role store (`HELD`) are one account to the PIP.
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true, ...accounts[name] } : accounts[name]) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) },
       // Approving needs a factor from the last few minutes, as `"step-up": true` says.
       AuthManager: { stepUpNeeded: (permission: string, signIn?: { freshFactor?: boolean }) => permission === 'document-approve' && !signIn?.freshFactor },
       PageManager: { checkPrivatePageAccess: () => Promise.resolve(null) }
