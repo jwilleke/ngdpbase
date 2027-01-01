@@ -82,6 +82,8 @@ export interface RestoreOptions {
   includeUnloadedAddons?: boolean;
   /** Replace a database restore staged earlier and not applied yet (#1723, D5); refused without it. */
   replaceStaged?: boolean;
+  /** #3431: stage the databases under `NGDPBASE_DATABASE_KEY_NEXT` instead of the current key (DatabaseManager.changeDatabaseKey). */
+  keyChange?: boolean;
   /** #3402: a command-line restore onto empty storage has no live data to back up. */
   skipSafetyBackup?: boolean;
   /** #3402: a command-line restore of an unencrypted site takes its safety backup without a key. */
@@ -1859,8 +1861,10 @@ class BackupManager extends BaseManager {
       const wholeSite = stagedNames.some((name) => name !== 'DatabaseManager');
       // #3401: a databases-only restore onto a site that needs SQLite turned on, or the backup's database key,
       // is staged with just those settings so they apply together.
+      if (options.keyChange && wholeSite) throw new Error('A database key change stages the databases only; nothing was staged');
       const databaseOnlyFresh = !wholeSite && hasDatabases && filtered('DatabaseManager') && this.databaseRestoreNeedsFreshSettings(backupData);
       const siteRestore = wholeSite || databaseOnlyFresh;
+      if (options.keyChange && siteRestore) throw new Error('A database key change cannot be staged with the settings a site restore would bring; nothing was staged');
       if (siteRestore) {
         await this.stageSiteRestore(ctx, backupPath, backupData, directory, databaseOnlyFresh ? ['DatabaseManager'] : stagedNames, options, databaseOnlyFresh);
         results.success.push(...stagedNames);
@@ -1876,7 +1880,9 @@ class BackupManager extends BaseManager {
         logger.info('📦 Taking a backup of the live data before staging the databases...');
         const before = await this.createBackupNow(ctx, { skipCleanup: true, requireComplete: true, safetyBackup: true });
         logger.info(`✅ Live data backed up to ${before}`);
-        await databaseManager.restore(databases!, { ctx, directory, source: path.basename(backupPath), replaceStaged: options.replaceStaged, safetyBackup: path.basename(before) });
+        const staging = { ctx, directory, source: path.basename(backupPath), replaceStaged: options.replaceStaged, safetyBackup: path.basename(before) };
+        if (options.keyChange) await databaseManager.changeDatabaseKey(databases!, staging);
+        else await databaseManager.restore(databases!, staging);
         results.success.push('DatabaseManager');
         // #1876: what this databases-only restore leaves as it is, for the notification once it is applied.
         await this.writeRestoreReport(backupPath, backupData, managerNames.filter((n) => n !== 'DatabaseManager'), actorOf(ctx).user);
@@ -2900,8 +2906,13 @@ class BackupManager extends BaseManager {
    *
    * @returns the running restore, for a caller (a test) that waits on it.
    */
-  async startRestore(ctx: ActorContext, filename: string, options: { replace?: boolean; scope?: RestoreScope } = {}): Promise<{ done: Promise<RestoreResults | null> }> {
+  async startRestore(ctx: ActorContext, filename: string, options: { replace?: boolean; scope?: RestoreScope; keyChange?: boolean } = {}): Promise<{ done: Promise<RestoreResults | null> }> {
     const scope: RestoreScope = options.scope ?? 'databases';
+    if (options.keyChange) {
+      if (scope !== 'databases') throw new Error('A database key change stages the databases only');
+      // #3431: a key change is the holder's own act, never one made through a token, a share or a proxy grant.
+      if (ctx.viaProxy || ctx.viaToken || ctx.viaShare) throw new Error('A database key change cannot be made on behalf of someone else, by token or by share; nothing was staged');
+    }
     if (scope !== 'databases' && scope !== 'site') throw new Error(`Unknown restore scope ${String(scope)}`);
     if (this.restoreRunning) throw new Error('A restore is already being prepared; wait for it to finish');
     const backup = await this.findStoredBackup(filename);
@@ -2931,7 +2942,7 @@ class BackupManager extends BaseManager {
       resource: backup.filename,
       resourceType: 'backup',
       metadata: {
-        ...who.metadata, scope, databases: backup.databases,
+        ...who.metadata, scope, databases: backup.databases, ...(options.keyChange ? { keyChange: true } : {}),
         ...(scope === 'site' ? { parts: backup.parts } : {}),
         ...(staged ? { replaces: staged.source, replacesStagedBy: staged.stagedBy } : {})
       }
@@ -2941,7 +2952,7 @@ class BackupManager extends BaseManager {
     // nothing is ever restored live from here (#1945).
     const managerFilter = scope === 'site' ? this.stagedManagerNames() : ['DatabaseManager'];
     const unchanged = scope === 'site' ? "The site's data stays as it is." : 'The current databases stay as they are.';
-    const done = this.restoreFromFile(ctx, backup.path, { managerFilter, replaceStaged: Boolean(staged), ...(scope === 'site' ? { includeUnloadedAddons: true } : {}) })
+    const done = this.restoreFromFile(ctx, backup.path, { managerFilter, replaceStaged: Boolean(staged), ...(options.keyChange ? { keyChange: true } : {}), ...(scope === 'site' ? { includeUnloadedAddons: true } : {}) })
       .catch(async (err: Error) => {
         logger.error(`❌ Restore of ${filename} was not staged:`, err);
         await this.notifyAdmins('error', `Restore of ${filename} was not staged`, `${err.message}. ${unchanged}`);
