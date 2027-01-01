@@ -24,6 +24,26 @@ describe('pageCompliance (#1494)', () => {
     expect(res.pageName).toBe('Sample Page');
   });
 
+  it('does not flag more than 3 user-keywords (#3542)', () => {
+    const raw = `---\ntitle: T\nuuid: ${UUID_1}\nsystem-category: general\nuser-keywords: [a, b, c, d, e]\n---\nbody\n`;
+    const res = checkPageFileCompliance({ fileName: `${UUID_1}.md`, rawContent: raw, directory: 'pages' });
+    expect(res.compliant).toBe(true);
+    expect(res.issues).toEqual([]);
+  });
+
+  it('does not flag system-category General (#3542)', () => {
+    const raw = `---\ntitle: T\nuuid: ${UUID_1}\nsystem-category: General\n---\nbody\n`;
+    const res = checkPageFileCompliance({ fileName: `${UUID_1}.md`, rawContent: raw, directory: 'pages' });
+    expect(res.compliant).toBe(true);
+    expect(res.issues).toEqual([]);
+  });
+
+  it('still flags user-keywords that is not an array (#3542)', () => {
+    const raw = `---\ntitle: T\nuuid: ${UUID_1}\nsystem-category: general\nuser-keywords: notalist\n---\nbody\n`;
+    const res = checkPageFileCompliance({ fileName: `${UUID_1}.md`, rawContent: raw, directory: 'pages' });
+    expect(res.issues.map((x) => x.code)).toContain('invalid-user-keywords');
+  });
+
   it('flags missing frontmatter and marks non-convertible', () => {
     const res = checkPageFileCompliance({
       fileName: 'NoFrontmatter.md',
