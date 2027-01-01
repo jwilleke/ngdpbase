@@ -212,7 +212,7 @@ import {
   type PrivatePageName,
   type PrivateStoreLayout
 } from '../utils/privateStorePath.js';
-import { pageUrl, type PageAction } from '../utils/pageUrl.js';
+import { hitUrl, pageUrl, type PageAction } from '../utils/pageUrl.js';
 import { storeEncryptionStatus, type StoreEncryptionStatus } from '../utils/storeEncryptionStatus.js';
 import { FORBIDDEN_TITLE_CHARS, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { createUserKeys, mnemonicWordCount, newPasskeyPrfSalt, recoveryWordsId } from '../utils/privateStoreCrypto.js';
@@ -18857,7 +18857,7 @@ ${panes}
    * Canonical `/view/` URL per the no-wiki convention, or the page's own
    * private path when it is private (#1458 — `pageUrl` decides).
    */
-  private readonly pageToAssetRecord = (pageName: string, title?: string, excerpt?: string, kw?: string[], lastModified?: string, systemCategory?: string) => ({
+  private readonly pageToAssetRecord = (pageName: string, title?: string, excerpt?: string, kw?: string[], lastModified?: string, systemCategory?: string, url?: string) => ({
     id: pageName,
     providerId: 'page',
     filename: pageName,
@@ -18868,7 +18868,8 @@ ${panes}
     // #1458: a private page's row carries its private name
     // (`private/{owner}/{store}/{title}`), and `pageUrl` is the one place that
     // turns a name into a link — `/view/` serves public pages only (#1456).
-    url: pageUrl(pageName),
+    // #3308: a hit for a file passes its own link (`hitUrl`).
+    url: url ?? pageUrl(pageName),
     mentions: [],
     metadata: {
       ...(lastModified ? { lastModified } : {}),
@@ -19221,7 +19222,7 @@ ${panes}
               const kw = typeof md.userKeywords === 'string'
                 ? md.userKeywords.split(',').map(s => s.trim()).filter(Boolean)
                 : [];
-              merged.push(this.pageToAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory));
+              merged.push(this.pageToAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory, hitUrl(h)));
               people.push({ author: md.author, editor: md.editor, category: md.systemCategory });
             }
           }
@@ -19539,7 +19540,7 @@ ${panes}
             const kw = typeof md.userKeywords === 'string'
               ? md.userKeywords.split(',').map(s => s.trim()).filter(Boolean)
               : [];
-            return toAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory);
+            return toAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory, hitUrl(h));
           });
         }
 
