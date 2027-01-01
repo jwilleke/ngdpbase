@@ -114,6 +114,18 @@ describe('an .xlsx upload (#2166)', () => {
     await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: doctype })).rejects.toBeInstanceOf(IceVetRefused);
   });
 
+  test('every refusal tells the uploader what to do: re-save the file and upload it again', async () => {
+    const good = await xlsx('<c r="A1"><v>1</v></c>');
+    const litter = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: '__MACOSX/._a', bytes: Buffer.from('x') }]);
+    const broken = await xlsx('<c r="A1"><f>1</c>');
+    const doctype = await packZip([text('xl/worksheets/sheet1.xml', '<!DOCTYPE w [<!ENTITY x "y">]><w><c><f>1</f></c></w>')]);
+    for (const bytes of [good.subarray(0, good.length - 10), Buffer.from('not a zip at all'), litter, broken, doctype]) {
+      await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes })).rejects.toThrow(/Re-save the file in Excel or LibreOffice and upload it again\./);
+    }
+    const big = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: 'xl/media/huge.bin', bytes: Buffer.alloc(60 * 1024 * 1024, 1) }]);
+    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: big })).rejects.toThrow(/too large to check.*Remove it from the file, or save the file without it, and upload it again\./);
+  });
+
   test('an archive whose member readZip leaves out is refused, not kept without it', async () => {
     const big = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: 'xl/media/huge.bin', bytes: Buffer.alloc(60 * 1024 * 1024, 1) }]);
     await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: big })).rejects.toBeInstanceOf(IceVetRefused);
