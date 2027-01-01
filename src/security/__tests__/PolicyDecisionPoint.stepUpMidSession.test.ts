@@ -65,6 +65,8 @@ describe('#2237 step-up re-reads what the account can reach', () => {
       },
       // Enrolling is the person's own right here; the decision under test is the real PDP's, below.
       PolicyDecisionPoint: { permits: () => Promise.resolve(true), holds: () => Promise.resolve(true) },
+      // The account's roles come from the role store through the PIP, whatever a subject carries.
+      PolicyInformationPoint: { resolveSubjectNow: (u: string) => Promise.resolve(markSubject({ username: u, roles: ['admin', 'vault-owner'], isAuthenticated: true })) },
       PolicyEvaluator: { evaluateAccess: () => Promise.resolve({ allowed: true, hasDecision: true, policyName: 'grant' }) },
       RoleManager: { roleRequiredAal: () => ({ admin: 2, 'vault-owner': 0 }), operatorRequiredAal: () => ({}) },
       UserManager: { getUser: (u: string) => Promise.resolve({ username: u }), hasPassword: () => Promise.resolve(true) },
