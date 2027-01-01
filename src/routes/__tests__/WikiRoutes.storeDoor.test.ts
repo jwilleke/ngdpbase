@@ -49,6 +49,8 @@ describe('store door routes (#1414)', () => {
   };
   /** #1414 step 2: where the addon owning `yourphr` stands. */
   let ownerState: string;
+  /** #3477: whether the account has a password of its own; a passkey-only account has none. */
+  let accountHasPassword: boolean;
   /** #1928: the recovery-words document as it stands, and the consents recorded. */
   let wordsVersion: string;
   let consent: { documents: ReturnType<typeof vi.fn>; accept: ReturnType<typeof vi.fn> };
@@ -64,6 +66,7 @@ describe('store door routes (#1414)', () => {
   beforeEach(async () => {
     testDir = await fs.mkdtemp(path.join(os.tmpdir(), 'store-door-routes-'));
     ownerState = 'loaded';
+    accountHasPassword = true;
     pagesDir = path.join(testDir, 'pages');
     audit = { logAuditEvent: vi.fn(async () => 'id'), flushAuditQueue: vi.fn(async () => {}) };
     wordsVersion = '1';
@@ -78,6 +81,7 @@ describe('store door routes (#1414)', () => {
         getResolvedDataPath: () => pagesDir
       },
       AuditManager: audit,
+      UserManager: { hasPassword: vi.fn(async () => accountHasPassword) },
       AddonsManager: {
         storeOwnerState: () => ownerState
       },
@@ -122,8 +126,64 @@ describe('store door routes (#1414)', () => {
       res = newRes();
       await routes.storeDoorConfirmPage(req('vault', {}, ctx), res);
       expect(renderError).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), 403, 'Password sign-in needed', expect.anything());
-      await routes.storeDoorEnter(req('default', {}, ctx), newRes());
+    });
+
+    test('an unencrypted store is not created for a session with no handle, and no password is taken for it', async () => {
+      const request = reqWithSession('default', {}, passkey());
+      await routes.storeDoorEnter(request, newRes());
+      expect(renderError).toHaveBeenCalledWith(expect.anything(), expect.anything(), 403, 'Password sign-in needed', expect.any(String));
+      expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'default'))).toBe(false);
+      expect(request.session.privateStoreHandle).toBeUndefined();
+    });
+
+    test('a session that holds a handle still creates an unencrypted store at once', async () => {
+      const res = newRes();
+      await routes.storeDoorEnter(req('default', {}, subject), res);
       expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'default'))).toBe(true);
+      expect(res.redirect).toHaveBeenCalled();
+    });
+
+    describe('an account with no password (#3477 test c)', () => {
+      const shown = (res: Res) => res.render.mock.calls.at(-1)?.[1] as { step?: string; error?: string; noPassword?: boolean };
+
+      test('Encrypt and create says so, is not told the password is wrong, and writes nothing', async () => {
+        accountHasPassword = false;
+        const request = reqWithSession('vault', { password: 'anything' }, passkey());
+        const res = newRes();
+        await routes.storeDoorEnter(request, res);
+        expect(shown(res).step).toBe('intro-sealed');
+        expect(shown(res).noPassword).toBe(true);
+        expect(shown(res).error).not.toContain('not correct');
+        expect(shown(res).error).toContain('no password');
+        expect(request.session.privateStoreHandle).toBeUndefined();
+        expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'vault'))).toBe(false);
+        expect(await fs.pathExists(privateUserKeysPath(pagesDir, 'molly'))).toBe(false);
+      });
+
+      test('the encrypt step says so and leaves the files as they were', async () => {
+        accountHasPassword = false;
+        const root = await writePlain();
+        const res = newRes();
+        await routes.storeDoorSeal(reqWithSession('default', { password: 'anything' }, passkey()), res);
+        expect(shown(res).step).toBe('seal');
+        expect(shown(res).noPassword).toBe(true);
+        expect(shown(res).error).not.toContain('not correct');
+        expect(await fs.readFile(path.join(root, 'u1.md'), 'utf8')).toBe('secret body');
+      });
+
+      test('the page links to the account page to add one', async () => {
+        accountHasPassword = false;
+        const res = newRes();
+        await routes.storeDoorEnter(req('vault', { password: 'x' }, passkey()), res);
+        const views = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../views');
+        const html = await ejs.renderFile(path.join(views, 'store-door.ejs'), {
+          pageName: '', pageUrl, jsonForScript: (v: unknown) => JSON.stringify(v), lockedUnless: () => '', shareEnabled: true,
+          storeName: 'vault', doorUrl: '/stores/vault', ...(res.render.mock.calls.at(-1)?.[1] as Record<string, unknown>)
+        });
+        const doc = new JSDOM(html).window.document;
+        expect(doc.querySelector('[data-no-password] a[href="/profile"]')).not.toBeNull();
+        expect(doc.body.textContent).not.toContain('That password is not correct.');
+      });
     });
 
     test('the right password encrypts the vault: words, confirm, sealed, and the session keeps a handle', async () => {
