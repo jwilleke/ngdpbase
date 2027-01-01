@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.67] - 2027-01-01
+
+### Changed
+
+- __#3306__: with `ngdpbase.files.storage=records`, `FileManager.search` no longer scans the public pool or the vaults. Its pool is the page path's listing (the walk `list` uses) plus the shared folders' files; the matching rule, the filters and the empty-text result are unchanged. A PDF's text is found through the page search index: `SearchManager.searchFileIds(ctx, text)` returns the uuids of file documents, asked for files only before any limit, from the shared index and the requester's own vaults' indexes. The asset row comes from the record's front matter (`FileManager.recordAsAsset`). `searchWithContext` and `advancedSearchWithContext` take `kind: 'file' | 'page'`; the All-sources route and the export ask for pages only and drop a `files/{uuid}` page hit the file search returned, so a file is listed once. With the flag at `legacy` the scan is unchanged.
+
 ## [5.70.66] - 2027-01-01
 
 ### Planned

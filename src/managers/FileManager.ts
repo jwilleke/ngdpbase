@@ -26,6 +26,7 @@ import AttachmentManager, { AUDIT_WRITE_FAILED, type AttachmentMetadata, type Pu
 import IdentityManager from './IdentityManager.js';
 import type ImportManager from './ImportManager.js';
 import type PageManager from './PageManager.js';
+import type SearchManager from './SearchManager.js';
 import type SharedFolderManager from './SharedFolderManager.js';
 import { systemContext } from '../context/bootActions.js';
 import { IDENTITY_ID_PREFIX, ORPHAN_PREFIX } from '../utils/username.js';
@@ -281,14 +282,19 @@ class FileManager extends BaseManager {
    * read; another person's vault and a shared folder hold no records yet, so they are never listed.
    */
   private async readableRecords(ctx: ActorContext): Promise<FileRecord[]> {
+    return (await this.readableRecordPairs(ctx)).map((p) => p.file);
+  }
+
+  /** {@link readableRecords} with the list entry each file came from, so a caller builds the asset row without a second read (#3306). */
+  private async readableRecordPairs(ctx: ActorContext): Promise<Array<{ file: FileRecord; entry: RecordListEntry }>> {
     const pages = this.engine.getManager<PageManager>('PageManager');
     if (!pages || !ctx) return [];
-    const out: FileRecord[] = [];
+    const out: Array<{ file: FileRecord; entry: RecordListEntry }> = [];
     const category = this.defaultCategory();
     for (const entry of await pages.getAllRecords(ctx, undefined, 'file')) {
-      out.push(FileManager.recordAsFile(entry, { kind: 'public' }, await this.ownerOf(entryAuthor(entry)), category));
+      out.push({ file: FileManager.recordAsFile(entry, { kind: 'public' }, await this.ownerOf(entryAuthor(entry)), category), entry });
     }
-    if (!ctx.username || ctx.username === ANONYMOUS_USERNAME) return FileManager.newestFirst(out);
+    if (!ctx.username || ctx.username === ANONYMOUS_USERNAME) return FileManager.newestPairsFirst(out);
     for (const vault of await this.ownVaultIds(ctx)) {
       let entries: RecordListEntry[];
       try {
@@ -299,14 +305,14 @@ class FileManager extends BaseManager {
         continue;
       }
       for (const entry of entries) {
-        out.push(FileManager.recordAsFile(entry, { kind: 'vault', owner: ctx.username, vault }, ctx.username, this.vaultCategory(vault)));
+        out.push({ file: FileManager.recordAsFile(entry, { kind: 'vault', owner: ctx.username, vault }, ctx.username, this.vaultCategory(vault)), entry });
       }
     }
-    return FileManager.newestFirst(out);
+    return FileManager.newestPairsFirst(out);
   }
 
-  private static newestFirst(files: FileRecord[]): FileRecord[] {
-    return files.sort((a, b) => (b.dateCreated ?? '').localeCompare(a.dateCreated ?? ''));
+  private static newestPairsFirst<T extends { file: FileRecord }>(pairs: T[]): T[] {
+    return pairs.sort((a, b) => (b.file.dateCreated ?? '').localeCompare(a.file.dateCreated ?? ''));
   }
 
   /** A file record's front matter as the door's {@link FileRecord}: its uuid is the id, its title the file name. */
@@ -379,7 +385,11 @@ class FileManager extends BaseManager {
     if (!ctx || filter.type === 'page') return [];
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
     if (!attachments) return [];
-    const pairs = await this.readablePairs(ctx);
+    const records = this.filesAreRecords();
+    // #3306: on records the public and vault files come from the page path, not from a scan of the pool.
+    const pairs = records
+      ? (await this.readableRecordPairs(ctx)).map(({ file, entry }) => ({ file, asset: FileManager.recordAsAsset(file, entry.metadata ?? {}) }))
+      : await this.readablePairs(ctx);
     const folders = await attachments.readableFolderAssetRecords(ctx);
     for (const f of folders) {
       const place: FilePlace = { kind: 'shared-folder', folder: f.folder };
@@ -390,12 +400,19 @@ class FileManager extends BaseManager {
     let storeHits: Set<string> | null = null;
     if (text) {
       const query: AssetQuery = { query: filter.text?.trim() };
-      const found = [
-        ...(await attachments.sharedPoolAssetRecords(query)),
-        ...(await attachments.readableVaultAssetRecords(ctx, query)).flatMap((v) => v.files),
-        ...(await attachments.readableFolderAssetRecords(ctx, query)).flatMap((f) => f.files)
-      ];
-      storeHits = new Set(found.map((a) => a.id));
+      const folderFound = (await attachments.readableFolderAssetRecords(ctx, query)).flatMap((f) => f.files);
+      if (records) {
+        // A PDF's text is in the page search index; the shared-folder read above is the one legacy read that stays.
+        const indexed = await this.engine.getManager<SearchManager>('SearchManager')?.searchFileIds(ctx, filter.text?.trim() ?? '');
+        storeHits = new Set([...(indexed ?? []), ...folderFound.map((a) => a.id)]);
+      } else {
+        const found = [
+          ...(await attachments.sharedPoolAssetRecords(query)),
+          ...(await attachments.readableVaultAssetRecords(ctx, query)).flatMap((v) => v.files),
+          ...folderFound
+        ];
+        storeHits = new Set(found.map((a) => a.id));
+      }
     }
     const since = fileSearchBound(filter.since, 'start');
     const until = fileSearchBound(filter.until, 'end');
@@ -1537,6 +1554,32 @@ class FileManager extends BaseManager {
   }
 
   // ── The record ───────────────────────────────────────────────────────────
+
+  /**
+   * A file record as the asset row a legacy file has (#3306), the inverse of {@link toFileRecord}: built from the
+   * record's own front matter, with no read of the pool. `providerId` is `local`, as legacy rows carry.
+   */
+  static recordAsAsset(file: FileRecord, front: Record<string, unknown>): AssetRecord {
+    const editor = typeof front.editor === 'string' && front.editor ? front.editor : undefined;
+    return {
+      id: file.id,
+      providerId: 'local',
+      filename: file.filename,
+      ...(file.name ? { name: file.name } : {}),
+      ...(file.description ? { description: file.description } : {}),
+      keywords: file.keywords,
+      encodingFormat: file.encodingFormat,
+      ...(file.contentSize !== undefined ? { contentSize: file.contentSize } : {}),
+      url: file.url,
+      ...(file.dateCreated ? { dateCreated: file.dateCreated } : {}),
+      ...(file.author ? { author: file.author } : {}),
+      ...(file.dateModified ? { dateModified: file.dateModified } : {}),
+      ...(editor ? { editor } : {}),
+      mentions: [],
+      metadata: {},
+      insertSnippet: file.encodingFormat.startsWith('image/') ? `[{Image src='${file.filename}'}]` : `[{ATTACH src='${file.filename}'}]`
+    };
+  }
 
   /** An asset record as a file record: the same fields, plus place, owner and system-category. */
   static toFileRecord(asset: AssetRecord, place: FilePlace, owner: string | null, systemCategory: string | null): FileRecord {

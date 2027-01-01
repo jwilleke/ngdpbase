@@ -68,6 +68,7 @@ const similar = await searchManager.suggestSimilarPages('HomePage', 5);
 | `advancedSearch(options)` | `Promise<Array>` | The raw index, for callers with no reader. Never rendered to a viewer |
 | `searchWithContext(context, query, options)` | `Promise<Array>` | Text search; only pages the context's subject may open, see [Who sees a hit](#who-sees-a-hit) |
 | `advancedSearchWithContext(context, options)` | `Promise<Array>` | Filtered and no-text search; only pages the context's subject may open |
+| `searchFileIds(ctx, text)` | `Promise<Set<string>>` | The uuids of file documents `text` matches, from the shared index and the requester's own vaults' indexes ([#3306](https://github.com/jwilleke/ngdpbase/issues/3306)); no permission rule, the caller intersects it with files it may read. The `kind: 'file'` or `kind: 'page'` option of `searchWithContext` and `advancedSearchWithContext` keeps one or the other before the limit |
 | `getSuggestions(partial)` | `Promise<string[]>` | Auto-complete suggestions |
 | `suggestSimilarPages(pageName, limit)` | `Promise<Array>` | Find similar pages |
 | `buildSearchIndex()` | `Promise<void>` | Build initial index |
