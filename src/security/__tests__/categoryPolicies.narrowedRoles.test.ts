@@ -42,7 +42,12 @@ const savedBefore = (id: string, writes: string[], without: string[] = []): Poli
   return { ...policy, actions: [...(policy.actions ?? []), ...writes.filter((w) => !without.includes(w))] };
 };
 
-const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
+/** The stub role store: the roles each account holds. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = { ada: ['admin', 'vault-owner'] };
+const user = (username: string, roles: string[]) => {
+  HELD[username] = roles;
+  return markSubject({ username, roles, isAuthenticated: true });
+};
 const editor = user('erin', ['editor', 'vault-owner']);
 const contributor = user('carl', ['contributor', 'vault-owner']);
 const demoAdmin = user('dee', ['demo-admin', 'vault-owner']);
@@ -79,6 +84,8 @@ describe('a narrowed role policy stays narrowed after the category policies arri
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: () => Promise.resolve() },
       ShareManager: { isEncryptedVault: () => Promise.resolve(false) },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) },
       PageManager: { checkPrivatePageAccess: async () => null }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
