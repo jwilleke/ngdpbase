@@ -1,10 +1,15 @@
 /**
- * Haddock `%%tabbedSection` → `[{Tabs}]` (#1344).
+ * Haddock `%%tabbedSection`, `%%tabs`, `%%pills` and the accordion family →
+ * `[{Tabs}]` (#1344).
  *
- * Haddock writes tabs as a `%%tabbedSection` block holding one `%%tab-Name`
- * block per pane. Nothing here styles that class, so the panes show as plain
- * text. The same page in NCM uses the Tabs plugin:
- * `[{Tabs}]` with a `[{Tab name='Name'}]` … `[{/Tab}]` per pane.
+ * Haddock writes tabs as a block holding one `%%tab-Name` block per pane.
+ * Nothing here styles those classes, so the panes show as plain text. The
+ * same page in NCM uses the Tabs plugin: `[{Tabs}]` with a
+ * `[{Tab name='Name'}]` … `[{/Tab}]` per pane. The opener picks the plugin's
+ * look: tabs (`tabbedSection`, `tabs`, `tabbedAccordion`), pills (`pills`,
+ * `pillsAccordion`, `leftAccordion`, `rightAccordion`) or an accordion
+ * (`accordion`, closed when the class has `-close` or `-closed`). A context
+ * colour suffix (`-info`, `-danger`, …) is dropped.
  *
  * Deliberately narrow:
  *   - the opener and each pane opener are alone on their line, and the
@@ -22,15 +27,30 @@ import type { FixStep } from './types.js';
 import { buildBlockMap, isBlank, joinLines } from './blocks.js';
 import { STYLE_BLOCK_OPENER } from '../../../parsers/styleBlockSyntax.js';
 
-const SECTION = /^\s*%%tabbedSection[ \t]*$/;
+const SECTION = /^\s*%%([A-Za-z-]+)[ \t]*$/;
 const PANE = /^\s*%%tab-([A-Za-z0-9_-]+)[ \t]*$/;
 const CLOSER = /^\s*\/%[ \t]*$/;
+const CONTEXT = '(?:default|primary|success|info|warning|danger)';
+const TABS_CLASS = new RegExp(`^(?:tabbedSection|tabs|tabbed-?accordion(?:-${CONTEXT})?)$`, 'i');
+const PILLS_CLASS = new RegExp(`^(?:pills|(?:pills|left|right)-?accordion(?:-${CONTEXT})?)$`, 'i');
+const ACCORDION_CLASS = /^accordion((?:-[a-z]+)*)$/i;
+const ACCORDION_SUFFIX = new RegExp(`^(?:${CONTEXT}|close|closed)$`, 'i');
+
+function tabsOpener(name: string): string | null {
+  if (TABS_CLASS.test(name)) return '[{Tabs}]';
+  if (PILLS_CLASS.test(name)) return "[{Tabs style='pills'}]";
+  const acc = ACCORDION_CLASS.exec(name);
+  if (!acc) return null;
+  const suffixes = acc[1].split('-').filter(Boolean);
+  if (!suffixes.every(x => ACCORDION_SUFFIX.test(x))) return null;
+  return suffixes.some(x => /^close/i.test(x)) ? "[{Tabs mode='accordion' closed='true'}]" : "[{Tabs mode='accordion'}]";
+}
 
 export const haddockTabbedSection: FixStep = {
   id: 'haddock-tabbed-section',
-  summary: 'Haddock %%tabbedSection blocks became [{Tabs}] with a [{Tab}] per pane',
+  summary: 'Haddock %%tabbedSection, %%tabs, %%pills and %%accordion blocks became [{Tabs}] (tabs, pills or accordion) with a [{Tab}] per pane',
   apply(body) {
-    if (!body.includes('%%tabbedSection')) return { content: body, lines: [] };
+    if (!/%%(?:tab|pills|accordion|leftAccordion|left-accordion|rightAccordion|right-accordion)/i.test(body)) return { content: body, lines: [] };
     const map = buildBlockMap(body);
     const out = [...map.lines];
     const lines: number[] = [];
@@ -50,7 +70,9 @@ export const haddockTabbedSection: FixStep = {
     }
 
     for (let i = 0; i < out.length; i++) {
-      if (skip(i) || !SECTION.test(out[i])) continue;
+      if (skip(i)) continue;
+      const opener = tabsOpener(SECTION.exec(out[i])?.[1] ?? '');
+      if (!opener) continue;
       const end = closeOf.get(i);
       if (end === undefined) continue;
       // Walk to the matching closer; each pane's opener and closer are at depth 1.
@@ -84,7 +106,7 @@ export const haddockTabbedSection: FixStep = {
       // The block is settled either way, so the scan moves past it.
       const settled = end;
       if (ok && panes > 0 && !inPane && depth === 1) {
-        edits.set(i, '[{Tabs}]');
+        edits.set(i, opener);
         edits.set(end, '[{/Tabs}]');
         for (const [n, text] of edits) {
           out[n] = text;

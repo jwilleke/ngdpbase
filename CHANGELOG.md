@@ -13,12 +13,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.61] - 2027-01-01
+## [5.70.63] - 2027-01-01
 
 ### Added
 
 - __#2166__: an uploaded `.xlsx` or `.ods` has its formulas replaced by their values before it is kept, as a CSV cell already starts with `'`. Two vetting-only shims, `core.xlsx` and `core.ods`, read the archive with `readZip` and write it back with `packZip` (an ODS `mimetype` entry stays first and stored); there is no new dependency. A plain number stays a number (`-5` too), any other cached value becomes an inline string (with a leading `'` when it starts with `= + - @`), a formula with no cached value leaves an empty cell, and ODS `table:formula` and `office:formula` are removed with the displayed value kept. An `.xlsx` that had formulas also loses its calculation chain, which would make Excel offer a repair. A file with no formula is kept as the bytes given. A file that is not a zip, a part that is not well-formed XML or has a document type, and an archive with a member `readZip` leaves out are refused. Text and attribute values are written back as they were read, so a character reference such as `&#10;` keeps its form, and an inline string that replaces a cached value goes before a cell's `extLst`. Each refusal ends with what to do (re-save the file and upload it again). The note counts formulas only. `readZip` gains an `omitted` list and `packZip` a `stored` entry flag.
 - __#2166__: two site settings for `.xlsx` and `.ods` uploads. `ngdpbase.import.engine.spreadsheet.clean-formulas` (default __true__): set to `false` and a spreadsheet is stored exactly as uploaded, with no cleaning and no warning, and then live formulas, and links to data outside the file, can run when someone opens it. `ngdpbase.import.engine.spreadsheet.keep-original` (default __false__): set to `true` and a cleaned spreadsheet's untouched upload is kept beside the cleaned copy, in the same place and readable by the same people, as `<name> (original).<ext>`; it still has its formulas. The upload answer and dialog say where the original is kept; when its name is taken, the cleaned copy is kept and the uploader is told the original was not. A file the cleaner cannot check (password-protected, or a part it cannot parse) is now kept as it is with a plain-words warning in the upload answer, the dialog and the upload's audit record, instead of being refused.
+
+## [5.70.62] - 2027-01-01
+
+### Added
+
+- __#1344__: importing a JSPWiki page converts a Haddock `%%accordion` block (with `%%tab-Name` panes inside `%%accordion`) into the Tabs plugin in accordion mode, and Haddock tabs and pills keep their panes. The accordion renders native `<details>`/`<summary>` panes with no ids (#3309); the summary keeps the browser's open and closed marker; the tabs group id comes from `crypto.randomBytes`, not `Math.random` (CodeQL alert 410). Other Haddock styles are not converted yet.
+
+## [5.70.61] - 2027-01-01
+
+### Fixed
+
+- __#3548__: `npm run files:migration:dry -- --as-group-member` and `npm run files:migration:copy -- --dry --as-group-member` now run for an operator in the site's group with no `sudo`; an account outside the group is still refused, and the server never takes this path. The PUID/PGID refusal from these scripts names the flag. `files:migration:copy` now needs `--apply` for a real copy (`--apply --as-group-member` for a group member); without `--dry` or `--apply` it is refused.
 
 ## [5.70.60] - 2027-01-01
 

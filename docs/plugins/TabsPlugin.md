@@ -27,6 +27,11 @@ Second tab content.
 
 First tab is active on initial render.
 
+### Parameters
+
+- `style='pills'` (or `tabs`, `underline`) overrides `ngdpbase.tab.style` for this block.
+- `mode='accordion'` renders the same `[{Tab}]` blocks as an accordion of native HTML `<details>`/`<summary>` panes instead of tabs: each pane opens on its own (no `name` attribute), the first is open, and `closed='true'` starts every pane closed. The pane title is the `<summary>`, escaped, with a 44px minimum tap target. It needs no Bootstrap JavaScript, no element ids and no persistence script.
+
 ## Configuration
 
 | Config key | Default | Description |
