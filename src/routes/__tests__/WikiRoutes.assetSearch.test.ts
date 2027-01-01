@@ -340,6 +340,26 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       }));
     });
 
+    it('#3308: a hit for a file links to /view/files/{uuid}, a page hit keeps its page link', async () => {
+      const ID = '5d3a7c1e-2b4f-4c6a-8e9d-0a1b2c3d4e5f';
+      const search = { advancedSearchWithContext: vi.fn().mockResolvedValue([
+        { name: `files/${ID}`, title: 'Harbour.png', kind: 'file' },
+        { name: 'vaults/molly/photos/Diary.png', title: 'Diary.png', kind: 'file', uuid: ID },
+        { name: 'Some Page', title: 'Some Page' }
+      ]) };
+      const routes = makeRoutesWithPages(makeAssetService(), makePageManager(), search);
+      const res = makeRes();
+
+      await routes.assetSearch(makeReq({ query: { types: 'page' } }), res);
+
+      const payload = (res.json as ReturnType<typeof vi.fn>).mock.calls[0][0];
+      expect(payload.results.map((r: { url: string }) => r.url)).toEqual([
+        `/view/files/${ID}`,
+        `/view/files/${ID}`,
+        '/view/Some%20Page'
+      ]);
+    });
+
     it('uses /view/ (not /wiki/) for the page URL', async () => {
       const search = makeSearchManager([{ name: 'Some Page' }]);
       const routes = makeRoutesWithPages(makeAssetService(), makePageManager(), search);

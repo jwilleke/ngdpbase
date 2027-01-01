@@ -32,7 +32,7 @@ import {
 } from '../utils/privateStoreFiles.js';
 import { isSealedBytes } from '../utils/privateStoreCrypto.js';
 import type { StoreSearchDocument } from '../utils/storeSearchIndex.js';
-import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecords, readFileRecord, updateFileRecord, readFileRecordMetadata, readFileRecordBytes, removeFileRecord, writeFileRecord, type FileRecordChange, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
+import { FILE_BYTES_EXT, FILE_RECORD_EXT, listFileRecordIds, listFileRecords, readFileRecord, updateFileRecord, readFileRecordMetadata, readFileRecordBytes, removeFileRecord, writeFileRecord, type FileRecordChange, type FileRecordInput, type RecordListEntry } from '../utils/fileRecords.js';
 import { migrateLegacyPrivatePages } from '../utils/migrateLegacyPrivatePages.js';
 import { moveVaultRoot } from '../utils/moveVaultRoot.js';
 import { userIndexFor } from '../utils/privateStoreUnlock.js';
@@ -1647,6 +1647,12 @@ class FileSystemProvider extends BasePageProvider {
     documents: Record<string, StoreSearchDocument>
   ): Promise<void> {
     await this.writeStoreSearch(this.privateRootOrThrow(), await this.storeLocation(ctx, owner, store), documents);
+  }
+
+  /** The uuid of each file record in a vault, from its folder listing alone: nothing is opened, so a sealed vault lists as an open one does (#3308). */
+  async listFileRecordIds(owner: string, store: string): Promise<string[]> {
+    if (!this.pagesDirectory) return [];
+    return listFileRecordIds(path.dirname(privatePageFilePath(this.pagesDirectory, owner, 'x', store, this.privateStoreLayout)));
   }
 
   /** True when this store already has a saved search index (#1458). */
