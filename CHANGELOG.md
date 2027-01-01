@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1344__: importing a JSPWiki page converts a Haddock `%%accordion` block (with `%%accordion-Name` panes) into the Tabs plugin in accordion mode, and Haddock tabs and pills keep their panes. The accordion renders native `<details>`/`<summary>` panes with no ids (#3309); the tabs group id comes from `crypto.randomBytes`, not `Math.random` (CodeQL alert 410). Other Haddock styles are not converted yet.
 
+## [5.70.61] - 2027-01-01
+
+### Fixed
+
+- __#3548__: `npm run files:migration:dry -- --as-group-member` and `npm run files:migration:copy -- --dry --as-group-member` now run for an operator in the site's group with no `sudo`; an account outside the group is still refused, and the server never takes this path. The PUID/PGID refusal from these scripts names the flag. `files:migration:copy` now needs `--apply` for a real copy (`--apply --as-group-member` for a group member); without `--dry` or `--apply` it is refused.
+
 ## [5.70.60] - 2027-01-01
 
 ### Fixed
