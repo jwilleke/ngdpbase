@@ -9,7 +9,7 @@ import ejs from 'ejs';
 import { JSDOM } from 'jsdom';
 import { SIGN_IN_PAGE_SIZE, signInActivityPage, signInHref, signInOffsetOf } from '../signInActivity';
 
-const at = (month: number, day: number, hour: number, minute = 0): string => new Date(2026, month - 1, day, hour, minute).toISOString();
+const at = (month: number, day: number, hour: number, minute = 0): string => new Date(new Date().getFullYear(), month - 1, day, hour, minute).toISOString();
 const entry = (extra: Record<string, unknown>) => ({ eventType: 'authentication-success', user: 'ann', result: 'success', ipAddress: '203.0.113.5', timestamp: at(10, 11, 9), ...extra }) as never;
 const found = (results: unknown[], truncated = false) => ({ results: results as never[], truncated });
 

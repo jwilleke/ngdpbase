@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - __#1344__: importing a JSPWiki page converts a Haddock `%%tabbedSection` block with `%%tab-Name` panes into the Tabs plugin (`[{Tabs}]` with a `[{Tab name='Name'}]` per pane), so the panes show as tabs. The other Haddock styles are later slices.
 
+## [5.70.50] - 2026-12-31
+
+### Changed
+
+- __#3521__: the sign-in activity tests build their dates from the current year, so they no longer fail after a year change. No change to how the site runs.
+
 ## [5.70.46] - 2026-12-31
 
 ### Planned
