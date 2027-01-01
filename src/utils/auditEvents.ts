@@ -207,11 +207,13 @@ export type AttachmentDetail =
     offeredAs?: string;
     /** What vetting removed before the file was kept (#2149): one note per kind, counts only, never content. */
     cleaned?: string[];
+    /** What vetting could not check, so the file was kept as it was (#2166): plain notes, never content. */
+    warnings?: string[];
     /** The vault the file is in, when it is not encrypted (#1825): its owner's identity @id and username, and the store. Absent for the shared pool. */
     inStore?: { owner: string; store: string; ownerUser?: string };
   }
   /** A sealed store's file: `owner` is the store owner's identity @id in the record, `ownerUser` their username beside it (#2041). */
-  | { attachmentId: string; sealedStore: { owner: string; store: string; ownerUser?: string }; cleaned?: string[] };
+  | { attachmentId: string; sealedStore: { owner: string; store: string; ownerUser?: string }; cleaned?: string[]; warnings?: string[] };
 
 /**
  * What a rename record says beyond the file (#2558). `start` is written before
@@ -372,6 +374,8 @@ export function buildAttachmentAuditEvent(input: AttachmentInput): AuditEvent {
   }
   // #2149: what vetting removed, in either form: kinds and counts, nothing of the file.
   if (input.cleaned && input.cleaned.length > 0) metadata.cleaned = [...input.cleaned];
+  // #2166: what it could not check.
+  if (input.warnings && input.warnings.length > 0) metadata.warnings = [...input.warnings];
   const note = input.rename;
   if (note) {
     metadata.phase = note.phase;

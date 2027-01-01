@@ -43,11 +43,12 @@ import {
 } from '../../utils/privateStoreCrypto';
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
-import { coreVetting } from '../../test-support/filesDoor';
+import { coreVetting, vettingWith } from '../../test-support/filesDoor';
 import logger from '../../utils/logger';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 import { markSubject } from '../../context/coreMint';
+import { packZip } from '../../utils/zipArchive';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -72,13 +73,16 @@ describe('FileManager writes (#2148)', () => {
   let audit: ReturnType<typeof vi.fn>;
   /** Extra site policies, merged over the shipped ones (a site's own config). */
   let sitePolicies: unknown[];
+  /** Settings a test changes on top of the shipped ones, before `build()`. */
+  let siteSettings: Record<string, unknown>;
   const keys: Record<string, Buffer> = {};
   let theAttachments: AttachmentManager;
 
   async function build() {
     const config: Record<string, unknown> = {
       ...shipped,
-      'ngdpbase.access.policies': [...(shipped['ngdpbase.access.policies'] as unknown[]), ...sitePolicies]
+      'ngdpbase.access.policies': [...(shipped['ngdpbase.access.policies'] as unknown[]), ...sitePolicies],
+      ...siteSettings
     };
     const pdp = await pdpOver(config);
     audit = vi.fn().mockResolvedValue('evt');
@@ -98,7 +102,7 @@ describe('FileManager writes (#2148)', () => {
       },
       PolicyDecisionPoint: pdp,
       // #2149: every file is vetted by the engine before it is kept.
-      ImportManager: coreVetting,
+      ImportManager: siteSettings && Object.keys(siteSettings).length > 0 ? vettingWith((key, fallback) => (key in config ? config[key] : fallback)) : coreVetting,
       AuditManager: { logAuditEvent: audit, flushAuditQueue: () => Promise.resolve() },
       PolicyInformationPoint: {
         canAccessPrivateContainer: (subject: ActorContext, owner: string) => mayActInPrivateContainer(subject, owner),
@@ -145,6 +149,7 @@ describe('FileManager writes (#2148)', () => {
     await fs.ensureDir(pagesDir);
     clearUnlockedPrivateStores();
     sitePolicies = [];
+    siteSettings = {};
     for (const name of FOLDERS) {
       keys[name] = randomBytes(32);
       await fs.ensureDir(path.dirname(storeMetaPath(pagesDir, SHARED_FOLDER_OWNER, name)));
@@ -540,6 +545,97 @@ describe('FileManager writes (#2148)', () => {
       expect((err as Error).name).toBe('FileNameTaken');
       expect((err as Error).message).toMatch(taken('the public place'));
       expect((err as Error).message).not.toMatch(/by ed|uploaded|\d{4}-\d{2}/);
+      expect(await poolFiles()).toHaveLength(1);
+    });
+  });
+  describe('#2166: a spreadsheet the cleaner cannot check is kept, and the uploader is told', () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const LOCKED = Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(64, 7)]);
+    const asXlsx = (name: string, bytes: Buffer) => ({ bytes, info: { originalName: name, mimeType: XLSX, size: bytes.length } });
+
+    test('a password-protected .xlsx is stored as given; the caller is warned, nothing is said to be cleaned', async () => {
+      const stored = await files.put(editor(), PUBLIC, asXlsx('locked.xlsx', LOCKED));
+      expect(stored.cleaned).toBeUndefined();
+      expect(stored.warnings).toEqual([expect.stringMatching(/^Its formulas were not checked: it is password-protected, so it could not be opened\. The file was kept as it is/)]);
+      expect((await fs.readFile(path.join(storageDir, (await poolFiles())[0]))).equals(LOCKED)).toBe(true);
+    });
+
+    test('the upload record carries the warning, so the audit trail says the file was not checked', async () => {
+      const stored = await files.put(editor(), PUBLIC, asXlsx('locked.xlsx', LOCKED));
+      expect(uploadRecords()).toHaveLength(1);
+      expect(uploadRecords()[0].metadata).toMatchObject({ filename: 'locked.xlsx', warnings: stored.warnings });
+      expect(uploadRecords()[0].metadata).not.toHaveProperty('cleaned');
+    });
+
+    test('a sealed place: the record carries the warning and still never the file\'s name', async () => {
+      const stored = await files.put(executive(), folder('executive'), asXlsx('secret-budget.xlsx', LOCKED));
+      expect(uploadRecords()[0].metadata).toMatchObject({ attachmentId: stored.identifier, sealed: true, warnings: stored.warnings });
+      expect(JSON.stringify(uploadRecords()[0])).not.toContain('secret-budget');
+    });
+
+    test('a file that was checked has no warnings in the result or the record', async () => {
+      const bytes = await packZip([{ path: 'xl/worksheets/sheet1.xml', bytes: Buffer.from('<worksheet><sheetData><row><c r="A1"><v>1</v></c></row></sheetData></worksheet>') }]);
+      const stored = await files.put(editor(), PUBLIC, asXlsx('plain.xlsx', bytes));
+      expect(stored.warnings).toBeUndefined();
+      expect(uploadRecords()[0].metadata).not.toHaveProperty('warnings');
+    });
+  });
+
+  describe('#2166: the site decides whether .xlsx and .ods formulas are cleaned, and whether the original is kept', () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const CLEAN = 'ngdpbase.import.engine.spreadsheet.clean-formulas';
+    const KEEP = 'ngdpbase.import.engine.spreadsheet.keep-original';
+    const workbook = () => packZip([{
+      path: 'xl/worksheets/sheet1.xml',
+      bytes: Buffer.from('<worksheet><sheetData><row r="1"><c r="A1"><f>HYPERLINK("http://x.example","go")</f><v>3</v></c></row></sheetData></worksheet>')
+    }]);
+    const upload = (name: string, bytes: Buffer, place: FilePlace = PUBLIC, ctx: ActorContext = editor()) =>
+      files.put(ctx, place, { bytes, info: { originalName: name, mimeType: XLSX, size: bytes.length } });
+    const storedBytes = async () => Promise.all((await poolFiles()).map((f) => fs.readFile(path.join(storageDir, f))));
+
+    test('cleaning off: the file is stored byte for byte, with no cleaned note and no warning in the answer or the record', async () => {
+      siteSettings = { [CLEAN]: false };
+      await build();
+      const bytes = await workbook();
+      const stored = await upload('Budget.xlsx', bytes);
+      expect((await storedBytes()).map((b) => b.equals(bytes))).toEqual([true]);
+      expect(stored).not.toHaveProperty('cleaned');
+      expect(stored).not.toHaveProperty('warnings');
+      expect(uploadRecords()[0].metadata).not.toHaveProperty('cleaned');
+      expect(uploadRecords()[0].metadata).not.toHaveProperty('warnings');
+    });
+
+    test('cleaning on (as shipped): the stored file has no formula', async () => {
+      const bytes = await workbook();
+      const stored = await upload('Budget.xlsx', bytes);
+      expect(stored.cleaned).toHaveLength(1);
+      expect((await storedBytes()).map((b) => b.equals(bytes))).toEqual([false]);
+    });
+
+    test('keep-original on: both the cleaned copy and the untouched upload are stored, and both are recorded', async () => {
+      siteSettings = { [KEEP]: true };
+      await build();
+      const bytes = await workbook();
+      const stored = await upload('Budget.xlsx', bytes);
+      const held = await storedBytes();
+      expect(held).toHaveLength(2);
+      expect(held.filter((b) => b.equals(bytes))).toHaveLength(1);
+      expect(stored.originalKept).toBe('Budget (original).xlsx');
+      expect(uploadRecords().map((r) => (r.metadata as { filename: string }).filename).sort()).toEqual(['Budget (original).xlsx', 'Budget.xlsx']);
+    });
+
+    test('keep-original on, into a sealed place: the original is sealed with the cleaned copy and its name is never recorded', async () => {
+      siteSettings = { [KEEP]: true };
+      await build();
+      const bytes = await workbook();
+      await upload('secret-budget.xlsx', bytes, folder('executive'), executive());
+      const sealed = await storeFiles(SHARED_FOLDER_OWNER, 'executive');
+      expect(sealed).toHaveLength(2);
+      expect(JSON.stringify(uploadRecords())).not.toContain('secret-budget');
+    });
+
+    test('keep-original off (the default): one file is stored', async () => {
+      await upload('Budget.xlsx', await workbook());
       expect(await poolFiles()).toHaveLength(1);
     });
   });

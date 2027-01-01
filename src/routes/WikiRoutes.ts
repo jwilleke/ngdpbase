@@ -6633,7 +6633,9 @@ ${panes}
         name: typeof stored.name === 'string' ? stored.name : req.file.originalname,
         url: stored.url,
         encodingFormat: stored.encodingFormat,
-        cleaned: stored.cleaned ?? []
+        cleaned: stored.cleaned ?? [],
+        warnings: stored.warnings ?? [],
+        ...(stored.originalKept ? { originalKept: stored.originalKept } : {})
       });
     } catch (err: unknown) {
       if (err instanceof IceVetRefused) return res.status(422).json({ success: false, error: err.message });
@@ -6688,7 +6690,8 @@ ${panes}
         name: typeof stored.name === 'string' ? stored.name : req.file.originalname,
         url: stored.url,
         encodingFormat: stored.encodingFormat,
-        cleaned: stored.cleaned ?? []
+        cleaned: stored.cleaned ?? [],
+        warnings: stored.warnings ?? []
       });
     } catch (err: unknown) {
       if (err instanceof IceVetRefused) return refused(422, err.message);

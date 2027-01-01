@@ -64,6 +64,7 @@ import { IdentityStoreUnavailableError, errorClassOf } from '../utils/identitySt
 import { converterShim } from '../ice/converterShim.js';
 import { RECORD_SHIMS, VETTING_SHIMS } from '../ice/shims/index.js';
 import { vetFile } from '../ice/vet.js';
+import { keepsOriginalFor, shimsForSettings, spreadsheetSettings } from '../ice/spreadsheetCleaning.js';
 import { pdfTextLimits } from '../ice/pdfText.js';
 import { TAKEOUT_KIND, freeImportTitle, linksToAttachment, rewriteAttachmentLinks, takeoutShim, type TakeoutData } from '../ice/shims/takeout.js';
 import type { FilePlace } from '../types/File.js';
@@ -787,14 +788,21 @@ class ImportManager extends BaseManager {
    */
   async vetFile(upload: IceUpload, ctx: ActorContext, run?: string): Promise<IceVetResult> {
     if (!ctx?.username) throw new Error('ImportManager.vetFile requires an ActorContext');
-    const shims = [...this.shimRegistry.values()].filter(s => this.isShimEnabled(s.id));
+    // #2166: the site may switch .xlsx and .ods formula cleaning off; then those files are kept exactly as uploaded.
+    const sheets = spreadsheetSettings((key, fallback) => this.setting<unknown>(key, fallback));
+    const shims = shimsForSettings([...this.shimRegistry.values()].filter(s => this.isShimEnabled(s.id)), sheets);
     const vetted = await vetFile(shims, upload, {
       pdfText: pdfTextLimits((key, fallback) => this.setting<unknown>(key, fallback)),
+      keepsOriginal: (shimId) => keepsOriginalFor(shimId, sheets),
       source: { user: ctx.username, ...(run ? { run } : {}) }
     });
     if (vetted.removed.length > 0) {
       // Kinds and counts only, never the file's name: it may be going into a sealed vault.
       logger.info(`[ImportManager] ${vetted.cleanedBy} cleaned a file for ${ctx.username}: ${vetted.removed.map(r => r.kind).join(', ')}`);
+    }
+    if (vetted.warnings && vetted.warnings.length > 0) {
+      // Kinds only, never the file's name or what the note says of it.
+      logger.warn(`[ImportManager] a file was kept unchecked for ${ctx.username}: ${vetted.warnings.map(w => w.kind).join(', ')}`);
     }
     return vetted;
   }

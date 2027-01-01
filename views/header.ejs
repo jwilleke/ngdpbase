@@ -2395,6 +2395,26 @@ async function uploadFileSubmit(modal) {
             cleaned.appendChild(list);
             statusDiv.appendChild(cleaned);
         }
+        if (Array.isArray(result.warnings) && result.warnings.length > 0) {
+            const warned = document.createElement('div');
+            warned.className = 'alert alert-warning mt-2 mb-0';
+            warned.textContent = 'Please note:';
+            const notes = document.createElement('ul');
+            notes.className = 'mb-0';
+            result.warnings.forEach(function (note) {
+                const item = document.createElement('li');
+                item.textContent = note;
+                notes.appendChild(item);
+            });
+            warned.appendChild(notes);
+            statusDiv.appendChild(warned);
+        }
+        if (typeof result.originalKept === 'string' && result.originalKept) {
+            const kept = document.createElement('div');
+            kept.className = 'alert alert-info mt-2 mb-0';
+            kept.textContent = 'The original, as you uploaded it, is kept as ' + result.originalKept + '. It still has its formulas, so they can run when someone opens it.';
+            statusDiv.appendChild(kept);
+        }
         const markup = "[{ATTACH src='" + result.name + "'}]";
         const code = document.createElement('code');
         code.className = 'd-block mt-2';
