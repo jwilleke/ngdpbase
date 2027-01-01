@@ -201,6 +201,20 @@ describe('TabsPlugin', () => {
       expect(result).toContain('aria-expanded="false"');
     });
 
+    test('group ids come from a cryptographic source, not Math.random (code-scanning alert 410)', async () => {
+      const spy = vi.spyOn(Math, 'random');
+      try {
+        const first = await render({ mode: 'accordion' });
+        const second = await render({ mode: 'accordion' });
+        expect(spy).not.toHaveBeenCalled();
+        const idOf = (html: string) => /id="accordion-([0-9a-f]+)"/.exec(html)?.[1];
+        expect(idOf(first)).toMatch(/^[0-9a-f]{8,}$/);
+        expect(idOf(first)).not.toEqual(idOf(second));
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     test('escapes the title', async () => {
       const r = await TabsPlugin.execute({ bodyContent: "[{Tab name='<b>'}]x[{/Tab}]" }, { mode: 'accordion' });
       expect(r).toContain('&lt;b&gt;');
