@@ -26,6 +26,13 @@ describe('the upload answer carries what was not checked (#2166)', () => {
     expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, cleaned: [], warnings: ['Its formulas were not checked: it is password-protected.'] }));
   });
 
+  test('POST /files/upload: the name the original was kept under is in the answer (#2166)', async () => {
+    const put = vi.fn().mockResolvedValue({ ...KEPT, originalKept: 'locked (original).xlsx' });
+    const r = res();
+    await routesWith({ put }).uploadFile(req('/files/upload'), r);
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ success: true, originalKept: 'locked (original).xlsx' }));
+  });
+
   test('POST /files/upload: with none, the answer has an empty list', async () => {
     const r = res();
     await routesWith({ put: vi.fn().mockResolvedValue(KEPT) }).uploadFile(req('/files/upload'), r);

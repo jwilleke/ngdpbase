@@ -77,6 +77,14 @@ describe('Upload file dialog (#2251)', () => {
     expect(Array.from(status.querySelectorAll('li')).map(li => li.textContent)).toEqual([note]);
   });
 
+  test('when the original was kept beside the cleaned copy, the dialog says where, and that it still has its formulas (#2166)', async () => {
+    const { document, press } = await openDialog('public', { originalKept: 'a (original).xlsx' });
+    await press();
+    const text = (document.getElementById('uploadFileStatus') as HTMLElement).textContent ?? '';
+    expect(text).toContain('a (original).xlsx');
+    expect(text).toMatch(/original.*formulas/i);
+  });
+
   test('with no warning in the answer there is no note', async () => {
     const { document, press } = await openDialog('public');
     await press();
