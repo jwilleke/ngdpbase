@@ -430,6 +430,9 @@ interface IComparisonResult {
   [key: string]: unknown;
 }
 
+/** #3477: what the store door says to an account with no password; the page adds the link to the account page. */
+const NO_PASSWORD_MESSAGE = 'This account has no password, and a private store is protected by one. Add a password to the account first.';
+
 interface IUserManager {
   getUser(username: string): Promise<UserContext | null>;
   /** Whether the account has a password of its own (#1524); getUser() strips the hash. */
@@ -11530,7 +11533,7 @@ ${panes}
    * for the password, and says whether new recovery words come next or the
    * session's key is not unlocked.
    */
-  private async renderSealStep(req: Request, res: Response, door: { username: string; kind: StoreKind; pagesDirectory: string; layout: PrivateStoreLayout }, error?: string): Promise<void> {
+  private async renderSealStep(req: Request, res: Response, door: { username: string; kind: StoreKind; pagesDirectory: string; layout: PrivateStoreLayout }, error?: string, noPassword = false): Promise<void> {
     // kekFor hands back a copy of the key; only whether one exists is needed here.
     const kek = kekFor(req.userContext);
     const hasKey = !!kek;
@@ -11541,8 +11544,15 @@ ${panes}
       step: 'seal',
       sealReason: state,
       newKey: !hasKey && !keysOnDisk,
-      error
+      error,
+      noPassword
     });
+  }
+
+  /** #3477: an account with no password of its own (a passkey-only account) cannot prove one at the door. */
+  private async accountHasNoPassword(username: string): Promise<boolean> {
+    const users = this.engine.getManager<IUserManager>('UserManager');
+    return users ? !(await users.hasPassword(username)) : false;
   }
 
   /**
@@ -11609,6 +11619,11 @@ ${panes}
       }
 
       if (!kind.encrypt) {
+        // #3477: this branch asks for no password, so a session with no handle (a passkey sign-in) is still turned away.
+        if (!door.hadHandle) {
+          return await this.renderError(req, res, 403, 'Password sign-in needed',
+            'A private store is opened from a session signed in with your password. Sign out, sign in with your password, and try again.');
+        }
         await this.auditStoreCreate(req, kind, false);
         await commitStoreCopy({ pagesDirectory, username, kind, layout });
         return res.redirect(this.storeLanding(kind));
@@ -11618,6 +11633,10 @@ ${panes}
       if (!kek) {
         // #3477: no key in this session (a passkey sign-in, or after a restart): the password opens it here.
         const password = typeof req.body?.password === 'string' ? req.body.password : '';
+        if (await this.accountHasNoPassword(username)) {
+          return await this.renderStoreDoor(req, res, kind, { step: 'intro-sealed', needsPassword: true,
+            error: NO_PASSWORD_MESSAGE, noPassword: true });
+        }
         if (!(await this.verifyPasswordAgain(req, username, password))) {
           return await this.renderStoreDoor(req, res, kind, { step: 'intro-sealed', needsPassword: true,
             error: 'That password is not correct.' });
@@ -11677,6 +11696,9 @@ ${panes}
         return res.redirect(`/stores/${encodeURIComponent(kind.id)}`);
       }
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (await this.accountHasNoPassword(username)) {
+        return await this.renderSealStep(req, res, door, NO_PASSWORD_MESSAGE, true);
+      }
       if (!(await this.verifyPasswordAgain(req, username, password))) {
         return await this.renderSealStep(req, res, door, 'That password is not correct. Nothing was changed.');
       }

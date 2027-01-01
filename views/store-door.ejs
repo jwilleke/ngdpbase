@@ -22,7 +22,11 @@
             <p class="text-muted"><%= storeBlurb %></p>
           <% } %>
           <% if (typeof error !== 'undefined' && error) { %>
-            <div class="alert alert-danger" role="alert"><%= error %></div>
+            <div class="alert alert-danger" role="alert"><%= error %>
+              <% if (typeof noPassword !== 'undefined' && noPassword) { %>
+                <span data-no-password><a href="/profile">Add a password on your account page</a>, then come back.</span>
+              <% } %>
+            </div>
           <% } %>
           <% if (typeof notice !== 'undefined' && notice) { %>
             <div class="alert alert-warning" role="alert"><%= notice %></div>
