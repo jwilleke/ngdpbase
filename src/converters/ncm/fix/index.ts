@@ -23,6 +23,7 @@ import { jspwikiInsert } from './jspwikiInsert.js';
 import { jspwikiIndent } from './jspwikiIndent.js';
 import { jspwikiDefinitions } from './jspwikiDefinitions.js';
 import { styleClosers } from './styleClosers.js';
+import { haddockTabbedSection } from './haddockTabbedSection.js';
 import { moreInformationFooter } from './moreInformationFooter.js';
 import { jspwikiBullets } from './jspwikiBullets.js';
 import { bulletMarkers } from './bulletMarkers.js';
@@ -47,7 +48,7 @@ export type { BlockMap, ListInfo, ListItem, ItemBlock } from './blocks.js';
  * lists. `jspwikiDefinitions` follows `jspwikiIndent`, so `;:text` reaches the
  * indent step first.
  */
-export const FIX_STEPS: readonly FixStep[] = [jspwikiCodeMarkers, jspwikiHeadings, jspwikiItalic, jspwikiLinkLeftovers, jspwikiInsert, jspwikiIndent, jspwikiDefinitions, styleClosers, moreInformationFooter, jspwikiBullets, bulletMarkers, tightenLists];
+export const FIX_STEPS: readonly FixStep[] = [jspwikiCodeMarkers, jspwikiHeadings, jspwikiItalic, jspwikiLinkLeftovers, jspwikiInsert, jspwikiIndent, jspwikiDefinitions, styleClosers, haddockTabbedSection, moreInformationFooter, jspwikiBullets, bulletMarkers, tightenLists];
 
 /**
  * The steps that run only when the source is known to be JSPWiki (#1343),
