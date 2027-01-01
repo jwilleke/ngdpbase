@@ -472,3 +472,27 @@ The real data stays in the filesystem:
 5. Add restore verification - Validate restored data integrity
 
 The current design is elegant for metadata backups but may need a companion system for full backups including actual file contents.
+
+## Changing the database key (#3156)
+
+Admin → Backup → __Change the database key__ stages the databases of a stored backup under a new key. It needs the same permission as a restore, asks for the site name to be typed, and refuses a token, a share or a proxy grant acting for someone else. The new key is read only from `NGDPBASE_DATABASE_KEY_NEXT` in the instance `.env` file (or the environment), never from the page. The change is optional: a site that runs unencrypted keeps working as it does now.
+
+The steps are the same in every case:
+
+1. Take a backup, and make sure `NGDPBASE_BACKUP_KEY` is saved off the server. The backup key must differ from the new key.
+2. Set `NGDPBASE_DATABASE_KEY_NEXT` to the new key in `<FAST_STORAGE>/.env` and restart, so the site sees it.
+3. In Admin → Backup, choose the backup, type the site name and stage the key change. A safety backup is taken first; the change is recorded in the audit log (`backup-restore`, with `keyChange`), never with a key.
+4. Set `NGDPBASE_DATABASE_KEY` to the new key in the same `.env`, remove `NGDPBASE_DATABASE_KEY_NEXT`, and restart. The start applies the change and records `database-key-change` (applied or failed). If `.env` still holds the old key the files stay staged and the site runs on its current databases; fix `.env` and restart again.
+5. Remove the old files. The databases under the old key are kept beside the new ones as `*.pre-restore` (with `*.pre-restore-wal` and `*.pre-restore-shm`). After the site runs on the new key and a new backup is saved, delete them with the site stopped, and delete any backup made under the old key that should not outlive it.
+
+### Handover
+
+When the person who knows the key leaves, follow the steps above with a new key that only the new owner has. Then rotate `NGDPBASE_BACKUP_KEY` too if they had it.
+
+### A leaked `.env`
+
+Treat every key in it as public: follow the steps above at once, then rotate the backup key, and delete the `*.pre-restore` files and old backups as in step 5, since they open with the leaked key.
+
+### A site that started unencrypted
+
+Set `NGDPBASE_DATABASE_KEY_NEXT` to the first key and follow the steps above. The databases are staged encrypted and the old unencrypted files are kept as `*.pre-restore`; delete them as in step 5, or the data stays readable on disk.

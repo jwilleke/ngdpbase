@@ -16327,6 +16327,35 @@ ${panes}
   }
 
   /**
+   * POST /admin/backup/key-change — stage the databases under the new key (#3431,
+   * #3156). Same permission as a restore; the admin types the site name. The new
+   * key is read from `NGDPBASE_DATABASE_KEY_NEXT` only, never from this request.
+   */
+  async adminBackupKeyChange(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      if (!(await this.permitted(wikiContext, 'config-manage', req, res, 'page'))) return;
+      const currentUser = wikiContext.userContext;
+      const backupManager = this.engine.getManager<BackupManager>('BackupManager');
+      if (!currentUser || !backupManager) return res.redirect('/admin/backup?error=BackupManager+not+available');
+      const subject = currentUser as typeof currentUser & { viaProxy?: unknown; viaToken?: unknown; viaShare?: unknown };
+      if (subject.viaProxy || subject.viaToken || subject.viaShare) {
+        return res.redirect('/admin/backup?error=' + encodeURIComponent('Nothing was staged: the database key is changed by the admin themselves, not on behalf of someone else'));
+      }
+      const body = req.body as Record<string, string | undefined>;
+      const expected = this.siteName();
+      if (!expected || (body.confirm ?? '').trim() !== expected) {
+        return res.redirect('/admin/backup?error=' + encodeURIComponent('Nothing was staged: type the site name exactly to confirm'));
+      }
+      await backupManager.startRestore(currentUser, String(body.backup ?? ''), { replace: body.replace === 'true', scope: 'databases', keyChange: true });
+      return res.redirect('/admin/backup?success=' + encodeURIComponent('Database key change started: a fresh backup is being taken, then the databases are staged under the new key. You will be notified when it is ready. Set NGDPBASE_DATABASE_KEY to the new key in the instance .env file and restart the site to apply it.'));
+    } catch (err: unknown) {
+      logger.error('Error starting database key change:', err);
+      return res.redirect('/admin/backup?error=' + encodeURIComponent(adminMessage(err, 'The database key change could not be started. Try again.')));
+    }
+  }
+
+  /**
    * POST /admin/backup/restore/cancel — throw away the staged restore, a
    * site restore or a databases-only one (#1723 D5, #1945); BackupManager
    * decides which.
@@ -22300,6 +22329,7 @@ ${panes}
     app.post('/admin/backup/config', (req: Request, res: Response) => void this.adminBackupConfig(req, res));
     app.get('/admin/backup/download/:filename', (req: Request, res: Response) => void this.adminBackupDownload(req, res));
     app.post('/admin/backup/restore', (req: Request, res: Response) => void this.adminBackupRestore(req, res));
+    app.post('/admin/backup/key-change', (req: Request, res: Response) => void this.adminBackupKeyChange(req, res));
     app.post('/admin/backup/restore/cancel', (req: Request, res: Response) => void this.adminBackupRestoreCancel(req, res));
     app.get('/admin/backup/key', (req: Request, res: Response) => void this.adminBackupKey(req, res));
     app.get('/admin/backup/env', (req: Request, res: Response) => void this.adminBackupEnv(req, res));
