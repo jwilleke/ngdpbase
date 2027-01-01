@@ -102,6 +102,45 @@ describe('an .xlsx upload (#2166)', () => {
   });
 });
 
+describe('what a cleaned archive must not lose or leave stale (#2166)', () => {
+  const FORMULA_CELL = '<c r="A1"><f>1+1</f><v>2</v></c>';
+
+  test('an archive with a member readZip would leave out (macOS litter) is refused, so nothing is silently dropped', async () => {
+    const bytes = await xlsx(FORMULA_CELL, [{ path: '__MACOSX/._sheet1.xml', bytes: Buffer.from('litter') }]);
+    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes })).rejects.toThrow(/could not be checked, so it was not kept: .*__MACOSX/);
+    const plain = await xlsx('<c r="A1"><v>1</v></c>', [{ path: 'xl/.DS_Store', bytes: Buffer.from('litter') }]);
+    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: plain })).rejects.toBeInstanceOf(IceVetRefused);
+  });
+
+  test('a directory entry holds no data: it does not refuse the archive', async () => {
+    const bytes = await xlsx(FORMULA_CELL, [{ path: 'xl/media/', bytes: Buffer.alloc(0) }]);
+    const vetted = await vetFile(SHIMS, { name: 'a.xlsx', bytes });
+    expect(vetted.removed).toHaveLength(1);
+  });
+
+  test('the calculation chain, which lists formula cells, goes with the formulas, and so do its references', async () => {
+    const bytes = await xlsx(FORMULA_CELL, [
+      text('xl/calcChain.xml', '<calcChain><c r="A1" i="1"/></calcChain>'),
+      text('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/></Relationships>')
+    ]);
+    const ct = await packZip(readZip(bytes, LIMITS).map((e) => e.path === '[Content_Types].xml'
+      ? { ...e, bytes: Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/worksheets/sheet1.xml" ContentType="a"/><Override PartName="/xl/calcChain.xml" ContentType="b"/></Types>') }
+      : e));
+    const out = (await vetFile(SHIMS, { name: 'a.xlsx', bytes: ct })).bytes;
+    const paths = readZip(out, LIMITS).map((e) => e.path);
+    expect(paths).not.toContain('xl/calcChain.xml');
+    expect(member(out, '[Content_Types].xml')).toContain('/xl/worksheets/sheet1.xml');
+    expect(member(out, '[Content_Types].xml')).not.toContain('calcChain');
+    expect(member(out, 'xl/_rels/workbook.xml.rels')).toContain('worksheets/sheet1.xml');
+    expect(member(out, 'xl/_rels/workbook.xml.rels')).not.toContain('calcChain');
+  });
+
+  test('a file with no formulas keeps its calculation chain: it is returned as given', async () => {
+    const bytes = await xlsx('<c r="A1"><v>1</v></c>', [text('xl/calcChain.xml', '<calcChain/>')]);
+    expect((await vetFile(SHIMS, { name: 'a.xlsx', bytes })).bytes).toBe(bytes);
+  });
+});
+
 describe('an .ods upload (#2166)', () => {
   test('table:formula and office:formula go, the displayed value stays', async () => {
     const bytes = await ods('<table:table-cell table:formula="of:=SUM([.B1:.B2])" office:value-type="float" office:value="3"><text:p>3</text:p></table:table-cell>'
