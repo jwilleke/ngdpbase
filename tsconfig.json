@@ -62,6 +62,7 @@
     "scripts/migrate-vocabulary-store.ts",
     "scripts/reconcile-attachment-mentions.ts",
     "scripts/files-migration-dry-run.ts",
+    "scripts/files-migration-copy.ts",
     "scripts/check-docs-coverage.ts",
     "scripts/migrate-docs-frontmatter.ts",
     "scripts/fix-doc-descriptions.ts",
