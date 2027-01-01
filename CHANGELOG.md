@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- __#3307__: deleting a file record removes its search document. `PageManager.deleteFileRecord` calls the shared-index reconcile, which removes `files/{uuid}` from the shared index, or the document from the vault's own index; a failed index step is logged and does not fail the delete. `PageManager.isSharedIndexable('files/{uuid}')` is true only when a public record exists (`publicFileRecordExists`, an in-memory set the page provider fills from its directory listing, no file opened) and no page holds the name, so the warm-start purge drops a document whose record is gone. The per-store pass (boot, or the owner's unlock) removes a `kind: 'file'` document in a vault's own index whose record is not listed.
+- __#3307__: deleting a file record removes its search document. `PageManager.deleteFileRecord` calls the shared-index reconcile, which removes `files/{uuid}` from the shared index, or the document from the vault's own index; a failed index step is logged and does not fail the delete. `PageManager.isSharedIndexable('files/{uuid}')` is true only when a public record exists (`publicFileRecordExists`, an in-memory set the page provider fills from its directory listing, no file opened) and no page holds the name, so the warm-start purge drops a document whose record is gone. `VersioningFileProvider`'s fast start (a usable `page-index.json`) fills that set too, with one non-recursive listing of the pages directory, so the purge keeps every live public file. The per-store pass (boot, or the owner's unlock) removes a `kind: 'file'` document in a vault's own index whose record is not listed.
 
 ## [5.70.61] - 2027-01-01
 

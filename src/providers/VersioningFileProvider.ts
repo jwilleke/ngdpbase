@@ -553,6 +553,9 @@ class VersioningFileProvider extends FileSystemProvider {
     }
     await fs.ensureDir(this.pagesDirectory);
 
+    // #3307: the fast start walks no tree; list the public records so the shared index's record check is not empty.
+    await this.loadPublicFileRecordIds();
+
     // Use already-cached index from canUseFastInitialization (avoid double file read)
     if (!this.pageIndex) {
       const indexData = await fs.readFile(this.pageIndexPath!, 'utf8');

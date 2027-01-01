@@ -1931,6 +1931,15 @@ class FileSystemProvider extends BasePageProvider {
     return saved;
   }
 
+  /**
+   * Fill the set of public record ids from one non-recursive listing of the pages directory (#3307).
+   * For a start that does not walk the tree, so the shared index's record check is not empty at the warm purge.
+   */
+  protected async loadPublicFileRecordIds(): Promise<void> {
+    if (!this.pagesDirectory) return;
+    this.publicFileRecordIds = new Set(await listFileRecordIds(this.pagesDirectory));
+  }
+
   /** Whether a public file record with this id is in the pages directory (#3307). In memory, for the shared index's synchronous question; who may open it is not asked. */
   hasPublicFileRecord(uuid: string): boolean {
     return this.publicFileRecordIds.has(uuid);
