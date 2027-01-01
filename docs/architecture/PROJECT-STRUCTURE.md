@@ -83,7 +83,6 @@ scripts/                   # Utility and maintenance scripts
 ├── migrate-to-schema.js  # Database migration scripts
 ├── theme-replace-extended.sh
 ├── theme-replace.sh
-├── validate-pages.js     # Page validation utilities
 
 reports/                   # Test and coverage reports (gitignored)
 ├── coverage/             # Main test coverage
