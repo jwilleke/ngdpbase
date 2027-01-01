@@ -81,6 +81,14 @@ function isAdHost(url: string, denyList: string[]): boolean {
 // ![alt](src) with optional ("title"); src has no spaces/parens.
 const MD_IMAGE = /!\[([^\]]*)\]\(\s*([^()\s]+)(?:\s+"[^"]*")?\s*\)/g;
 
+/** Whether converting this document would process remote or embedded images (#3466). */
+export function hasNcmRemoteImages(ncm: string): boolean {
+  for (const m of ncm.matchAll(MD_IMAGE)) {
+    if (/^(?:data:|https?:\/\/)/i.test(m[2])) return true;
+  }
+  return false;
+}
+
 /**
  * Localize embedded remote/data images in an NCM document.
  * Pure aside from the injected `deps`; idempotent.

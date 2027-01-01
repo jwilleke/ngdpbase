@@ -24,7 +24,7 @@ import { randomBytes } from 'crypto';
 import AttachmentManager from '../AttachmentManager';
 import { withFilesDoor } from '../../test-support/filesDoor';
 import BasicAttachmentProvider from '../../providers/BasicAttachmentProvider';
-import { formatPrivatePageName, SHARED_FOLDER_OWNER, storeMetaPath } from '../../utils/privateStorePath';
+import { SHARED_FOLDER_OWNER, storeMetaPath } from '../../utils/privateStorePath';
 import { permitsInSharedFolder, setSharedFolderKeySource } from '../../utils/sharedFolderAccess';
 import { isSealedBytes } from '../../utils/privateStoreCrypto';
 import { pdpOver } from '../../test-support/policyDecisionPoint';
@@ -97,7 +97,7 @@ describe('an upload from inside a shared folder goes into the folder (#2125)', (
   const upload = (ctx: ActorContext, folder: string) => {
     const bytes = Buffer.from(`file ${++n}`);
     return manager.uploadAttachment(bytes, { originalName: `f${n}.txt`, mimeType: 'text/plain', size: bytes.length }, ctx,
-      { pageName: formatPrivatePageName(SHARED_FOLDER_OWNER, folder, `Not saved ${n}`), description: 'x' });
+      { place: { kind: 'shared-folder', folder }, description: 'x' });
   };
   const idOf = (r: unknown) => (r as { identifier?: string; id?: string }).identifier ?? (r as { id: string }).id;
   const folderFiles = async (folder: string) => fs.readdir(path.join(pagesDir, 'vaults', SHARED_FOLDER_OWNER, folder, 'attachments')).catch(() => [] as string[]);

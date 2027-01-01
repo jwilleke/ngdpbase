@@ -84,8 +84,7 @@ describe('AttachmentManager — files in an unencrypted private store (#1460)', 
 
   const upload = (bytes = PDF, ctx = MOLLY, pageName?: string) =>
     manager.uploadAttachment(bytes, { ...FILE, size: bytes.length }, ctx, {
-      private: true,
-      store: STORE,
+      place: { kind: 'vault', owner: ctx.username, vault: STORE },
       description: 'labs',
       ...(pageName ? { pageName } : {})
     });
@@ -117,7 +116,7 @@ describe('AttachmentManager — files in an unencrypted private store (#1460)', 
   });
 
   test('an upload onto a private page lands in that store, named in no global index', async () => {
-    const stored = await manager.uploadAttachment(PDF, FILE, MOLLY, { pageName: DIARY, description: 'labs' });
+    const stored = await manager.uploadAttachment(PDF, FILE, MOLLY, { place: { kind: 'vault', owner: 'molly', vault: STORE }, pageName: DIARY, description: 'labs' });
 
     // A {uuid}.ext name in the store's own attachments folder, not a content hash.
     expect(stored.identifier).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -190,7 +189,7 @@ describe('AttachmentManager — files in an unencrypted private store (#1460)', 
   });
 
   test('a private upload of bytes that already exist publicly lands in the store, not the public record', async () => {
-    const publicCopy = await manager.uploadAttachment(PDF, FILE, MOLLY, { description: 'public copy' });
+    const publicCopy = await manager.uploadAttachment(PDF, FILE, MOLLY, { place: { kind: 'public' }, description: 'public copy' });
     expect(publicCopy.identifier).toBe(crypto.createHash('sha256').update(PDF).digest('hex'));
 
     const priv = await upload();
@@ -250,7 +249,7 @@ describe('AttachmentManager — files in an unencrypted private store (#1460)', 
       png,
       { originalName: 'chart.png', mimeType: 'image/png', size: png.length },
       MOLLY,
-      { private: true, store: STORE, description: 'chart' }
+      { place: { kind: 'vault', owner: 'molly', vault: STORE }, description: 'chart' }
     );
 
     const thumb = await manager.getThumbnail(stored.identifier, '16x16', MOLLY);

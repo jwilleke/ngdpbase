@@ -70,7 +70,7 @@ describe('AttachmentManager.listOwnUnusedVaultFiles (#1517)', () => {
   const upload = (ctx: ActorContext, store: string, pageName?: string) => {
     const bytes = Buffer.from(`file ${++n}`);
     return manager.uploadAttachment(bytes, { originalName: `f${n}.txt`, mimeType: 'text/plain', size: bytes.length }, ctx,
-      { private: true, store, description: 'x', ...(pageName ? { pageName } : {}) });
+      { place: { kind: 'vault', owner: ctx.username, vault: store }, description: 'x', ...(pageName ? { pageName } : {}) });
   };
   const idOf = (r: unknown) => (r as { identifier?: string; id?: string }).identifier ?? (r as { id: string }).id;
 

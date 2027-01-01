@@ -156,7 +156,7 @@ describe('GET /files/places for a shared folder page (#2164)', () => {
   test('selects no folder for a viewer who cannot upload there', async () => {
     writable = [PUBLIC];
     const res = await request(appFor()).get('/files/places').query({ path: '/shared/finance' }).expect(200);
-    expect(res.body.defaultKey).toBe('public');
+    expect(res.body.defaultKey).toBeNull();
   });
   test.each(['Board minutes', 'Réunion', '会議室', 'R&D + 100%', 'literal%20name'])(
     'the Upload file dialog preselects the encoded folder %s',
@@ -205,7 +205,7 @@ describe('GET /files/places for a shared folder page (#2164)', () => {
   test('does not preselect an encoded folder for a viewer who cannot upload there', async () => {
     writable = [PUBLIC, FINANCE];
     const res = await request(appFor()).get('/files/places').query({ path: '/shared/' + encodeURIComponent('Réunion') }).expect(200);
-    expect(res.body.defaultKey).toBe('public');
+    expect(res.body.defaultKey).toBeNull();
     expect(res.body.places.map((p: { key: string }) => p.key)).toEqual(['public', 'folder:finance']);
   });
 

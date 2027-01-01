@@ -1,0 +1,5 @@
+<% const offeredFilePlaces = locals.filePlaces || []; %>
+<option value="" selected disabled>Choose where the files go…</option>
+<% offeredFilePlaces.forEach(function (filePlaceOption) { %>
+<option value="<%= filePlaceOption.key %>"><%= filePlaceOption.label %> (<%= filePlaceOption.encrypted ? 'Encrypted' : 'Not encrypted' %>)</option>
+<% }); %>

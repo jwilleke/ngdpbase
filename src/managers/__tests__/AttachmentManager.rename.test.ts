@@ -116,7 +116,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
 
   /** An upload is recorded too; each test is about what the rename records, so the upload's record is dropped. */
   const upload = async (name: string, text: string, ctx = person('jim')) => {
-    const id = (await manager.uploadAttachment(bytes(text), info(name, bytes(text)), ctx, {})).identifier as string;
+    const id = (await manager.uploadAttachment(bytes(text), info(name, bytes(text)), ctx, { place: { kind: 'public' } })).identifier as string;
     sink.length = 0;
     order.length = 0;
     return id;
@@ -544,7 +544,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
       unlockPrivateStores('molly-sid', 'molly', kek);
       setUnlockedDek('molly-sid', STORE, unwrapDek(kek, record));
       assetDelete = 'permit';
-      id = (await manager.uploadAttachment(bytes('labs'), info(SECRET_FROM, bytes('labs')), MOLLY, { private: true, store: STORE })).identifier as string;
+      id = (await manager.uploadAttachment(bytes('labs'), info(SECRET_FROM, bytes('labs')), MOLLY, { place: { kind: 'vault', owner: 'molly', vault: STORE } })).identifier as string;
       sink.length = 0;
       for (const call of ['info', 'warn', 'error', 'debug'] as const) (logger[call] as unknown as { mockClear: () => void }).mockClear();
     });
@@ -587,7 +587,7 @@ describe('#2558 rename a local file and fix the pages that name it', () => {
     });
 
     test('a name held by another file of the same vault is refused in any case, and one held in the shared pool is not a clash', async () => {
-      await manager.uploadAttachment(bytes('two'), info('Other.txt', bytes('two')), MOLLY, { private: true, store: STORE });
+      await manager.uploadAttachment(bytes('two'), info('Other.txt', bytes('two')), MOLLY, { place: { kind: 'vault', owner: 'molly', vault: STORE } });
       await upload('blood-results.txt', 'pool copy');
       const err = await manager.reviewRename(id, 'other.TXT', MOLLY).catch((e: unknown) => e as Error);
       expect(err).toMatchObject({ code: 'NAME_TAKEN' });
