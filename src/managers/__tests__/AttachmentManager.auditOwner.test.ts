@@ -61,7 +61,7 @@ describe('AttachmentManager — a file in an unsealed vault names its owner (#18
   });
 
   const rows = () => audit.mock.calls.map(c => c[0] as { eventType: string; user: string; metadata: Record<string, unknown> });
-  const upload = () => manager.uploadAttachment(PDF, FILE, MOLLY, { private: true, store: STORE, description: 'labs' });
+  const upload = () => manager.uploadAttachment(PDF, FILE, MOLLY, { place: { kind: 'vault', owner: 'molly', vault: STORE }, description: 'labs' });
   const expectAboutMolly = (row: { user: string; metadata: Record<string, unknown> } | undefined) => {
     expect(row?.metadata).toMatchObject({ owner: 'urn:uuid:molly', ownerUser: 'molly', store: STORE });
     expect(recordIsAbout(row, 'molly', 'urn:uuid:molly')).toBe(true);
@@ -90,7 +90,7 @@ describe('AttachmentManager — a file in an unsealed vault names its owner (#18
 
   test('a file in the public pool records no owner', async () => {
     audit.mockClear();
-    await manager.uploadAttachment(PDF, FILE, MOLLY, {});
+    await manager.uploadAttachment(PDF, FILE, MOLLY, { place: { kind: 'public' } });
     const row = rows().find(e => e.eventType === 'asset-upload');
     expect(row?.metadata).not.toHaveProperty('owner');
   });

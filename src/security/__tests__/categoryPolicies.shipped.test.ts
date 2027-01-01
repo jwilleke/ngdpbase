@@ -29,7 +29,12 @@ const shipped: Record<string, unknown> = {
   'ngdpbase.system-category': { ...(core['ngdpbase.system-category'] as object), ...(journal['ngdpbase.system-category'] as object) }
 };
 
-const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
+/** The stub role store: the roles each account holds. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = {};
+const user = (username: string, roles: string[]) => {
+  HELD[username] = roles;
+  return markSubject({ username, roles, isAuthenticated: true });
+};
 const editor = user('erin', ['editor', 'vault-owner']);
 const contributor = user('carl', ['contributor', 'vault-owner']);
 const admin = user('ada', ['admin', 'vault-owner']);
@@ -54,6 +59,8 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: (e: Record<string, unknown>) => { audit.push(e); return Promise.resolve(); } },
       ShareManager: { isEncryptedVault: () => Promise.resolve(encrypted) },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) },
       PageManager: {
         // The real container rule at a door, as PageManager applies it.
         checkPrivatePageAccess: async (ctx: { userContext?: ActorContext }, name: string, adminEntry = 'none') => {
@@ -145,8 +152,10 @@ describe('page writes by system-category (#2255, shipped policies)', () => {
 
   test('a page write asked with no page holds when some category grants it (token scopes, affordances)', async () => {
     expect(await pdp.permits(editor, 'page-edit')).toBe(true);
-    expect(await pdp.permits(user('carl', ['contributor']), 'page-edit')).toBe(true);
-    expect(await pdp.permits(user('carl', ['contributor']), 'page-delete')).toBe(false);
+    // Another account than the shared contributor (carl also holds vault-owner), so the role store keeps both.
+    const cora = user('cora', ['contributor']);
+    expect(await pdp.permits(cora, 'page-edit')).toBe(true);
+    expect(await pdp.permits(cora, 'page-delete')).toBe(false);
     for (const action of ['page-edit', 'page-delete', 'page-rename']) expect(await pdp.permits(editor, action)).toBe(true);
   });
 

@@ -11,7 +11,7 @@ import sharp from 'sharp';
 
 import BasicAttachmentProvider from '../BasicAttachmentProvider';
 
-function makeEngine(storageDir: string, pagesDir: string, attachmentManager: unknown) {
+function makeEngine(storageDir: string, pagesDir: string, fileManager: unknown) {
   const configManager = {
     getProperty: vi.fn().mockImplementation((key: string, defaultValue: unknown) => {
       if (key === 'ngdpbase.attachment.maxsize') return 10485760;
@@ -29,7 +29,7 @@ function makeEngine(storageDir: string, pagesDir: string, attachmentManager: unk
   return {
     getManager: vi.fn().mockImplementation((name: string) => {
       if (name === 'ConfigurationManager') return configManager;
-      if (name === 'AttachmentManager') return attachmentManager;
+      if (name === 'FileManager') return fileManager;
       return null;
     })
   };
@@ -52,24 +52,26 @@ describe('#1629 store() and the upload door', () => {
     await fs.remove(tmp);
   });
 
-  it('store() calls AttachmentManager.uploadAttachment with the acting context', async () => {
+  it('store() calls FileManager.put with the acting context and explicit place (#3466)', async () => {
 
-    const attachmentManager = {
-      uploadAttachment: vi.fn(async (buffer: Buffer, fileInfo: { originalName: string; mimeType: string; size: number }) =>
-        provider.storeAttachment(buffer, fileInfo, {}, { username: 'alice' }))
+    const fileManager = {
+      put: vi.fn(async (_ctx: unknown, _place: unknown, file: { bytes: Buffer; info: { originalName: string; mimeType: string; size: number } }) =>
+        provider.storeAttachment(file.bytes, file.info, {}, { username: 'alice' }))
     };
-    const provider = new BasicAttachmentProvider(makeEngine(storageDir, pagesDir, attachmentManager));
+    const provider = new BasicAttachmentProvider(makeEngine(storageDir, pagesDir, fileManager));
     await provider.initialize();
 
     const ctx = { username: 'alice', roles: ['contributor'], isAuthenticated: true };
     const bytes = Buffer.from('hello');
-    const record = await provider.store(bytes, { originalName: 'a.txt', mimeType: 'text/plain', size: bytes.length, pageName: 'Notes' }, ctx);
+    const place = { kind: 'public' as const };
+    const record = await provider.store(bytes, { originalName: 'a.txt', mimeType: 'text/plain', size: bytes.length, place }, ctx);
 
-    expect(attachmentManager.uploadAttachment).toHaveBeenCalledTimes(1);
-    const [, fileInfo, passedCtx, options] = attachmentManager.uploadAttachment.mock.calls[0] as unknown as [Buffer, unknown, unknown, unknown];
-    expect(fileInfo).toEqual({ originalName: 'a.txt', mimeType: 'text/plain', size: 5 });
+    expect(fileManager.put).toHaveBeenCalledTimes(1);
+    const [passedCtx, passedPlace, file, options] = fileManager.put.mock.calls[0] as unknown as [unknown, unknown, { info: unknown }, unknown];
     expect(passedCtx).toBe(ctx);
-    expect(options).toEqual({ pageName: 'Notes', description: undefined });
+    expect(passedPlace).toEqual(place);
+    expect(file.info).toEqual({ originalName: 'a.txt', mimeType: 'text/plain', size: 5 });
+    expect(options).toEqual({ description: undefined });
     expect(record.filename).toBe('a.txt');
   });
 
@@ -97,8 +99,8 @@ describe('#1629 store() and the upload door', () => {
   it('store() refuses when the door is unavailable', async () => {
     const provider = new BasicAttachmentProvider(makeEngine(storageDir, pagesDir, null));
     await provider.initialize();
-    await expect(provider.store(Buffer.from('x'), { originalName: 'x.txt', mimeType: 'text/plain', size: 1 }, { username: 'a' }))
-      .rejects.toThrow(/AttachmentManager is not available/);
+    await expect(provider.store(Buffer.from('x'), { originalName: 'x.txt', mimeType: 'text/plain', size: 1, place: { kind: 'public' } }, { username: 'a' }))
+      .rejects.toThrow(/FileManager is not available/);
   });
 
   it('storeAttachment records image dimensions for an image upload', async () => {

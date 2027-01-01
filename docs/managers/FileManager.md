@@ -86,6 +86,10 @@ What a viewer sees is decided by the existing rules: the public place needs `ass
 
 Run it with `npm run files:migration:dry` (`-- --as <name>` names who ran it). It writes nothing; a test proves the data folder is byte-identical afterwards.
 
+### The copy (#1859)
+
+`npm run files:migration:copy` writes the plan: the pool goes to the public place as file records (name, owner as identity `@id`, `legacyId` and `legacySha256` kept), and the operator's own unsealed vaults are copied into the same vaults. Originals are only read. A second run copies only what is not yet copied; a record whose `.bin` is missing is written again. Another person's vault and a sealed vault are skipped, listed in the report and never written to the public place, so the report is not "ready to switch" while any is listed or any file failed. `-- --dry` writes nothing. The process holds `ngdpbase.files.storage` at `records` in memory only. The start and end are audited as `file-migration-copy`. Copied public records are not search-indexed until the site reindexes.
+
 ## Configuration
 
 | Property | Default | Meaning |

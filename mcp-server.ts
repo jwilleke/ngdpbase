@@ -100,12 +100,14 @@ interface GetSearchStatisticsArgs {}
 
 interface UploadAttachmentArgs {
   file_path: string;
+  place: string;
   page_name?: string;
   description?: string;
 }
 
 interface BulkUploadAttachmentsArgs {
   directory: string;
+  place: string;
   pattern?: string;
   page_name?: string;
   recursive?: boolean;
@@ -253,12 +255,17 @@ interface ValidationManagerType {
 }
 
 interface AttachmentManagerType {
-  uploadAttachment(
-    fileBuffer: Buffer,
-    fileInfo: { originalName: string; mimeType: string; size: number },
-    options: { pageName?: string; description?: string; context?: Record<string, unknown> }
-  ): Promise<{ identifier: string; url?: string }>;
   getAttachmentsForPage(pageName: string): Promise<unknown[]>;
+}
+
+interface FileManagerType {
+  placeForKey(ctx: unknown, key: string): Promise<unknown>;
+  put(
+    ctx: unknown,
+    place: unknown,
+    file: { bytes: Buffer; info: { originalName: string; mimeType: string; size: number } },
+    options?: { description?: string }
+  ): Promise<{ identifier: string; url?: string }>;
 }
 
 interface ConfigurationManagerType {
@@ -530,7 +537,7 @@ class NgdpbaseMCPServer {
         },
         {
           name: 'ngdpbase_upload_attachment',
-          description: 'Upload a single file as an attachment, optionally linking it to a page.',
+          description: 'Upload a single file to an explicit destination ("public", "vault:<id>", or "folder:<name>").',
           inputSchema: {
             type: 'object',
             properties: {
@@ -538,21 +545,21 @@ class NgdpbaseMCPServer {
                 type: 'string',
                 description: 'Absolute path to the file to upload'
               },
-              page_name: {
+              place: {
                 type: 'string',
-                description: 'Optional page name to attach the file to'
+                description: 'Required destination key: "public" for the public pool, "vault:<id>" for a vault, or "folder:<name>" for a shared folder'
               },
               description: {
                 type: 'string',
-                description: 'Optional description for the attachment'
+                description: 'Optional description for the file'
               }
             },
-            required: ['file_path']
+            required: ['file_path', 'place']
           }
         },
         {
           name: 'ngdpbase_bulk_upload_attachments',
-          description: 'Upload multiple files from a directory as attachments. Supports glob patterns and recursive directory scanning.',
+          description: 'Upload multiple files from a directory to an explicit destination ("public", "vault:<id>", or "folder:<name>"). Supports glob patterns and recursive directory scanning.',
           inputSchema: {
             type: 'object',
             properties: {
@@ -560,20 +567,20 @@ class NgdpbaseMCPServer {
                 type: 'string',
                 description: 'Absolute path to the directory containing files to upload'
               },
+              place: {
+                type: 'string',
+                description: 'Required destination key: "public" for the public pool, "vault:<id>" for a vault, or "folder:<name>" for a shared folder'
+              },
               pattern: {
                 type: 'string',
                 description: 'Glob pattern to filter files (e.g., "*.png", "*.pdf", "image-*"). Default: all files'
-              },
-              page_name: {
-                type: 'string',
-                description: 'Optional page name to link all uploaded attachments to'
               },
               recursive: {
                 type: 'boolean',
                 description: 'Include files from subdirectories (default: false)'
               }
             },
-            required: ['directory']
+            required: ['directory', 'place']
           }
         },
         {
@@ -1091,8 +1098,20 @@ class NgdpbaseMCPServer {
    * Tool Implementation: Upload Attachment
    */
   private async uploadAttachment(args: UploadAttachmentArgs) {
-    const { file_path, page_name, description } = args;
-    const attachmentManager = this.wikiEngine!.getManager('AttachmentManager') as AttachmentManagerType;
+    const { file_path, place: placeKeyRaw, description } = args;
+    const placeKey = typeof placeKeyRaw === 'string' ? placeKeyRaw.trim() : '';
+    if (!placeKey) {
+      throw new Error('Choose where this file goes before uploading: pass place ("public", "vault:<id>", or "folder:<name>").');
+    }
+    const fileManager = this.wikiEngine!.getManager('FileManager') as FileManagerType;
+    if (!fileManager) {
+      throw new Error('FileManager is not available');
+    }
+    const ctx = this.mcpContext('ngdpbase_upload_attachment');
+    const resolvedPlace = await fileManager.placeForKey(ctx, placeKey);
+    if (!resolvedPlace) {
+      throw new Error('You cannot put a file in that place. Pass a writable place ("public", "vault:<id>", or "folder:<name>").');
+    }
 
     // Validate file exists
     if (!await fs.pathExists(file_path)) {
@@ -1110,18 +1129,12 @@ class NgdpbaseMCPServer {
       size: fileBuffer.length
     };
 
-    const options = {
-      pageName: page_name,
-      description: description || filename,
-      context: {
-        username: 'mcp-server',
-        name: 'MCP Server',
-        isAuthenticated: true,
-        roles: ['admin']
-      }
-    };
-
-    const result = await attachmentManager.uploadAttachment(fileBuffer, fileInfo, options);
+    const result = await fileManager.put(
+      ctx,
+      resolvedPlace,
+      { bytes: fileBuffer, info: fileInfo },
+      { description: description || filename }
+    );
 
     return {
       content: [
@@ -1133,8 +1146,8 @@ class NgdpbaseMCPServer {
             filename,
             size: fileBuffer.length,
             mimeType,
-            pageName: page_name || null,
-            message: `Attachment uploaded successfully${page_name ? ` and linked to page "${page_name}"` : ''}`
+            place: placeKey,
+            message: `File uploaded successfully to ${placeKey}`
           }, null, 2)
         }
       ]
@@ -1145,8 +1158,20 @@ class NgdpbaseMCPServer {
    * Tool Implementation: Bulk Upload Attachments
    */
   private async bulkUploadAttachments(args: BulkUploadAttachmentsArgs) {
-    const { directory, pattern, page_name, recursive = false } = args;
-    const attachmentManager = this.wikiEngine!.getManager('AttachmentManager') as AttachmentManagerType;
+    const { directory, place: placeKeyRaw, pattern, recursive = false } = args;
+    const placeKey = typeof placeKeyRaw === 'string' ? placeKeyRaw.trim() : '';
+    if (!placeKey) {
+      throw new Error('Choose where this file goes before uploading: pass place ("public", "vault:<id>", or "folder:<name>").');
+    }
+    const fileManager = this.wikiEngine!.getManager('FileManager') as FileManagerType;
+    if (!fileManager) {
+      throw new Error('FileManager is not available');
+    }
+    const ctx = this.mcpContext('ngdpbase_bulk_upload_attachments');
+    const resolvedPlace = await fileManager.placeForKey(ctx, placeKey);
+    if (!resolvedPlace) {
+      throw new Error('You cannot put a file in that place. Pass a writable place ("public", "vault:<id>", or "folder:<name>").');
+    }
 
     // Validate directory exists
     if (!await fs.pathExists(directory)) {
@@ -1210,13 +1235,6 @@ class NgdpbaseMCPServer {
       error?: string;
     }> = [];
 
-    const uploadContext = {
-      username: 'mcp-server',
-      name: 'MCP Server',
-      isAuthenticated: true,
-      roles: ['admin']
-    };
-
     for (const filePath of filesToUpload) {
       const filename = path.basename(filePath);
 
@@ -1230,13 +1248,12 @@ class NgdpbaseMCPServer {
           size: fileBuffer.length
         };
 
-        const options = {
-          pageName: page_name,
-          description: filename,
-          context: uploadContext
-        };
-
-        const result = await attachmentManager.uploadAttachment(fileBuffer, fileInfo, options);
+        const result = await fileManager.put(
+          ctx,
+          resolvedPlace,
+          { bytes: fileBuffer, info: fileInfo },
+          { description: filename }
+        );
 
         results.push({
           filename,
@@ -1269,8 +1286,8 @@ class NgdpbaseMCPServer {
             failed,
             total: results.length,
             totalSize,
-            pageName: page_name || null,
-            message: `Uploaded ${uploaded} of ${results.length} files${page_name ? ` to page "${page_name}"` : ''}${failed > 0 ? ` (${failed} failed)` : ''}`,
+            place: placeKey,
+            message: `Uploaded ${uploaded} of ${results.length} files to ${placeKey}${failed > 0 ? ` (${failed} failed)` : ''}`,
             files: results
           }, null, 2)
         }

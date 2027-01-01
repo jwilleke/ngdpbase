@@ -84,8 +84,11 @@ describe('vault files answer to vault-owner (#1539)', () => {
   let n = 0;
   const upload = (ctx: ActorContext, opts: { private?: boolean } = { private: true }) => {
     const bytes = Buffer.from(`file ${++n}`);
+    const place = opts.private
+      ? ({ kind: 'vault', owner: ctx.username, vault: 'default' } as const)
+      : ({ kind: 'public' } as const);
     return manager.uploadAttachment(bytes, { originalName: `f${n}.txt`, mimeType: 'text/plain', size: bytes.length }, ctx,
-      { ...opts, store: 'default', description: 'x' });
+      { place, description: 'x' });
   };
   const idOf = (r: unknown) => (r as { identifier?: string; id?: string }).identifier ?? (r as { id: string }).id;
 

@@ -356,7 +356,9 @@ export interface AssetInput {
   mimeType: string;
   /** File size in bytes */
   size: number;
-  /** Wiki page to link the asset to (optional) */
+  /** Explicit destination where the file goes (#3466) */
+  place: import('./File.js').FilePlace;
+  /** Wiki page to link the asset to (optional, never decides destination) */
   pageName?: string;
   /** Human-readable description */
   description?: string;

@@ -9,7 +9,7 @@
                 Rewrites an existing page to <strong>ngdp Compatible Markdown</strong>
                 (NCM links, stamped <code>ncmVersion</code>). You always preview the
                 result before it is saved &mdash; nothing is rewritten silently.
-                Embedded-image localization is a separate step (not applied here yet).
+                If the page has remote or embedded images, choose where to store them.
             </div>
 
             <div class="card mb-4">
@@ -47,6 +47,13 @@
                         <input type="checkbox" class="form-check-input m-0 flex-shrink-0" id="convert-jspwiki" style="width:24px;height:24px;">
                         <span>Convert as JSPWiki (numbered lists, ~ escapes and [1] footnotes)</span>
                     </label>
+                    <div class="mb-3" id="convert-file-destination" style="display:none;">
+                        <label for="convertFilePlace" class="form-label fw-bold">Where do the images go?</label>
+                        <select class="form-select" id="convertFilePlace" name="filePlace" style="min-height:44px;font-size:16px" aria-describedby="convertFilePlaceHint">
+                            <option value="" selected disabled>Choose where the images go…</option>
+                        </select>
+                        <div class="form-text" id="convertFilePlaceHint">Locked vaults appear once you <a href="/private-store/unlock">unlock your vault</a>.</div>
+                    </div>
                     <h6>Warnings</h6>
                     <ul id="convert-warnings" class="list-unstyled small text-warning"></ul>
                     <h6 class="mt-3">Proposed NCM</h6>
@@ -72,6 +79,8 @@
   let currentFormat = null;
   let previewSeq = 0;
   const jspwiki = document.getElementById('convert-jspwiki');
+  const destination = document.getElementById('convertFilePlace');
+  let needsFilePlace = false;
 
   function esc(s) { const d = document.createElement('div'); d.textContent = String(s == null ? '' : s); return d.innerHTML; }
 
@@ -106,6 +115,21 @@
         return;
       }
       currentPage = data.page;
+      needsFilePlace = data.needsFilePlace === true;
+      document.getElementById('convert-file-destination').style.display = needsFilePlace ? '' : 'none';
+      destination.innerHTML = '';
+      const prompt = document.createElement('option');
+      prompt.value = '';
+      prompt.textContent = 'Choose where the images go…';
+      prompt.selected = true;
+      prompt.disabled = true;
+      destination.appendChild(prompt);
+      (data.filePlaces || []).forEach(function (place) {
+        const option = document.createElement('option');
+        option.value = place.key;
+        option.textContent = place.label + (place.encrypted ? ' (Encrypted)' : ' (Not encrypted)');
+        destination.appendChild(option);
+      });
       jspwiki.checked = data.jspwiki === true;
       currentFormat = jspwiki.checked ? 'jspwiki' : 'markdown';
       document.getElementById('convert-page-label').textContent = data.page;
@@ -128,12 +152,18 @@
   document.getElementById('convert-apply-form').addEventListener('submit', async function (e) {
     e.preventDefault();
     if (!currentPage) return;
+    const filePlace = needsFilePlace ? destination.value : '';
+    if (needsFilePlace && !filePlace) {
+      status.innerHTML = '<div class="alert alert-warning">Choose where the images go, then select Apply &amp; Save again. <a href="/admin/convert#convertFilePlace">Open Convert page to NCM</a></div>';
+      destination.focus();
+      return;
+    }
     if (!confirm('Save the NCM conversion of "' + currentPage + '"? This creates a new page version.')) return;
     try {
       const r = await csrfFetch('/admin/convert/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(currentFormat ? { page: currentPage, format: currentFormat } : { page: currentPage })
+        body: JSON.stringify(Object.assign({ page: currentPage }, currentFormat ? { format: currentFormat } : {}, filePlace ? { filePlace: filePlace } : {}))
       });
       const data = await r.json();
       if (!data.success) {

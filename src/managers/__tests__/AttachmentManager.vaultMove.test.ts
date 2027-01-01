@@ -266,7 +266,7 @@ describe('a page\'s files go where the page goes (#1842)', () => {
   test('a vault page made public takes its file out, opened, readable by its new audience', async () => {
     await openSealedVault();
     await pages.savePage(LABS, CONTENT, { uuid: UUID }, MOLLY);
-    const uploaded = await attachments.uploadAttachment(BYTES, FILE, MOLLY, { pageName: LABS });
+    const uploaded = await attachments.uploadAttachment(BYTES, FILE, MOLLY, { place: { kind: 'vault', owner: 'molly', vault: 'phr' }, pageName: LABS });
     const id = String(uploaded.identifier);
 
     const saved = await pages.savePage(LABS, CONTENT, { uuid: UUID, private: false }, MOLLY);
@@ -282,7 +282,7 @@ describe('a page\'s files go where the page goes (#1842)', () => {
   test('a page moved from a plain vault to a sealed one takes its file, sealed', async () => {
     const dek = await openSealedVault();
     await pages.savePage(NOTE, CONTENT, { uuid: UUID }, MOLLY);
-    const uploaded = await attachments.uploadAttachment(BYTES, FILE, MOLLY, { pageName: NOTE });
+    const uploaded = await attachments.uploadAttachment(BYTES, FILE, MOLLY, { place: { kind: 'vault', owner: 'molly', vault: 'notes' }, pageName: NOTE });
 
     await pages.movePageToVault(NOTE, 'phr', MOLLY);
 
@@ -341,7 +341,7 @@ describe('a page\'s files go where the page goes (#1842)', () => {
 
   test('a vault whose pages use only its own files is not reported', async () => {
     await pages.savePage(NOTE, CONTENT, { uuid: UUID }, MOLLY);
-    await attachments.uploadAttachment(BYTES, FILE, MOLLY, { pageName: NOTE });
+    await attachments.uploadAttachment(BYTES, FILE, MOLLY, { place: { kind: 'vault', owner: 'molly', vault: 'notes' }, pageName: NOTE });
     await poolFile('Some Public Page');
 
     expect(await attachments.findVaultPagesUsingPoolFiles()).toEqual([]);
