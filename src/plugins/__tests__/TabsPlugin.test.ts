@@ -181,33 +181,43 @@ describe('TabsPlugin', () => {
     const body = "[{Tab name='One'}]Body one[{/Tab}][{Tab name='Two'}]Body two[{/Tab}]";
     const render = (params: Record<string, unknown>) => TabsPlugin.execute({ bodyContent: body, engine: makeEngine() }, params);
 
-    test('renders Bootstrap accordion items, first open, no nav or persist script', async () => {
+    test('renders native details/summary panes, first open, no nav, ids or script', async () => {
       const result = await render({ mode: 'accordion' });
-      expect(result).toContain('class="accordion ngdp-accordion"');
-      expect(result.match(/class="accordion-item"/g)).toHaveLength(2);
-      expect(result).toContain('class="accordion-button"');
-      expect(result).toContain('class="accordion-collapse collapse show"');
+      expect(result).toContain('<div class="ngdp-accordion">');
+      expect(result.match(/<details class="ngdp-accordion-item"/g)).toHaveLength(2);
+      expect(result).toContain('<details class="ngdp-accordion-item" open><summary>One</summary><div class="ngdp-accordion-body">');
+      expect(result).toContain('<details class="ngdp-accordion-item"><summary>Two</summary>');
+      expect(result.match(/ open/g)).toHaveLength(1);
       expect(result).toContain('Body one');
       expect(result).toContain('Body two');
       expect(result).not.toContain('nav-tabs');
       expect(result).not.toContain('<script');
-      expect(result).not.toContain('data-bs-parent');
+      expect(result).not.toContain('data-bs-');
+      expect(result).not.toContain('accordion-button');
+      expect(result).not.toMatch(/ id="/);
+      expect(result).not.toMatch(/ name="/);
     });
 
-    test('closed=true starts every panel closed', async () => {
+    test('closed=true starts every pane closed', async () => {
       const result = await render({ mode: 'accordion', closed: 'true' });
-      expect(result).not.toContain('collapse show');
-      expect(result.match(/accordion-button collapsed/g)).toHaveLength(2);
-      expect(result).toContain('aria-expanded="false"');
+      expect(result.match(/<details /g)).toHaveLength(2);
+      expect(result).not.toMatch(/<details[^>]* open/);
     });
 
-    test('group ids come from a cryptographic source, not Math.random (code-scanning alert 410)', async () => {
+    test('pane names with the same or an empty slug stay separate panes', async () => {
+      const dup = "[{Tab name='A B'}]x[{/Tab}][{Tab name='A-B'}]y[{/Tab}][{Tab name='!!!'}]z[{/Tab}]";
+      const r = await TabsPlugin.execute({ bodyContent: dup }, { mode: 'accordion' });
+      expect(r.match(/<details /g)).toHaveLength(3);
+      expect(r).not.toMatch(/ id="/);
+    });
+
+    test('tabs group ids come from a cryptographic source, not Math.random (code-scanning alert 410)', async () => {
       const spy = vi.spyOn(Math, 'random');
       try {
-        const first = await render({ mode: 'accordion' });
-        const second = await render({ mode: 'accordion' });
+        const first = await render({});
+        const second = await render({});
         expect(spy).not.toHaveBeenCalled();
-        const idOf = (html: string) => /id="accordion-([0-9a-f]+)"/.exec(html)?.[1];
+        const idOf = (html: string) => /id="tabs-([0-9a-f]+)"/.exec(html)?.[1];
         expect(idOf(first)).toMatch(/^[0-9a-f]{8,}$/);
         expect(idOf(first)).not.toEqual(idOf(second));
       } finally {
