@@ -323,6 +323,9 @@ export interface PageProvider extends BaseProvider {
    */
   deleteFileRecord?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<boolean>;
 
+  /** Whether a public file record with this id exists (#3307), answered from memory for a shared index; says nothing of who may open it. */
+  hasPublicFileRecord?(uuid: string): boolean;
+
   /** A file's bytes alone (#3276), once its front matter has been read and decided on. */
   getFileRecordBytes?(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<Buffer | null>;
 
