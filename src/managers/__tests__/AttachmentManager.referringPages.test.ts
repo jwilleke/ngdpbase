@@ -33,7 +33,7 @@ describe('#3318 pages that link to a file', () => {
 
   const bytes = (t: string) => Buffer.from(t);
   const upload = async (name: string, text: string) =>
-    (await manager.uploadAttachment(bytes(text), { originalName: name, mimeType: 'text/plain', size: bytes(text).length }, person('jim'), {})).identifier as string;
+    (await manager.uploadAttachment(bytes(text), { originalName: name, mimeType: 'text/plain', size: bytes(text).length }, person('jim'), { place: { kind: 'public' } })).identifier as string;
   type Lookup = { pages: string[]; hidden: number };
   const referrers = (id: string) =>
     (manager as unknown as { referringPagesOf(id: string, ctx: ActorContext): Promise<Lookup> }).referringPagesOf(id, person('jim'));

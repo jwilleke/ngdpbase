@@ -215,7 +215,7 @@ describe('FileManager: the places a user can open, and what is in one (#2150)', 
 
     // Its owner is told it is there and locked: its key and the words for it, nothing about what is inside.
     const locked = await files.lockedPlacesFor(MOLLY);
-    expect(locked).toEqual([{ key: 'vault:journal', label: files.placeLabel(JOURNAL), place: JOURNAL }]);
+    expect(locked).toEqual([{ key: 'vault:journal', label: files.placeLabel(JOURNAL), place: JOURNAL, encrypted: true }]);
     expect(JSON.stringify(locked)).not.toMatch(/Dear diary|\.pdf|\.png/);
 
     // No one else is told, an admin and a share visitor included.

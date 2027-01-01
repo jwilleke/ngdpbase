@@ -142,14 +142,10 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     const m = makeManager({ pagesDir, stored, storeStored, getProperty, pageOwner });
 
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: 'vault' } })
     ).resolves.toMatchObject({ identifier: 'in-store-1', isPrivate: true, creator: 'molly', store: 'vault' });
 
     expect(pageOwner).not.toHaveBeenCalled();
-    expect(getProperty).toHaveBeenCalledWith(
-      'ngdpbase.system-category',
-      expect.anything()
-    );
     // #1460: the store's own index, with a plain I/O — never the public pool.
     expect(stored).toHaveLength(0);
     expect(storeLocation(storeStored)).toMatchObject({ owner: 'molly', store: 'vault', io: { sealed: false } });
@@ -165,9 +161,9 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     const pageOwner = vi.fn().mockResolvedValue(null);
     const m = makeManager({ pagesDir, stored, storeStored, getProperty, pageOwner });
 
-    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true, pageName: 'Main' });
+    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: 'vault' }, pageName: 'Main' });
 
-    expect(pageOwner).toHaveBeenCalledWith('Main', CTX);
+    expect(pageOwner).not.toHaveBeenCalled();
     expect(stored).toHaveLength(0);
     expect(storeLocation(storeStored)).toMatchObject({ owner: 'molly', store: 'vault' });
     // The public page it was uploaded onto is the file's mention.
@@ -183,67 +179,47 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     });
     const m = makeManager({ pagesDir, stored, storeStored, getProperty });
 
-    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true, store: 'yourphr' });
+    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: 'yourphr' } });
     expect(storeLocation(storeStored).store).toBe('yourphr');
   });
 
-  test('absent private onto a public page stays the public pool', async () => {
+  test('explicit public place stores in the public pool without consulting pageOwner (#3466)', async () => {
     const stored: StoredCall[] = [];
     const pageOwner = vi.fn().mockResolvedValue(null);
     const m = makeManager({ pagesDir, stored, pageOwner });
 
-    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { pageName: 'Main' });
+    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'public' }, pageName: 'Main' });
 
-    expect(pageOwner).toHaveBeenCalledWith('Main', CTX);
+    expect(pageOwner).not.toHaveBeenCalled();
     const meta = storedMeta(stored);
     expect(meta.isPrivatePage).toBe(false);
     expect(meta.store).toBeUndefined();
     expect(meta.pageCreator).toBeUndefined();
   });
 
-  test('#1398: upload onto a private page is forced private, into the page author\'s store', async () => {
+  test('#3466: upload without an explicit place is refused, even when pageName is passed', async () => {
     const stored: StoredCall[] = [];
     const storeStored: unknown[] = [];
     const pageOwner = vi.fn().mockResolvedValue({ creator: 'molly', store: 'yourphr' });
     const m = makeManager({ pagesDir, stored, storeStored, pageOwner });
 
-    // Box unticked (absent) and explicitly false both still land private.
-    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { pageName: 'Diary' });
-    await m.uploadAttachment(Buffer.from('y'), FILE, CTX, { pageName: 'Diary', private: false });
-
-    expect(storeStored).toHaveLength(2);
-    for (let i = 0; i < storeStored.length; i++) {
-      expect(storeLocation(storeStored, i)).toMatchObject({ owner: 'molly', store: 'yourphr' });
-    }
+    await expect(
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { pageName: 'Diary' } as never)
+    ).rejects.toThrow(/where this file goes/i);
     expect(stored).toHaveLength(0);
+    expect(storeStored).toHaveLength(0);
   });
 
-  test('#1398: the owner\'s own store id wins over options.store', async () => {
-    const stored: StoredCall[] = [];
-    const storeStored: unknown[] = [];
-    const pageOwner = vi.fn().mockResolvedValue({ creator: 'molly', store: 'default' });
-    const m = makeManager({ pagesDir, stored, storeStored, pageOwner });
-
-    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, {
-      pageName: 'Diary',
-      private: true,
-      store: 'elsewhere'
-    });
-
-    expect(storeLocation(storeStored)).toMatchObject({ owner: 'molly', store: 'default' });
-  });
-
-  test('private container: nobody but the owner uploads onto a private page — admin included', async () => {
-    const pageOwner = vi.fn().mockResolvedValue({ creator: 'alice', store: 'default' });
+  test('private container: nobody but the owner uploads into a vault — admin included', async () => {
     for (const who of [
       { username: 'admin', isAuthenticated: true, roles: ['admin'] },
       { username: 'bob', isAuthenticated: true, roles: ['editor'] }
     ]) {
       const stored: StoredCall[] = [];
       const storeStored: unknown[] = [];
-      const m = makeManager({ pagesDir, stored, storeStored, pageOwner });
+      const m = makeManager({ pagesDir, stored, storeStored });
       await expect(
-        m.uploadAttachment(Buffer.from('x'), FILE, who, { pageName: 'Diary' })
+        m.uploadAttachment(Buffer.from('x'), FILE, who, { place: { kind: 'vault', owner: 'alice', vault: 'default' } })
       ).rejects.toThrow(/permission denied/i);
       expect(stored).toHaveLength(0);
       expect(storeStored).toHaveLength(0);
@@ -251,7 +227,6 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
   });
 
   test('private container: a share visitor is refused until the store\'s Share switch exists (#1388)', async () => {
-    const pageOwner = vi.fn().mockResolvedValue({ creator: 'alice', store: 'default' });
     const shareVisitor = {
       username: 'Anonymous',
       isAuthenticated: false,
@@ -260,37 +235,12 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     };
     const stored: StoredCall[] = [];
     const storeStored: unknown[] = [];
-    const m = makeManager({ pagesDir, stored, storeStored, pageOwner });
+    const m = makeManager({ pagesDir, stored, storeStored });
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, shareVisitor, { pageName: 'Diary' })
-    ).rejects.toThrow(/permission denied/i);
-    await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, shareVisitor, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, shareVisitor, { place: { kind: 'vault', owner: 'alice', vault: 'default' } })
     ).rejects.toThrow(/permission denied/i);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);
-  });
-
-  test('#1398: a failed page lookup refuses the upload rather than falling back to the public pool', async () => {
-    const stored: StoredCall[] = [];
-    const storeStored: unknown[] = [];
-    const pageOwner = vi.fn().mockRejectedValue(new Error('index unavailable'));
-    const m = makeManager({ pagesDir, stored, storeStored, pageOwner });
-
-    await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { pageName: 'Diary' })
-    ).rejects.toThrow(/index unavailable/);
-    expect(stored).toHaveLength(0);
-    expect(storeStored).toHaveLength(0);
-  });
-
-  test('private false stays the public pool', async () => {
-    const stored: StoredCall[] = [];
-    const m = makeManager({ pagesDir, stored });
-    await m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: false });
-    const meta = storedMeta(stored);
-    expect(meta.isPrivatePage).toBe(false);
-    expect(meta.store).toBeUndefined();
   });
 
   test('permission denied refuses before store', async () => {
@@ -298,18 +248,18 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     const storeStored: unknown[] = [];
     const m = makeManager({ pagesDir, stored, storeStored, allow: false });
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: 'vault' } })
     ).rejects.toThrow(/permission denied/i);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);
   });
 
-  test('private true requires ConfigurationManager from the engine', async () => {
+  test('vault upload requires ConfigurationManager from the engine', async () => {
     const stored: StoredCall[] = [];
     const storeStored: unknown[] = [];
     const m = makeManager({ pagesDir, stored, storeStored, noConfig: true });
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: 'vault' } })
     ).rejects.toThrow(/ConfigurationManager/);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);
@@ -332,7 +282,7 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
         key === 'ngdpbase.system-category' ? vaultCategories(storeId) : fallback
     });
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: storeId } })
     ).rejects.toThrow(/locked|DEK/i);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);
@@ -360,7 +310,7 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     // The key is reached through the context's handle, not an ambient session (P1).
     // #1400: the file goes into the store itself, sealed — not the global pool.
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, { ...CTX, privateStoreHandle: 'sid' }, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, { ...CTX, privateStoreHandle: 'sid' }, { place: { kind: 'vault', owner: 'molly', vault: storeId } })
     ).resolves.toMatchObject({ identifier: 'in-store-1', isPrivate: true, creator: 'molly', store: storeId });
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(1);
@@ -387,7 +337,7 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     // Molly's keys are unlocked in the process, but this context carries no
     // handle to them — and there is no ambient session to fall back on (P1).
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: 'vault' } })
     ).rejects.toThrow(/locked|DEK/i);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);

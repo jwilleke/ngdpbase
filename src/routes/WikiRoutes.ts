@@ -6579,10 +6579,9 @@ ${panes}
     if (!files) return res.status(503).json({ success: false, error: 'Files are not available right now' });
     const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
     const { places, defaultKey } = await files.uploadPlaces(wikiContext.userContext, {
-      path: text(req.query.path),
-      pageName: text(req.query.page)
+      path: text(req.query.path)
     });
-    return res.json({ success: true, places: places.map(p => ({ key: p.key, label: p.label })), defaultKey });
+    return res.json({ success: true, places: places.map(p => ({ key: p.key, label: p.label, encrypted: p.encrypted })), defaultKey });
   }
 
   /**
@@ -6600,7 +6599,14 @@ ${panes}
       const files = this.engine.getManager<FileManager>('FileManager');
       if (!files) return res.status(503).json({ success: false, error: 'Files are not available right now' });
       if (!req.file) return res.status(400).json({ success: false, error: 'No file was sent' });
-      const place = await files.placeForKey(wikiContext.userContext, typeof req.body.place === 'string' ? req.body.place : '');
+      const placeKey = typeof req.body.place === 'string' ? req.body.place.trim() : '';
+      if (!placeKey) {
+        return res.status(400).json({
+          success: false,
+          error: 'Choose where this file goes before uploading. Pick a destination in the Upload file dialog or on /files.'
+        });
+      }
+      const place = await files.placeForKey(wikiContext.userContext, placeKey);
       if (!place) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
       const description = typeof req.body.description === 'string' && req.body.description ? req.body.description : req.file.originalname;
       const stored = await files.put(

@@ -229,14 +229,11 @@ export interface StoredInPlace {
 
 export interface UploadOptions extends PutOptions {
   /**
-   * Private-store destination (#1396): the upload dialog's checkbox. Decides
-   * only when `pageName` is not a private page — an upload onto a private page
-   * is always private, in that page's author's store (#1398). Absent or false
-   * otherwise keeps the public attachments pool.
+   * Explicit destination (#3466): a vault, a shared folder, or the public pool.
+   * Required on every upload; never inferred from a page and never falls back to
+   * the public pool.
    */
-  private?: boolean;
-  /** Store id when private with no private page; default from ConfigurationManager defaultstoreid */
-  store?: string;
+  place: FilePlace;
 }
 
 // #1179: the acting methods below take an `ActorContext` — the request's
@@ -746,7 +743,8 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     content: string,
     pageName: string,
     ctx: ActorContext,
-    dryRun: boolean
+    dryRun: boolean,
+    place?: FilePlace
   ): Promise<{ content: string; warnings: string[] }> {
     const cm = this.engine.getManager<ConfigurationManager>('ConfigurationManager');
     const maxBytes = (cm?.getProperty('ngdpbase.attachment.maxsize', 10485760) as number) || 10485760;
@@ -771,10 +769,13 @@ class AttachmentManager extends BaseManager implements CatalogSource {
           .replace(/[^A-Za-z0-9._-]/g, '_') || 'image';
         const originalName = /\.[A-Za-z0-9]+$/.test(rawBase) ? rawBase : `${rawBase}.${ext}`;
         if (dryRun) return `/attachments/${encodeURIComponent(originalName)}`;
-        const meta = await this.uploadAttachment(
-          bytes,
-          { originalName, mimeType: mime, size: bytes.length },
+        if (!place) {
+          throw new Error('Choose where this file goes before uploading.');
+        }
+        const meta = await this.fileManager().put(
           ctx,
+          place,
+          { bytes, info: { originalName, mimeType: mime, size: bytes.length } },
           { pageName, description: `NCM embedded image from ${sourceUrl}` }
         );
         return (meta.url as string) || `/attachments/${encodeURIComponent((meta.name as string) || originalName)}`;
@@ -812,10 +813,12 @@ class AttachmentManager extends BaseManager implements CatalogSource {
    * @param options - The page it is uploaded onto, the private tick and store, description, keep, importedFrom
    * @returns Attachment metadata
    */
-  async uploadAttachment(fileBuffer: Buffer, fileInfo: FileInfo, ctx: ActorContext, options: UploadOptions = {}): Promise<AttachmentMetadata> {
+  async uploadAttachment(fileBuffer: Buffer, fileInfo: FileInfo, ctx: ActorContext, options: UploadOptions): Promise<AttachmentMetadata> {
+    if (!options?.place) {
+      throw new Error('Choose where this file goes before uploading.');
+    }
     const files = this.fileManager();
-    const place = await files.placeForPageUpload(ctx, options);
-    return files.put(ctx, place, { bytes: fileBuffer, info: fileInfo }, options);
+    return files.put(ctx, options.place, { bytes: fileBuffer, info: fileInfo }, options);
   }
 
   /** The owner of files (#2148, #2149): every upload goes through its door, and it writes every upload and delete record. */

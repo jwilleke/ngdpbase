@@ -88,7 +88,7 @@ describe('AttachmentManager.uploadAttachment records the uploader by username (#
 
   test('a public upload hands the provider the username, and no email', async () => {
     const { m, stored } = makeManager(pagesDir);
-    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { pageName: 'Main' });
+    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { place: { kind: 'public' }, pageName: 'Main' });
     expect(stored).toHaveLength(1);
     const user = stored[0][3] as Record<string, unknown>;
     expect(user).toEqual({ username: 'jim' });
@@ -97,7 +97,7 @@ describe('AttachmentManager.uploadAttachment records the uploader by username (#
 
   test('a vault upload records the username as its author', async () => {
     const { m, stored, storeStored } = makeManager(pagesDir);
-    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { private: true });
+    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { place: { kind: 'vault', owner: 'jim', vault: 'default' } });
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(1);
     expect((storeStored[0][2] as { author?: string }).author).toBe('jim');
@@ -105,7 +105,7 @@ describe('AttachmentManager.uploadAttachment records the uploader by username (#
 
   test('an anonymous public upload is refused and nothing is written', async () => {
     const { m, stored, storeStored } = makeManager(pagesDir);
-    await expect(m.uploadAttachment(Buffer.from('x'), FILE, ANONYMOUS_SUBJECT, { pageName: 'Main' }))
+    await expect(m.uploadAttachment(Buffer.from('x'), FILE, ANONYMOUS_SUBJECT, { place: { kind: 'public' }, pageName: 'Main' }))
       .rejects.toThrow(/Permission denied: .*signed in/);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);
@@ -114,27 +114,27 @@ describe('AttachmentManager.uploadAttachment records the uploader by username (#
   test('a share visitor (the anonymous subject bearing a share) is refused', async () => {
     const { m, stored } = makeManager(pagesDir);
     const visitor = { ...ANONYMOUS_SUBJECT, viaShare: { id: 's', issuer: 'jim', actions: ['upload'], resources: [], expiresAt: null } } as unknown as ActorContext;
-    await expect(m.uploadAttachment(Buffer.from('x'), FILE, visitor, {})).rejects.toThrow(/signed in/);
+    await expect(m.uploadAttachment(Buffer.from('x'), FILE, visitor, { place: { kind: 'public' } })).rejects.toThrow(/signed in/);
     expect(stored).toHaveLength(0);
   });
 
   test('a job with no person behind it is refused', async () => {
     const { m, stored } = makeManager(pagesDir);
-    await expect(m.uploadAttachment(Buffer.from('x'), FILE, jobContextFromRequest(null), {})).rejects.toThrow(/signed in/);
+    await expect(m.uploadAttachment(Buffer.from('x'), FILE, jobContextFromRequest(null), { place: { kind: 'public' } })).rejects.toThrow(/signed in/);
     expect(stored).toHaveLength(0);
   });
 
   test('a context with an empty username is refused', async () => {
     const { m, stored } = makeManager(pagesDir);
     const nameless = { username: '', isAuthenticated: true, roles: [] } as unknown as ActorContext;
-    await expect(m.uploadAttachment(Buffer.from('x'), FILE, nameless, {})).rejects.toThrow(/signed in/);
+    await expect(m.uploadAttachment(Buffer.from('x'), FILE, nameless, { place: { kind: 'public' } })).rejects.toThrow(/signed in/);
     expect(stored).toHaveLength(0);
   });
 
   test('an anonymous vault upload is refused and nothing is written to the vault', async () => {
     const { m, storeStored } = makeManager(pagesDir);
     // The vault's container rule already refuses nobody; either refusal is before any write.
-    await expect(m.uploadAttachment(Buffer.from('x'), FILE, ANONYMOUS_SUBJECT, { private: true }))
+    await expect(m.uploadAttachment(Buffer.from('x'), FILE, ANONYMOUS_SUBJECT, { place: { kind: 'vault', owner: 'Anonymous', vault: 'default' } }))
       .rejects.toThrow(/Permission denied/);
     expect(storeStored).toHaveLength(0);
     // No vault folder was created for "Anonymous".
@@ -147,13 +147,13 @@ describe('AttachmentManager.uploadAttachment records the uploader by username (#
 
   test('#2097 a public upload records the uploader identity @id', async () => {
     const { m, stored } = makeManager(pagesDir, fakeIdentityManager({ jim: JIM }));
-    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { pageName: 'Main' });
+    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { place: { kind: 'public' }, pageName: 'Main' });
     expect(stored[0][3]).toEqual({ username: JIM });
   });
 
   test('#2097 a vault upload records the uploader identity @id', async () => {
     const { m, storeStored } = makeManager(pagesDir, fakeIdentityManager({ jim: JIM }));
-    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { private: true });
+    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { place: { kind: 'vault', owner: 'jim', vault: 'default' } });
     expect((storeStored[0][2] as { author?: string }).author).toBe(JIM);
   });
 
@@ -165,7 +165,7 @@ describe('AttachmentManager.uploadAttachment records the uploader by username (#
 
   test('#2097 the identity store down: the username is recorded and the upload works', async () => {
     const { m, stored } = makeManager(pagesDir, fakeIdentityManager({ jim: JIM }, { failLookups: true }));
-    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { pageName: 'Main' });
+    await m.uploadAttachment(Buffer.from('x'), FILE, signedIn, { place: { kind: 'public' }, pageName: 'Main' });
     expect(stored[0][3]).toEqual({ username: 'jim' });
   });
 });

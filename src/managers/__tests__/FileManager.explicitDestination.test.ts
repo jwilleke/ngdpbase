@@ -1,19 +1,6 @@
 /**
  * #3466: Every upload asks for its destination, like a new page; never placed
  * from a page.
- *
- * 1. Every upload path with no explicit destination is refused and writes
- *    nothing to the public pool:
- *    - FileManager.placeForPageUpload is removed
- *    - AttachmentManager.uploadAttachment (no place, even with pageName)
- *    - BasicAttachmentProvider.store / AssetProvider.store (no place)
- *    - POST /files/upload (no place -> 400 plain message)
- *    - GET /files/places (never picks a destination from pageName or defaults to public)
- *    - ImportManager importing -att/ sidecar files (no filePlace)
- *    - MCP ngdpbase_upload_attachment & ngdpbase_bulk_upload_attachments (no place)
- * 2. Uploading with a vault destination lands in that vault, writes nothing to
- *    the public pool, and mayReadAttachment for an anonymous visitor is false.
- * 3. A vault page may still link a genuinely public file, and readers can read it.
  */
 
 vi.unmock('../../providers/BasicAttachmentProvider');
@@ -74,7 +61,6 @@ describe('Explicit upload destination (#3466)', () => {
     await fs.ensureDir(pagesDir);
     await fs.ensureDir(storageDir);
 
-    // Create an unencrypted vault for ed so tests verify unencrypted sites too.
     await fs.ensureDir(path.dirname(storeMetaPath(pagesDir, 'ed', 'default')));
     await fs.writeJson(storeMetaPath(pagesDir, 'ed', 'default'), {
       kind: 'default',
@@ -114,6 +100,7 @@ describe('Explicit upload destination (#3466)', () => {
       },
       SharedFolderManager: {
         folderNames: () => [],
+        foldersReadableBy: async () => [],
         mayInFolder: async () => false,
         isEncrypted: async () => false
       },
@@ -171,40 +158,43 @@ describe('Explicit upload destination (#3466)', () => {
 
   test('POST /files/upload refuses with 400 and a plain message when no destination is sent, writing nothing to the pool', async () => {
     const routes = new WikiRoutes(engine as never);
-    const app = buildTestApp({ user: editor(), csrf: false });
-    app.post('/files/upload', (req, res) => {
-      (req as unknown as { file?: Express.Multer.File }).file = {
-        buffer: Buffer.from('no place here'),
-        originalname: 'orphan.txt',
-        mimetype: 'text/plain',
-        size: 13
-      } as Express.Multer.File;
-      void routes.uploadFile(req, res);
-    });
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() };
+    const req = {
+      params: {}, session: {}, path: '/files/upload', headers: {}, query: {}, get: vi.fn(),
+      userContext: editor(),
+      body: {},
+      file: { buffer: Buffer.from('no place here'), originalname: 'orphan.txt', mimetype: 'text/plain', size: 13 }
+    };
 
-    const res = await request(app).post('/files/upload').send({});
-    expect(res.status).toBe(400);
-    expect(res.body.success).toBe(false);
-    expect(String(res.body.error)).toMatch(/where|destination|place/i);
-    expect(String(res.body.error)).not.toMatch(/#d+/);
+    await routes.uploadFile(req as never, res as never);
+    expect(res.status).toHaveBeenCalledWith(400);
+    const body = res.json.mock.calls[0]?.[0] as { success: boolean; error: string };
+    expect(body.success).toBe(false);
+    expect(String(body.error)).toMatch(/where|destination|place/i);
+    expect(String(body.error)).not.toMatch(/#\d+/);
     expect(await poolFileCount()).toBe(0);
   });
 
   test('GET /files/places does not pick a destination from a page and does not fall back to public', async () => {
     const routes = new WikiRoutes(engine as never);
-    const app = buildTestApp({ user: editor(), csrf: false });
-    app.get('/files/places', (req, res) => void routes.uploadFilePlaces(req, res));
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() };
+    const req = {
+      params: {}, session: {}, path: '/files/places', headers: {}, get: vi.fn(),
+      userContext: editor(),
+      query: { path: '/edit/vaults/ed/default/SavedDiary', page: 'vaults/ed/default/SavedDiary' }
+    };
 
-    const res = await request(app)
-      .get('/files/places')
-      .query({ path: '/edit/vaults/ed/default/SavedDiary', page: 'vaults/ed/default/SavedDiary' })
-      .expect(200);
-
-    expect(res.body.success).toBe(true);
-    expect(res.body.defaultKey).toBeNull();
-    expect(Array.isArray(res.body.places)).toBe(true);
-    expect(res.body.places.length).toBeGreaterThanOrEqual(2);
-    for (const p of res.body.places as Array<{ key: string; label: string; encrypted?: boolean }>) {
+    await routes.uploadFilePlaces(req as never, res as never);
+    const body = res.json.mock.calls[0]?.[0] as {
+      success: boolean;
+      defaultKey: string | null;
+      places: Array<{ key: string; label: string; encrypted?: boolean }>;
+    };
+    expect(body.success).toBe(true);
+    expect(body.defaultKey).toBeNull();
+    expect(Array.isArray(body.places)).toBe(true);
+    expect(body.places.length).toBeGreaterThanOrEqual(2);
+    for (const p of body.places) {
       expect(typeof p.encrypted).toBe('boolean');
     }
   });
@@ -241,9 +231,8 @@ describe('Explicit upload destination (#3466)', () => {
     await fs.writeFile(path.join(sampleDir, 'one.txt'), 'bulk upload test');
 
     const source = fs.readFileSync(path.resolve(process.cwd(), 'mcp-server.ts'), 'utf8');
-    // Check that both tool schemas declare place as required
-    expect(source).toMatch(/name:s*'ngdpbase_upload_attachment'[sS]*?required:s*[[^]]*'place'/);
-    expect(source).toMatch(/name:s*'ngdpbase_bulk_upload_attachments'[sS]*?required:s*[[^]]*'place'/);
+    expect(source).toMatch(/name:\s*'ngdpbase_upload_attachment'[\s\S]*?required:\s*\[[^\]]*'place'/);
+    expect(source).toMatch(/name:\s*'ngdpbase_bulk_upload_attachments'[\s\S]*?required:\s*\[[^\]]*'place'/);
 
     const start = source.indexOf('  private async uploadAttachment(args: UploadAttachmentArgs) {');
     const end = source.indexOf('  private async createPage(args: CreatePageArgs) {');
@@ -259,7 +248,7 @@ describe('Explicit upload destination (#3466)', () => {
       fs,
       path,
       getMimeType: () => 'text/plain',
-      matchesGlob: () => true
+      matchesPattern: () => true
     }) as new () => {
       wikiEngine: unknown;
       mcpContext: (tool: string) => ActorContext;

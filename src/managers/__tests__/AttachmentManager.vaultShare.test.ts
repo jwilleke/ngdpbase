@@ -81,7 +81,7 @@ describe('AttachmentManager — files through a vault link (#1388)', () => {
   let n = 0;
   const upload = (pageName?: string) => {
     const bytes = Buffer.concat([PNG, Buffer.from(String(++n))]);
-    return manager.uploadAttachment(bytes, { ...FILE, originalName: `${n}-${FILE.originalName}`, size: bytes.length }, MOLLY, { private: true, store: STORE, description: 'photo', ...(pageName ? { pageName } : {}) });
+    return manager.uploadAttachment(bytes, { ...FILE, originalName: `${n}-${FILE.originalName}`, size: bytes.length }, MOLLY, { place: { kind: 'vault', owner: 'molly', vault: STORE }, description: 'photo', ...(pageName ? { pageName } : {}) });
   };
   const idOf = (result: unknown) => (result as { identifier?: string; id?: string }).identifier ?? (result as { id: string }).id;
 
