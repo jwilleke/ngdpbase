@@ -849,8 +849,11 @@ class PageManager extends BaseManager implements CatalogSource {
 
     // #3100: a seal that stopped part-way (a crash between its two renames) leaves a `.sealing-*` or `.pre-seal-*` folder beside the
     // vault. Put the original back or remove the stale copy before anything reads or reports on the vaults. Never throws.
-    await this.sweepSealLeftoversAtStart(configManager);
-    await this.reportUnsealedVaults(configManager);
+    // #1859: an operator command runs beside the live site, which owns these two start-up jobs.
+    if (config.operator !== true) {
+      await this.sweepSealLeftoversAtStart(configManager);
+      await this.reportUnsealedVaults(configManager);
+    }
 
     // Slice 4 of #755 (#772) — register as a CatalogSource so CatalogManager
     // can fan out cross-source queries. Mirrors MediaManager (Slice 3 / #758)
@@ -2139,12 +2142,51 @@ class PageManager extends BaseManager implements CatalogSource {
    * from a free one (#3276). Names no one to anyone: a caller uses it to refuse, as the old pool's `heldFilesIn` does.
    * A locked vault throws, and nothing is stored.
    */
-  async heldFileRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<Array<{ uuid: string; name: string; sha256: string }>> {
+  async heldFileRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<Array<{ uuid: string; name: string; sha256: string; legacyId?: string }>> {
     if (!ctx) throw new Error('PageManager: a file record listing requires an ActorContext');
     if (place && place.owner !== ctx.username) return [];
     return ((await this.#provider?.getAllRecords?.(ctx, place)) ?? [])
       .filter(entry => entry.kind === 'file')
-      .map(entry => ({ uuid: entry.uuid, name: entry.title, sha256: typeof entry.metadata?.sha256 === 'string' ? entry.metadata.sha256 : '' }));
+      .map(entry => ({
+        uuid: entry.uuid,
+        name: entry.title,
+        sha256: typeof entry.metadata?.sha256 === 'string' ? entry.metadata.sha256 : '',
+        ...(typeof entry.metadata?.legacyId === 'string' ? { legacyId: entry.metadata.legacyId } : {})
+      }));
+  }
+
+  /**
+   * Whether a record's bytes are there, read with no decision (#1859): the operator's copy asks it to tell a finished
+   * copy from a record whose `.bin` is gone. Operator command only; it returns no byte.
+   *
+   * @throws Error when `ctx` is not the operator command's
+   */
+  async fileRecordHasBytes(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<boolean> {
+    if (!isJobContext(ctx) || ctx.origin !== 'operator') throw new Error('PageManager.fileRecordHasBytes is for the operator command only (npm run files:migration:copy)');
+    return (await this.#provider?.getFileRecordBytes?.(uuid, ctx, place)) != null;
+  }
+
+  /**
+   * Set `legacyId` on a held record, and write its bytes again when given (#1859), as the operator's copy does for a
+   * record it finds already holding the same name and bytes, or one whose bytes are gone. No permission walk: the
+   * operator command has no policy point, and it changes only what it is told. One history entry names the field.
+   * Operator command only.
+   *
+   * @throws Error when `ctx` is not the operator command's, or the record is not there
+   */
+  async recordLegacyCopy(
+    uuid: string,
+    change: { legacyId: string; legacySha256: string; bytes?: Buffer; by: string },
+    ctx: ActorContext,
+    place?: FileRecordInput['place']
+  ): Promise<void> {
+    if (!isJobContext(ctx) || ctx.origin !== 'operator') throw new Error('PageManager.recordLegacyCopy is for the operator command only (npm run files:migration:copy)');
+    const changed = await this.#provider?.updateFileRecord?.(uuid, {
+      ...(change.bytes ? { bytes: change.bytes } : {}),
+      metadata: { legacyId: change.legacyId, legacySha256: change.legacySha256 },
+      history: { by: change.by, kind: 'replace', fields: ['legacyId'] }
+    }, ctx, place);
+    if (!changed) throw new Error('The record to mark as copied is not there. Run the copy again.');
   }
 
   /** Every page and file in a place the caller may read, or only the `kind` asked for; `getAllPages` and the other page lists stay pages only. */
@@ -4281,7 +4323,7 @@ class PageManager extends BaseManager implements CatalogSource {
     content: string,
     target: { pageName: string; uuid?: string },
     ctx: ActorContext,
-    options: { dryRun?: boolean; localizeImages?: boolean } = {}
+    options: { dryRun?: boolean; localizeImages?: boolean; filePlace?: import('../types/File.js').FilePlace } = {}
   ): Promise<{ content: string; warnings: string[] }> {
     const dryRun = options.dryRun === true;
     const warnings: string[] = [];
@@ -4290,7 +4332,9 @@ class PageManager extends BaseManager implements CatalogSource {
     if (options.localizeImages) {
       const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
       if (attachments) {
-        const img = await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun);
+        const img = options.filePlace !== undefined
+          ? await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun, options.filePlace)
+          : await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun);
         text = img.content;
         warnings.push(...img.warnings);
       }
@@ -4740,7 +4784,7 @@ class PageManager extends BaseManager implements CatalogSource {
       const index = shared === null ? 'store' : 'shared';
       const indexed = shared === null
         ? storeIndexed
-        : Boolean(search) && await step('search', () => search?.updatePageInIndex(shared, { name: shared, content: change.content ?? '', metadata: change.metadata ?? {} }));
+        : Boolean(search) && await step('search', () => search?.updatePageInIndex(shared, { name: shared, content: change.content ?? '', metadata: change.metadata ?? {}, kind: 'file' }));
       if (indexed) logger.info('[PageManager] File record indexed', { uuid: change.uuid, index });
       else logger.warn('[PageManager] File record not indexed', { uuid: change.uuid, index });
       return [];
@@ -4824,6 +4868,8 @@ class PageManager extends BaseManager implements CatalogSource {
     previousName: string | null;
     content?: string;
     metadata?: Record<string, unknown>;
+    /** True when the change is a file record's (#3308). */
+    file?: boolean;
   }): Promise<void> {
     const provider = this.#provider;
     if (!provider) return;
@@ -4846,7 +4892,9 @@ class PageManager extends BaseManager implements CatalogSource {
       uuid,
       title: typeof metadata.title === 'string' && metadata.title ? metadata.title : now.title,
       content: change.content,
-      metadata
+      metadata,
+      // #3308: the marker is the indexer's, from the file-save path alone; a page's front matter cannot set it.
+      ...(change.file ? { kind: 'file' as const } : {})
     }));
   }
 
@@ -4969,8 +5017,60 @@ class PageManager extends BaseManager implements CatalogSource {
         metadata: page.metadata ?? {}
       });
     }
+    // #3308: a vault's file records are in the store's index too, marked as files. The system
+    // principal at boot holds no vault records and gets none here; its owner's unlock does.
+    try {
+      for (const entry of await this.getAllRecords(ctx, { owner, store }, 'file')) {
+        if (!entry.metadata) continue;
+        documents[entry.uuid] = this.storeFileDocument(entry.uuid, entry.metadata);
+      }
+    } catch (err) {
+      logger.debug(`[PageManager] File records of a private store of ${owner} are not in its rebuilt search index: ${err instanceof Error ? err.message : String(err)}`);
+    }
     await provider.writeStoreSearchDocuments(ctx, owner, store, documents);
     return Object.keys(documents).length;
+  }
+
+  /** A file record's document in its vault's search index, marked as a file (#3308). */
+  private storeFileDocument(uuid: string, record: Record<string, unknown>): StoreSearchDocument {
+    const data = fileSearchData({ ...record, uuid });
+    const title = typeof data.metadata.title === 'string' && data.metadata.title ? data.metadata.title : uuid;
+    return storeSearchDocument({ uuid, title, content: data.content, metadata: data.metadata, kind: 'file' });
+  }
+
+  /**
+   * Mark the file documents of a store whose search index already exists (#3308).
+   *
+   * An index saved before the marker existed holds a file's document with none, and a store
+   * can hold a record with no document. The record ids come from the folder listing alone; a
+   * record is read only when it has no document. Written once, and only when something
+   * changed, so a second run writes nothing.
+   *
+   * @returns How many documents were marked or added
+   */
+  private async reconcileStoreFileDocuments(ctx: ActorContext, owner: string, store: string): Promise<number> {
+    const provider = this.#provider;
+    if (!provider?.listFileRecordIds || !provider.readStoreSearchDocuments || !provider.writeStoreSearchDocuments) return 0;
+    const ids = await provider.listFileRecordIds(owner, store);
+    if (ids.length === 0) return 0;
+    const documents = await provider.readStoreSearchDocuments(ctx, owner, store);
+    let changed = 0;
+    for (const id of ids) {
+      const document = documents[id];
+      if (document) {
+        if (document.kind !== 'file') { document.kind = 'file'; changed++; }
+        continue;
+      }
+      const record = await provider.getFileRecordMetadata?.(id, ctx, { owner, store }).catch(() => null);
+      if (!record) {
+        logger.debug(`[PageManager] A file record of a private store of ${owner} has no search document and this context cannot read it`);
+        continue;
+      }
+      documents[id] = this.storeFileDocument(id, record);
+      changed++;
+    }
+    if (changed > 0) await provider.writeStoreSearchDocuments(ctx, owner, store, documents);
+    return changed;
   }
 
   /**
@@ -5006,7 +5106,11 @@ class PageManager extends BaseManager implements CatalogSource {
     let built = 0;
     for (const { owner: storeOwner, store } of stores.values()) {
       try {
-        if (await provider.hasStoreSearchIndex(storeOwner, store)) continue;
+        if (await provider.hasStoreSearchIndex(storeOwner, store)) {
+          const marked = await this.reconcileStoreFileDocuments(ctx, storeOwner, store);
+          if (marked > 0) logger.info(`[PageManager] Marked ${marked} file document(s) in the search index of a private store of ${storeOwner} (#3308)`);
+          continue;
+        }
         const documents = await this.rebuildStoreSearchIndex(ctx, storeOwner, store);
         built++;
         // #1461: the store is named, the pages in it are only counted.

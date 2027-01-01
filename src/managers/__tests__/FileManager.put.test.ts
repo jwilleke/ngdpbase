@@ -332,23 +332,14 @@ describe('FileManager writes (#2148)', () => {
   });
 
   describe('the page-tied upload goes through put (#2148)', () => {
-    test('uploadAttachment onto a vault page lands in that vault, asked at the door', async () => {
+    test('uploadAttachment requires an explicit place and forwards to put (#3466)', async () => {
       await plainVault('ed', 'default');
       const attachments = (files as unknown as { engine: { getManager(n: string): AttachmentManager } }).engine.getManager('AttachmentManager');
       const put = vi.spyOn(files, 'put');
       const file = aFile();
-      await attachments.uploadAttachment(file.bytes, file.info, editor(), { pageName: 'vaults/ed/default/Notes' });
-      expect(put).toHaveBeenCalledWith(expect.anything(), vault('ed'), expect.anything(), expect.objectContaining({ pageName: 'vaults/ed/default/Notes' }));
+      await attachments.uploadAttachment(file.bytes, file.info, editor(), { place: vault('ed') });
+      expect(put).toHaveBeenCalledWith(expect.anything(), vault('ed'), expect.anything(), expect.objectContaining({ place: vault('ed') }));
       expect(await storeFiles('ed', 'default')).toHaveLength(1);
-    });
-
-    test('placeForPageUpload: folder page, vault page, Private tick, otherwise public', async () => {
-      const ed = editor();
-      expect(await files.placeForPageUpload(ed, { pageName: 'shared/executive/Minutes' })).toEqual(folder('executive'));
-      expect(await files.placeForPageUpload(ed, { pageName: 'vaults/ed/default/Notes' })).toEqual(vault('ed'));
-      expect(await files.placeForPageUpload(ed, { private: true, store: 'phr' })).toEqual(vault('ed', 'phr'));
-      expect(await files.placeForPageUpload(ed, { private: true })).toEqual(vault('ed'));
-      expect(await files.placeForPageUpload(ed, { pageName: 'Main' })).toEqual(PUBLIC);
     });
   });
 
@@ -419,26 +410,23 @@ describe('FileManager writes (#2148)', () => {
   });
 
   describe('#2149: the Upload file dialog\'s places', () => {
-    test('only the places put allows, in the user\'s words; the public place first selected elsewhere', async () => {
-      const { places, defaultKey } = await files.uploadPlaces(editor(), { path: '/view/Main', pageName: 'Main' });
+    test('only the places put allows, in the user\'s words; never defaults to public (#3466)', async () => {
+      const { places, defaultKey } = await files.uploadPlaces(editor(), { path: '/view/Main' });
       expect(places.map((p) => [p.key, p.label])).toEqual([
         ['public', 'Public files'], ['vault:default', 'Your private files'], ['folder:default', 'Shared folder: default']
       ]);
-      expect(defaultKey).toBe('public');
+      expect(defaultKey).toBeNull();
       expect(places.map((p) => p.place)).toEqual(await files.placesWritableBy(editor()));
     });
 
-    test('where they are working is selected: a folder\'s list, a folder\'s page, their own vault\'s page', async () => {
+    test('only a shared folder\'s own view is preselected; page paths leave defaultKey null (#3466)', async () => {
       expect((await files.uploadPlaces(executive(), { path: '/shared/executive' })).defaultKey).toBe('folder:executive');
-      expect((await files.uploadPlaces(executive(), { path: '/view/x', pageName: 'shared/executive/Minutes' })).defaultKey).toBe('folder:executive');
-      expect((await files.uploadPlaces(editor(), { pageName: 'vaults/ed/default/Notes' })).defaultKey).toBe('vault:default');
+      expect((await files.uploadPlaces(executive(), { path: '/view/x' })).defaultKey).toBeNull();
+      expect((await files.uploadPlaces(editor(), { path: '/edit/vaults/ed/default/Notes' })).defaultKey).toBeNull();
     });
 
-    test('a place they may not upload to is never selected, even where they are working', async () => {
-      // A reader holds no asset-upload and no shared-folder-file on executive: their own vault is first.
-      expect((await files.uploadPlaces(reader(), { path: '/shared/executive' })).defaultKey).toBe('vault:default');
-      // Another user's vault page selects nothing of theirs.
-      expect((await files.uploadPlaces(editor(), { pageName: 'vaults/rose/default/Diary' })).defaultKey).toBe('public');
+    test('a place they may not upload to is never selected, even where they are working (#3466)', async () => {
+      expect((await files.uploadPlaces(reader(), { path: '/shared/executive' })).defaultKey).toBeNull();
       expect(await files.uploadPlaces(ANONYMOUS)).toEqual({ places: [], defaultKey: null });
     });
 

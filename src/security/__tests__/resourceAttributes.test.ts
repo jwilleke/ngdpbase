@@ -33,7 +33,12 @@ const shipped: Record<string, unknown> = {
   'ngdpbase.system-category': { ...(core['ngdpbase.system-category'] as object), ...(journal['ngdpbase.system-category'] as object) }
 };
 
-const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
+/** The stub role store: the roles each account holds. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = {};
+const user = (username: string, roles: string[]) => {
+  HELD[username] = roles;
+  return markSubject({ username, roles, isAuthenticated: true });
+};
 const alice = user('alice', ['editor', 'vault-owner']);
 const editor = user('erin', ['editor']);
 const admin = markSubject({ ...user('ada', ['admin', 'vault-owner']), signIn: { aal: 2 } }); // #3035: shared-folder-admin applies at AAL2
@@ -81,6 +86,8 @@ describe('resource attributes from the vault (#2261 slice 5)', () => {
           return Promise.resolve(encryptedVaults.has(`${owner}/${vault}`));
         }
       },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) },
       PageManager: {
         checkPrivatePageAccess: async (ctx: { userContext?: ActorContext }, name: string, adminEntry = 'none') => {
           const parsed = parsePrivatePageName(name);

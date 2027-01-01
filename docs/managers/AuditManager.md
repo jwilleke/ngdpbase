@@ -595,6 +595,7 @@ audited.
 | `channel-refuse` | Channels: a request was refused: a bad or expired link, an address that cannot be used, no such address row, an unavailable channel (#2663). Never says who holds an address | continue | yes |
 | `channel-preference` | Channels: a user changed their preferred sign-in address (#2663). Names the row id, never the address | continue | yes |
 | `channel-migrate` | Channels: the cutover ran (#2663): the instant and how many address rows were carried over for sign-in links. Written once; again only after a restore without the channels part | continue | yes |
+| `file-migration-copy` | Files: the operator's copy-first migration of attachments into file records started or ended (#1859): phase start with the planned counts, phase end with copied, already copied, skipped and failed. The operator is named as in every operator job; never a file's name | refuse | yes |
 | `emailchange-confirm` | A user's new email was confirmed by its emailed link and saved (#2073). Names only, never an address | continue | yes |
 | `signinapproval-sendfail` | Sign-in approval: the approval message could not be sent (transport error, or no channel configured) (#1532) | continue | yes |
 | `signinapproval-abandon` | Sign-in approval: the browser that was waiting gave up the sign-in (#1532) | continue | yes |

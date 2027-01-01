@@ -174,12 +174,18 @@ export interface ImportOptions {
   conflictPolicy?: 'skip' | 'overwrite';
 
   /**
-   * Explicit private-store destination (#1389). Markdown still goes through
-   * PageManager. JSON/XML become files in the store via AttachmentManager.
-   * Never inferred from a page. Store id from ConfigurationManager when omitted.
+   * Explicit private-store destination for imported pages (#1389). Markdown
+   * still goes through PageManager. JSON/XML are imported as files into
+   * `filePlace`, like every other imported file (#3466). Never inferred from
+   * a page. Store id from ConfigurationManager when omitted.
    */
   private?: boolean;
   store?: string;
+  /**
+   * Explicit destination for any files or sidecar attachments imported in this
+   * run (#3466). Required whenever files are imported; never derived from a page.
+   */
+  filePlace?: FilePlace;
 }
 
 /**
@@ -1724,7 +1730,9 @@ class ImportManager extends BaseManager {
       receive: async (item: IceItem, ctx: ActorContext, info?: ReceiveInfo): Promise<ReceiveOutcome> => {
         const files = this.engine.getManager<FileManager>('FileManager');
         if (!files) throw new Error('FileManager unavailable — cannot store a file');
-        const place = await files.placeForKey(ctx, info?.target ?? '');
+        const targetKey = typeof info?.target === 'string' ? info.target.trim() : '';
+        if (!targetKey) return { status: 'refused', message: 'Choose where this file goes before uploading.' };
+        const place = await files.placeForKey(ctx, targetKey);
         if (!place) return { status: 'refused', message: 'You cannot put a file in that place.' };
         const named = relativePathOf(item.name);
         if (!named) return { status: 'refused', message: 'The file has no usable name.' };
@@ -3023,22 +3031,18 @@ class ImportManager extends BaseManager {
         written: false
       };
     }
-    const attachmentManager = this.engine.getManager('AttachmentManager') as {
-      uploadAttachment: (
-        buf: Buffer,
-        info: typeof fileInfo,
-        ctx: ActorContext,
-        opts: { private: boolean; store?: string }
-      ) => Promise<{ identifier?: string; url?: string }>;
-    } | null;
-    if (!attachmentManager) {
-      throw new Error('AttachmentManager unavailable — cannot import a store file');
+    if (!options.filePlace) {
+      throw new Error('Choose where imported files go before importing.');
     }
-    const uploaded = await attachmentManager.uploadAttachment(
-      fileBuffer,
-      fileInfo,
+    const fileManager = this.engine.getManager<FileManager>('FileManager');
+    if (!fileManager) {
+      throw new Error('FileManager unavailable — cannot import a file');
+    }
+    const uploaded = await fileManager.put(
       options.actorContext,
-      { private: true, store: options.store }
+      options.filePlace,
+      { bytes: fileBuffer, info: fileInfo },
+      {}
     );
     return {
       sourcePath: filePath,
@@ -3083,7 +3087,12 @@ class ImportManager extends BaseManager {
     const entries = await fs.readdir(attDir, { withFileTypes: true });
     const subdirs = entries.filter(e => e.isDirectory() && e.name.endsWith('-dir'));
 
-    const attachmentManager = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    const fileManager = this.engine.getManager<FileManager>('FileManager');
+
+    if (subdirs.length > 0 && !options.dryRun && !options.filePlace) {
+      stats.errors.push('Choose where imported files go before importing.');
+      return stats;
+    }
 
     for (const subdir of subdirs) {
       const originalFilename = subdir.name.replace(/-dir$/, '');
@@ -3144,14 +3153,17 @@ class ImportManager extends BaseManager {
           size: fileBuffer.length
         };
 
-        // #1179: forward the initiator's identity. Never rebuild one, and
-        // never invent roles — `author` is read from the imported file, so
-        // trusting it was trusting the input.
-        const uploaded = await attachmentManager?.uploadAttachment(fileBuffer, fileInfo, options.actorContext, {
-          pageName,
-          description: originalFilename,
-          ...(options.private === true ? { private: true, store: options.store } : {})
-        });
+        // #1179, #3466: forward the initiator's identity and the import's own
+        // explicit filePlace — never derived from the page being imported.
+        if (!fileManager) {
+          throw new Error('FileManager unavailable — cannot import attachments');
+        }
+        const uploaded = await fileManager.put(
+          options.actorContext,
+          options.filePlace!,
+          { bytes: fileBuffer, info: fileInfo },
+          { description: originalFilename }
+        );
         stats.imported++;
         if (uploaded?.identifier) {
           stats.idsByFilename[originalFilename] = uploaded.identifier;

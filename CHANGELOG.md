@@ -13,12 +13,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.57] - 2027-01-01
+## [5.70.61] - 2027-01-01
 
 ### Added
 
 - __#2166__: an uploaded `.xlsx` or `.ods` has its formulas replaced by their values before it is kept, as a CSV cell already starts with `'`. Two vetting-only shims, `core.xlsx` and `core.ods`, read the archive with `readZip` and write it back with `packZip` (an ODS `mimetype` entry stays first and stored); there is no new dependency. A plain number stays a number (`-5` too), any other cached value becomes an inline string (with a leading `'` when it starts with `= + - @`), a formula with no cached value leaves an empty cell, and ODS `table:formula` and `office:formula` are removed with the displayed value kept. An `.xlsx` that had formulas also loses its calculation chain, which would make Excel offer a repair. A file with no formula is kept as the bytes given. A file that is not a zip, a part that is not well-formed XML or has a document type, and an archive with a member `readZip` leaves out are refused. Text and attribute values are written back as they were read, so a character reference such as `&#10;` keeps its form, and an inline string that replaces a cached value goes before a cell's `extLst`. Each refusal ends with what to do (re-save the file and upload it again). The note counts formulas only. `readZip` gains an `omitted` list and `packZip` a `stored` entry flag.
 - __#2166__: two site settings for `.xlsx` and `.ods` uploads. `ngdpbase.import.engine.spreadsheet.clean-formulas` (default __true__): set to `false` and a spreadsheet is stored exactly as uploaded, with no cleaning and no warning, and then live formulas, and links to data outside the file, can run when someone opens it. `ngdpbase.import.engine.spreadsheet.keep-original` (default __false__): set to `true` and a cleaned spreadsheet's untouched upload is kept beside the cleaned copy, in the same place and readable by the same people, as `<name> (original).<ext>`; it still has its formulas. The upload answer and dialog say where the original is kept; when its name is taken, the cleaned copy is kept and the uploader is told the original was not. A file the cleaner cannot check (password-protected, or a part it cannot parse) is now kept as it is with a plain-words warning in the upload answer, the dialog and the upload's audit record, instead of being refused.
+
+## [5.70.60] - 2027-01-01
+
+### Fixed
+
+- __#3308__: a search hit for a file opens the file. Its link was a page link that returned 404 for a public file. A file's search document now carries `kind: 'file'`, set by the indexer from the file-save path alone, in the shared index and in a vault's own index; the hit's link is `/view/files/{uuid}` in the search page, the asset picker and the search plugin. An index saved before this change is marked at the next start, with no record read, and a vault's index repair keeps its file documents.
+
+## [5.70.59] - 2027-01-01
+
+### Changed
+
+- __#3542__: `/view/app-health` Page file compliance no longer flags more than 3 user-keywords or `system-category: General`. The shared checker (`src/utils/pageCompliance.ts`) drops both rules, so `scripts/check-metadata-compliance.ts` stops reporting them too. A non-array `user-keywords` is still flagged.
+
+## [5.70.58] - 2027-01-01
+
+### Added
+
+- __#1859__: `npm run files:migration:copy` copies the old attachment pool into file records in the public place, and the operator's own unsealed vaults into the same vaults, next to the originals (slice 5 of #1851). Names and owners come from the plan the dry run reports. A second run copies only what is not yet copied, and a record whose bytes are gone is written again. Another person's vault and a sealed vault are skipped and listed, never written to the public place, and the report says the site is not ready to switch while any is listed. `--dry` plans without writing, `--as <name>` names who runs it. The start and end of a run are audited as `file-migration-copy` by identity `@id`. Copied public records are not search-indexed until the site reindexes.
+
+## [5.70.57] - 2027-01-01
+
+### Changed
+
+- __#3466__: every file upload path (the Upload file dialog, `POST /files/upload`, the MCP upload tools, `AssetProvider.store`, and imports) now requires an explicit destination (a writable vault, a shared folder, or the public pool) and refuses uploads with no destination rather than falling back to the public pool. Removed `FileManager.placeForPageUpload`. The Upload file dialog asks "Where does it go?" with encryption state like the new-page form, never deriving a destination from a page. Public files linked from vault pages remain readable. The Import Pages form and both import routes require `filePlace`, and Convert to NCM (admin page and editor) asks where to store remote and embedded images and refuses the conversion without a destination when there are any.
 
 ## [5.70.56] - 2027-01-01
 

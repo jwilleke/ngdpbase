@@ -88,7 +88,7 @@ describe('AttachmentManager encrypt-on write (#1394)', () => {
     const stored: unknown[] = [];
     const m = makeManager(pagesDir, stored);
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: DEFAULT_PRIVATE_STORE } })
     ).resolves.toMatchObject({ identifier: 'in-store-1', isPrivate: true, creator: 'molly', store: DEFAULT_PRIVATE_STORE });
     expect(stored).toHaveLength(1);
     expect((stored[0] as unknown[])[0]).toBe('in-store');
@@ -106,7 +106,7 @@ describe('AttachmentManager encrypt-on write (#1394)', () => {
     const stored: unknown[] = [];
     const m = makeManager(pagesDir, stored);
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { place: { kind: 'vault', owner: 'molly', vault: DEFAULT_PRIVATE_STORE } })
     ).rejects.toThrow(/locked|DEK/i);
     expect(stored).toHaveLength(0);
   });
@@ -123,7 +123,7 @@ describe('AttachmentManager encrypt-on write (#1394)', () => {
     const stored: unknown[] = [];
     const m = makeManager(pagesDir, stored);
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, { ...CTX, privateStoreHandle: 'sid' }, { private: true })
+      m.uploadAttachment(Buffer.from('x'), FILE, { ...CTX, privateStoreHandle: 'sid' }, { place: { kind: 'vault', owner: 'molly', vault: DEFAULT_PRIVATE_STORE } })
     ).resolves.toMatchObject({ identifier: 'in-store-1', isPrivate: true });
     // #1400: into the store's own index, sealed — never the global pool.
     expect(stored).toHaveLength(1);

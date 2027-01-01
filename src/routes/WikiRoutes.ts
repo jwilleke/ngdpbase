@@ -212,7 +212,7 @@ import {
   type PrivatePageName,
   type PrivateStoreLayout
 } from '../utils/privateStorePath.js';
-import { pageUrl, type PageAction } from '../utils/pageUrl.js';
+import { hitUrl, pageUrl, type PageAction } from '../utils/pageUrl.js';
 import { storeEncryptionStatus, type StoreEncryptionStatus } from '../utils/storeEncryptionStatus.js';
 import { FORBIDDEN_TITLE_CHARS, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { createUserKeys, mnemonicWordCount, newPasskeyPrfSalt, recoveryWordsId } from '../utils/privateStoreCrypto.js';
@@ -271,6 +271,7 @@ import { IceVetRefused } from '../ice/vet.js';
 import { FileNameTaken } from '../utils/sameFileName.js';
 import FileManager from '../managers/FileManager.js';
 import type { FilePlace } from '../types/File.js';
+import { hasNcmRemoteImages } from '../converters/ncm/images.js';
 import { IceExportBusy, IceExportNeedsFreshSignIn, IceExportRefused, ImportUploadRefused, UrlImportRefused, type UrlImportRefusal } from '../managers/ImportManager.js';
 import { IceExportFailed, PAGES_EXPORT_SOURCE } from '../ice/runExport.js';
 import { SEARCH_EXPORT_SOURCE, searchExportParams, searchExportRef } from '../ice/searchExportSource.js';
@@ -553,7 +554,7 @@ interface IPageManager {
   /** #1332: NCM conversion with every fix step — Convert to NCM and ingest go through here. */
   convertPageToNcm(raw: string, options?: PageConvertOptions): PageConvertResult;
   /** #1486: the NCM door's writing half — images, footnotes. */
-  completeNcmConversion(content: string, target: { pageName: string; uuid?: string }, ctx: ActorContext, options?: { dryRun?: boolean; localizeImages?: boolean }): Promise<{ content: string; warnings: string[] }>;
+  completeNcmConversion(content: string, target: { pageName: string; uuid?: string }, ctx: ActorContext, options?: { dryRun?: boolean; localizeImages?: boolean; filePlace?: import('../types/File.js').FilePlace }): Promise<{ content: string; warnings: string[] }>;
 
   /** #1105: former title -> current title, consulted only after live resolution fails. */
   resolveFormerTitle?(formerTitle: string): Promise<string | null>;
@@ -6590,10 +6591,9 @@ ${panes}
     if (!files) return res.status(503).json({ success: false, error: 'Files are not available right now' });
     const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
     const { places, defaultKey } = await files.uploadPlaces(wikiContext.userContext, {
-      path: text(req.query.path),
-      pageName: text(req.query.page)
+      path: text(req.query.path)
     });
-    return res.json({ success: true, places: places.map(p => ({ key: p.key, label: p.label })), defaultKey });
+    return res.json({ success: true, places: places.map(p => ({ key: p.key, label: p.label, encrypted: p.encrypted })), defaultKey });
   }
 
   /**
@@ -6611,7 +6611,14 @@ ${panes}
       const files = this.engine.getManager<FileManager>('FileManager');
       if (!files) return res.status(503).json({ success: false, error: 'Files are not available right now' });
       if (!req.file) return res.status(400).json({ success: false, error: 'No file was sent' });
-      const place = await files.placeForKey(wikiContext.userContext, typeof req.body.place === 'string' ? req.body.place : '');
+      const placeKey = typeof req.body.place === 'string' ? req.body.place.trim() : '';
+      if (!placeKey) {
+        return res.status(400).json({
+          success: false,
+          error: 'Choose where this file goes before uploading. Pick a destination in the Upload file dialog or on /files.'
+        });
+      }
+      const place = await files.placeForKey(wikiContext.userContext, placeKey);
       if (!place) return this.refuse(wikiContext, req, res, 'json', 'asset-upload');
       const description = typeof req.body.description === 'string' && req.body.description ? req.body.description : req.file.originalname;
       const stored = await files.put(
@@ -18671,6 +18678,10 @@ ${panes}
 
       const importManager = this.engine.getManager('ImportManager');
       const converters = importManager.getConverterInfo();
+      const files = this.engine.getManager<FileManager>('FileManager');
+      const filePlaces = files
+        ? (await files.uploadPlaces(currentUser)).places.map(p => ({ key: p.key, label: p.label, encrypted: p.encrypted }))
+        : [];
       const commonData = await this.getCommonTemplateData(req);
 
       // #738: load the last N per-run summaries for the trend view. Best-effort
@@ -18685,6 +18696,7 @@ ${panes}
         ...commonData,
         title: 'Import Pages',
         converters,
+        filePlaces,
         recentRuns,
         success: req.query.success || null,
         error: req.query.error || null,
@@ -18860,7 +18872,7 @@ ${panes}
    * Canonical `/view/` URL per the no-wiki convention, or the page's own
    * private path when it is private (#1458 — `pageUrl` decides).
    */
-  private readonly pageToAssetRecord = (pageName: string, title?: string, excerpt?: string, kw?: string[], lastModified?: string, systemCategory?: string) => ({
+  private readonly pageToAssetRecord = (pageName: string, title?: string, excerpt?: string, kw?: string[], lastModified?: string, systemCategory?: string, url?: string) => ({
     id: pageName,
     providerId: 'page',
     filename: pageName,
@@ -18871,7 +18883,8 @@ ${panes}
     // #1458: a private page's row carries its private name
     // (`private/{owner}/{store}/{title}`), and `pageUrl` is the one place that
     // turns a name into a link — `/view/` serves public pages only (#1456).
-    url: pageUrl(pageName),
+    // #3308: a hit for a file passes its own link (`hitUrl`).
+    url: url ?? pageUrl(pageName),
     mentions: [],
     metadata: {
       ...(lastModified ? { lastModified } : {}),
@@ -19224,7 +19237,7 @@ ${panes}
               const kw = typeof md.userKeywords === 'string'
                 ? md.userKeywords.split(',').map(s => s.trim()).filter(Boolean)
                 : [];
-              merged.push(this.pageToAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory));
+              merged.push(this.pageToAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory, hitUrl(h)));
               people.push({ author: md.author, editor: md.editor, category: md.systemCategory });
             }
           }
@@ -19542,7 +19555,7 @@ ${panes}
             const kw = typeof md.userKeywords === 'string'
               ? md.userKeywords.split(',').map(s => s.trim()).filter(Boolean)
               : [];
-            return toAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory);
+            return toAssetRecord(h.name, h.title, h.snippet, kw, lm, md.systemCategory, hitUrl(h));
           });
         }
 
@@ -19832,6 +19845,45 @@ ${panes}
   }
 
   /**
+   * Resolve the file destination an import or conversion request names
+   * (#3466). Writes the refusal and answers ok: false when it is missing or
+   * not writable by this user.
+   */
+  private async requestedFilePlace(
+    wikiContext: WikiContext,
+    req: Request,
+    res: Response,
+    page: '/admin/import' | '/admin/convert',
+    required: boolean
+  ): Promise<{ ok: true; place?: FilePlace } | { ok: false }> {
+    const raw: unknown = (req.body as { filePlace?: unknown } | undefined)?.filePlace;
+    const key = typeof raw === 'string' ? raw.trim() : '';
+    if (!key) {
+      if (!required && (raw === undefined || raw === null || typeof raw === 'string')) return { ok: true };
+      const action = page === '/admin/import' ? 'Import Pages' : 'Convert page to NCM';
+      res.status(400).json({
+        success: false,
+        error: `Choose where the files go on the ${action} page (${page}), then try again.`
+      });
+      return { ok: false };
+    }
+    const files = this.engine.getManager<FileManager>('FileManager');
+    if (!files) {
+      res.status(503).json({ success: false, error: 'Files are not available right now' });
+      return { ok: false };
+    }
+    const place = await files.placeForKey(wikiContext.userContext, key);
+    if (!place) {
+      res.status(403).json({
+        success: false,
+        error: `You cannot store files in that destination. Choose another destination on ${page === '/admin/import' ? 'the Import Pages page' : 'the Convert page to NCM page'} (${page}).`
+      });
+      return { ok: false };
+    }
+    return { ok: true, place };
+  }
+
+  /**
    * Admin import execute - run actual import and return JSON results
    */
   async adminImportExecute(req: Request, res: Response) {
@@ -19858,6 +19910,9 @@ ${panes}
         });
       }
 
+      const destination = await this.requestedFilePlace(wikiContext, req, res, '/admin/import', true);
+      if (!destination.ok) return;
+
       const importManager = this.engine.getManager('ImportManager');
       const result = await importManager.importPages({
         sourceDir,
@@ -19868,7 +19923,8 @@ ${panes}
         conflictPolicy: conflictPolicy === 'overwrite' ? 'overwrite' : 'skip',
         // #1179: the identity itself, not just its name — a string cannot carry
         // the delegation, and the attachment upload needs one to authorise.
-        actorContext: currentUser
+        actorContext: currentUser,
+        filePlace: destination.place
       });
 
       return res.json({
@@ -19917,6 +19973,9 @@ ${panes}
         return;
       }
 
+      const destination = await this.requestedFilePlace(wikiContext, req, res, '/admin/import', true);
+      if (!destination.ok) return;
+
       // Set up SSE headers
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
@@ -19949,6 +20008,7 @@ ${panes}
         // #1179: the identity itself, not just its name — a string cannot carry
         // the delegation, and the attachment upload needs one to authorise.
         actorContext: currentUser,
+        filePlace: destination.place,
         onProgress
       });
 
@@ -20183,10 +20243,17 @@ ${panes}
         wikiContext.userContext,
         { dryRun: true, localizeImages: true }
       );
+      const needsFilePlace = hasNcmRemoteImages(ncm.content);
+      const files = needsFilePlace ? this.engine.getManager<FileManager>('FileManager') : null;
+      const filePlaces = files
+        ? (await files.uploadPlaces(wikiContext.userContext)).places.map(p => ({ key: p.key, label: p.label, encrypted: p.encrypted }))
+        : [];
       return res.json({
         success: true,
         page: pageName,
         changed: fn.content !== original,
+        needsFilePlace,
+        filePlaces,
         ncmVersion: ncm.ncmVersion,
         jspwiki: ncm.jspwiki === true,
         original,
@@ -20235,13 +20302,18 @@ ${panes}
       if (formatError) return res.status(400).json({ success: false, error: formatError });
       const original = matter.stringify(page.content, page.metadata);
       const ncm = pageManager.convertPageToNcm(original, format === 'jspwiki' || format === 'markdown' ? { format } : { useStoredSource: true });
-      // #1486: the door's writing half — images become attachments of this
-      // page, footnote definitions move to its list.
+      // #3466: images are stored only in the destination the user chose.
+      const destination = await this.requestedFilePlace(
+        wikiContext, req, res, '/admin/convert', hasNcmRemoteImages(ncm.content)
+      );
+      if (!destination.ok) return;
+      // #1486: the door's writing half — images are stored as files,
+      // footnote definitions move to the page's list.
       const fn = await pageManager.completeNcmConversion(
         ncm.content,
         { pageName, uuid: page.metadata?.uuid },
         wikiContext.userContext,
-        { localizeImages: true }
+        destination.place ? { localizeImages: true, filePlace: destination.place } : { localizeImages: true }
       );
       const warnings = [...ncm.warnings.map(w => `${w.kind}: ${w.detail}`), ...fn.warnings];
       if (fn.content === original) {

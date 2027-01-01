@@ -27,7 +27,12 @@ const shipped: Record<string, unknown> = {
   'ngdpbase.system-category': { ...(core['ngdpbase.system-category'] as object), ...(journal['ngdpbase.system-category'] as object) }
 };
 
-const user = (username: string, roles: string[]) => (markSubject({ username, roles, isAuthenticated: true }));
+/** The stub role store: the roles each account holds. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = {};
+const user = (username: string, roles: string[]) => {
+  HELD[username] = roles;
+  return markSubject({ username, roles, isAuthenticated: true });
+};
 const editor = user('erin', ['editor', 'vault-owner']);
 const otherEditor = user('eli', ['editor', 'vault-owner']);
 const contributor = user('carl', ['contributor', 'vault-owner']);
@@ -49,7 +54,9 @@ describe('a file is deleted by the rules of the file itself (#3317, shipped poli
       ConfigurationManager: { getProperty: (key: string, def: unknown) => (key in shipped ? shipped[key] : def) },
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: () => Promise.resolve() },
-      ShareManager: { isEncryptedVault: () => Promise.resolve(false) }
+      ShareManager: { isEncryptedVault: () => Promise.resolve(false) },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
     const evaluator = new PolicyEvaluator(engine);

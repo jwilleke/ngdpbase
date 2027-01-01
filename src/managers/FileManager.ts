@@ -22,7 +22,7 @@
 
 import BaseManager from './BaseManager.js';
 import ConfigurationManager from './ConfigurationManager.js';
-import AttachmentManager, { AUDIT_WRITE_FAILED, type AttachmentMetadata, type PutFile, type PutOptions, type RenamePageResult, type UploadOptions } from './AttachmentManager.js';
+import AttachmentManager, { AUDIT_WRITE_FAILED, type AttachmentMetadata, type PutFile, type PutOptions, type RenamePageResult } from './AttachmentManager.js';
 import IdentityManager from './IdentityManager.js';
 import type ImportManager from './ImportManager.js';
 import type PageManager from './PageManager.js';
@@ -33,6 +33,11 @@ import type PolicyDecisionPoint from '../security/PolicyDecisionPoint.js';
 import { actorOf, isJobContext, type ActorContext } from '../context/ActorContext.js';
 import { auditOwnerOf } from '../utils/auditOwner.js';
 import { buildAttachmentAuditEvent, recordAuditEvent, type AttachmentDetail, type RenameNote, type AuditEventSink } from '../utils/auditEvents.js';
+import { AUDIT_EVENT } from '../utils/auditEventNames.js';
+import { bindAuditEvents } from '../utils/auditRegistry.js';
+import type { StoreFileEntry } from '../types/Provider.js';
+import fs from 'fs-extra';
+import { statfs } from 'node:fs/promises';
 import { UNKNOWN_UPLOADER, type AssetQuery, type AssetRecord } from '../types/Asset.js';
 import { matchesMimeCategory } from '../utils/mimeCategory.js';
 import { fileSearchBound } from '../utils/fileSearchDates.js';
@@ -43,7 +48,7 @@ import { pageUrl } from '../utils/pageUrl.js';
 import type { WikiEngine } from '../types/WikiEngine.js';
 import { isSharedFolderOwner, isValidStoreId, parsePrivatePageName, privateStoreLayoutFromConfig, SHARED_FOLDER_OWNER, systemCategoryVaults, type PrivateStoreLayout } from '../utils/privateStorePath.js';
 import { privateStoreIdsOf } from '../utils/privateStoreFiles.js';
-import { planClashRenames, planFileMigration, type FileMigrationReport } from '../utils/fileMigrationPlan.js';
+import { planClashRenames, planFileMigration, planPublicCopies, type FileCopyReport, type FileMigrationReport, type FileMigrationOptions, type SkippedVault } from '../utils/fileMigrationPlan.js';
 import logger from '../utils/logger.js';
 import { createHash } from 'node:crypto';
 import { FileNameTaken, sameFileName } from '../utils/sameFileName.js';
@@ -90,17 +95,17 @@ export type PutResult = AttachmentMetadata & {
   originalKept?: string;
 };
 
-/** A place the Upload file dialog offers (#2149): its key in the form, the words the user reads, and the place. */
+/** A place the Upload file dialog offers (#2149, #3466): its key in the form, the words the user reads, whether it is encrypted, and the place. */
 export interface UploadPlace {
   key: string;
   label: string;
   place: FilePlace;
+  encrypted: boolean;
 }
 
-/** Where the Upload file dialog was opened (#2149): the page's path, and the page it shows, when there is one. */
+/** Where the Upload file dialog was opened (#2149, #3466): only container paths (e.g. /shared/<folder>), never a page. */
 export interface UploadWhere {
   path?: string;
-  pageName?: string;
 }
 
 function samePlace(a: FilePlace, b: FilePlace): boolean {
@@ -112,6 +117,8 @@ function samePlace(a: FilePlace, b: FilePlace): boolean {
 class FileManager extends BaseManager {
   /** Set only by {@link openForOperator}: this instance answers the inventory. */
   private operatorInstance = false;
+  /** Set only by {@link openForOperator} with `copy`: this instance may write the migration's copies (#1859). */
+  private copyInstance = false;
 
   constructor(engine: WikiEngine) {
     super(engine);
@@ -121,8 +128,12 @@ class FileManager extends BaseManager {
    * Open the door read-only for an operator command (#1859): the site's
    * configuration and attachment index, with nothing else started and
    * nothing written. The site may be running; this process changes no file.
+   *
+   * With `copy` (#1859) it also opens what writing a file record needs: the page door, ICE vetting and the audit sink,
+   * and sets `ngdpbase.files.storage` to `records` for this process only (never saved), so the site's own setting
+   * stays as it is. `copy.audit` stands in for the audit manager, for a test.
    */
-  static async openForOperator(): Promise<FileManager> {
+  static async openForOperator(options: { copy?: { audit?: AuditEventSink } } = {}): Promise<FileManager> {
     const managers = new Map<string, unknown>();
     const engine = { getManager: (name: string) => managers.get(name) ?? null } as unknown as WikiEngine;
     const config = new ConfigurationManager(engine);
@@ -138,6 +149,24 @@ class FileManager extends BaseManager {
     const files = new FileManager(engine);
     files.operatorInstance = true;
     managers.set('FileManager', files);
+    if (options.copy) {
+      // A copy process has no other writer of its settings: this value is in memory only.
+      config.setRuntimeProperty('ngdpbase.files.storage', 'records');
+      bindAuditEvents((key, fallback) => config.getProperty(key, fallback));
+      const { default: AuditManager } = await import('./AuditManager.js');
+      const audit = options.copy.audit ?? new AuditManager(engine);
+      managers.set('AuditManager', audit);
+      if (!options.copy.audit) await (audit as InstanceType<typeof AuditManager>).initialize();
+      const { default: ImportManager } = await import('./ImportManager.js');
+      const imports = new ImportManager(engine);
+      managers.set('ImportManager', imports);
+      await imports.initialize();
+      const { default: PageManager } = await import('./PageManager.js');
+      const pages = new PageManager(engine);
+      managers.set('PageManager', pages);
+      await pages.initialize({ operator: true });
+      files.copyInstance = true;
+    }
     await files.initialize();
     return files;
   }
@@ -431,7 +460,7 @@ class FileManager extends BaseManager {
     const out: UploadPlace[] = [];
     for (const vault of await attachments.lockedVaultIds(ctx)) {
       const place: FilePlace = { kind: 'vault', owner: ctx.username, vault };
-      out.push({ key: FileManager.placeKey(place), label: this.placeLabel(place), place });
+      out.push({ key: FileManager.placeKey(place), label: this.placeLabel(place), place, encrypted: true });
     }
     return out;
   }
@@ -528,6 +557,7 @@ class FileManager extends BaseManager {
     const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
     if (!attachments) throw new Error('FileManager requires AttachmentManager');
     if (!ctx) throw new Error('Permission denied: no context supplied');
+    if (!place) throw new Error('Choose where this file goes before uploading.');
     if (!FileManager.isPlace(place)) throw new Error('Not a place a file can be put in');
     if (!(await this.mayPut(ctx, place))) {
       logger.warn(`📎 Permission denied: ${ctx.username} may not put a file in ${FileManager.describePlace(place)}`);
@@ -1106,19 +1136,42 @@ class FileManager extends BaseManager {
 
   // ── The Upload file dialog (#2149) ───────────────────────────────────────
 
+  /** Whether files stored in `place` are encrypted on disk (#3466). */
+  private async isPlaceEncrypted(place: FilePlace): Promise<boolean> {
+    if (place.kind === 'public') return false;
+    if (place.kind === 'shared-folder') {
+      const folders = this.engine?.getManager?.<SharedFolderManager>('SharedFolderManager');
+      return Boolean(await folders?.isEncrypted?.(place.folder));
+    }
+    const pagesDirectory = this.engine ? this.configManager()?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages') : undefined;
+    if (!pagesDirectory) return false;
+    const seal = await readVaultSealState(pagesDirectory, place.owner, place.vault, this.storeLayout());
+    return seal.state === 'sealed';
+  }
+
   /**
-   * What the Upload file dialog offers `ctx` (#2149): every place
+   * What the Upload file dialog offers `ctx` (#2149, #3466): every place
    * {@link placesWritableBy} lists, and nothing else, each with the words the
-   * user reads; and the one selected at first: where they are working
-   * ({@link workingPlaceKey}), else the public place, else the first. Never
-   * inferred from whether a page exists. An affordance: nothing is recorded.
+   * user reads and whether it is encrypted. Never selects a destination from a
+   * page being viewed or edited, and never falls back to the public pool:
+   * `defaultKey` is set only when opened from a shared folder's own view
+   * (`/shared/<folder>`), otherwise `null` so the user explicitly chooses.
+   * An affordance: nothing is recorded.
    */
   async uploadPlaces(ctx: ActorContext, where: UploadWhere = {}): Promise<{ places: UploadPlace[]; defaultKey: string | null }> {
-    const places = (await this.placesWritableBy(ctx)).map((place) => ({ key: FileManager.placeKey(place), label: this.placeLabel(place), place }));
+    const writable = await this.placesWritableBy(ctx);
+    const places: UploadPlace[] = [];
+    for (const place of writable) {
+      places.push({
+        key: FileManager.placeKey(place),
+        label: this.placeLabel(place),
+        place,
+        encrypted: await this.isPlaceEncrypted(place)
+      });
+    }
     const keys = places.map(p => p.key);
-    const working = this.workingPlaceKey(ctx, where);
-    const defaultKey = (working && keys.includes(working) ? working : null)
-      ?? (keys.includes('public') ? 'public' : keys[0] ?? null);
+    const working = this.workingPlaceKey(where);
+    const defaultKey = working && keys.includes(working) ? working : null;
     return { places, defaultKey };
   }
 
@@ -1147,51 +1200,14 @@ class FileManager extends BaseManager {
   }
 
   /**
-   * Where the user is working, as a dialog key (#2149): a shared folder's
-   * list (`/shared/<folder>`) or one of its pages is that folder; a page in
-   * one of their own vaults is that vault. Read from the location, never
-   * from whether a page by that name exists; anywhere else is no place.
+   * Container path context for the Upload file dialog (#2149, #3466): only a
+   * shared folder's own view (`/shared/<folder>`) selects that folder. Never
+   * infers a destination from a page being viewed or edited.
    */
-  private workingPlaceKey(ctx: ActorContext, where: UploadWhere): string | null {
+  private workingPlaceKey(where: UploadWhere): string | null {
     const folderPath = typeof where.path === 'string' ? /^\/shared\/([^/?#]+)/.exec(where.path) : null;
     if (folderPath) return `folder:${decodeURIComponent(folderPath[1])}`;
-    const pageName = typeof where.pageName === 'string' && where.pageName ? where.pageName : null;
-    if (!pageName) return null;
-    const named = parsePrivatePageName(pageName);
-    if (!named) return null;
-    if (isSharedFolderOwner(named.owner)) return `folder:${named.store}`;
-    return named.owner === ctx.username ? `vault:${named.store}` : null;
-  }
-
-  /**
-   * The place today's page-tied upload goes to (#1396, #1398, #2125), until
-   * #2149/#2150 move its callers to a place the user chose: an upload onto a
-   * shared folder's page goes into that folder, saved or not; onto a vault
-   * page into that page's vault, by someone who may edit the page; with the
-   * Private tick into the uploader's own vault (`store`, or their default);
-   * otherwise the public place.
-   */
-  async placeForPageUpload(ctx: ActorContext, options: Pick<UploadOptions, 'pageName' | 'private' | 'store'>): Promise<FilePlace> {
-    const pageName = options.pageName;
-    const named = pageName ? parsePrivatePageName(pageName) : null;
-    if (named && isSharedFolderOwner(named.owner)) return { kind: 'shared-folder', folder: named.store };
-    const pageOwner = pageName
-      ? await this.engine.getManager<PageManager>('PageManager')?.getPrivatePageOwner(pageName, ctx) ?? null
-      : null;
-    if (pageOwner && pageName) {
-      // A private container is its owner's: nobody else writes into it unless
-      // the owner delegated. The page's own decision, refused before any bytes.
-      const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
-      if (!attachments) throw new Error('FileManager requires AttachmentManager');
-      await attachments.assertMayEditPage(ctx, pageName);
-      return { kind: 'vault', owner: pageOwner.creator, vault: pageOwner.store };
-    }
-    if (options.private === true) {
-      // A share visitor has no container of their own to put a private file in.
-      if (ctx.viaShare) throw new Error('Permission denied: a shared link cannot store private files');
-      return { kind: 'vault', owner: ctx.username, vault: options.store ?? this.storeLayout().defaultStoreId };
-    }
-    return { kind: 'public' };
+    return null;
   }
 
   /** May `ctx` put a file in `place`? The existing rule for each kind, asked of its owner. */
@@ -1302,17 +1318,222 @@ class FileManager extends BaseManager {
     return typeof defaultOwner === 'string' && defaultOwner ? defaultOwner : 'admin';
   }
 
-  /** The dry run: the inventory, planned with the configured values. Writes nothing. */
-  async migrationDryRun(ctx: ActorContext): Promise<FileMigrationReport> {
-    const inventory = await this.inventory(ctx);
+  /** The configured values the plan applies. */
+  private migrationOptions(): FileMigrationOptions {
     const config = this.configManager();
     const ownerMap = config?.getProperty('ngdpbase.files.migration.owner-map', {});
     const defaultOwner = config?.getProperty('ngdpbase.files.migration.default-owner', 'admin');
-    return planFileMigration(inventory, {
+    return {
       ownerMap: ownerMap && typeof ownerMap === 'object' ? ownerMap as Record<string, string> : {},
       defaultOwner: typeof defaultOwner === 'string' && defaultOwner ? defaultOwner : 'admin',
       suffixDigits: this.suffixDigits()
+    };
+  }
+
+  /** The dry run: the inventory, planned with the configured values. Writes nothing. */
+  async migrationDryRun(ctx: ActorContext): Promise<FileMigrationReport> {
+    return planFileMigration(await this.inventory(ctx), this.migrationOptions());
+  }
+
+  // ── The copy (#1859, slice 5) ─────────────────────────────────────────────
+
+  /**
+   * Copy the old pool and the operator's own unsealed vaults into file records, for `npm run files:migration:copy`.
+   * Originals are only read. Names and owners come from the plan the dry run reports ({@link planPublicCopies},
+   * {@link planClashRenames}). Another person's vault and a sealed vault are skipped and listed, and there is no path
+   * from a vault's file to the public place. A file already copied (its `legacyId` is on a record in its place) is
+   * skipped, so a second run copies nothing. With `dry` nothing is written.
+   *
+   * @throws Error before any write when a planned owner has no account, the operator has none, the copy would not
+   *   fit on the disk, or the start of the run cannot be audited; each names the next step
+   */
+  async copyLegacyFiles(ctx: ActorContext, options: { dry?: boolean } = {}): Promise<FileCopyReport> {
+    if (!this.copyInstance || !ctx || !isJobContext(ctx) || ctx.origin !== 'operator') {
+      throw new Error('FileManager.copyLegacyFiles is for the operator command only (npm run files:migration:copy)');
+    }
+    const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
+    if (!attachments) throw new Error('FileManager requires AttachmentManager');
+    const dry = options.dry === true;
+    const inventory = await this.inventory(ctx);
+    const migration = this.migrationOptions();
+    const publicPlan = planPublicCopies(inventory.publicFiles, migration);
+    const publicById = new Map(inventory.publicFiles.map((f) => [f.id, f]));
+
+    const skipped: SkippedVault[] = [];
+    const own: Array<{ vault: string; entries: StoreFileEntry[]; names: Map<string, string> }> = [];
+    for (const v of await attachments.vaultFileInventory()) {
+      if (!v.entries) skipped.push({ owner: v.owner, vault: v.vault, files: v.filesOnDisk, bytes: v.bytesOnDisk, reason: 'sealed, no key' });
+      else if (v.owner !== ctx.username) skipped.push({ owner: v.owner, vault: v.vault, files: v.entries.length, bytes: v.entries.reduce((n, e) => n + e.contentSize, 0), reason: 'another person\'s vault' });
+      else own.push({ vault: v.vault, entries: v.entries, names: planClashRenames(v.entries.map((e) => ({ id: e.id, filename: e.name, dateCreated: e.dateCreated })), migration.suffixDigits) });
+    }
+
+    // Everyone the copy names must have an account, before the first write.
+    const identities = this.engine.getManager<IdentityManager>('IdentityManager');
+    const asSystem = systemContext(this.engine, 'the files migration copy: look up an owner (#1859)');
+    const identityOf = new Map<string, string>();
+    for (const name of new Set([ctx.username, ...publicPlan.map((p) => p.owner)])) {
+      const id = await identities?.identityIdOf(asSystem, name);
+      if (id) identityOf.set(name, id);
+    }
+    const missing = [...new Set([ctx.username, ...publicPlan.map((p) => p.owner)])].filter((n) => !identityOf.has(n));
+    if (missing.length > 0) {
+      throw new Error(`No account for: ${missing.join(', ')}. Nothing was written. Create the account, or map those uploaders to an existing user in ngdpbase.files.migration.owner-map (or set ngdpbase.files.migration.default-owner), then run the copy again.`);
+    }
+    const operatorId = identityOf.get(ctx.username) as string;
+
+    const planned = publicPlan.length + own.reduce((n, v) => n + v.entries.length, 0);
+    const plannedBytes = inventory.publicFiles.reduce((n, f) => n + (f.contentSize ?? 0), 0) + own.reduce((n, v) => n + v.entries.reduce((m, e) => m + e.contentSize, 0), 0);
+    const report: FileCopyReport = { dry, planned, copied: 0, alreadyCopied: 0, failed: [], skipped, readyToSwitch: false };
+    if (dry) return { ...report, readyToSwitch: skipped.length === 0 };
+
+    const pagesDirectory = this.configManager()?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
+    if (pagesDirectory) {
+      await fs.ensureDir(pagesDirectory);
+      const free = await statfs(pagesDirectory);
+      if (free.bavail * free.bsize < plannedBytes * 1.1) {
+        throw new Error(`The copy needs about ${Math.ceil(plannedBytes * 1.1)} bytes and the data folder has ${free.bavail * free.bsize} free. Nothing was written. Free space, then run the copy again.`);
+      }
+    }
+
+    await this.recordCopyEvent(ctx, { phase: 'start', planned, skippedVaults: skipped.length });
+    const fail = (file: string, err: unknown): void => {
+      report.failed.push({ file, reason: err instanceof Error ? err.message : String(err) });
+    };
+    const done = (outcome: 'copied' | 'already'): void => {
+      if (outcome === 'copied') report.copied++;
+      else report.alreadyCopied++;
+    };
+    const pool = new Map<string, Awaited<ReturnType<AttachmentManager['getAttachment']>>>();
+    for (const item of publicPlan) {
+      const file = publicById.get(item.id) as FileRecord;
+      try {
+        const legacy = await attachments.getAttachment(item.id);
+        if (!legacy) throw new Error('its bytes are not in the old pool');
+        if (legacy.metadata.isPrivate) throw new Error('a private file in the shared pool, left for the boot move into its vault');
+        pool.set(item.id, legacy);
+        done(await this.copyLegacyFile(ctx, {
+          place: { kind: 'public' }, legacyId: item.id, name: item.filename, bytes: legacy.buffer, mediaType: file.encodingFormat,
+          author: identityOf.get(item.owner) as string, description: file.description, keywords: file.keywords, created: file.dateCreated
+        }));
+      } catch (err) {
+        fail(item.filename, err);
+      } finally {
+        pool.delete(item.id);
+      }
+    }
+    for (const v of own) {
+      for (const entry of v.entries) {
+        const name = v.names.get(entry.id) ?? entry.name;
+        try {
+          const legacy = await attachments.readPlainVaultFile(ctx.username, v.vault, entry.id);
+          if (!legacy) throw new Error('its bytes are not in the vault');
+          done(await this.copyLegacyFile(ctx, {
+            place: { kind: 'vault', owner: ctx.username, vault: v.vault }, legacyId: entry.id, name, bytes: legacy.bytes, mediaType: entry.encodingFormat,
+            author: operatorId, description: entry.description, created: entry.dateCreated
+          }));
+        } catch (err) {
+          fail(`${v.vault}/${name}`, err);
+        }
+      }
+    }
+    await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
+    report.readyToSwitch = skipped.length === 0 && report.failed.length === 0;
+    await this.recordCopyEvent(ctx, { phase: 'end', copied: report.copied, alreadyCopied: report.alreadyCopied, skippedFiles: skipped.reduce((n, v) => n + v.files, 0), failed: report.failed.length });
+    logger.info(`[FileManager] Files migration copy: ${report.copied} copied, ${report.alreadyCopied} already copied, ${skipped.length} vault(s) skipped, ${report.failed.length} failed`);
+    return report;
+  }
+
+  /**
+   * One file of the migration as a record (#1859). Vetted by ICE and held to the upload limits as an upload is, and
+   * kept under the name the plan chose. Returns `already` when the place holds a record with this `legacyId` (its
+   * bytes written again if they are gone), and marks a record already holding the same name and bytes as the copy
+   * instead of adding a second. The author is given, never the operator. Operator command only.
+   *
+   * @throws Error when the file is refused, its name is taken by other bytes, or the record names another legacyId
+   */
+  async copyLegacyFile(
+    ctx: ActorContext,
+    file: {
+      place: Extract<FilePlace, { kind: 'public' | 'vault' }>;
+      legacyId: string;
+      name: string;
+      bytes: Buffer;
+      mediaType: string;
+      /** The owner's identity @id. */
+      author: string;
+      description?: string | undefined;
+      keywords?: string[] | undefined;
+      created?: string | undefined;
+    }
+  ): Promise<'copied' | 'already'> {
+    if (!this.copyInstance || !ctx || !isJobContext(ctx) || ctx.origin !== 'operator') {
+      throw new Error('FileManager.copyLegacyFile is for the operator command only (npm run files:migration:copy)');
+    }
+    const pages = this.engine.getManager<PageManager>('PageManager');
+    const imports = this.engine.getManager<ImportManager>('ImportManager');
+    if (!pages || !imports) throw new Error('FileManager requires PageManager and ImportManager to copy a file');
+    const where = FileManager.whereOf(file.place);
+    const legacySha256 = createHash('sha256').update(file.bytes).digest('hex');
+    const by = await this.actorReference(ctx);
+    const held = await pages.heldFileRecords(ctx, where);
+
+    const earlier = held.find((h) => h.legacyId === file.legacyId);
+    if (earlier) {
+      if (await pages.fileRecordHasBytes(earlier.uuid, ctx, where)) return 'already';
+      const vetted = await imports.vetFile({ name: file.name, bytes: file.bytes, mediaType: file.mediaType }, ctx);
+      await pages.recordLegacyCopy(earlier.uuid, { legacyId: file.legacyId, legacySha256, bytes: vetted.bytes, by }, ctx, where);
+      return 'copied';
+    }
+
+    const vetted = await imports.vetFile({ name: file.name, bytes: file.bytes, mediaType: file.mediaType }, ctx);
+    const config = this.configManager();
+    assertUploadAllowed({ mimeType: vetted.mediaType, size: vetted.bytes.length }, uploadLimitsFrom((key, fallback) => config ? config.getProperty(key, fallback) : fallback));
+    const sha256 = createHash('sha256').update(vetted.bytes).digest('hex');
+    const taken = held.filter((h) => sameFileName(h.name, file.name));
+    const same = taken.find((h) => h.sha256 === sha256);
+    if (taken.length > 0 && !same) this.refuseTakenName(ctx, file.place, file.name);
+    if (same) {
+      if (same.legacyId && same.legacyId !== file.legacyId) {
+        throw new Error('The place already holds this name and these bytes as the copy of another file. Nothing was written. Look at the two files by hand.');
+      }
+      await pages.recordLegacyCopy(same.uuid, { legacyId: file.legacyId, legacySha256, by }, ctx, where);
+      return 'copied';
+    }
+    const category = file.place.kind === 'vault' ? this.vaultCategory(file.place.vault) : this.defaultCategory();
+    await pages.saveFileRecord({
+      name: file.name,
+      bytes: vetted.bytes,
+      encodingFormat: vetted.mediaType,
+      metadata: {
+        author: file.author,
+        legacyId: file.legacyId,
+        legacySha256,
+        ...(file.created ? { created: file.created } : {}),
+        ...(file.description ? { description: file.description } : {}),
+        ...(file.keywords && file.keywords.length > 0 ? { keywords: file.keywords } : {}),
+        ...(category ? { 'system-category': category } : {}),
+        ...(vetted.text ? { bodyText: vetted.text.text, needsOcr: vetted.text.needsOcr } : {})
+      },
+      ...(where ? { place: where } : {})
+    }, ctx);
+    return 'copied';
+  }
+
+  /** The run's start and end, by the operator's attribution: counts, never a file's name. The start must be written. */
+  private async recordCopyEvent(ctx: ActorContext, metadata: Record<string, unknown>): Promise<void> {
+    const sink = this.engine.getManager?.('AuditManager') as AuditEventSink | null;
+    const who = actorOf(ctx);
+    const outcome = await recordAuditEvent(sink, {
+      eventType: AUDIT_EVENT.FILE_MIGRATION_COPY,
+      ...who,
+      action: 'copy',
+      result: 'success',
+      severity: 'medium',
+      metadata: { ...who.metadata, ...metadata }
     });
+    if (outcome !== 'recorded' && metadata.phase === 'start') {
+      throw new Error('The start of the copy could not be written to the audit log. Nothing was copied. Check the audit settings, then run the copy again.');
+    }
   }
 
   // ── The record ───────────────────────────────────────────────────────────

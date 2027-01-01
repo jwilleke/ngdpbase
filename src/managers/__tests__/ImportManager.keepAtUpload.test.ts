@@ -128,7 +128,7 @@ describe('ImportManager — keeping an original in an encrypted store at upload 
         const bytes = item.bytes ?? Buffer.alloc(0);
         const stored = await attachments.uploadAttachment(
           bytes, { originalName: path.basename(item.name), mimeType: 'application/xml', size: bytes.length }, ctx,
-          { private: true, store: STORE, description: 'original' }
+          { place: { kind: 'vault', owner: ctx.username, vault: STORE }, description: 'original' }
         );
         return { status: 'stored', ref: stored.identifier };
       }
