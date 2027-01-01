@@ -1822,3 +1822,34 @@ table[data-zebra] tbody tr.zebra-hover,
   max-width: 100%;
   white-space: normal;
 }
+
+/* #1344: the Tabs plugin's accordion mode uses native <details>/<summary> (#3309). */
+.ngdp-accordion {
+  margin-bottom: 1rem;
+}
+
+.ngdp-accordion-item {
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-bottom-width: 0;
+}
+
+.ngdp-accordion-item:last-child {
+  border-bottom-width: 1px;
+}
+
+.ngdp-accordion-item > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ngdp-accordion-item[open] > summary {
+  border-bottom: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+.ngdp-accordion-body {
+  padding: 1rem;
+}

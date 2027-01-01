@@ -16,20 +16,16 @@ function escapeAttribute(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-// Each panel opens on its own, as Haddock's accordion does, so no data-bs-parent.
+// Native <details>/<summary> (#3309). Each pane opens on its own, as Haddock's accordion
+// does, so there is no `name` attribute; no ids and no script are needed.
 function renderAccordion(tabs: Array<{ name: string; slug: string; content: string }>, closed: boolean): string {
-  const uid = newGroupId();
   const items = tabs.map((t, i) => {
     const open = i === 0 && !closed;
-    const id = `acc-${uid}-${t.slug}`;
-    return '<div class="accordion-item">' +
-      `<h2 class="accordion-header"><button class="accordion-button${open ? '' : ' collapsed'}" type="button" ` +
-      `data-bs-toggle="collapse" data-bs-target="#${id}" aria-expanded="${open}" aria-controls="${id}">` +
-      `${escapeAttribute(t.name)}</button></h2>\n` +
-      `<div id="${id}" class="accordion-collapse collapse${open ? ' show' : ''}">` +
-      `<div class="accordion-body">\n${t.content}\n</div></div></div>`;
+    return `<details class="ngdp-accordion-item"${open ? ' open' : ''}>` +
+      `<summary>${escapeAttribute(t.name)}</summary>` +
+      `<div class="ngdp-accordion-body">\n${t.content}\n</div></details>`;
   }).join('\n');
-  return `<div class="accordion ngdp-accordion" id="accordion-${uid}">\n${items}\n</div>`;
+  return `<div class="ngdp-accordion">\n${items}\n</div>`;
 }
 
 const TabsPlugin: SimplePlugin = {
