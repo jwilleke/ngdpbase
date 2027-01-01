@@ -34,7 +34,7 @@ These variables provide application and runtime information without requiring us
 - `[{$encoding}]` - Character encoding (UTF-8)
 - `[{$frontpage}]` - Front page name from configuration
 - `[{$version}]` / `[{$ngdpbaseversion}]` - ngdpbase version number
-- `[{$commit}]` - short commit hash the build was made from (`unknown` when `dist/build-info.json` is missing)
+- `[{$commit}]` - short commit hash the build was made from (empty when the commit is unknown, for example when `dist/build-info.json` is missing). `GET /api/version` returns the same `commit` together with the plain `version`.
 - `[{$builddate}]` - UTC build date, `YYYY-MM-DD` (`unknown` when `dist/build-info.json` is missing)
 
 #### Configuration Variables
