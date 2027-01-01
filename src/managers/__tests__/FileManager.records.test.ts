@@ -18,7 +18,8 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import { recordSite, type RecordSite } from '../../__tests__/__fixtures__/recordSite';
 import FileManager from '../FileManager';
-import { coreVetting } from '../../test-support/filesDoor';
+import { coreVetting, vettingWith } from '../../test-support/filesDoor';
+import { packZip } from '../../utils/zipArchive';
 import { privateUserKeysPath, storeMetaPath } from '../../utils/privateStorePath';
 import { TEST_PRIVATE_STORE_KDF, createEncryptedStore, createUserKeys, isSealedBytes, unwrapDek } from '../../utils/privateStoreCrypto';
 import { clearUnlockedPrivateStores, setUnlockedDek, unlockPrivateStores } from '../../utils/privateStoreUnlock';
@@ -175,6 +176,96 @@ describe('FileManager on records (#3276)', () => {
     test('put returns no cleaned when vetting removed nothing', async () => {
       const result = await put(MOLLY, PUBLIC, 'Clean.png');
       expect(result).not.toHaveProperty('cleaned');
+    });
+  });
+
+  describe('the site decides whether a spreadsheet\'s formulas are cleaned, and whether the original is kept (#2166)', () => {
+    let xsite: RecordSite;
+    let xfiles: FileManager;
+    beforeEach(async () => {
+      // A site that takes spreadsheets: the shipped allowed types are images, text and PDF.
+      xsite = await recordSite(POLICIES, { 'ngdpbase.attachment.allowedtypes': '' });
+      xsite.managers.AttachmentManager = { syncPageMentions: async () => {}, mayInVault: async (ctx: ActorContext, _action: string, owner: string) => ctx.username === owner, heldFilesIn: async () => [], sharedPoolAssetRecords: async () => [], readableVaultAssetRecords: async () => [], readableFolderAssetRecords: async () => [], lockedVaultIds: async () => [] };
+      xsite.managers.ImportManager = coreVetting;
+      xsite.managers.IdentityManager = { usernameOf: async (_c: unknown, n: string) => n, storedReferenceOf: async (_c: unknown, n: string) => n, identityIdOf: async (_c: unknown, n: string) => `id-${n}` };
+      xfiles = new FileManager(xsite.engine as never);
+      xsite.managers.FileManager = xfiles;
+    });
+    afterEach(async () => { await xsite.close(); });
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const CLEAN = 'ngdpbase.import.engine.spreadsheet.clean-formulas';
+    const KEEP = 'ngdpbase.import.engine.spreadsheet.keep-original';
+    const LOCKED = Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(64, 7)]);
+    const workbook = () => packZip([{
+      path: 'xl/worksheets/sheet1.xml',
+      bytes: Buffer.from('<worksheet><sheetData><row r="1"><c r="A1"><f>HYPERLINK("http://x.example","go")</f><v>3</v></c></row></sheetData></worksheet>')
+    }]);
+    /** The site's settings as the shipped configuration has them, with `changes` on top, read by the engine's own vetting. */
+    const siteWith = (changes: Record<string, unknown>) => {
+      const read = (key: string, fallback: unknown) => (key in changes ? changes[key] : xsite.managers.ConfigurationManager && (xsite.managers.ConfigurationManager as { getProperty(k: string, d: unknown): unknown }).getProperty(key, fallback));
+      xsite.managers.ImportManager = vettingWith(read);
+    };
+    const putXlsx = async (name: string, bytes: Buffer, place: FilePlace = PUBLIC, ctx: ActorContext = MOLLY) =>
+      xfiles.put(ctx, place, { bytes, info: { originalName: name, mimeType: XLSX, size: bytes.length } });
+    const names = async (ctx: ActorContext) => (await xfiles.list(ctx)).map(f => f.filename).sort();
+
+    test('as shipped: the formulas are cleaned and one file is stored', async () => {
+      siteWith({});
+      const bytes = await workbook();
+      const stored = await putXlsx('Budget.xlsx', bytes);
+      expect(stored.cleaned).toEqual(['1 formula replaced by their values']);
+      expect((await xfiles.readBytes(stored.identifier, MOLLY))?.bytes.equals(bytes)).toBe(false);
+      expect(await names(MOLLY)).toEqual(['Budget.xlsx']);
+    });
+
+    test('cleaning off: the file is stored byte for byte, with no cleaned note and no warning', async () => {
+      siteWith({ [CLEAN]: false });
+      const bytes = await workbook();
+      const stored = await putXlsx('Budget.xlsx', bytes);
+      expect((await xfiles.readBytes(stored.identifier, MOLLY))?.bytes.equals(bytes)).toBe(true);
+      expect(stored).not.toHaveProperty('cleaned');
+      expect(stored).not.toHaveProperty('warnings');
+    });
+
+    test('cleaning off: a password-protected file is stored as it is with no "could not check" warning; cleaning on warns', async () => {
+      siteWith({ [CLEAN]: false });
+      expect(await putXlsx('Locked.xlsx', LOCKED)).not.toHaveProperty('warnings');
+      siteWith({ [CLEAN]: true });
+      expect((await putXlsx('Locked2.xlsx', Buffer.concat([LOCKED, Buffer.from([1])]))).warnings).toHaveLength(1);
+    });
+
+    test('keep-original on: the untouched upload is stored beside the cleaned copy, in the same place, for the same readers', async () => {
+      siteWith({ [KEEP]: true });
+      const bytes = await workbook();
+      const stored = await putXlsx('Budget.xlsx', bytes, MOLLYS);
+      expect(await names(MOLLY)).toEqual(['Budget (original).xlsx', 'Budget.xlsx']);
+      const original = (await xfiles.list(MOLLY)).find(f => f.filename === 'Budget (original).xlsx')!;
+      expect(original.place).toEqual(MOLLYS);
+      expect((await xfiles.readBytes(original.id, MOLLY))?.bytes.equals(bytes)).toBe(true);
+      expect((await xfiles.readBytes(stored.identifier, MOLLY))?.bytes.equals(bytes)).toBe(false);
+      expect(await xfiles.list(EVE)).toEqual([]);
+      expect(stored.originalKept).toBe('Budget (original).xlsx');
+    });
+
+    test('keep-original off (the default): only the cleaned copy is stored', async () => {
+      siteWith({});
+      await putXlsx('Budget.xlsx', await workbook());
+      expect(await names(MOLLY)).toEqual(['Budget.xlsx']);
+    });
+
+    test('keep-original on, cleaning off: one file, stored as it is', async () => {
+      siteWith({ [KEEP]: true, [CLEAN]: false });
+      await putXlsx('Budget.xlsx', await workbook());
+      expect(await names(MOLLY)).toEqual(['Budget.xlsx']);
+    });
+
+    test('keep-original on and the original\'s name is taken: the cleaned copy is kept and the uploader is told the original was not', async () => {
+      siteWith({ [KEEP]: true });
+      await putXlsx('Budget (original).xlsx', await packZip([{ path: 'x.txt', bytes: Buffer.from('another file') }]));
+      const stored = await putXlsx('Budget.xlsx', await workbook());
+      expect(await names(MOLLY)).toEqual(['Budget (original).xlsx', 'Budget.xlsx']);
+      expect(stored.originalKept).toBeUndefined();
+      expect(stored.warnings).toEqual([expect.stringMatching(/original .* was not kept.*already/i)]);
     });
   });
 

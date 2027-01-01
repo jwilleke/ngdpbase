@@ -16,6 +16,7 @@ import { jobContextFromRequest } from '../../context/JobContext';
 import { buildAddonHost } from '../../utils/addonHost';
 import type { ActorContext } from '../../context/ActorContext';
 import type { IceShim } from '../../ice/types';
+import { packZip } from '../../utils/zipArchive';
 
 const EDITOR = { username: 'editor1', roles: ['editor'], isAuthenticated: true } as unknown as ActorContext;
 const READER = { username: 'reader1', roles: ['reader'], isAuthenticated: true } as unknown as ActorContext;
@@ -663,5 +664,77 @@ describe('ImportManager — the limits a takeout has of its own (#2187)', () => 
     const greedy = { name: 'greedy', accepts: ['x'], limits: () => ({ maxFileBytes: 1e12 }), mayUse: async () => true, receive: async () => ({ status: 'stored' as const }) };
     expect(() => im.registerReceiver('acct', greedy)).toThrow(/limits is core's only/);
     expect(() => im.registerReceiver('core', greedy)).toThrow(/limits is core's only/);
+  });
+});
+
+describe('ImportManager.vetFile: the site decides whether .xlsx and .ods formulas are cleaned (#2166)', () => {
+  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const ODS = 'application/vnd.oasis.opendocument.spreadsheet';
+  const LOCKED = Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(64, 7)]);
+  const SHEET = '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><f>HYPERLINK("http://x.example","go")</f><v>3</v></c></row></sheetData></worksheet>';
+  const xlsx = () => packZip([
+    { path: '[Content_Types].xml', bytes: Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>') },
+    { path: 'xl/worksheets/sheet1.xml', bytes: Buffer.from(SHEET) }
+  ]);
+  const ods = () => packZip([
+    { path: 'mimetype', bytes: Buffer.from(ODS), stored: true },
+    { path: 'content.xml', bytes: Buffer.from('<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"><office:body><office:spreadsheet><table:table><table:table-row><table:table-cell table:formula="of:=1+2" office:value-type="float" office:value="3"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>') }
+  ]);
+  const KEY = 'ngdpbase.import.engine.spreadsheet.clean-formulas';
+  const KEEP = 'ngdpbase.import.engine.spreadsheet.keep-original';
+  const shipped = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
+
+  test('with the shipped configuration an .xlsx and an .ods are cleaned, and no original is handed back', async () => {
+    const { im } = await makeImportManager(shipped);
+    const x = await im.vetFile({ name: 'a.xlsx', bytes: await xlsx(), mediaType: XLSX }, EDITOR);
+    const o = await im.vetFile({ name: 'a.ods', bytes: await ods(), mediaType: ODS }, EDITOR);
+    expect(x.removed).toHaveLength(1);
+    expect(x.bytes.equals(await xlsx())).toBe(false);
+    expect(o.removed).toHaveLength(1);
+    expect(x.original).toBeUndefined();
+    expect(o.original).toBeUndefined();
+  });
+
+  test.each([['.xlsx', 'a.xlsx', XLSX, xlsx], ['.ods', 'a.ods', ODS, ods]])('cleaning switched off: an %s is handed back byte for byte, with nothing removed and no warning', async (_ext, name, mediaType, make) => {
+    const { im } = await makeImportManager({ ...shipped, [KEY]: false });
+    const bytes = await make();
+    const vetted = await im.vetFile({ name, bytes, mediaType }, EDITOR);
+    expect(vetted.bytes.equals(bytes)).toBe(true);
+    expect(vetted.removed).toEqual([]);
+    expect(vetted.warnings).toBeUndefined();
+    expect(vetted.cleanedBy).toBeUndefined();
+  });
+
+  test('cleaning switched off: a password-protected .xlsx gets no "could not check" warning', async () => {
+    const off = await makeImportManager({ ...shipped, [KEY]: false });
+    expect((await off.im.vetFile({ name: 'l.xlsx', bytes: LOCKED, mediaType: XLSX }, EDITOR)).warnings).toBeUndefined();
+    const on = await makeImportManager({ ...shipped, [KEY]: true });
+    expect((await on.im.vetFile({ name: 'l.xlsx', bytes: LOCKED, mediaType: XLSX }, EDITOR)).warnings).toHaveLength(1);
+  });
+
+  test('cleaning switched off changes no other file: an SVG with a script is still cleaned', async () => {
+    const { im } = await makeImportManager({ ...shipped, [KEY]: false });
+    const vetted = await im.vetFile({ name: 's.svg', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), mediaType: 'image/svg+xml' }, EDITOR);
+    expect(vetted.removed.length).toBeGreaterThan(0);
+  });
+
+  test('keep-original on with cleaning on: the untouched upload is handed back beside the cleaned bytes', async () => {
+    const { im } = await makeImportManager({ ...shipped, [KEEP]: true });
+    const bytes = await xlsx();
+    const vetted = await im.vetFile({ name: 'a.xlsx', bytes, mediaType: XLSX }, EDITOR);
+    expect(vetted.removed).toHaveLength(1);
+    expect(vetted.bytes.equals(bytes)).toBe(false);
+    expect(vetted.original?.equals(bytes)).toBe(true);
+  });
+
+  test('keep-original on, a file with no formula: nothing was cleaned, so there is no second copy', async () => {
+    const { im } = await makeImportManager({ ...shipped, [KEEP]: true });
+    const bytes = await packZip([{ path: 'xl/worksheets/sheet1.xml', bytes: Buffer.from('<worksheet><sheetData><row><c r="A1"><v>1</v></c></row></sheetData></worksheet>') }]);
+    expect((await im.vetFile({ name: 'p.xlsx', bytes, mediaType: XLSX }, EDITOR)).original).toBeUndefined();
+  });
+
+  test('keep-original on with cleaning off: the file is stored as it is and there is no second copy', async () => {
+    const { im } = await makeImportManager({ ...shipped, [KEEP]: true, [KEY]: false });
+    expect((await im.vetFile({ name: 'a.xlsx', bytes: await xlsx(), mediaType: XLSX }, EDITOR)).original).toBeUndefined();
   });
 });
