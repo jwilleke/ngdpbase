@@ -163,14 +163,6 @@ export function checkPageFileCompliance(
         });
       }
     }
-    if (sysCat === 'General') {
-      issues.push({
-        code: 'case-mismatch-system-category',
-        severity: 'LOW',
-        issue: 'Case mismatch in system-category',
-        description: 'system-category should be "general" (lowercase) instead of "General"'
-      });
-    }
   }
 
   if (metadata.category && !metadata['system-category']) {
@@ -211,13 +203,6 @@ export function checkPageFileCompliance(
         severity: 'MEDIUM',
         issue: 'Invalid user-keywords format',
         description: 'user-keywords must be an array'
-      });
-    } else if (keywords.length > 3) {
-      issues.push({
-        code: 'too-many-user-keywords',
-        severity: 'LOW',
-        issue: 'Too many user-keywords',
-        description: `Has ${keywords.length} keywords, maximum is 3`
       });
     }
   }
