@@ -33,7 +33,7 @@ let firstSha: string;
 const envWithoutGit = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
 
 function runGit(cwd: string, args: string[]): ReturnType<typeof spawnSync> {
-  return spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
+  return spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
     cwd,
     encoding: 'utf8',
     env: {
@@ -330,5 +330,18 @@ describe('release-update-sites.sh update keeps the merge group-writable on a sha
     fs.rmSync(callLog, { force: true });
     expect(mode(path.join(dir, 'addons', 'demo'))).toBe(0o755);
     expect(mode(path.join(dir, 'addons', 'demo', 'package.json'))).toBe(0o644);
+  });
+});
+
+describe('release-update-sites.sh test fixtures', () => {
+  test('creates unsigned fixture tags when the developer git config signs tags (#3505)', () => {
+    const dir = setUpFairways();
+    git(dir, 'config', 'tag.gpgsign', 'true');
+    git(dir, 'config', 'gpg.program', path.join(tmp, 'no-such-gpg'));
+
+    git(dir, 'config', 'core.editor', 'false');
+    git(dir, 'tag', 'v5.50.0');
+
+    expect(git(dir, 'cat-file', '-t', 'v5.50.0')).toBe('commit');
   });
 });

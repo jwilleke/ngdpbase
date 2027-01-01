@@ -129,4 +129,29 @@ describe('build commit beside the version (#3495)', () => {
     expect(doc.body.textContent).toContain('v5.70.32');
     expect(doc.querySelector('a[href*="/commit/"]')).toBeNull();
   });
+
+  test.each([
+    ['has no getVariable', (original: VariableManager): any => new Proxy(original, {
+      get(target, key) {
+        if (key === 'getVariable') return undefined;
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    })],
+    ['throws when reading the commit', (original: VariableManager): any => {
+      vi.spyOn(original, 'getVariable').mockImplementation(() => { throw new Error('unavailable'); });
+      return original;
+    }]
+  ])('page chrome still renders when VariableManager %s', async (_name, make) => {
+    await setup('023638a');
+    managers.VariableManager = make(managers.VariableManager);
+    const res = await request(app).get('/api/version');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ version: '5.70.32', commit: '' });
+    const data = await routes.getCommonTemplateData({ session: {}, userContext: ANONYMOUS_SUBJECT, query: {}, headers: {} });
+    expect(data.buildVersion).toEqual({ version: '5.70.32', commit: '', commitUrl: '' });
+    const doc = new JSDOM(data.footer).window.document;
+    expect(doc.body.textContent).toContain('v5.70.32');
+    expect(doc.querySelector('a[href*="/commit/"]')).toBeNull();
+  });
 });

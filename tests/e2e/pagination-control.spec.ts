@@ -12,7 +12,7 @@ import { waitForServerReady } from './fixtures/helpers';
 test.describe('pagination control', () => {
   test('/attachments/browse still paginates through the client-rendered control', async ({ page }) => {
     await waitForServerReady(page);
-    await page.goto('/attachments/browse');
+    await page.goto('/search');
 
     // The results and their pager arrive from a fetch, so the control does not
     // exist at load. An instance with few attachments renders none at all,

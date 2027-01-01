@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.53] - 2027-01-01
+
+### Fixed
+
+- __#2383__: the page footer shows the site name and version in bold. The footer page wrapped them in `**` inside an HTML block, where Markdown is not parsed, so the asterisks showed on every page. It now uses `<strong>`.
+
+## [5.70.52] - 2027-01-01
+
+### Changed
+
+- __#3376__: replacing a file in a private vault reports "this vault is locked" only when the vault is locked. A vault read that fails for another reason, such as an I/O error, now answers the route's generic "could not be replaced" message instead of the locked refusal, and the server logs the error name and code at debug level. Part of #3276.
+
+## [5.70.51] - 2026-12-31
+
+### Changed
+
+- __#1344__: importing a JSPWiki page converts a Haddock `%%tabbedSection` block with `%%tab-Name` panes into the Tabs plugin (`[{Tabs}]` with a `[{Tab name='Name'}]` per pane), so the panes show as tabs. The other Haddock styles are later slices.
+
+## [5.70.50] - 2026-12-31
+
+### Changed
+
+- __#3521__: the sign-in activity tests build their dates from the current year, so they no longer fail after a year change. No change to how the site runs.
+
 ## [5.70.46] - 2026-12-31
 
 ### Planned
@@ -67,6 +91,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - __#1744__: the default search provider is now `MiniSearchProvider` (`minisearchprovider`), with settings under `ngdpbase.search.provider.minisearch.*`. It has run MiniSearch since #1736. The old name `lunrsearchprovider` and the old `ngdpbase.search.provider.lunr.*` keys are still accepted, with a deprecation note in the log, so no site breaks on upgrade. Saved `documents.json` files load unchanged. `lunr` stays a dependency only for its English stemmer and stop words, so search matches what it matched before.
 
 ### Fixed
+
+- __#3487__: Browse files outside the editor and the old /attachments/browse address open the Files page. The editor still opens its file picker. Search shows Upload file to people who can upload somewhere.
+
+- __#3505__: the release-update-sites tests create unsigned fixture tags even when the developer git configuration signs tags. No change to how the site runs.
 
 - __#3203__: a shared folder page still opens when the places available for uploads cannot be read; only its Upload file button is hidden. Adds tests for preselecting shared folders whose names are percent-encoded in the URL.
 

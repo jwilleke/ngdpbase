@@ -429,6 +429,26 @@ describe('FileManager history, rename and replace on records (#3276)', () => {
       expect(lines('info').some(l => l.includes('file.replace.applied') && l.includes(stored.identifier) && l.includes('version'))).toBe(true);
     });
 
+    test('a vault read that fails for another reason is not called locked: the error stands, and the debug line has its name and code only (#3376)', async () => {
+      const failure = Object.assign(new Error('EIO: i/o error, read /vault/Secret Name.png'), { code: 'EIO' });
+      vi.spyOn(site.pm, 'heldFileRecords').mockRejectedValue(failure);
+      const err = await replace(MOLLY, MOLLYS, 'Secret Name.png', png(8)).then(() => null, (e: Error) => e);
+      expect(err).toBe(failure);
+      expect(err?.message).not.toMatch(/Permission denied/);
+      const debug = lines('debug').filter(l => l.includes('file.replace.read-failed'));
+      expect(debug).toHaveLength(1);
+      expect(debug[0]).toContain('EIO');
+      expect(debug[0]).toContain('Error');
+      expect(debug[0]).not.toContain('Secret Name');
+    });
+
+    test('a vault that is locked is still refused as locked, with file.replace.refused (#3376)', async () => {
+      (site.managers.AttachmentManager as { lockedVaultIds: () => Promise<string[]> }).lockedVaultIds = async () => [STORE];
+      vi.spyOn(site.pm, 'heldFileRecords').mockRejectedValue(new Error('the vault is sealed'));
+      await expect(replace(MOLLY, MOLLYS, 'Secret Name.png', png(8))).rejects.toThrow(/Permission denied: this vault is locked/);
+      expect(lines('info').some(l => l.includes('file.replace.refused') && l.includes('FORBIDDEN'))).toBe(true);
+    });
+
     test('a refusal logs file.replace.refused with a code and no name', async () => {
       await put(MOLLY, PUBLIC, 'Harbour.png');
       await replace(EVE, PUBLIC, 'Harbour.png', png(5)).catch(() => undefined);
