@@ -58,7 +58,12 @@ const LEDGER = formatPrivatePageName(SHARED_FOLDER_OWNER, 'finance', 'Ledger not
 const DIARY = formatPrivatePageName('bob', 'default', 'Diary');
 const meta = (title: string) => ({ title, uuid: `u-${title}`, lastModified: '', 'system-category': 'general' });
 
-const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
+/** The stub role store: the roles each account holds, as the last `user` call for that name set them. The PIP reads it for every decision. */
+const ROLE_STORE: Record<string, string[]> = {};
+const user = (username: string, roles: string[]): ActorContext => {
+  ROLE_STORE[username] = roles;
+  return (markSubject({ username, roles, isAuthenticated: true })) as never;
+};
 const anonymous = (): ActorContext => (markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false })) as never;
 
 /** A site's own policy (the admin screen, slice 3, would write it): `board-observer` reads shared/finance, and files nowhere. */
@@ -83,8 +88,10 @@ describe('shared folders answer to permission alone (#2125)', () => {
     policies = [...shippedPolicies, observerPolicy];
     const managers: Record<string, unknown> = {
       ConfigurationManager: {
-        getProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : key in shipped ? shipped[key] : def)
-      }
+        getProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : key === 'ngdpbase.system.principal' ? 'system' : key in shipped ? shipped[key] : def)
+      },
+      UserManager: { getUser: async (name: string) => (name in ROLE_STORE ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: async (_ctx: unknown, name: string) => ROLE_STORE[name] ?? [] }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
     const evaluator = new PolicyEvaluator(engine);
