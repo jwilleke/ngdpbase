@@ -1,4 +1,4 @@
-import type { SimplePlugin, PluginContext } from './types.js';
+import type { SimplePlugin, PluginContext, PluginParams } from './types.js';
 import type ConfigurationManager from '../managers/ConfigurationManager.js';
 
 const TAB_REGEX = /\[\{Tab\s+name='([^']+)'\s*\}\]([\s\S]*?)\[\{\/Tab\}\]/g;
@@ -11,13 +11,29 @@ function escapeAttribute(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+// Each panel opens on its own, as Haddock's accordion does, so no data-bs-parent.
+function renderAccordion(tabs: Array<{ name: string; slug: string; content: string }>, closed: boolean): string {
+  const uid = Math.random().toString(36).slice(2, 8);
+  const items = tabs.map((t, i) => {
+    const open = i === 0 && !closed;
+    const id = `acc-${uid}-${t.slug}`;
+    return '<div class="accordion-item">' +
+      `<h2 class="accordion-header"><button class="accordion-button${open ? '' : ' collapsed'}" type="button" ` +
+      `data-bs-toggle="collapse" data-bs-target="#${id}" aria-expanded="${open}" aria-controls="${id}">` +
+      `${escapeAttribute(t.name)}</button></h2>\n` +
+      `<div id="${id}" class="accordion-collapse collapse${open ? ' show' : ''}">` +
+      `<div class="accordion-body">\n${t.content}\n</div></div></div>`;
+  }).join('\n');
+  return `<div class="accordion ngdp-accordion" id="accordion-${uid}">\n${items}\n</div>`;
+}
+
 const TabsPlugin: SimplePlugin = {
   name: 'TabsPlugin',
   description: 'Renders Bootstrap nav-tabs from [{Tab name="..."}]content[{/Tab}] body blocks',
   author: 'ngdpbase',
   version: '1.0.0',
 
-  async execute(context: PluginContext): Promise<string> {
+  async execute(context: PluginContext, params?: PluginParams): Promise<string> {
     const body = (context.bodyContent as string | null) ?? '';
 
     const tabs: Array<{ name: string; slug: string; content: string }> = [];
@@ -29,8 +45,10 @@ const TabsPlugin: SimplePlugin = {
 
     if (tabs.length === 0) return '';
 
+    if (params?.mode === 'accordion') return renderAccordion(tabs, params.closed === 'true' || params.closed === true);
+
     const configManager = context.engine?.getManager('ConfigurationManager') as ConfigurationManager | undefined;
-    const style = (configManager?.getProperty('ngdpbase.tab.style', 'tabs') as string) || 'tabs';
+    const style = (typeof params?.style === 'string' && params.style) || (configManager?.getProperty('ngdpbase.tab.style', 'tabs') as string) || 'tabs';
     const persist = configManager?.getProperty('ngdpbase.tab.persist', true) as boolean;
 
     const uid = Math.random().toString(36).slice(2, 8);

@@ -27,6 +27,11 @@ Second tab content.
 
 First tab is active on initial render.
 
+### Parameters
+
+- `style='pills'` (or `tabs`, `underline`) overrides `ngdpbase.tab.style` for this block.
+- `mode='accordion'` renders the same `[{Tab}]` blocks as a Bootstrap 5 accordion instead of tabs: each panel opens on its own, the first is open, and `closed='true'` starts every panel closed. No active-tab persistence is written in this mode.
+
 ## Configuration
 
 | Config key | Default | Description |

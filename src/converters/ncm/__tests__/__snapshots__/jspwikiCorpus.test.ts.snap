@@ -4838,14 +4838,14 @@ exports[`#1340 JSPWiki conversion corpus > haddock/accordion-panes:convert 1`] =
 "---
 ncmVersion: 2
 ---
-%%accordion
-%%tab-FirstTopic
+[{Tabs mode='accordion'}]
+[{Tab name='FirstTopic'}]
 Body one.
-/%
-%%tab-SecondTopic
+[{/Tab}]
+[{Tab name='SecondTopic'}]
 Body two.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
@@ -4855,14 +4855,14 @@ importedFrom: jspwiki
 jspwikiConverted: true
 ncmVersion: 2
 ---
-%%accordion
-%%tab-FirstTopic
+[{Tabs mode='accordion'}]
+[{Tab name='FirstTopic'}]
 Body one.
-/%
-%%tab-SecondTopic
+[{/Tab}]
+[{Tab name='SecondTopic'}]
 Body two.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
@@ -8967,14 +8967,14 @@ exports[`#1340 JSPWiki conversion corpus > haddock/pills-panes:convert 1`] = `
 "---
 ncmVersion: 2
 ---
-%%pills
-%%tab-FirstTab
+[{Tabs style='pills'}]
+[{Tab name='FirstTab'}]
 First tab content.
-/%
-%%tab-SecondTab
+[{/Tab}]
+[{Tab name='SecondTab'}]
 Second tab content.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
@@ -8984,14 +8984,14 @@ importedFrom: jspwiki
 jspwikiConverted: true
 ncmVersion: 2
 ---
-%%pills
-%%tab-FirstTab
+[{Tabs style='pills'}]
+[{Tab name='FirstTab'}]
 First tab content.
-/%
-%%tab-SecondTab
+[{/Tab}]
+[{Tab name='SecondTab'}]
 Second tab content.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
@@ -10321,14 +10321,14 @@ exports[`#1340 JSPWiki conversion corpus > haddock/tabs-panes:convert 1`] = `
 "---
 ncmVersion: 2
 ---
-%%tabs
-%%tab-FirstTab
+[{Tabs}]
+[{Tab name='FirstTab'}]
 First tab content.
-/%
-%%tab-SecondTab
+[{/Tab}]
+[{Tab name='SecondTab'}]
 Second tab content.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
@@ -10338,14 +10338,14 @@ importedFrom: jspwiki
 jspwikiConverted: true
 ncmVersion: 2
 ---
-%%tabs
-%%tab-FirstTab
+[{Tabs}]
+[{Tab name='FirstTab'}]
 First tab content.
-/%
-%%tab-SecondTab
+[{/Tab}]
+[{Tab name='SecondTab'}]
 Second tab content.
-/%
-/%
+[{/Tab}]
+[{/Tabs}]
 "
 `;
 
