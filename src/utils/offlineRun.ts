@@ -40,3 +40,21 @@ export function optInFromArgs(argv: readonly string[]): boolean {
   allowOfflineGroupMemberRun();
   return true;
 }
+
+/**
+ * Turn the switch on when `argv` has `--as-group-member`, for a script that
+ * writes nothing (#3548): the flag alone is enough, with no `--apply`.
+ */
+export function optInForReadOnlyArgs(argv: readonly string[]): boolean {
+  if (!argv.includes(AS_GROUP_MEMBER_FLAG)) return false;
+  allowOfflineGroupMemberRun();
+  return true;
+}
+
+/**
+ * `files:migration:copy`: `--dry` writes nothing, so the flag alone opts in;
+ * a real copy needs `--apply --as-group-member` like other writing scripts.
+ */
+export function optInForCopyArgs(argv: readonly string[]): boolean {
+  return argv.includes('--dry') ? optInForReadOnlyArgs(argv) : optInFromArgs(argv);
+}

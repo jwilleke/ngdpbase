@@ -5,10 +5,26 @@ describe('#3548 loadBootstrapEnv', () => {
   test('a PUID/PGID refusal gets the flag named, then the process exits 1', async () => {
     const err: string[] = [];
     const exit = vi.fn();
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await loadBootstrapEnv(async () => {
+      console.error('🔥🔥🔥 FATAL: Refusing to start: running as 501:20, but PUID/PGID say 480:501.');
       process.exit(1);
     }, { error: (m) => err.push(m), exit });
+    quiet.mockRestore();
     expect(err.join('\n')).toContain('--as-group-member');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  test('another refusal gets no flag hint, and still exits 1', async () => {
+    const err: string[] = [];
+    const exit = vi.fn();
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await loadBootstrapEnv(async () => {
+      console.error('FATAL: Refusing to start: FAST_STORAGE is not set.');
+      process.exit(1);
+    }, { error: (m) => err.push(m), exit });
+    quiet.mockRestore();
+    expect(err).toEqual([]);
     expect(exit).toHaveBeenCalledWith(1);
   });
 

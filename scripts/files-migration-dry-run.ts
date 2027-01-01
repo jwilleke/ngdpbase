@@ -17,18 +17,23 @@
  * Usage:
  *   npm run files:migration:dry
  *   npm run files:migration:dry -- --as jim     # who is running it (default: the shell user)
+ *   npm run files:migration:dry -- --as-group-member  # run as a member of the site's group, no sudo
  */
 
-// Loads .env (root and <FAST_STORAGE>/.env) before anything else evaluates,
-// so the instance's data folders are the ones read (#1091).
-import '../src/bootstrap-env.js';
 import os from 'os';
-import FileManager from '../src/managers/FileManager.js';
-import { jobContextFromOperator } from '../src/context/JobContext.js';
-import { formatFileMigrationReport } from '../src/utils/fileMigrationPlan.js';
+import { optInForReadOnlyArgs } from '../src/utils/offlineRun.js';
+import { loadBootstrapEnv } from './lib/readOnlyBootstrap.js';
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  // #3548: the flag lets a member of the site's group run this read-only report; set before the guard loads.
+  optInForReadOnlyArgs(argv);
+  // Loads .env (root and <FAST_STORAGE>/.env) before anything else evaluates,
+  // so the instance's data folders are the ones read (#1091).
+  await loadBootstrapEnv();
+  const { default: FileManager } = await import('../src/managers/FileManager.js');
+  const { jobContextFromOperator } = await import('../src/context/JobContext.js');
+  const { formatFileMigrationReport } = await import('../src/utils/fileMigrationPlan.js');
   const i = argv.indexOf('--as');
   const operator = i !== -1 && argv[i + 1] ? argv[i + 1] : os.userInfo().username;
   const ctx = jobContextFromOperator(operator, 'files migration dry run (#1859)');

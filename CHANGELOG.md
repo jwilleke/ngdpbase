@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [Unreleased] (#3548)
+
+### Fixed
+
+- __#3548__: `npm run files:migration:dry -- --as-group-member` and `npm run files:migration:copy -- --dry --as-group-member` now run for an operator in the site's group with no `sudo`; an account outside the group is still refused, and the server never takes this path. The PUID/PGID refusal from these scripts names the flag. `files:migration:copy` now needs `--apply` for a real copy (`--apply --as-group-member` for a group member); without `--dry` or `--apply` it is refused.
+
 ## [5.70.59] - 2027-01-01
 
 ### Changed
