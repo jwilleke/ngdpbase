@@ -79,6 +79,24 @@ describe('an .xlsx upload (#2166)', () => {
     }
   });
 
+  test('a character reference in an inline string or an attribute survives the rewrite as it was written', async () => {
+    const bytes = await packZip([
+      text('xl/worksheets/sheet1.xml', `${SHEET_HEAD}<row r="1"><c r="A1"><f>1+1</f><v>2</v></c><c r="B1" t="inlineStr"><is><t>a&#10;b &#x41; &amp; x</t></is></c></row></sheetData>`
+        + '<dataValidations><dataValidation prompt="line1&#10;line2"/></dataValidations></worksheet>')
+    ]);
+    const sheet = member((await vetFile(SHIMS, { name: 'a.xlsx', bytes })).bytes, 'xl/worksheets/sheet1.xml');
+    expect(sheet).not.toContain('<f');
+    expect(sheet).toContain('<t>a&#10;b &#x41; &amp; x</t>');
+    expect(sheet).toContain('prompt="line1&#10;line2"');
+    expect(sheet).not.toContain('&amp;#');
+  });
+
+  test('a new inline string goes before an extLst, the order a cell requires (f, v, is, extLst)', async () => {
+    const bytes = await xlsx('<c r="A1" t="str"><f>"x"</f><v>xy</v><extLst><ext uri="u"/></extLst></c>');
+    const sheet = member((await vetFile(SHIMS, { name: 'a.xlsx', bytes })).bytes, 'xl/worksheets/sheet1.xml');
+    expect(sheet).toContain('<c r="A1" t="inlineStr"><is><t>xy</t></is><extLst><ext uri="u"/></extLst></c>');
+  });
+
   test('a file with no formulas comes back as the very bytes given', async () => {
     const bytes = await xlsx('<c r="A1"><v>1</v></c>');
     const vetted = await vetFile(SHIMS, { name: 'a.xlsx', bytes });
@@ -159,6 +177,23 @@ describe('an .ods upload (#2166)', () => {
     const content = member((await vetFile(SHIMS, { name: 'a.ods', bytes })).bytes, 'content.xml');
     expect(content).toContain('<text:p>&apos;=1</text:p>');
     expect(content).toContain('office:string-value="&apos;=1"');
+  });
+
+  test('a character reference in a paragraph or an attribute survives the rewrite as it was written', async () => {
+    const bytes = await ods('<table:table-cell table:formula="of:=1" office:value-type="float" office:value="1"><text:p>one&#10;two</text:p></table:table-cell>'
+      + '<table:table-cell office:value-type="string" office:string-value="a&#10;b"><text:p>a&#x41; &amp; b</text:p></table:table-cell>');
+    const content = member((await vetFile(SHIMS, { name: 'a.ods', bytes })).bytes, 'content.xml');
+    expect(content).not.toMatch(/formula/);
+    expect(content).toContain('<text:p>one&#10;two</text:p>');
+    expect(content).toContain('office:string-value="a&#10;b"');
+    expect(content).toContain('<text:p>a&#x41; &amp; b</text:p>');
+    expect(content).not.toContain('&amp;#');
+  });
+
+  test('a formula string that a character reference makes start with = still gets the apostrophe', async () => {
+    const bytes = await ods('<table:table-cell table:formula="of:=1" office:value-type="string" office:string-value="&#61;1"><text:p>&#61;1</text:p></table:table-cell>');
+    const content = member((await vetFile(SHIMS, { name: 'a.ods', bytes })).bytes, 'content.xml');
+    expect(content).toContain("<text:p>'&#61;1</text:p>");
   });
 
   test('the mimetype entry stays first and stored, and other parts are byte for byte', async () => {
