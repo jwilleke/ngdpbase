@@ -24,7 +24,7 @@ const PLACES = [
 
 interface Posted { place: string; file: string }
 
-async function openDialog(place: string): Promise<{ document: Document; posted: Posted[]; press: () => Promise<void> }> {
+async function openDialog(place: string, reply: Record<string, unknown> = {}): Promise<{ document: Document; posted: Posted[]; press: () => Promise<void> }> {
   const html = await ejs.renderFile(path.join(VIEWS, 'header.ejs'), { ...COMMON });
   const dom = new JSDOM(html, { url: 'https://wiki.example.org/', runScripts: 'dangerously', virtualConsole: new VirtualConsole() });
   const win = dom.window as unknown as Record<string, unknown> & { document: Document; Event: typeof Event; File: typeof File };
@@ -34,7 +34,7 @@ async function openDialog(place: string): Promise<{ document: Document; posted: 
   win.fetch = () => json({ success: true, places: PLACES, defaultKey: 'vault:default' });
   win.csrfFetch = (_url: string, init: { body: FormData }) => {
     posted.push({ place: String(init.body.get('place')), file: (init.body.get('file') as File).name });
-    return json({ success: true, name: 'a.txt', url: '/attach/a.txt', cleaned: [] });
+    return json({ success: true, name: 'a.txt', url: '/attach/a.txt', cleaned: [], ...reply });
   };
   (win as unknown as { showUploadFile(): void }).showUploadFile();
   await new Promise(r => setTimeout(r, 10));
@@ -65,6 +65,23 @@ describe('Upload file dialog (#2251)', () => {
       expect(status.textContent).toContain('Uploaded a.txt');
     });
   }
+
+  // #2166: a file the cleaner could not check is kept, and the uploader reads why, in the dialog.
+  test('a warning in the answer is shown under the upload, in the words the server gave', async () => {
+    const note = 'Its formulas were not checked: it is password-protected, so it could not be opened. The file was kept as it is.';
+    const { document, press } = await openDialog('public', { warnings: [note] });
+    await press();
+    const status = document.getElementById('uploadFileStatus') as HTMLElement;
+    expect(status.textContent).toContain('Uploaded a.txt');
+    expect(status.textContent).toContain('Please note:');
+    expect(Array.from(status.querySelectorAll('li')).map(li => li.textContent)).toEqual([note]);
+  });
+
+  test('with no warning in the answer there is no note', async () => {
+    const { document, press } = await openDialog('public');
+    await press();
+    expect((document.getElementById('uploadFileStatus') as HTMLElement).textContent).not.toContain('Please note:');
+  });
 
   test('does not clear the file input after uploading', async () => {
     const { document, press } = await openDialog('public');

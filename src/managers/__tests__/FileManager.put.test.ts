@@ -48,6 +48,7 @@ import logger from '../../utils/logger';
 import type { ActorContext } from '../../context/ActorContext';
 import type { FilePlace } from '../../types/File';
 import { markSubject } from '../../context/coreMint';
+import { packZip } from '../../utils/zipArchive';
 
 const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config/app-default-config.json'), 'utf8')) as Record<string, unknown>;
 
@@ -553,6 +554,38 @@ describe('FileManager writes (#2148)', () => {
       expect((err as Error).message).toMatch(taken('the public place'));
       expect((err as Error).message).not.toMatch(/by ed|uploaded|\d{4}-\d{2}/);
       expect(await poolFiles()).toHaveLength(1);
+    });
+  });
+  describe('#2166: a spreadsheet the cleaner cannot check is kept, and the uploader is told', () => {
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const LOCKED = Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(64, 7)]);
+    const asXlsx = (name: string, bytes: Buffer) => ({ bytes, info: { originalName: name, mimeType: XLSX, size: bytes.length } });
+
+    test('a password-protected .xlsx is stored as given; the caller is warned, nothing is said to be cleaned', async () => {
+      const stored = await files.put(editor(), PUBLIC, asXlsx('locked.xlsx', LOCKED));
+      expect(stored.cleaned).toBeUndefined();
+      expect(stored.warnings).toEqual([expect.stringMatching(/^Its formulas were not checked: it is password-protected, so it could not be opened\. The file was kept as it is/)]);
+      expect((await fs.readFile(path.join(storageDir, (await poolFiles())[0]))).equals(LOCKED)).toBe(true);
+    });
+
+    test('the upload record carries the warning, so the audit trail says the file was not checked', async () => {
+      const stored = await files.put(editor(), PUBLIC, asXlsx('locked.xlsx', LOCKED));
+      expect(uploadRecords()).toHaveLength(1);
+      expect(uploadRecords()[0].metadata).toMatchObject({ filename: 'locked.xlsx', warnings: stored.warnings });
+      expect(uploadRecords()[0].metadata).not.toHaveProperty('cleaned');
+    });
+
+    test('a sealed place: the record carries the warning and still never the file\'s name', async () => {
+      const stored = await files.put(executive(), folder('executive'), asXlsx('secret-budget.xlsx', LOCKED));
+      expect(uploadRecords()[0].metadata).toMatchObject({ attachmentId: stored.identifier, sealed: true, warnings: stored.warnings });
+      expect(JSON.stringify(uploadRecords()[0])).not.toContain('secret-budget');
+    });
+
+    test('a file that was checked has no warnings in the result or the record', async () => {
+      const bytes = await packZip([{ path: 'xl/worksheets/sheet1.xml', bytes: Buffer.from('<worksheet><sheetData><row><c r="A1"><v>1</v></c></row></sheetData></worksheet>') }]);
+      const stored = await files.put(editor(), PUBLIC, asXlsx('plain.xlsx', bytes));
+      expect(stored.warnings).toBeUndefined();
+      expect(uploadRecords()[0].metadata).not.toHaveProperty('warnings');
     });
   });
 });
