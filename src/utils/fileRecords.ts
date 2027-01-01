@@ -238,6 +238,18 @@ export async function removeFileRecord(dir: string, uuid: string): Promise<boole
   return true;
 }
 
+/** The uuid of every record in `dir`, from the directory listing alone: nothing is opened, so a sealed store lists as an open one does (#3308). */
+export async function listFileRecordIds(dir: string): Promise<string[]> {
+  if (!await fs.pathExists(dir)) return [];
+  const out: string[] = [];
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(FILE_RECORD_EXT)) continue;
+    const uuid = entry.name.slice(0, -FILE_RECORD_EXT.length);
+    if (isUuid(uuid)) out.push(uuid);
+  }
+  return out;
+}
+
 /** Every record in `dir`, read for its front matter. A record that cannot be parsed is skipped. */
 export async function listFileRecords(dir: string, io: StoreFileIO, encoding: BufferEncoding): Promise<RecordListEntry[]> {
   if (!await fs.pathExists(dir)) return [];

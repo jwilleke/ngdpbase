@@ -374,6 +374,8 @@ export interface PageProvider extends BaseProvider {
   removeStoreSearchDocument?(ctx: ActorContext, owner: string, store: string, uuid: string): Promise<boolean>;
   readStoreSearchDocuments?(ctx: ActorContext, owner: string, store: string): Promise<Record<string, StoreSearchDocument>>;
   writeStoreSearchDocuments?(ctx: ActorContext, owner: string, store: string, documents: Record<string, StoreSearchDocument>): Promise<void>;
+  /** The uuid of each file record in a vault, from its folder listing alone (#3308). */
+  listFileRecordIds?(owner: string, store: string): Promise<string[]>;
   /** False means the store has no search index yet and one must be built from its pages. */
   hasStoreSearchIndex?(owner: string, store: string): Promise<boolean>;
 

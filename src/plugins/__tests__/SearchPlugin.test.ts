@@ -600,3 +600,41 @@ describe('SearchPlugin — searches as its viewer (#1962)', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// #3308: a hit for a file links to the file, not to a page of that name
+// ---------------------------------------------------------------------------
+
+describe('SearchPlugin — a hit for a file (#3308)', () => {
+  const ID = '5d3a7c1e-2b4f-4c6a-8e9d-0a1b2c3d4e5f';
+  const fileHit = () => ({ ...makeResult(`files/${ID}`, 'Harbour.png'), kind: 'file' });
+  const vaultFileHit = () => ({ ...makeResult('vaults/molly/photos/Diary.png', 'Diary.png'), kind: 'file', uuid: ID, isPrivate: true });
+
+  test('titles: a public file hit links to /view/files/{uuid}', async () => {
+    const { context } = makeContext({ searchResults: [fileHit()] });
+    const html = await SearchPlugin.execute(context, { query: 'harbour', format: 'titles' });
+    expect(html).toContain(`href="/view/files/${ID}"`);
+    expect(html).not.toContain('files%2F');
+  });
+
+  test('table: a public file hit links to /view/files/{uuid}', async () => {
+    const { context } = makeContext({ searchResults: [fileHit()] });
+    const html = await SearchPlugin.execute(context, { query: 'harbour', format: 'table' });
+    expect(html).toContain(`href="/view/files/${ID}"`);
+    expect(html).not.toContain('files%2F');
+  });
+
+  test('table and titles: a vault file hit links to /view/files/{uuid} from its uuid', async () => {
+    const { context } = makeContext({ searchResults: [vaultFileHit()] });
+    for (const format of ['table', 'titles']) {
+      const html = await SearchPlugin.execute(context, { query: 'diary', format });
+      expect(html).toContain(`href="/view/files/${ID}"`);
+    }
+  });
+
+  test('a page hit still links to its page', async () => {
+    const { context } = makeContext({ searchResults: [makeResult('Alpha', 'Alpha Page')] });
+    const html = await SearchPlugin.execute(context, { query: 'alpha', format: 'titles' });
+    expect(html).toContain('href="/view/Alpha"');
+  });
+});
