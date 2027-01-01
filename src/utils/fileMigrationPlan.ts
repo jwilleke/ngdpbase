@@ -103,6 +103,23 @@ function plannedOwner(file: FileRecord, opts: FileMigrationOptions): Pick<Planne
   return { owner: opts.defaultOwner, how: 'default' };
 }
 
+/** One public file as the copy writes it: the name and owner the plan chose (the dry run's own rules, #1859). */
+export interface PlannedCopy {
+  id: string;
+  /** The name the file has today. */
+  from: string;
+  /** The name the copy is given: `from`, or its `-###` name when it clashes. */
+  filename: string;
+  /** The owner's username: kept, mapped or the default. */
+  owner: string;
+}
+
+/** Every public file with the name and owner {@link planFileMigration} reports for it, in the inventory's order. */
+export function planPublicCopies(files: readonly FileRecord[], opts: FileMigrationOptions): PlannedCopy[] {
+  const renames = planClashRenames(files, opts.suffixDigits);
+  return files.map((f) => ({ id: f.id, from: f.filename, filename: renames.get(f.id) ?? f.filename, owner: plannedOwner(f, opts).owner }));
+}
+
 /** What the migration would do with this inventory. */
 export function planFileMigration(inventory: FileInventory, opts: FileMigrationOptions): FileMigrationReport {
   const files = inventory.publicFiles;
@@ -190,5 +207,41 @@ export function formatFileMigrationReport(r: FileMigrationReport, header: string
     const clashes = v.clashes === null ? 'clashes unknown without its key' : `${v.clashes} clash rename(s)`;
     out.push(`  ${v.owner}/${v.vault} (${v.systemCategory ?? 'no system-category'}): ${v.files} file(s), ${size(v.bytes)}, ${state}, ${clashes}`);
   }
+  return out.join('\n');
+}
+
+/** A vault's files the copy left alone, and why. */
+export interface SkippedVault {
+  owner: string;
+  vault: string;
+  files: number;
+  bytes: number;
+  reason: 'another person\'s vault' | 'sealed, no key';
+}
+
+/** What `npm run files:migration:copy` did. */
+export interface FileCopyReport {
+  dry: boolean;
+  /** Files the run would copy or already copied, whichever the run is. */
+  planned: number;
+  copied: number;
+  /** Files whose record was already there from an earlier run. */
+  alreadyCopied: number;
+  failed: Array<{ file: string; reason: string }>;
+  skipped: SkippedVault[];
+  /** False while any file is skipped or failed: the verify step counts both as unmet. */
+  readyToSwitch: boolean;
+}
+
+/** The copy report as the operator reads it. */
+export function formatFileCopyReport(r: FileCopyReport, header: string[] = []): string {
+  const out: string[] = [...header, r.dry ? 'DRY RUN: nothing was written.' : 'Originals were only read.', ''];
+  out.push(`${r.dry ? 'Would copy' : 'Copied'}: ${r.dry ? r.planned : r.copied}`);
+  out.push(`Skipped (already copied): ${r.alreadyCopied}`);
+  out.push(`Skipped (not written by this command): ${r.skipped.reduce((n, v) => n + v.files, 0)} file(s) in ${r.skipped.length} vault(s)`);
+  for (const v of r.skipped) out.push(`  ${v.owner}/${v.vault}: ${v.files} file(s), ${size(v.bytes)}, ${v.reason}`);
+  out.push(`Failed: ${r.failed.length}`);
+  for (const f of r.failed) out.push(`  ${f.file}: ${f.reason}`);
+  out.push('', r.readyToSwitch ? 'Ready to switch.' : 'NOT READY TO SWITCH: some files were skipped or failed.');
   return out.join('\n');
 }

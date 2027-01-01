@@ -849,8 +849,11 @@ class PageManager extends BaseManager implements CatalogSource {
 
     // #3100: a seal that stopped part-way (a crash between its two renames) leaves a `.sealing-*` or `.pre-seal-*` folder beside the
     // vault. Put the original back or remove the stale copy before anything reads or reports on the vaults. Never throws.
-    await this.sweepSealLeftoversAtStart(configManager);
-    await this.reportUnsealedVaults(configManager);
+    // #1859: an operator command runs beside the live site, which owns these two start-up jobs.
+    if (config.operator !== true) {
+      await this.sweepSealLeftoversAtStart(configManager);
+      await this.reportUnsealedVaults(configManager);
+    }
 
     // Slice 4 of #755 (#772) — register as a CatalogSource so CatalogManager
     // can fan out cross-source queries. Mirrors MediaManager (Slice 3 / #758)
@@ -2139,12 +2142,51 @@ class PageManager extends BaseManager implements CatalogSource {
    * from a free one (#3276). Names no one to anyone: a caller uses it to refuse, as the old pool's `heldFilesIn` does.
    * A locked vault throws, and nothing is stored.
    */
-  async heldFileRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<Array<{ uuid: string; name: string; sha256: string }>> {
+  async heldFileRecords(ctx: ActorContext, place?: FileRecordInput['place']): Promise<Array<{ uuid: string; name: string; sha256: string; legacyId?: string }>> {
     if (!ctx) throw new Error('PageManager: a file record listing requires an ActorContext');
     if (place && place.owner !== ctx.username) return [];
     return ((await this.#provider?.getAllRecords?.(ctx, place)) ?? [])
       .filter(entry => entry.kind === 'file')
-      .map(entry => ({ uuid: entry.uuid, name: entry.title, sha256: typeof entry.metadata?.sha256 === 'string' ? entry.metadata.sha256 : '' }));
+      .map(entry => ({
+        uuid: entry.uuid,
+        name: entry.title,
+        sha256: typeof entry.metadata?.sha256 === 'string' ? entry.metadata.sha256 : '',
+        ...(typeof entry.metadata?.legacyId === 'string' ? { legacyId: entry.metadata.legacyId } : {})
+      }));
+  }
+
+  /**
+   * Whether a record's bytes are there, read with no decision (#1859): the operator's copy asks it to tell a finished
+   * copy from a record whose `.bin` is gone. Operator command only; it returns no byte.
+   *
+   * @throws Error when `ctx` is not the operator command's
+   */
+  async fileRecordHasBytes(uuid: string, ctx: ActorContext, place?: FileRecordInput['place']): Promise<boolean> {
+    if (!isJobContext(ctx) || ctx.origin !== 'operator') throw new Error('PageManager.fileRecordHasBytes is for the operator command only (npm run files:migration:copy)');
+    return (await this.#provider?.getFileRecordBytes?.(uuid, ctx, place)) != null;
+  }
+
+  /**
+   * Set `legacyId` on a held record, and write its bytes again when given (#1859), as the operator's copy does for a
+   * record it finds already holding the same name and bytes, or one whose bytes are gone. No permission walk: the
+   * operator command has no policy point, and it changes only what it is told. One history entry names the field.
+   * Operator command only.
+   *
+   * @throws Error when `ctx` is not the operator command's, or the record is not there
+   */
+  async recordLegacyCopy(
+    uuid: string,
+    change: { legacyId: string; legacySha256: string; bytes?: Buffer; by: string },
+    ctx: ActorContext,
+    place?: FileRecordInput['place']
+  ): Promise<void> {
+    if (!isJobContext(ctx) || ctx.origin !== 'operator') throw new Error('PageManager.recordLegacyCopy is for the operator command only (npm run files:migration:copy)');
+    const changed = await this.#provider?.updateFileRecord?.(uuid, {
+      ...(change.bytes ? { bytes: change.bytes } : {}),
+      metadata: { legacyId: change.legacyId, legacySha256: change.legacySha256 },
+      history: { by: change.by, kind: 'replace', fields: ['legacyId'] }
+    }, ctx, place);
+    if (!changed) throw new Error('The record to mark as copied is not there. Run the copy again.');
   }
 
   /** Every page and file in a place the caller may read, or only the `kind` asked for; `getAllPages` and the other page lists stay pages only. */

@@ -13,11 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.58] - 2027-01-01
+## [5.70.59] - 2027-01-01
 
 ### Changed
 
 - __#3542__: `/view/app-health` Page file compliance no longer flags more than 3 user-keywords or `system-category: General`. The shared checker (`src/utils/pageCompliance.ts`) drops both rules, so `scripts/check-metadata-compliance.ts` stops reporting them too. A non-array `user-keywords` is still flagged.
+
+## [5.70.58] - 2027-01-01
+
+### Added
+
+- __#1859__: `npm run files:migration:copy` copies the old attachment pool into file records in the public place, and the operator's own unsealed vaults into the same vaults, next to the originals (slice 5 of #1851). Names and owners come from the plan the dry run reports. A second run copies only what is not yet copied, and a record whose bytes are gone is written again. Another person's vault and a sealed vault are skipped and listed, never written to the public place, and the report says the site is not ready to switch while any is listed. `--dry` plans without writing, `--as <name>` names who runs it. The start and end of a run are audited as `file-migration-copy` by identity `@id`. Copied public records are not search-indexed until the site reindexes.
 
 ## [5.70.57] - 2027-01-01
 

@@ -1924,6 +1924,14 @@ class AttachmentManager extends BaseManager implements CatalogSource {
     return out;
   }
 
+  /**
+   * One file of an unsealed vault, with its bytes, for the operator's copy (#1859). No decision is made here: the
+   * caller is the operator command, which has already chosen the vault. Null when the vault does not list the id.
+   */
+  async readPlainVaultFile(owner: string, vault: string, id: string): Promise<{ entry: StoreFileEntry; bytes: Buffer } | null> {
+    return (await this.attachmentProvider?.getFileInStore({ owner, store: vault, io: PLAIN_FILE_IO }, id)) ?? null;
+  }
+
   // ── The move out of the shared index (#1460) ──────────────────────────────
 
   /**
