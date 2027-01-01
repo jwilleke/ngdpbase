@@ -54,9 +54,9 @@ describe('an .xlsx upload (#2166)', () => {
   test('a cached text that starts with a formula character gets a leading apostrophe; a negative number stays a number', async () => {
     const bytes = await xlsx('<c r="A1" t="str"><f>"="&amp;"1"</f><v>=1</v></c><c r="B1"><f>0-5</f><v>-5</v></c><c r="C1" t="str"><f>"@x"</f><v>@x</v></c>');
     const sheet = member((await vetFile(SHIMS, { name: 'a.xlsx', bytes })).bytes, 'xl/worksheets/sheet1.xml');
-    expect(sheet).toContain('<c r="A1" t="inlineStr"><is><t>&apos;=1</t></is></c>');
+    expect(sheet).toContain('<c r="A1" t="inlineStr"><is><t>\'=1</t></is></c>');
     expect(sheet).toContain('<c r="B1"><v>-5</v></c>');
-    expect(sheet).toContain('<c r="C1" t="inlineStr"><is><t>&apos;@x</t></is></c>');
+    expect(sheet).toContain('<c r="C1" t="inlineStr"><is><t>\'@x</t></is></c>');
   });
 
   test('a formula with no cached value, a shared formula and a boolean result are handled', async () => {
@@ -187,7 +187,7 @@ describe('an .ods upload (#2166)', () => {
   test('a string result that starts with a formula character gets a leading apostrophe', async () => {
     const bytes = await ods('<table:table-cell table:formula="of:=&quot;=1&quot;" office:value-type="string" office:string-value="=1"><text:p>=1</text:p></table:table-cell>');
     const content = member((await vetFile(SHIMS, { name: 'a.ods', bytes })).bytes, 'content.xml');
-    expect(content).toContain('<text:p>&apos;=1</text:p>');
+    expect(content).toContain("<text:p>'=1</text:p>");
     expect(content).toContain('office:string-value="&apos;=1"');
   });
 

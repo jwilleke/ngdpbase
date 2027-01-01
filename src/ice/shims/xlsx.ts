@@ -39,10 +39,11 @@ function cleanCell(cell: XmlNode, tag: string): boolean {
   } else {
     const guarded = guardText(value);
     const padded = guarded !== guarded.trim();
-    next = [
-      ...rest.filter(k => k !== valueNode),
-      { [`${prefix}is`]: [{ [`${prefix}t`]: [{ '#text': guarded }], ...(padded ? { ':@': { '@_xml:space': 'preserve' } } : {}) }] }
-    ];
+    const inline: XmlNode = { [`${prefix}is`]: [{ [`${prefix}t`]: [{ '#text': guarded }], ...(padded ? { ':@': { '@_xml:space': 'preserve' } } : {}) }] };
+    const others = rest.filter(k => k !== valueNode);
+    // A cell's children go in the order f, v, is, extLst: the new `is` comes before an extLst, not after it.
+    const ext = others.findIndex(k => localName(tagOf(k) ?? '') === 'extLst');
+    next = ext < 0 ? [...others, inline] : [...others.slice(0, ext), inline, ...others.slice(ext)];
     attrs['@_t'] = 'inlineStr';
   }
   cell[tag] = next;
