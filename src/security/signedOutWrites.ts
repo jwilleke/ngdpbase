@@ -59,7 +59,7 @@ export const RESERVED_ADDON_SLUGS: ReadonlySet<string> = new Set([
   'comments', 'config', 'consent', 'core', 'export', 'footnotes', 'import', 'install', 'keywords', 'login', 'logout',
   'media', 'notifications', 'oidc', 'page', 'page-metadata', 'page-source', 'page-suggestions', 'pages', 'policies',
   'policy', 'preview', 'profile', 'register', 'search', 'session', 'session-count', 'session-users', 'sessions', 'share',
-  'system', 'test', 'tokens', 'user', 'user-keywords', 'users', 'vault', 'wiki'
+  'system', 'test', 'tokens', 'user', 'user-keywords', 'users', 'vault', 'version', 'wiki'
 ]);
 
 /**

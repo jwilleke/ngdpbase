@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.55] - 2027-01-01
+
+### Added
+
+- __#3495__: the footer, admin dashboard and admin System Information show the build commit beside the version, linked to the commit on GitHub; GET /api/version returns the version and commit.
+
 ## [5.70.54] - 2027-01-01
 
 ### Fixed
