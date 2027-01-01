@@ -36,6 +36,7 @@ const ADMIN = user('admin', ['creator']);
 const MOLLY = user('molly', ['rd', 'wr', 'vault-owner']);
 const EVE = user('eve', ['rd', 'vault-owner']);
 /** Holds no read on the public space at all. */
+const DELETER = user('kay', ['rd', 'deleter']);
 const NOBODY = user('nobody', ['vault-owner']);
 const ANON = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }) as never;
 const BYTES = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0xfe, 0x80]);
@@ -54,6 +55,7 @@ const POLICIES = [
   allow('pe', 'page-editor', ['page-read', 'page-edit', 'asset-read']),
   allow('po', 'page-only', ['page-read']),
   allow('c', 'creator', ['page-create', 'page-read', 'page-edit']),
+  allow('dl', 'deleter', ['page-delete', 'asset-delete']),
   allow('vo', 'vault-owner', ['page-read', 'page-edit', 'page-delete', 'asset-read', 'asset-edit', 'asset-delete'], 'vault')
 ];
 
@@ -214,6 +216,116 @@ describe('file records share the search index with pages (#3275)', () => {
       const mine = await find(MOLLY, inText);
       expect(mine.map(h => h.title)).toEqual(['Diary Scan.pdf']);
       expect(await find(EVE, inText)).toEqual([]);
+    });
+  });
+
+  describe('delete and orphans (#3307)', () => {
+    const savedDocuments = async (): Promise<Record<string, unknown>> => {
+      await (mini as unknown as { persistDocuments(): Promise<void> }).persistDocuments();
+      return ((await fs.readJson(path.join(site.dir, 'search-index', 'documents.json'))) as { documents: Record<string, unknown> }).documents;
+    };
+    const liveDocuments = (m: MiniSearchProvider) => (m as unknown as { documents: Record<string, unknown> }).documents;
+
+    test('after delete, a search by the file name and by its PDF text finds nothing and documents.json has no key for it', async () => {
+      const [title, inText] = [word(), word()];
+      const saved = await savePdf(`${title}.pdf`, `The ${inText} clause.`);
+      expect((await find(EVE, inText)).length).toBe(1);
+      expect(Object.keys(await savedDocuments())).toContain(key(saved.uuid));
+      expect(await pm.deleteFileRecord(saved.uuid, DELETER)).toBe(true);
+      expect(await find(EVE, title)).toEqual([]);
+      expect(await find(EVE, inText)).toEqual([]);
+      expect(Object.keys(await savedDocuments())).not.toContain(key(saved.uuid));
+    });
+
+    test("after delete of a vault file, the store's index holds no document for it and a page with the same title keeps its own", async () => {
+      const created = await createUserKeys('pw', { kdf: TEST_PRIVATE_STORE_KDF });
+      const record = createEncryptedStore(created.kek);
+      await fs.ensureDir(path.dirname(privateUserKeysPath(site.pagesDir, 'molly')));
+      await fs.writeJson(privateUserKeysPath(site.pagesDir, 'molly'), created.envelope);
+      await fs.ensureDir(path.dirname(storeMetaPath(site.pagesDir, 'molly', STORE)));
+      await fs.writeJson(storeMetaPath(site.pagesDir, 'molly', STORE), record);
+      unlockPrivateStores('sid-molly', 'molly', created.kek);
+      setUnlockedDek('sid-molly', STORE, unwrapDek(created.kek, record));
+      const place = { owner: 'molly', store: STORE };
+      const saved = await pm.saveFileRecord({ name: 'Diary Scan.pdf', bytes: BYTES, encodingFormat: 'application/pdf', place }, MOLLY);
+      const docs = await site.provider.readStoreSearchDocuments!(MOLLY, 'molly', STORE);
+      const pageKey = randomUUID();
+      docs[pageKey] = { ...docs[saved.uuid], kind: undefined };
+      await site.provider.writeStoreSearchDocuments!(MOLLY, 'molly', STORE, docs);
+      expect(await pm.deleteFileRecord(saved.uuid, MOLLY, { place })).toBe(true);
+      const after = await site.provider.readStoreSearchDocuments!(MOLLY, 'molly', STORE);
+      expect(Object.keys(after)).not.toContain(saved.uuid);
+      expect(Object.keys(after)).toContain(pageKey);
+    });
+
+    test('a delete whose index step throws still succeeds and logs the error', async () => {
+      const saved = await savePdf(`Plan ${word()}.pdf`, word());
+      vi.spyOn(sm, 'removePageFromIndex').mockRejectedValueOnce(new Error('disk full'));
+      expect(await pm.deleteFileRecord(saved.uuid, DELETER)).toBe(true);
+      expect(await pm.getFileRecord(saved.uuid, ADMIN)).toBeNull();
+      expect(vi.mocked(logger.error).mock.calls.map(c => String(c[0])).join('\n')).toContain("Shared index step 'search remove' failed");
+    });
+
+    test('isSharedIndexable of files/{uuid} is false with no record and true with one, found with no file opened', async () => {
+      const saved = await savePdf(`Plan ${word()}.pdf`, word());
+      expect(pm.isSharedIndexable(key(saved.uuid))).toBe(true);
+      expect(pm.isSharedIndexable(key(randomUUID()))).toBe(false);
+      const reads: string[] = [];
+      const spy = vi.spyOn(fs, 'readFile').mockImplementation(((file: unknown, ...rest: unknown[]) => {
+        reads.push(String(file));
+        return (fs.promises.readFile as (...a: unknown[]) => unknown)(file, ...rest);
+      }) as never);
+      try {
+        await site.provider.refreshPageList();
+      } finally {
+        spy.mockRestore();
+      }
+      expect(pm.isSharedIndexable(key(saved.uuid))).toBe(true);
+      expect(reads.filter(r => r.endsWith('.file'))).toEqual([]);
+      await pm.deleteFileRecord(saved.uuid, DELETER);
+      expect(pm.isSharedIndexable(key(saved.uuid))).toBe(false);
+    });
+
+    test('a page titled files/{uuid} does not hide or replace the file document', async () => {
+      const inText = word();
+      const saved = await savePdf(`Plan ${word()}.pdf`, inText);
+      await fs.writeFile(path.join(site.pagesDir, `${randomUUID()}.md`), `---\ntitle: ${key(saved.uuid)}\nuuid: ${randomUUID()}\nsystem-category: general\n---\nimpostor\n`);
+      await site.provider.refreshPageList();
+      expect(pm.pageExists(key(saved.uuid))).toBe(true);
+      expect(pm.isSharedIndexable(key(saved.uuid))).toBe(false);
+      expect((await find(EVE, inText)).map(h => h.name)).toEqual([key(saved.uuid)]);
+    });
+
+    test('at startup, a persisted files/{uuid} document with no record is dropped and saved away; one with a record stays', async () => {
+      const kept = await savePdf(`Keep ${word()}.pdf`, word());
+      const orphan = key(randomUUID());
+      liveDocuments(mini)[orphan] = { ...(liveDocuments(mini)[key(kept.uuid)] as object), id: orphan, name: orphan };
+      expect(Object.keys(await savedDocuments())).toContain(orphan);
+      await mini.close();
+      mini = new MiniSearchProvider(site.engine as never);
+      await mini.initialize();
+      await mini.buildIndex('startup');
+      expect(Object.keys(liveDocuments(mini))).not.toContain(orphan);
+      expect(Object.keys(liveDocuments(mini))).toContain(key(kept.uuid));
+      const onDisk = ((await fs.readJson(path.join(site.dir, 'search-index', 'documents.json'))) as { documents: Record<string, unknown> }).documents;
+      expect(Object.keys(onDisk)).not.toContain(orphan);
+      expect(Object.keys(onDisk)).toContain(key(kept.uuid));
+    });
+
+    test("at startup, a store's file document with no record is removed, page and file documents that stand are kept, and a second run writes nothing", async () => {
+      const place = { owner: 'molly', store: 'plain' };
+      const saved = await pm.saveFileRecord({ name: 'Scan.pdf', bytes: BYTES, encodingFormat: 'application/pdf', place }, MOLLY);
+      const docs = await site.provider.readStoreSearchDocuments!(MOLLY, 'molly', 'plain');
+      const [orphan, pageKey] = [randomUUID(), randomUUID()];
+      docs[orphan] = { ...docs[saved.uuid] };
+      docs[pageKey] = { ...docs[saved.uuid], kind: undefined };
+      await site.provider.writeStoreSearchDocuments!(MOLLY, 'molly', 'plain', docs);
+      await pm.buildMissingStoreSearchIndexes(MOLLY, 'molly');
+      const after = await site.provider.readStoreSearchDocuments!(MOLLY, 'molly', 'plain');
+      expect(Object.keys(after).sort()).toEqual([pageKey, saved.uuid].sort());
+      const write = vi.spyOn(site.provider, 'writeStoreSearchDocuments');
+      await pm.buildMissingStoreSearchIndexes(MOLLY, 'molly');
+      expect(write).not.toHaveBeenCalled();
     });
   });
 
