@@ -1618,6 +1618,22 @@ describe('WikiRoutes.assetSearch — GET /api/assets/search', () => {
       expect(s.asset.search).not.toHaveBeenCalled();
     });
 
+    // #3306: a file is listed once, by the file search; a file document takes no page's place in the page limit.
+    it('asks the page search for pages only, so each file comes once from the file search', async () => {
+      const s = setup(editor);
+      await run(s, { q: 'board' });
+      expect(s.search.advancedSearchWithContext).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ kind: 'page' }));
+    });
+
+    it('drops a page hit named files/{uuid} when the file search returned that uuid, a file indexed before its marker', async () => {
+      const uuid = '5d3a7c1e-2b4f-4c6a-8e9d-0a1b2c3d4e5f';
+      const s = setup(editor);
+      s.search.advancedSearchWithContext.mockResolvedValue([{ name: 'Welcome' }, { name: `files/${uuid}` }]);
+      s.fileManager.search.mockResolvedValue([{ file: { id: uuid }, asset: { ...folderRow, id: uuid } }]);
+      const { body } = await run(s, { q: 'board' });
+      expect(keys(body)).toEqual(['page:Welcome', 'user:alice', 'media-library:m1', `local:${uuid}`]);
+    });
+
     it('type=page searches pages only: no users, no files, no media', async () => {
       const s = setup(editor);
       const { body } = await run(s, { type: 'page' });

@@ -59,6 +59,8 @@ export interface StoreSearchQuery {
   searchIn?: string[];
   /** Longest snippet returned. Default 200, as the Lunr provider's default is. */
   snippetLength?: number;
+  /** #3306: only file documents (`'file'`) or only pages (`'page'`); absent, both. Applied before anything is returned. */
+  kind?: 'file' | 'page';
 }
 
 export interface StoreSearchMatch {
@@ -192,6 +194,7 @@ export function matchStoreSearch(
     const tags = document.tags.map((t) => t.toLowerCase());
     const category = document.category.toLowerCase();
 
+    if (ask.kind && (document.kind === 'file') !== (ask.kind === 'file')) continue;
     if (categories.length > 0 && !categories.includes(category)) continue;
     if (keywords.length > 0 && !keywords.some((k) => tags.includes(k))) continue;
     if (authors.length > 0 && !authors.includes((document.author ?? '').toLowerCase())) continue;

@@ -95,6 +95,13 @@ export interface SearchOptions {
    * has finished typing.
    */
   prefixLastTerm?: boolean;
+
+  /**
+   * #3306: keep only file documents (`'file'`) or only pages (`'page'`), decided before
+   * `maxResults` cuts the list, so pages cannot crowd files out or the other way round.
+   * Absent: both, as before.
+   */
+  kind?: 'file' | 'page';
 }
 
 /**
@@ -102,6 +109,9 @@ export interface SearchOptions {
  */
 export interface SearchCriteria {
   /** Search query */
+  /** #3306: only file documents (`'file'`) or only pages (`'page'`); see `SearchOptions.kind`. */
+  kind?: 'file' | 'page';
+
   query?: string;
 
   /** Categories to filter by */

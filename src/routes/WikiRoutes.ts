@@ -213,6 +213,7 @@ import {
   type PrivateStoreLayout
 } from '../utils/privateStorePath.js';
 import { hitUrl, pageUrl, type PageAction } from '../utils/pageUrl.js';
+import { fileUuidOfSearchKey } from '../utils/fileRecords.js';
 import { storeEncryptionStatus, type StoreEncryptionStatus } from '../utils/storeEncryptionStatus.js';
 import { FORBIDDEN_TITLE_CHARS, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { createUserKeys, mnemonicWordCount, newPasskeyPrfSalt, recoveryWordsId } from '../utils/privateStoreCrypto.js';
@@ -19257,6 +19258,8 @@ ${panes}
               searchIn: searchInAll.length > 0 ? searchInAll : ['title'],
               ...(menus.authors.length ? { author: menus.authors } : {}),
               ...(menus.editors.length ? { editor: menus.editors } : {}),
+              // #3306: files come from the file branch below, once each; a file document takes no page's place.
+              kind: 'page',
               maxResults: limit
             });
             if (hits.length >= limit) capped = true;
@@ -19383,7 +19386,14 @@ ${panes}
         // De-dupe defensively by providerId+id (sources are disjoint
         // namespaces, but a provider could in principle repeat a row).
         const seen = new Set<string>();
+        // #3306: and a file indexed before its marker (#3308) is a page hit named `files/{uuid}`; when the file
+        // search returned the same uuid, the page row is dropped, so a file is listed once.
+        const fileUuids = new Set(merged.filter(r => r.providerId === 'local').map(r => String(r.id)));
         const deduped = merged.filter(r => {
+          if (r.providerId === 'page') {
+            const uuid = fileUuidOfSearchKey(String(r.id));
+            if (uuid && fileUuids.has(uuid)) return false;
+          }
           const key = String(r.providerId) + ' ' + String(r.id);
           if (seen.has(key)) return false;
           seen.add(key);

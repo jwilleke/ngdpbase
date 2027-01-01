@@ -8,6 +8,7 @@ import type { StoreSearchMatch, StoreSearchQuery } from '../utils/storeSearchInd
 import type { IndexBuildRecord } from '../providers/MiniSearchProvider.js';
 import type IdentityManager from './IdentityManager.js';
 import { systemContext } from '../context/bootActions.js';
+import { fileUuidOfSearchKey } from '../utils/fileRecords.js';
 
 /**
  * Search result structure
@@ -445,7 +446,8 @@ class SearchManager extends BaseManager {
       const merged = await this.mergeOwnPrivateResults(results, wikiContext, {
         query,
         searchIn: options.searchIn,
-        snippetLength: options.snippetLength as number | undefined
+        snippetLength: options.snippetLength as number | undefined,
+        ...(options.kind === 'file' || options.kind === 'page' ? { kind: options.kind } : {})
       }, wanted);
       logger.info(`[SearchManager] Search completed query="${query}" user=${username} results=${merged.length}`);
       return merged;
@@ -579,6 +581,37 @@ class SearchManager extends BaseManager {
   }
 
   /**
+   * The uuids of the file documents that `text` matches (#3306): the public ones from the shared
+   * index and `ctx`'s own vaults' files from their stores' own indexes. It holds no permission
+   * rule: a caller intersects it with the files it already knows `ctx` may read. Only files are
+   * asked for, before any limit, up to `ngdpbase.search.access-filter.max-candidates` matches
+   * from each index, so pages cannot crowd a file out. The last word of `text` matches as a prefix.
+   */
+  async searchFileIds(ctx: ActorContext, text: string): Promise<Set<string>> {
+    const ids = new Set<string>();
+    const query = (text ?? '').trim();
+    if (!ctx || !query || !this.provider) return ids;
+    const configured = this.engine.getManager<ConfigurationManager>('ConfigurationManager')
+      ?.getProperty('ngdpbase.search.access-filter.max-candidates', 5000);
+    const bound = typeof configured === 'number' && configured > 0 ? configured : 5000;
+    const shared = await this.provider.search(query, { kind: 'file', maxResults: bound, prefixLastTerm: true });
+    for (const hit of shared) {
+      const uuid = fileUuidOfSearchKey(hit.name);
+      if (uuid) ids.add(uuid);
+    }
+    let own: Awaited<ReturnType<PrivateSearchDoor['searchOwnPrivatePages']>> = [];
+    const door = this.engine.getManager<PrivateSearchDoor>('PageManager');
+    if (door?.searchOwnPrivatePages) {
+      own = await door.searchOwnPrivatePages(ctx, { query, kind: 'file' });
+      for (const match of own) ids.add(match.document.uuid);
+    }
+    if (shared.length >= bound || own.length >= bound) {
+      logger.warn(`[SearchManager] A file search reached the bound of ${bound} matches; later file matches are not returned`);
+    }
+    return ids;
+  }
+
+  /**
    * Advanced search with WikiContext
    *
    * Performs advanced search with multiple criteria using WikiContext as the single source
@@ -645,6 +678,7 @@ class SearchManager extends BaseManager {
         categories: options.categories,
         userKeywords: options.userKeywords,
         searchIn: options.searchIn,
+        ...(options.kind === 'file' || options.kind === 'page' ? { kind: options.kind } : {}),
         ...(people.author ? { authors: people.author } : {}),
         ...(people.editor ? { editors: people.editor } : {})
       }, wanted);

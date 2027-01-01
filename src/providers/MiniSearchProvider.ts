@@ -682,6 +682,9 @@ class MiniSearchProvider extends BaseSearchProvider {
           // A private page is found only by its owner (isDocVisible).
           if (!this.isDocVisible(doc, wikiContext)) return null;
 
+          // #3306: a file document or a page, as asked, before the limit below.
+          if (options.kind && (doc.kind === 'file') !== (options.kind === 'file')) return null;
+
           // #627: AuthorLocked is intentionally NOT a search-visibility filter.
           // It is an *edit* constraint (parallel to git branch protection) —
           // locked pages remain freely readable. Search is a discovery surface
@@ -818,6 +821,7 @@ class MiniSearchProvider extends BaseSearchProvider {
       // no-text branch below, leaked them).
       results = await this.search(searchQuery, {
         maxResults: maxResults * 2,
+        ...(options.kind ? { kind: options.kind } : {}),
         wikiContext: options.wikiContext as SearchOptions['wikiContext']
       });
     } else {
@@ -828,6 +832,7 @@ class MiniSearchProvider extends BaseSearchProvider {
       const wc = options.wikiContext as SearchOptions['wikiContext'];
       results = Object.keys(this.documents)
         .filter(name => this.isDocVisible(this.documents[name], wc))
+        .filter(name => !options.kind || (this.documents[name].kind === 'file') === (options.kind === 'file'))
         .map(name => ({
           name,
           title: this.documents[name].title || name,

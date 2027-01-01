@@ -174,6 +174,8 @@ export function searchExportSource(deps: SearchExportDeps): IceExportSource {
         systemKeywords: p.systemKeywords ?? [],
         ...(p.status?.length ? { statuses: p.status } : {}),
         searchIn: p.searchIn?.length ? p.searchIn : ['title'],
+        // #3306: files come from the file search, once each.
+        kind: 'page',
         ...(p.date || p.since || p.until ? { dateRange: { ...(p.date || p.since ? { from: p.date || p.since } : {}), ...(p.date || p.until ? { to: p.date || p.until } : {}) } } : {}),
         maxResults: LOOK_AHEAD
       });

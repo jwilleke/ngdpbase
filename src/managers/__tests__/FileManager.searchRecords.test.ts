@@ -74,11 +74,11 @@ describe('FileManager.search on records (#3306)', () => {
     folderTextHits = {};
     legacyPool = [];
     site = await recordSite(POLICIES, { 'ngdpbase.search.provider.minisearch.flushinterval': 3_600_000, 'ngdpbase.search.maxresults': 2 });
-    const base = site.managers.ConfigurationManager as { getProperty: (k: string, d: unknown) => unknown };
+    const base = site.managers.ConfigurationManager as { getProperty: (k: string, d: unknown) => unknown; getResolvedDataPath: (k: string, d: unknown) => unknown };
     site.managers.ConfigurationManager = {
       ...base,
       getProperty: (k: string, d: unknown) => (k === 'ngdpbase.files.storage' ? flag : base.getProperty(k, d)),
-      getResolvedDataPath: (k: string, d: unknown) => (k === 'ngdpbase.search.provider.minisearch.indexdir' ? path.join(site.dir, 'search-index') : d)
+      getResolvedDataPath: (k: string, d: unknown) => (k === 'ngdpbase.search.provider.minisearch.indexdir' ? path.join(site.dir, 'search-index') : base.getResolvedDataPath(k, d))
     };
     mini = new MiniSearchProvider(site.engine as never);
     await mini.initialize();
@@ -87,7 +87,8 @@ describe('FileManager.search on records (#3306)', () => {
     (sm as unknown as { provider: unknown }).provider = mini;
     site.managers.SearchManager = sm;
     spies = {
-      sharedPool: vi.fn(async () => legacyPool),
+      // As the store answers: with a query, the rows whose name matches.
+      sharedPool: vi.fn(async (q?: { query?: string }) => legacyPool.filter((a) => !q?.query || a.filename.toLowerCase().includes(q.query.toLowerCase()))),
       vaults: vi.fn(async () => []),
       // The shared-folder read is the one legacy read that stays: a query keeps the folder files the stored text or name matches.
       folders: vi.fn(async (_ctx: unknown, q?: { query?: string }) => {
@@ -119,7 +120,7 @@ describe('FileManager.search on records (#3306)', () => {
   });
 
   const save = (name: string, metadata: Record<string, unknown> = {}, encodingFormat = 'application/pdf', actor: ActorContext = ADMIN, place?: { owner: string; store: string }) =>
-    site.pm.saveFileRecord({ name, bytes: BYTES, encodingFormat, metadata: { 'system-category': 'general', author: 'molly', ...metadata }, ...(place ? { place } : {}) } as never, actor);
+    site.pm.saveFileRecord({ name, bytes: BYTES, encodingFormat, metadata: { 'system-category': 'general', author: 'molly', ...metadata }, ...(place ? { place } : {}) }, actor);
 
   /** Molly's sealed vault, made ready to hold files and unlocked for her session; a store is searched once it holds a page. */
   async function openVault(): Promise<void> {
@@ -191,8 +192,8 @@ describe('FileManager.search on records (#3306)', () => {
     const f1 = await save(`${w} one.pdf`);
     const f2 = await save(`${w} two.pdf`);
     const f3 = await save(`${w} three.pdf`);
-    await site.pm.savePage(`Note ${w}`, `about ${w}`, { title: `Note ${w}`, 'system-category': 'general' } as never, ADMIN as never);
-    await site.pm.savePage(`Other ${w}`, `also ${w}`, { title: `Other ${w}`, 'system-category': 'general' } as never, ADMIN as never);
+    await site.pm.savePage(`Note ${w}`, `about ${w}`, { title: `Note ${w}`, 'system-category': 'general' }, ADMIN as never);
+    await site.pm.savePage(`Other ${w}`, `also ${w}`, { title: `Other ${w}`, 'system-category': 'general' }, ADMIN as never);
     const found = await sm.searchFileIds(MOLLY, w);
     expect([...found].sort()).toEqual([f1.uuid, f2.uuid, f3.uuid].sort());
     const pages = await sm.advancedSearchWithContext({ userContext: MOLLY }, { query: w, searchIn: ['all'], kind: 'page', maxResults: 2 });
