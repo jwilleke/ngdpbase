@@ -11457,16 +11457,31 @@ ${panes}
    * The password at the door was right (#3477): a session that had no handle
    * keeps the one it was given, and a key already on disk is unlocked with the
    * password, as a password sign-in does. Nothing is kept before this runs.
+   *
+   * A request's subject is frozen, so the handle is not written onto it: the
+   * session holds it for the next request, and this returns a marked copy that
+   * carries it for the rest of this one.
    */
-  private async keepHandleAfterPassword(req: Request, door: { username: string; handle: string; hadHandle: boolean; pagesDirectory: string }, password: string): Promise<void> {
+  private async keepHandleAfterPassword(
+    req: Request,
+    door: { username: string; handle: string; hadHandle: boolean; pagesDirectory: string; layout: PrivateStoreLayout },
+    password: string
+  ): Promise<typeof req.userContext> {
+    const subject = door.hadHandle ? req.userContext : markSubject({ ...req.userContext, privateStoreHandle: door.handle });
+    if (!kekFor(subject) && await userKeysExist({ pagesDirectory: door.pagesDirectory, username: door.username, layout: door.layout })) {
+      try {
+        await unlockPrivateStoresWithPassword({ handle: door.handle, username: door.username, password, pagesDirectory: door.pagesDirectory });
+      } catch (err) {
+        // Nothing stays unlocked under a handle the session never kept.
+        if (!door.hadHandle) endSessionKeys(door.handle);
+        throw err;
+      }
+    }
     if (!door.hadHandle) {
       req.session.privateStoreHandle = door.handle;
-      (req.userContext as { privateStoreHandle?: string }).privateStoreHandle = door.handle;
       logger.info(`[store-door] ${door.username} opened a key handle at the door with their password (#3477)`);
     }
-    if (!kekFor(req.userContext) && await userKeysExist({ pagesDirectory: door.pagesDirectory, username: door.username })) {
-      await unlockPrivateStoresWithPassword({ handle: door.handle, username: door.username, password, pagesDirectory: door.pagesDirectory });
-    }
+    return subject;
   }
 
   /** Where a store's own pages take over once its door has been walked through. */
@@ -11535,11 +11550,11 @@ ${panes}
    * DEK, and what was cached about it in the clear is dropped, so the owner
    * reads it at once, without a restart.
    */
-  private async afterVaultSealed(req: Request, handle: string, owner: string, store: string, dek: Buffer): Promise<void> {
+  private async afterVaultSealed(req: Request, handle: string, owner: string, store: string, dek: Buffer, subject: typeof req.userContext = req.userContext): Promise<void> {
     setUnlockedDek(handle, store, dek);
     const pageManager = this.engine.getManager<{ afterVaultSealed?: (ctx: unknown, owner: string, store: string) => Promise<void> }>('PageManager');
     try {
-      await pageManager?.afterVaultSealed?.(req.userContext, owner, store);
+      await pageManager?.afterVaultSealed?.(subject, owner, store);
     } catch (err) {
       logger.warn(`[store-door] vault '${store}' is sealed, but its caches could not be refreshed: ${getErrorMessage(err)}`);
     }
@@ -11607,8 +11622,7 @@ ${panes}
           return await this.renderStoreDoor(req, res, kind, { step: 'intro-sealed', needsPassword: true,
             error: 'That password is not correct.' });
         }
-        await this.keepHandleAfterPassword(req, door, password);
-        kek = kekFor(req.userContext);
+        kek = kekFor(await this.keepHandleAfterPassword(req, door, password));
         if (!kek) {
           return await this.showNewRecoveryWords(req, res, door, password);
         }
@@ -11666,13 +11680,13 @@ ${panes}
       if (!(await this.verifyPasswordAgain(req, username, password))) {
         return await this.renderSealStep(req, res, door, 'That password is not correct. Nothing was changed.');
       }
-      await this.keepHandleAfterPassword(req, door, password);
-      const kek = kekFor(req.userContext);
+      const subject = await this.keepHandleAfterPassword(req, door, password);
+      const kek = kekFor(subject);
       if (kek) {
         try {
           await this.auditStoreCreate(req, kind, false, true);
           const { dek, files } = await sealStoreInPlace({ pagesDirectory, username, store: kind.id, kek, layout });
-          await this.afterVaultSealed(req, handle, username, kind.id, dek);
+          await this.afterVaultSealed(req, handle, username, kind.id, dek, subject);
           logger.info(`[store-door] ${username} sealed vault '${kind.id}' in place: ${files} file(s) (#3089)`);
         } finally {
           kek.fill(0);
