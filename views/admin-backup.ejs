@@ -576,6 +576,27 @@
                     <i class="fas fa-undo"></i> <%= stagedRestore ? 'Replace it' : 'Restore' %>
                 </button>
             </form>
+            <form method="POST" action="/admin/backup/key-change" id="key-change-form" class="border rounded p-3 mt-3" style="max-width:640px;">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <% if (stagedRestore) { %><input type="hidden" name="replace" value="true"><% } %>
+                <h6>Change the database key</h6>
+                <p class="small">Puts the databases of the backup below under the new key. Set the new key as <code>NGDPBASE_DATABASE_KEY_NEXT</code> in the instance <code>.env</code> file and restart first; the key is read from there, never from this page. Afterwards set <code>NGDPBASE_DATABASE_KEY</code> to the new key and restart again.</p>
+                <div class="mb-3">
+                    <label for="keyChangeBackup" class="form-label">Backup to take the databases from</label>
+                    <select class="form-select" id="keyChangeBackup" name="backup">
+                        <% restorable.forEach(function(b) { %>
+                        <option value="<%= b.filename %>"><%= new Date(b.created).toLocaleString() %> — <%= b.databases.join(', ') %></option>
+                        <% }); %>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="keyChangeConfirm" class="form-label">Type the site name, <strong><%= siteName %></strong>, to confirm</label>
+                    <input type="text" class="form-control restore-confirm" id="keyChangeConfirm" name="confirm" autocomplete="off" required data-expected="<%= siteName %>" data-submit="key-change-submit">
+                </div>
+                <button type="submit" class="btn btn-danger" id="key-change-submit"<%- lockedUnless('config-manage') || ' disabled' %>>
+                    <i class="fas fa-key"></i> <%= stagedRestore ? 'Replace the staged restore with a key change' : 'Stage the key change' %>
+                </button>
+            </form>
             <% } %>
             <% } %>
     <%- card('end') %>

@@ -682,6 +682,34 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       await database.shutdown();
     });
 
+    const NEW_KEY = 'third-key-not-a-secret';
+    const opensUnder = (file: string, key: string): boolean => {
+      try {
+        const db = openFile(file, key);
+        try { db.prepare('SELECT COUNT(*) FROM sqlite_master').get(); return true; } finally { db.close(); }
+      } catch { return false; }
+    };
+
+    test('startRestore with keyChange stages under NGDPBASE_DATABASE_KEY_NEXT, is recorded, and refuses a delegated caller (#3431)', async () => {
+      const { database, backups } = await site();
+      database.getHandle<Db>().exec('CREATE TABLE app_notes (body TEXT)');
+      await backups.createBackup(CTX, { filename: '2026-01-01-ngdpbase-backup.json.gz.enc' });
+      for (const via of [{ viaProxy: { grantId: 'g' } }, { viaToken: { clientId: 'c' } }, { viaShare: { id: 's' } }]) {
+        await expect(backups.startRestore({ ...CTX, ...via } as typeof CTX, '2026-01-01-ngdpbase-backup.json.gz.enc', { keyChange: true })).rejects.toThrow(/cannot be made on behalf of someone else/);
+      }
+      expect(database.getStagedRestore()).toBeNull();
+      process.env.NGDPBASE_DATABASE_KEY_NEXT = NEW_KEY;
+      const { done } = await backups.startRestore(CTX, '2026-01-01-ngdpbase-backup.json.gz.enc', { keyChange: true });
+      expect(audits.at(-1)).toMatchObject({ eventType: 'backup-restore', user: 'admin', metadata: { keyChange: true } });
+      expect(JSON.stringify(audits)).not.toContain(NEW_KEY);
+      expect(await done).not.toBeNull();
+      expect(opensUnder(`${path.join(dataDir, 'ngdpbase.db')}.staged`, NEW_KEY)).toBe(true);
+      expect(opensUnder(path.join(dataDir, 'ngdpbase.db'), process.env[DATABASE_KEY_ENV])).toBe(true);
+      delete process.env.NGDPBASE_DATABASE_KEY_NEXT;
+      await backups.shutdown();
+      await database.shutdown();
+    });
+
     test('a restore that cannot be recorded does not start: no fresh backup, nothing staged (D1)', async () => {
       const { database, backups } = await site();
       await backups.createBackup(CTX, { filename: '2026-01-01-ngdpbase-backup.json.gz.enc' });

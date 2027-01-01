@@ -1121,6 +1121,44 @@ describe('WikiRoutes — coverage batch 7', () => {
       expect(decodeURIComponent(res.headers.location)).toMatch(/error=A restore from a.json.gz is already staged/);
     });
 
+    describe('POST /admin/backup/key-change (#3431)', () => {
+      const post = (body: Record<string, unknown>) => request(app).post('/admin/backup/key-change').set('x-csrf-token', 'test-csrf-token').send(body);
+
+      test('stages a key change for the databases with the caller\'s context', async () => {
+        const res = await post({ backup: 'b.json.gz', confirm: 'ngdpbase' });
+        expect(decodeURIComponent(res.headers.location)).toMatch(/success=Database key change started/);
+        expect(mockBackupManager.startRestore).toHaveBeenCalledWith(expect.objectContaining({ username: expect.any(String) }), 'b.json.gz', { replace: false, scope: 'databases', keyChange: true });
+      });
+
+      test('a wrong confirmation stages nothing', async () => {
+        const res = await post({ backup: 'b.json.gz', confirm: 'not-the-name' });
+        expect(decodeURIComponent(res.headers.location)).toMatch(/error=Nothing was staged: type the site name/);
+        expect(mockBackupManager.startRestore).not.toHaveBeenCalled();
+      });
+
+      test('refused without config-manage (a non-admin)', async () => {
+        mockPolicyDecisionPoint.permits.mockResolvedValue(false);
+        const res = await post({ backup: 'b.json.gz', confirm: 'ngdpbase' });
+        expect(res.status).toBe(403);
+        expect(mockBackupManager.startRestore).not.toHaveBeenCalled();
+      });
+
+      test.each(['viaProxy', 'viaToken', 'viaShare'])('a delegated credential (%s) stages nothing', async (kind) => {
+        const saved = mockUserContext;
+        mockUserContext = { ...mockUserContext!, [kind]: { grantId: 'g1' } } as typeof mockUserContext;
+        try {
+          const res = await post({ backup: 'b.json.gz', confirm: 'ngdpbase' });
+          expect(decodeURIComponent(res.headers.location)).toMatch(/error=Nothing was staged: the database key is changed by the admin/);
+          expect(mockBackupManager.startRestore).not.toHaveBeenCalled();
+        } finally { mockUserContext = saved; }
+      });
+
+      test('the new key is never read from the request: a key in the body or query is not passed on', async () => {
+        await request(app).post('/admin/backup/key-change?key=query-key').set('x-csrf-token', 'test-csrf-token').send({ backup: 'b.json.gz', confirm: 'ngdpbase', key: 'body-key', newKey: 'body-key' });
+        expect(JSON.stringify(mockBackupManager.startRestore.mock.calls)).not.toMatch(/body-key|query-key/);
+      });
+    });
+
     test('refused without config-manage', async () => {
       mockPolicyDecisionPoint.permits.mockResolvedValue(false);
       const res = await request(app).post('/admin/backup/restore').set('x-csrf-token', 'test-csrf-token').send({ backup: 'b.json.gz', confirm: 'ngdpbase' });
