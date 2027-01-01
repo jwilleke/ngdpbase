@@ -16,6 +16,7 @@ import FileManager from '../FileManager';
 import ImportManager from '../ImportManager';
 import BasicAttachmentProvider from '../../providers/BasicAttachmentProvider';
 import WikiRoutes from '../../routes/WikiRoutes';
+import { withRealPageConvert } from '../../routes/__tests__/__fixtures__/realPageConvert';
 import { storeMetaPath, formatPrivatePageName } from '../../utils/privateStorePath';
 import { mayActInPrivateContainer } from '../../utils/privateStoreAccess';
 import { clearUnlockedPrivateStores } from '../../utils/privateStoreUnlock';
@@ -305,5 +306,165 @@ describe('Explicit upload destination (#3466)', () => {
     expect(await poolFileCount()).toBe(1);
     expect(await attachments.mayReadAttachment(id, reader())).toBe(true);
     expect(await attachments.mayReadAttachment(id, ANONYMOUS)).toBe(true);
+  });
+
+  describe('import routes require an explicit file destination', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    async function setupImport() {
+      const srcDir = path.join(tmp, 'route-import');
+      const attDir = path.join(srcDir, 'SamplePage-att', 'secret.txt-dir');
+      await fs.ensureDir(attDir);
+      await fs.writeFile(path.join(srcDir, 'SamplePage.txt'), 'Hello page with attachment');
+      await fs.writeFile(path.join(attDir, '1.txt'), 'private sidecar content');
+      const pm = engine.getManager('PageManager') as Record<string, unknown>;
+      pm.getPageMetadata = vi.fn().mockResolvedValue(null);
+      const routes = new WikiRoutes(engine);
+      const user = editor();
+      (routes as unknown as { createWikiContext: () => unknown }).createWikiContext =
+        () => ({ userContext: user, hasPermission: vi.fn().mockResolvedValue(true) });
+      const callable = routes as unknown as Record<string, (q: unknown, r: unknown) => Promise<unknown>>;
+      const call = async (method: string, extra: Record<string, unknown> = {}) => {
+        const chunks: string[] = [];
+        const res = {
+          status: vi.fn().mockReturnThis(),
+          json: vi.fn().mockReturnThis(),
+          send: vi.fn().mockReturnThis(),
+          setHeader: vi.fn(),
+          flushHeaders: vi.fn(),
+          write: vi.fn((chunk: string) => { chunks.push(chunk); return true; }),
+          end: vi.fn()
+        };
+        await callable[method]({
+          params: {}, query: {}, headers: {}, session: {}, path: '/admin/import/execute',
+          body: { sourceDir: srcDir, ...extra }
+        }, res);
+        return { status: res.status.mock.calls[0]?.[0] as number | undefined, data: res.json.mock.calls[0]?.[0], events: chunks.join(''), chunks: res };
+      };
+      return { call, pm, srcDir };
+    }
+
+    test.each(['adminImportExecute', 'adminImportExecuteStream'])('%s refuses a missing or unwritable destination before importing anything', async (method) => {
+      const t = await setupImport();
+      const put = vi.spyOn(files, 'put');
+      for (const extra of [{}, { filePlace: '' }, { filePlace: '   ' }, { filePlace: ['public'] }]) {
+        const r = await t.call(method, extra);
+        expect(r.status).toBe(400);
+        expect(String((r.data as { error: string }).error)).toContain('/admin/import');
+        expect(String((r.data as { error: string }).error)).not.toMatch(/#\d+/);
+      }
+      const forbidden = await t.call(method, { filePlace: 'vault:someone-else' });
+      expect(forbidden.status).toBe(403);
+      expect(put).not.toHaveBeenCalled();
+      expect(t.pm.savePage).not.toHaveBeenCalled();
+      expect(await poolFileCount()).toBe(0);
+    });
+
+    test.each([
+      ['adminImportExecute', 'vault:default'],
+      ['adminImportExecuteStream', 'vault:default'],
+      ['adminImportExecute', 'public']
+    ])('%s stores imported files in the chosen destination %s', async (method, destination) => {
+      const t = await setupImport();
+      const put = vi.spyOn(files, 'put');
+      const r = await t.call(method, { filePlace: destination });
+      expect(put).toHaveBeenCalledTimes(1);
+      const stored = await put.mock.results[0].value as { identifier: string };
+      expect(stored.identifier).toBeTruthy();
+      if (method === 'adminImportExecute') {
+        expect(r.data).toMatchObject({ success: true, converted: 1, failed: 0 });
+      } else {
+        expect(r.events).toContain('"type":"complete"');
+        expect(r.events).toContain('"converted":1');
+      }
+      if (destination === 'public') {
+        expect(await poolFileCount()).toBe(1);
+        expect(await attachments.mayReadAttachment(stored.identifier, ANONYMOUS)).toBe(true);
+      } else {
+        expect(await poolFileCount()).toBe(0);
+        expect(await attachments.mayReadAttachment(stored.identifier, ANONYMOUS)).toBe(false);
+        expect(await attachments.mayReadAttachment(stored.identifier, editor())).toBe(true);
+      }
+    });
+  });
+
+  describe('Convert to NCM stores images in an explicit destination', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    function setupConvert(content = '![pixel](' + png + ')') {
+      const pm = engine.getManager('PageManager') as Record<string, unknown>;
+      pm.getPage = vi.fn().mockResolvedValue({ content, metadata: { title: 'Target', uuid: 'uuid-t', 'system-category': 'general' } });
+      withRealPageConvert(pm, engine);
+      const pip = engine.getManager('PolicyInformationPoint') as Record<string, unknown>;
+      pip.checkPagePermissionWithContext = vi.fn().mockResolvedValue(true);
+      const routes = new WikiRoutes(engine);
+      const user = editor();
+      (routes as unknown as { createWikiContext: () => unknown }).createWikiContext =
+        () => ({ userContext: user, hasPermission: vi.fn().mockResolvedValue(true) });
+      const callable = routes as unknown as Record<string, (q: unknown, r: unknown) => Promise<unknown>>;
+      const call = async (method: string, extra: Record<string, unknown> = {}) => {
+        const res = {
+          status: vi.fn().mockReturnThis(),
+          json: vi.fn().mockReturnThis(),
+          send: vi.fn().mockReturnThis(),
+          set: vi.fn().mockReturnThis(),
+          setHeader: vi.fn(),
+          type: vi.fn().mockReturnThis()
+        };
+        await callable[method]({
+          params: {}, query: {}, headers: {}, session: {}, path: '/admin/convert/execute',
+          body: { page: 'Target', ...extra }
+        }, res);
+        return { status: res.status.mock.calls[0]?.[0] as number | undefined, data: (res.json.mock.calls[0]?.[0] ?? {}) as Record<string, unknown> };
+      };
+      return { call, pm };
+    }
+
+    test('preview asks for a destination only when the page has images to store', async () => {
+      const t = setupConvert();
+      const preview = await t.call('adminConvertPreview');
+      expect(preview.data.success).toBe(true);
+      expect(preview.data.needsFilePlace).toBe(true);
+      expect(await poolFileCount()).toBe(0);
+      const plain = setupConvert('See [the docs](https://example.org/docs) here.');
+      expect((await plain.call('adminConvertPreview')).data.needsFilePlace).toBe(false);
+    });
+
+    test('execute refuses missing and unwritable destinations without changing the page or storing images', async () => {
+      const t = setupConvert();
+      const put = vi.spyOn(files, 'put');
+      for (const extra of [{}, { filePlace: '' }, { filePlace: ['public'] }]) {
+        const r = await t.call('adminConvertExecute', extra);
+        expect(r.status).toBe(400);
+        expect(String(r.data.error)).toContain('/admin/convert');
+      }
+      expect((await t.call('adminConvertExecute', { filePlace: 'vault:someone-else' })).status).toBe(403);
+      expect(put).not.toHaveBeenCalled();
+      expect(t.pm.savePage).not.toHaveBeenCalled();
+      expect(await poolFileCount()).toBe(0);
+    });
+
+    test.each(['vault:default', 'public'])('execute stores the image in %s and links the converted page to it', async (destination) => {
+      const t = setupConvert();
+      const put = vi.spyOn(files, 'put');
+      const r = await t.call('adminConvertExecute', { filePlace: destination });
+      expect(r.data.success).toBe(true);
+      expect(put).toHaveBeenCalledTimes(1);
+      const stored = await put.mock.results[0].value as { identifier: string; url: string };
+      const saved = (t.pm.savePage as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(String(saved[1])).toContain(stored.url);
+      expect(String(saved[1])).not.toContain('data:image');
+      expect(await poolFileCount()).toBe(destination === 'public' ? 1 : 0);
+      expect(await attachments.mayReadAttachment(stored.identifier, ANONYMOUS)).toBe(destination === 'public');
+    });
+
+    test('execute converts a page without remote images and needs no destination', async () => {
+      const t = setupConvert('See [the docs](https://example.org/docs) here.');
+      const r = await t.call('adminConvertExecute');
+      expect(r.data.success).toBe(true);
+      expect(await poolFileCount()).toBe(0);
+    });
   });
 });

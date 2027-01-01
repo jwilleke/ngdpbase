@@ -70,6 +70,7 @@ test.describe('Admin folder import (#1979: converters as ICE shims)', () => {
     await expect(page.locator('#preview-results')).toBeVisible();
     await expect(page.locator('#preview-count')).toHaveText('4 files');
 
+    await page.locator('#importFilePlace').selectOption('public');
     page.once('dialog', (dialog) => { void dialog.accept(); });
     await expect(page.locator('#execute-btn')).toBeEnabled();
     await page.locator('#execute-btn').click();
@@ -96,6 +97,7 @@ test.describe('Admin folder import (#1979: converters as ICE shims)', () => {
     await page.locator('#sourceDir').fill(sourceDir);
     await page.locator('#preview-btn').click();
     await expect(page.locator('#preview-count')).toHaveText('4 files');
+    await page.locator('#importFilePlace').selectOption('public');
     page.once('dialog', (dialog) => { void dialog.accept(); });
     await page.locator('#execute-btn').click();
     await expect(page.locator('#import-results')).toBeVisible({ timeout: 60_000 });
