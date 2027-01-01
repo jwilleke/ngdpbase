@@ -83,7 +83,7 @@ function entryAuthor(entry: RecordListEntry): string | undefined {
  * vetting cleaned it, what was removed (one note per kind), so the uploader
  * can be told.
  */
-export type PutResult = AttachmentMetadata & { cleaned?: string[] };
+export type PutResult = AttachmentMetadata & { cleaned?: string[]; warnings?: string[] };
 
 /** A place the Upload file dialog offers (#2149): its key in the form, the words the user reads, and the place. */
 export interface UploadPlace {
@@ -544,11 +544,12 @@ class FileManager extends BaseManager {
       info: { ...file.info, mimeType: vetted.mediaType, ...(vetted.removed.length > 0 ? { size: vetted.bytes.length } : {}) }
     }, options, vetted.text ? { text: vetted.text.text, needsOcr: vetted.text.needsOcr } : undefined);
     const cleaned = vetted.removed.map(r => r.detail);
+    const warnings = (vetted.warnings ?? []).map(w => w.detail);
     // #1854: a page linking this file by name re-renders.
     await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
     // #1183, #2149: recorded here, at the owner's door, so every write path is covered.
-    await this.recordFileEvent('upload', ctx, cleaned.length > 0 ? { ...stored.record, cleaned } : stored.record, options.wikiContext);
-    return cleaned.length > 0 ? { ...stored.metadata, cleaned } : stored.metadata;
+    await this.recordFileEvent('upload', ctx, { ...stored.record, ...(cleaned.length > 0 ? { cleaned } : {}), ...(warnings.length > 0 ? { warnings } : {}) }, options.wikiContext);
+    return { ...stored.metadata, ...(cleaned.length > 0 ? { cleaned } : {}), ...(warnings.length > 0 ? { warnings } : {}) };
   }
 
   /**
@@ -591,7 +592,7 @@ class FileManager extends BaseManager {
     ctx: ActorContext,
     place: FilePlace,
     name: string,
-    vetted: { bytes: Buffer; mediaType: string; text?: { text: string; needsOcr: number[] } | null; removed: { detail: string }[] },
+    vetted: { bytes: Buffer; mediaType: string; text?: { text: string; needsOcr: number[] } | null; removed: { detail: string }[]; warnings?: { detail: string }[] },
     options: PutOptions
   ): Promise<PutResult> {
     const pages = this.engine.getManager<PageManager>('PageManager');
@@ -608,6 +609,7 @@ class FileManager extends BaseManager {
     const same = taken.find(held => held.sha256 === sha256);
     if (taken.length > 0 && !same) this.refuseTakenName(ctx, place, name);
     const cleaned = vetted.removed.map(r => r.detail);
+    const warnings = (vetted.warnings ?? []).map(w => w.detail);
     const category = place.kind === 'vault' ? this.vaultCategory(place.vault) : this.defaultCategory();
     const author = await this.engine.getManager<IdentityManager>('IdentityManager')
       ?.storedReferenceOf(systemContext(this.engine, 'store a file uploader as identity @id (#2097)'), ctx.username) ?? ctx.username;
@@ -624,7 +626,7 @@ class FileManager extends BaseManager {
       ...(where ? { place: where } : {})
     }, ctx)).uuid;
     await this.engine.getManager<{ bump(topic: string): Promise<string> }>('CacheManager')?.bump(FILE_DATA_TOPIC);
-    if (!same) await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, uuid, name, vetted.bytes.length, options, cleaned), options.wikiContext);
+    if (!same) await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, uuid, name, vetted.bytes.length, options, cleaned, warnings), options.wikiContext);
     const url = place.kind === 'vault'
       ? `/files/vault/${encodeURIComponent(place.owner)}/${encodeURIComponent(place.vault)}/${encodeURIComponent(name)}`
       : `/files/public/${encodeURIComponent(name)}`;
@@ -634,7 +636,8 @@ class FileManager extends BaseManager {
       contentSize: vetted.bytes.length, size: vetted.bytes.length,
       description: options.description ?? '',
       ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {}),
-      ...(cleaned.length > 0 ? { cleaned } : {})
+      ...(cleaned.length > 0 ? { cleaned } : {}),
+      ...(warnings.length > 0 ? { warnings } : {})
     };
   }
 
@@ -915,6 +918,7 @@ class FileManager extends BaseManager {
     const config = this.configManager();
     assertUploadAllowed({ mimeType: vetted.mediaType, size: vetted.bytes.length }, uploadLimitsFrom((key, fallback) => config ? config.getProperty(key, fallback) : fallback));
     const cleaned = vetted.removed.map((r) => r.detail);
+    const warnings = (vetted.warnings ?? []).map((w) => w.detail);
     const sha256 = createHash('sha256').update(vetted.bytes).digest('hex');
     let name = held.name;
     if (sha256 === held.sha256) {
@@ -929,7 +933,7 @@ class FileManager extends BaseManager {
       name = typeof changed.after.title === 'string' ? changed.after.title : held.name;
       const version = Array.isArray(changed.after.history) ? changed.after.history.length : 0;
       await this.bumpFileTopics([FILE_DATA_TOPIC]);
-      await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, held.uuid, name, vetted.bytes.length, options, cleaned), options.wikiContext);
+      await this.recordFileEvent('upload', ctx, await this.recordedUpload(place, held.uuid, name, vetted.bytes.length, options, cleaned, warnings), options.wikiContext);
       logger.info(`[FileManager] file.replace.applied id=${held.uuid} version=${version}`);
     }
     const url = place.kind === 'vault'
@@ -942,19 +946,22 @@ class FileManager extends BaseManager {
       contentSize: size, size,
       description: options.description ?? '',
       ...(place.kind === 'vault' ? { isPrivate: true, creator: place.owner, store: place.vault } : {}),
-      ...(cleaned.length > 0 ? { cleaned } : {})
+      ...(cleaned.length > 0 ? { cleaned } : {}),
+      ...(warnings.length > 0 ? { warnings } : {})
     };
   }
 
   /** What the audit record of a record's upload says: a vault that is not plain by id and store only (#2048), never its name. */
-  private async recordedUpload(place: FilePlace, uuid: string, name: string, size: number, options: PutOptions, cleaned: string[]): Promise<AttachmentDetail> {
+  private async recordedUpload(place: FilePlace, uuid: string, name: string, size: number, options: PutOptions, cleaned: string[], warnings: string[]): Promise<AttachmentDetail> {
+    // #2149, #2166: what vetting removed and what it could not check, in either form: notes only, nothing of the file.
+    const notes = { ...(cleaned.length > 0 ? { cleaned } : {}), ...(warnings.length > 0 ? { warnings } : {}) };
     if (place.kind === 'vault') {
       const pagesDirectory = this.configManager()?.getResolvedDataPath?.('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
       const plain = pagesDirectory && (await readVaultSealState(pagesDirectory, place.owner, place.vault, this.storeLayout())).state === 'plain';
-      if (!plain) return { attachmentId: uuid, sealedStore: { owner: place.owner, store: place.vault }, ...(cleaned.length > 0 ? { cleaned } : {}) };
-      return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, inStore: { owner: place.owner, store: place.vault }, ...(cleaned.length > 0 ? { cleaned } : {}) };
+      if (!plain) return { attachmentId: uuid, sealedStore: { owner: place.owner, store: place.vault }, ...notes };
+      return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, inStore: { owner: place.owner, store: place.vault }, ...notes };
     }
-    return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, ...(cleaned.length > 0 ? { cleaned } : {}) };
+    return { attachmentId: uuid, filename: name, pageName: options.pageName ?? null, sizeBytes: size, ...notes };
   }
 
   /**

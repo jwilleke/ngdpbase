@@ -790,6 +790,10 @@ class ImportManager extends BaseManager {
       // Kinds and counts only, never the file's name: it may be going into a sealed vault.
       logger.info(`[ImportManager] ${vetted.cleanedBy} cleaned a file for ${ctx.username}: ${vetted.removed.map(r => r.kind).join(', ')}`);
     }
+    if (vetted.warnings && vetted.warnings.length > 0) {
+      // Kinds only, never the file's name or what the note says of it.
+      logger.warn(`[ImportManager] a file was kept unchecked for ${ctx.username}: ${vetted.warnings.map(w => w.kind).join(', ')}`);
+    }
     return vetted;
   }
 
