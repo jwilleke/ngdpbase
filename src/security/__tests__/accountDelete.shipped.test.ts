@@ -24,6 +24,13 @@ const configManager = {
   getProperty: (k: string, d: unknown) => (k === 'ngdpbase.auth.step-up' ? { 'max-age-minutes': 5 } : k in shipped ? shipped[k] : d)
 };
 const managers: Record<string, unknown> = { ConfigurationManager: configManager };
+// The stub role store: the roles the subject under test holds, set by `as`. The PDP asks the PIP for a subject's roles, whatever the subject carries.
+const held: Record<string, string[]> = {};
+managers.PolicyInformationPoint = {
+  resolveSubjectNow: async (username?: string) => (username
+    ? markSubject({ username, roles: held[username] ?? [], isAuthenticated: true })
+    : markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }))
+};
 const engine = { getManager: (n: string) => managers[n] ?? null } as never;
 const evaluator = new PolicyEvaluator(engine);
 (evaluator as unknown as { configManager: unknown }).configManager = configManager;
@@ -33,7 +40,10 @@ managers.PolicyDecisionPoint = pdp;
 const auth = new AuthManager(engine);
 managers.AuthManager = auth;
 
-const as = (role: string) => (markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous', signIn: undefined })) as never;
+const as = (role: string) => {
+  held.u = [role];
+  return markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous', signIn: undefined }) as never;
+};
 const never = new Set(['anonymous', 'vault-owner', 'demo-admin', 'executive']);
 
 describe('account-delete as shipped (#2007)', () => {

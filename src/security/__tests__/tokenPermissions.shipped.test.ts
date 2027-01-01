@@ -21,18 +21,29 @@ const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config
 const roles = Object.keys(shipped['ngdpbase.roles.definitions'] as Record<string, unknown>);
 const definitions = shipped['ngdpbase.permissions.definitions'] as Record<string, Record<string, unknown>>;
 
+// The stub role store: the roles the subject under test holds, set by `as`. The PDP asks the PIP for a subject's roles, whatever the subject carries.
+const held: Record<string, string[]> = {};
+
 const pdp = (() => {
   const configManager = { getProperty: (k: string, d: unknown) => (k in shipped ? shipped[k] : d) };
   const managers: Record<string, unknown> = { ConfigurationManager: configManager };
   const engine = { getManager: (n: string) => managers[n] ?? null } as never;
   const evaluator = new PolicyEvaluator(engine);
   (evaluator as unknown as { configManager: unknown }).configManager = configManager;
+  managers.PolicyInformationPoint = {
+    resolveSubjectNow: async (username?: string) => (username
+      ? markSubject({ username, roles: held[username] ?? [], isAuthenticated: true })
+      : markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false }))
+  };
   managers.PolicyEvaluator = evaluator;
   const decider = new PolicyDecisionPoint(engine);
   managers.PolicyDecisionPoint = decider;
   return decider;
 })();
-const as = (role: string) => (markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' })) as never;
+const as = (role: string) => {
+  held.u = [role];
+  return markSubject({ username: 'u', roles: [role], isAuthenticated: role !== 'anonymous' }) as never;
+};
 
 // vault-owner grants only inside the person's own vaults (and self-service); it is
 // never an account's only role except while a site role has stepped down.
