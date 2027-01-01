@@ -14,12 +14,15 @@
 import PolicyInformationPoint from '../PolicyInformationPoint';
 import { markSubject } from '../../context/coreMint';
 
+/** The PIP under test, registered so the PDP can ask it for roles. */
+let registeredPip: unknown;
+
 function makeEngine() {
   return {
     getManager: (name: string) => {
       if (name === 'ConfigurationManager') {
         return {
-          getProperty: (_k: string, d: unknown) => d,
+          getProperty: (k: string, d: unknown) => (k === 'ngdpbase.system.principal' ? 'system' : d),
           getResolvedDataPath: () => '/tmp/ngdp-acl-token-test',
           isInitialized: () => true
         };
@@ -32,6 +35,10 @@ function makeEngine() {
           })
         };
       }
+      // The PDP asks the PIP for the roles an account holds; the stub role store says jim is an editor.
+      if (name === 'PolicyInformationPoint') return registeredPip;
+      if (name === 'UserManager') return { getUser: async (u: string) => (u === 'jim' ? { username: u, isActive: true } : null) };
+      if (name === 'RoleManager') return { resolveUserRoles: async (_ctx: unknown, u: string) => (u === 'jim' ? ['editor', 'Authenticated', 'All'] : []) };
       return null;
     }
   } as never;
@@ -64,6 +71,7 @@ describe('PolicyInformationPoint agent-token scope ceiling (#946)', () => {
 
   beforeEach(async () => {
     acl = new PolicyInformationPoint(makeEngine());
+    registeredPip = acl;
     await acl.initialize();
   });
 

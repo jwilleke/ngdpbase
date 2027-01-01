@@ -48,6 +48,8 @@ function makeEngine(merged: Record<string, unknown>) {
       if (name === 'AuthManager') return auth;
       if (name === 'PolicyEvaluator') return { evaluateAccess: async () => ({ allowed: true, hasDecision: true, policyName: 'ledger-access' }) };
       if (name === 'AuditManager') return { logAuditEvent: async () => 'evt' };
+      // The PDP asks the PIP for the roles an account holds; the stub role store says ann is a bookkeeper.
+      if (name === 'PolicyInformationPoint') return { resolveSubjectNow: async (username: string) => ({ username, roles: ['bookkeeper'], isAuthenticated: true }) };
       return null;
     }
   };

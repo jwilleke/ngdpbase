@@ -74,6 +74,8 @@ const EXPECTED: Array<[string, Record<string, unknown>, string[]]> = [
 describe('page audience addon:<slug> (#1964)', () => {
   let tmpDir: string;
   let users: Record<string, { username: string; isActive: boolean; preferences: Record<string, unknown> }>;
+  /** The stub role store: the roles each account holds. The PIP reads them for every decision. */
+  let held: Record<string, string[]>;
   let corpus: Record<string, Meta>;
   let pip: PolicyInformationPoint;
   let pageManager: PageManager;
@@ -96,6 +98,7 @@ describe('page audience addon:<slug> (#1964)', () => {
       root: { username: 'root', isActive: true, preferences: {} },
       ed: { username: 'ed', isActive: true, preferences: {} }
     };
+    held = { pat: ['reader'], olly: ['reader'], root: ['admin'], ed: ['editor'] };
     corpus = { ...PAGES };
 
     const config: Record<string, unknown> = {
@@ -117,7 +120,8 @@ describe('page audience addon:<slug> (#1964)', () => {
         getCustomProperty: () => null,
         setRuntimeProperty: () => {}
       },
-      UserManager: { getUser: async (u: string) => users[u] }
+      UserManager: { getUser: async (u: string) => users[u] },
+      RoleManager: { resolveUserRoles: async (_ctx: unknown, u: string) => held[u] ?? [] }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
 
@@ -356,12 +360,14 @@ describe('page audience addon:<slug> (#1964)', () => {
 
       test('a member of the audience gets through the door', async () => {
         // An editor, as ed is: the door also asks may they edit at all (#1815), and a reader may not.
+        held.pat = ['editor'];
         await pageManager.savePage('Health Notes', 'new body', { ...corpus['Health Notes'] }, markSubject({ ...pat, roles: ['editor'] }), { skipValidation: true, skipConflictCheck: true });
         expect(written).toEqual(['Health Notes']);
       });
 
       test('a page with no audience is not refused for an audience', async () => {
         // An editor, as ed is: the door also asks may they edit at all (#1815), and a reader may not.
+        held.olly = ['editor'];
         await pageManager.savePage('Open Page', 'new body', { ...corpus['Open Page'] }, markSubject({ ...olly, roles: ['editor'] }), { skipValidation: true, skipConflictCheck: true });
         expect(written).toEqual(['Open Page']);
       });
