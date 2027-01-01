@@ -17,16 +17,10 @@ const ROOT = path.resolve(__dirname, '../..');
 
 /** Scripts with type errors still to fix before they join the project. */
 const NOT_YET_IN_PROJECT = [
-  'scripts/analyze-test-pages.ts',
-  'scripts/configurationmanage-get-config.ts',
-  'scripts/fix-page-index-editor.ts',
   'scripts/maintain-versions.ts',
   // Imports journalDateOf from the journal add-on, whose types come from dist/: the root build has no dist/ yet (#2911).
   'scripts/migrate-journal-pages.ts',
-  'scripts/migrate-to-versioning.ts',
-  'scripts/performance-test.ts',
-  'scripts/test-mcp-bulk-upload.ts',
-  'scripts/validate-pages.ts'
+  'scripts/migrate-to-versioning.ts'
 ];
 
 const included = new Set(

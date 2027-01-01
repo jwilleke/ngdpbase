@@ -2,7 +2,7 @@
 #
 # baseline-profile.sh — Capture a startup + memory + response-time snapshot.
 #
-# Fills the gaps left by scripts/performance-test.ts (#603):
+# Covers (#603):
 #   - cold-start time to "Engine initialized"
 #   - memory at idle (RSS via pm2)
 #   - response-time samples for a few representative routes

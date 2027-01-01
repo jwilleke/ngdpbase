@@ -212,14 +212,6 @@ Access `/admin/configuration` with admin privileges to:
 - Reset properties to defaults
 - Add new custom properties
 
-## Testing
-
-```bash
-# Test configuration values
-node scripts/configurationmanage-get-config.js ngdpbase.notifications.dir
-node scripts/configurationmanage-get-config.js ngdpbase.notifications --prefix --pretty
-```
-
 ## Related Managers
 
 - [BaseManager](BaseManager.md) - Base manager class
