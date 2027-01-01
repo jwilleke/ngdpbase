@@ -13,11 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.61] - 2027-01-01
+## [5.70.62] - 2027-01-01
 
 ### Fixed
 
 - __#3307__: deleting a file record removes its search document. `PageManager.deleteFileRecord` calls the shared-index reconcile, which removes `files/{uuid}` from the shared index, or the document from the vault's own index; a failed index step is logged and does not fail the delete. `PageManager.isSharedIndexable('files/{uuid}')` is true only when a public record exists (`publicFileRecordExists`, an in-memory set the page provider fills from its directory listing, no file opened) and no page holds the name, so the warm-start purge drops a document whose record is gone. The per-store pass (boot, or the owner's unlock) removes a `kind: 'file'` document in a vault's own index whose record is not listed.
+
+## [5.70.61] - 2027-01-01
+
+### Fixed
+
+- __#3548__: `npm run files:migration:dry -- --as-group-member` and `npm run files:migration:copy -- --dry --as-group-member` now run for an operator in the site's group with no `sudo`; an account outside the group is still refused, and the server never takes this path. The PUID/PGID refusal from these scripts names the flag. `files:migration:copy` now needs `--apply` for a real copy (`--apply --as-group-member` for a group member); without `--dry` or `--apply` it is refused.
 
 ## [5.70.60] - 2027-01-01
 

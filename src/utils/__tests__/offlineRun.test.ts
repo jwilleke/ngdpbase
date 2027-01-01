@@ -4,7 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { allowOfflineGroupMemberRun, offlineGroupMemberRunAllowed, optInFromArgs, resetOfflineRun } from '../offlineRun';
+import { allowOfflineGroupMemberRun, offlineGroupMemberRunAllowed, optInForCopyArgs, optInForReadOnlyArgs, optInFromArgs, resetOfflineRun } from '../offlineRun';
 
 afterEach(() => {
   resetOfflineRun();
@@ -41,6 +41,41 @@ describe('#2917 offline group-member run opt-in', () => {
   });
 });
 
+describe('#3548 read-only scripts opt in with the flag alone', () => {
+  test('--as-group-member asks for it, with or without --dry', () => {
+    expect(optInForReadOnlyArgs(['--as-group-member'])).toBe(true);
+    expect(offlineGroupMemberRunAllowed()).toBe(true);
+  });
+
+  test('no flag, no opt-in', () => {
+    expect(optInForReadOnlyArgs(['--dry', '--as', 'jim'])).toBe(false);
+    expect(offlineGroupMemberRunAllowed()).toBe(false);
+  });
+});
+
+describe('#3548 files:migration:copy', () => {
+  test('--dry with the flag asks for it', () => {
+    expect(optInForCopyArgs(['--dry', '--as-group-member'])).toBe(true);
+    expect(offlineGroupMemberRunAllowed()).toBe(true);
+  });
+
+  test('the flag alone (no --dry, no --apply) does not', () => {
+    expect(optInForCopyArgs(['--as-group-member'])).toBe(false);
+    expect(offlineGroupMemberRunAllowed()).toBe(false);
+  });
+
+  test('--apply with the flag asks for it, as other writing scripts do', () => {
+    expect(optInForCopyArgs(['--apply', '--as-group-member'])).toBe(true);
+    expect(offlineGroupMemberRunAllowed()).toBe(true);
+  });
+
+  test('--dry or --apply without the flag does not', () => {
+    expect(optInForCopyArgs(['--dry'])).toBe(false);
+    expect(optInForCopyArgs(['--apply'])).toBe(false);
+    expect(offlineGroupMemberRunAllowed()).toBe(false);
+  });
+});
+
 describe('#2917 the server path never sets the opt-in', () => {
   /** Every .ts file under src/ except tests and offlineRun.ts itself. */
   function sources(dir: string, out: string[] = []): string[] {
@@ -53,7 +88,7 @@ describe('#2917 the server path never sets the opt-in', () => {
   }
 
   test('nothing under src/ turns it on', () => {
-    const callers = sources(path.resolve(__dirname, '..', '..')).filter((f) => /allowOfflineGroupMemberRun\(|optInFromArgs\(/.test(fs.readFileSync(f, 'utf8')));
+    const callers = sources(path.resolve(__dirname, '..', '..')).filter((f) => /allowOfflineGroupMemberRun\(|optInFromArgs\(|optInForReadOnlyArgs\(/.test(fs.readFileSync(f, 'utf8')));
     expect(callers).toEqual([]);
   });
 });
