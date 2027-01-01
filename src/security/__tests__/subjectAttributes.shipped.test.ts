@@ -24,6 +24,9 @@ const AAL2 = { 'integer-greater-than-or-equal': [attr('subject:aal', 'integer'),
 const policy = (id: string, effect: 'allow' | 'deny', actions: string[], condition?: unknown) =>
   ({ id, effect, subjects: [{ type: 'role', value: 'qa' }], resources: [{ type: 'system-category', pattern: 'general' }], actions, ...(condition ? { condition } : {}) });
 
+/** The stub role store: every account these tests sign in holds qa. The PDP asks the PIP, which reads it, for every decision. */
+const HELD: Record<string, string[]> = { quinn: ['qa'], quentin: ['qa'], quincy: ['qa'], system: ['qa'] };
+
 const meta = { title: 'P', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system' };
 const signedIn = (aal: number, extra: Record<string, unknown> = {}) => (markSubject({ username: 'quinn', roles: ['qa'], isAuthenticated: true, signIn: { provider: 'password', factors: [], at: '2026-01-01T00:00:00Z', aal }, ...extra }));
 const token = (aal: number | undefined, scopes = ['page-edit', 'page-read']) =>
@@ -42,7 +45,9 @@ describe('subject:aal (#2261 slice 3, shipped configuration)', () => {
       ConfigurationManager: { getProperty: (key: string, def: unknown) => (key in config ? config[key] : def), getUnresolvedProperty: (key: string, def: unknown) => (key in config ? config[key] : def) },
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: () => Promise.resolve() },
-      UserManager: { getUser: (name: string) => Promise.resolve(accounts[name]) },
+      // An account's profile fields (`accounts`) and the role store (`HELD`) are one account to the PIP.
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true, ...accounts[name] } : accounts[name]) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) },
       PageManager: { checkPrivatePageAccess: () => Promise.resolve(null) }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
