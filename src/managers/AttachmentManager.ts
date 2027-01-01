@@ -213,12 +213,6 @@ export interface PutOptions {
 }
 
 /**
- * The page-tied upload's options (#1396, #1398): today's callers name the page
- * they upload onto and the dialog's Private tick, and FileManager turns that
- * into a place (`placeForPageUpload`) until #2149/#2150 move them to a place
- * the user chose.
- */
-/**
  * What storage hands back to FileManager (#2149): the stored file's metadata,
  * and what the upload's audit record says about it, which FileManager records.
  */
@@ -798,19 +792,17 @@ class AttachmentManager extends BaseManager implements CatalogSource {
   }
 
   /**
-   * Upload a file onto a page: the page-tied path its current callers use
-   * (the editor's upload route, imports, NCM image localization, thumbnails).
+   * Upload a file to the destination named by `options.place` (#3466).
    *
-   * #2148: this decides nothing. Where the file goes is FileManager's
-   * (`placeForPageUpload`, kept until #2149/#2150 move these callers to a
-   * place the user chose), and the write is FileManager's one door, `put`,
-   * which asks the permission for that place and then has this manager store
-   * it ({@link storeInPlace}). One write path, not two.
+   * #2148: this decides nothing. The caller must name a destination, and the
+   * write is FileManager's one door, `put`, which asks the permission for that
+   * place and then has this manager store it ({@link storeInPlace}). One write
+   * path, not two.
    *
    * @param fileBuffer - File data
    * @param fileInfo - { originalName, mimeType, size }
    * @param ctx - Who is uploading (#1179): the request's subject, or a JobContext for an in-engine caller. Mandatory and positional.
-   * @param options - The page it is uploaded onto, the private tick and store, description, keep, importedFrom
+   * @param options - The required destination, description, keep, importedFrom
    * @returns Attachment metadata
    */
   async uploadAttachment(fileBuffer: Buffer, fileInfo: FileInfo, ctx: ActorContext, options: UploadOptions): Promise<AttachmentMetadata> {

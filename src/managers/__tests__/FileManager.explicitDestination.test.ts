@@ -315,8 +315,16 @@ describe('Explicit upload destination (#3466)', () => {
       const srcDir = path.join(tmp, 'route-import');
       const attDir = path.join(srcDir, 'SamplePage-att', 'secret.txt-dir');
       await fs.ensureDir(attDir);
-      await fs.writeFile(path.join(srcDir, 'SamplePage.txt'), 'Hello page with attachment');
+      await fs.writeFile(path.join(srcDir, 'SamplePage.md'), '---\ntitle: SamplePage\n---\n\nPage with attachment');
       await fs.writeFile(path.join(attDir, '1.txt'), 'private sidecar content');
+      await imports.initialize();
+      const cfg = engine.getManager('ConfigurationManager') as { getProperty: (key: string, def: unknown) => unknown };
+      const originalGet = cfg.getProperty;
+      cfg.getProperty = (key: string, def: unknown) => {
+        if (key === 'ngdpbase.page.provider.filesystem.storagedir') return pagesDir;
+        if (key === 'ngdpbase.import.runs-dir') return path.join(tmp, 'runs');
+        return originalGet(key, def);
+      };
       const pm = engine.getManager('PageManager') as Record<string, unknown>;
       pm.getPageMetadata = vi.fn().mockResolvedValue(null);
       const routes = new WikiRoutes(engine);
@@ -337,7 +345,7 @@ describe('Explicit upload destination (#3466)', () => {
         };
         await callable[method]({
           params: {}, query: {}, headers: {}, session: {}, path: '/admin/import/execute',
-          body: { sourceDir: srcDir, ...extra }
+          body: { sourceDir: srcDir, format: 'markdown', ...extra }
         }, res);
         return { status: res.status.mock.calls[0]?.[0] as number | undefined, data: res.json.mock.calls[0]?.[0], events: chunks.join(''), chunks: res };
       };

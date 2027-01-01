@@ -141,6 +141,15 @@
                             </select>
                         </div>
 
+                        <div class="mb-3" id="import-file-destination">
+                            <label for="importFilePlace" class="form-label fw-bold">Where do imported files go?</label>
+                            <select class="form-select" id="importFilePlace" name="filePlace" style="min-height:44px;font-size:16px" aria-describedby="importFilePlaceHint">
+                                <%- include('_file-destination-options', { filePlaces: locals.filePlaces || [] }) %>
+                            </select>
+                            <div class="form-text" id="importFilePlaceHint">The files that come with the imported pages are stored here. This does not change where the pages themselves go. Locked vaults appear once you <a href="/private-store/unlock">unlock your vault</a>.</div>
+                            <div class="alert alert-warning mt-2 mb-0" id="importFilePlaceError" role="alert" style="display:none;"></div>
+                        </div>
+
                         <div class="d-flex gap-2">
                             <button type="submit" class="btn btn-primary" id="preview-btn"<%- lockedUnless('admin-system') %>>
                                 <i class="fas fa-search"></i> Preview Import
@@ -411,6 +420,20 @@ document.addEventListener('DOMContentLoaded', function() {
     executeBtn.addEventListener('click', async function() {
         if (!currentPreviewData) return;
 
+        const destination = document.getElementById('importFilePlace');
+        const destinationError = document.getElementById('importFilePlaceError');
+        if (!destination.value) {
+            destinationError.textContent = 'Choose where imported files go, then select Execute Import again.';
+            const link = document.createElement('a');
+            link.href = '/admin/import#importFilePlace';
+            link.textContent = ' Open Import Pages';
+            destinationError.appendChild(link);
+            destinationError.style.display = '';
+            destination.focus();
+            return;
+        }
+        destinationError.style.display = 'none';
+
         const overwriteSelected = document.getElementById('conflictPolicy').value === 'overwrite';
         const confirmMsg = overwriteSelected
             ? 'Are you sure you want to import these files? Existing pages with matching titles will be OVERWRITTEN in place (a new version is created).'
@@ -440,8 +463,21 @@ document.addEventListener('DOMContentLoaded', function() {
             const response = await csrfFetch('/admin/import/execute/stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(currentPreviewData)
+                body: JSON.stringify({ ...currentPreviewData, filePlace: destination.value })
             });
+
+            if (!response.ok) {
+                const refusal = await response.json().catch(() => null);
+                destinationError.textContent = refusal && refusal.error
+                    ? refusal.error
+                    : 'The import could not start. Choose where imported files go and try again.';
+                const link = document.createElement('a');
+                link.href = '/admin/import#importFilePlace';
+                link.textContent = ' Open Import Pages';
+                destinationError.appendChild(link);
+                destinationError.style.display = '';
+                return;
+            }
 
             const reader = response.body.getReader();
             const decoder = new TextDecoder();

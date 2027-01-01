@@ -173,9 +173,10 @@ export interface ImportOptions {
   conflictPolicy?: 'skip' | 'overwrite';
 
   /**
-   * Explicit private-store destination (#1389). Markdown still goes through
-   * PageManager. JSON/XML become files in the store via AttachmentManager.
-   * Never inferred from a page. Store id from ConfigurationManager when omitted.
+   * Explicit private-store destination for imported pages (#1389). Markdown
+   * still goes through PageManager. JSON/XML are imported as files into
+   * `filePlace`, like every other imported file (#3466). Never inferred from
+   * a page. Store id from ConfigurationManager when omitted.
    */
   private?: boolean;
   store?: string;

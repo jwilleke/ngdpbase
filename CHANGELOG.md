@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- __#3466__: every file upload path (the Upload file dialog, `POST /files/upload`, the MCP upload tools, `AssetProvider.store`, and imports) now requires an explicit destination (a writable vault, a shared folder, or the public pool) and refuses uploads with no destination rather than falling back to the public pool. Removed `FileManager.placeForPageUpload`. The Upload file dialog asks "Where does it go?" with encryption state like the new-page form, never deriving a destination from a page. Public files linked from vault pages remain readable.
+- __#3466__: every file upload path (the Upload file dialog, `POST /files/upload`, the MCP upload tools, `AssetProvider.store`, and imports) now requires an explicit destination (a writable vault, a shared folder, or the public pool) and refuses uploads with no destination rather than falling back to the public pool. Removed `FileManager.placeForPageUpload`. The Upload file dialog asks "Where does it go?" with encryption state like the new-page form, never deriving a destination from a page. Public files linked from vault pages remain readable. The Import Pages form and both import routes require `filePlace`, and Convert to NCM (admin page and editor) asks where to store remote and embedded images and refuses the conversion without a destination when there are any.
 
 ## [5.70.54] - 2027-01-01
 

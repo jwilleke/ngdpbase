@@ -2071,7 +2071,16 @@ function ngdpNcmConvertOpen() {
             listen();
             return;
         }
-        let html = choice + '<p>The page will be rewritten to ngdp Compatible Markdown (v' + esc(data.ncmVersion) + '). Review the result:</p>';
+        let html = choice;
+        if (data.needsFilePlace) {
+            html += '<div class="mb-3"><label for="ncm-convert-file-place" class="form-label fw-bold">Where do the images go?</label>' +
+                '<select class="form-select" id="ncm-convert-file-place" style="min-height:44px;font-size:16px">' +
+                '<option value="" selected disabled>Choose where the images go…</option>' +
+                (data.filePlaces || []).map(p => '<option value="' + esc(p.key).replace(/"/g, '&quot;') + '">' +
+                    esc(p.label + (p.encrypted ? ' (Encrypted)' : ' (Not encrypted)')) + '</option>').join('') +
+                '</select><div class="form-text">Locked vaults appear once you <a href="/private-store/unlock">unlock your vault</a>.</div></div>';
+        }
+        html += '<p>The page will be rewritten to ngdp Compatible Markdown (v' + esc(data.ncmVersion) + '). Review the result:</p>';
         if (data.warnings && data.warnings.length) {
             html += '<div class="alert alert-warning"><strong>' + data.warnings.length + ' warning(s):</strong><ul class="mb-0">' +
                 data.warnings.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul></div>';
@@ -2084,6 +2093,14 @@ function ngdpNcmConvertOpen() {
         listen();
         applyBtn.disabled = false;
         applyBtn.onclick = () => {
+            const destination = body.querySelector('#ncm-convert-file-place');
+            const filePlace = destination ? destination.value : '';
+            if (data.needsFilePlace && !filePlace) {
+                body.insertAdjacentHTML('afterbegin', '<div class="alert alert-warning">Choose where the images go, then select Apply conversion again. <a href="' +
+                    esc(window.location.pathname + '#ncm-convert-file-place').replace(/"/g, '&quot;') + '">Choose a destination</a></div>');
+                destination.focus();
+                return;
+            }
             applyBtn.disabled = true;
             applyBtn.textContent = 'Applying…';
             const choiceBox = body.querySelector('#ncm-convert-jspwiki');
@@ -2091,7 +2108,7 @@ function ngdpNcmConvertOpen() {
             csrfFetch('/admin/convert/execute', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ page, format: previewFormat })
+                body: JSON.stringify(filePlace ? { page, format: previewFormat, filePlace } : { page, format: previewFormat })
             }).then(r => r.json()).then(result => {
                 if (result.success) {
                     window.location.reload();
