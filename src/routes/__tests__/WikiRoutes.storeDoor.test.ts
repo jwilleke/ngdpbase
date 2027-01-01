@@ -101,11 +101,76 @@ describe('store door routes (#1414)', () => {
     await fs.remove(testDir);
   });
 
-  test('a request without a password sign-in (no store handle) is refused', async () => {
-    const res = newRes();
-    await routes.storeDoorEnter(req('default', {}, { ...subject, privateStoreHandle: undefined }), res);
-    expect(renderError).toHaveBeenCalledWith(expect.anything(), expect.anything(), 403, 'Password sign-in needed', expect.any(String));
-    expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'default'))).toBe(false);
+  describe('a session with no store handle, such as a passkey sign-in (#3477)', () => {
+    // As in production: a request's subject is frozen, so the route cannot write a handle onto it.
+    const passkey = () => Object.freeze({ ...subject, privateStoreHandle: undefined }) as Record<string, unknown>;
+    const reqWithSession = (kind: string, body: Record<string, unknown>, userContext: Record<string, unknown>) =>
+      req(kind, body, userContext) as unknown as { session: Record<string, unknown> };
+    const writePlain = async () => {
+      const root = privateStoreRoot(pagesDir, 'molly', 'default');
+      await fs.outputFile(path.join(root, 'u1.md'), 'secret body');
+      return root;
+    };
+    const typed = (words: string[]) => Object.fromEntries(words.map((w, i) => [`word${i + 1}`, w]));
+
+    test('the pages that only show the door reach the form, not a 403', async () => {
+      const ctx = passkey();
+      let res = newRes();
+      await routes.storeDoorPage(req('vault', {}, ctx), res);
+      expect(renderedStep(res)).toBe('intro-sealed');
+      expect((res.render.mock.calls.at(-1)?.[1] as { needsPassword?: boolean }).needsPassword).toBe(true);
+      res = newRes();
+      await routes.storeDoorConfirmPage(req('vault', {}, ctx), res);
+      expect(renderError).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), 403, 'Password sign-in needed', expect.anything());
+      await routes.storeDoorEnter(req('default', {}, ctx), newRes());
+      expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'default'))).toBe(true);
+    });
+
+    test('the right password encrypts the vault: words, confirm, sealed, and the session keeps a handle', async () => {
+      const root = await writePlain();
+      const ctx = passkey();
+      const request = reqWithSession('default', { password: 'right-pw' }, ctx);
+      let res = newRes();
+      await routes.storeDoorSeal(request, res);
+      expect(renderedStep(res)).toBe('words');
+      expect(typeof request.session.privateStoreHandle).toBe('string');
+
+      const words = renderedWords(res);
+      res = newRes();
+      // The next request carries the handle the session now holds.
+      await routes.storeDoorConfirm(req('default', { ...typed(words), ...TICK }, { ...ctx, privateStoreHandle: request.session.privateStoreHandle }), res);
+      expect(renderedStep(res)).toBe('done');
+      expect(isSealedBytes(await fs.readFile(path.join(root, 'u1.md')))).toBe(true);
+    });
+
+    test('an owner whose key is already on disk seals with the password alone', async () => {
+      let res = newRes();
+      await routes.storeDoorEnter(req('vault', { password: 'right-pw' }), res);
+      await routes.storeDoorConfirm(req('vault', { ...typed(renderedWords(res)), ...TICK }), newRes());
+      clearUnlockedPrivateStores();
+      const root = await writePlain();
+
+      res = newRes();
+      await routes.storeDoorSeal(req('default', { password: 'right-pw' }, passkey()), res);
+      expect(renderedStep(res)).toBe('sealed');
+      expect(isSealedBytes(await fs.readFile(path.join(root, 'u1.md')))).toBe(true);
+    });
+
+    test('a wrong password writes nothing and the session stays without a handle', async () => {
+      const root = await writePlain();
+      const ctx = passkey();
+      const request = reqWithSession('default', { password: 'wrong' }, ctx);
+      const res = newRes();
+      await routes.storeDoorSeal(request, res);
+      expect(renderedStep(res)).toBe('seal');
+      expect(request.session.privateStoreHandle).toBeUndefined();
+      expect(await fs.readFile(path.join(root, 'u1.md'), 'utf8')).toBe('secret body');
+      expect(await fs.pathExists(privateUserKeysPath(pagesDir, 'molly'))).toBe(false);
+
+      const enter = reqWithSession('vault', { password: 'wrong' }, ctx);
+      await routes.storeDoorEnter(enter, newRes());
+      expect(enter.session.privateStoreHandle).toBeUndefined();
+    });
   });
 
   test('policy decides, not a role name: an admin whom no policy grants store-create is refused at every door route', async () => {
