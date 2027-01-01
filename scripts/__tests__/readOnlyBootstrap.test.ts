@@ -1,0 +1,28 @@
+/** #3548 — a PUID/PGID refusal from bootstrap-env names the flag that lets a group member run the script. */
+import { loadBootstrapEnv } from '../lib/readOnlyBootstrap';
+
+describe('#3548 loadBootstrapEnv', () => {
+  test('a PUID/PGID refusal gets the flag named, then the process exits 1', async () => {
+    const err: string[] = [];
+    const exit = vi.fn();
+    await loadBootstrapEnv(async () => {
+      process.exit(1);
+    }, { error: (m) => err.push(m), exit });
+    expect(err.join('\n')).toContain('--as-group-member');
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  test('a load that succeeds prints nothing and does not exit', async () => {
+    const err: string[] = [];
+    const exit = vi.fn();
+    await loadBootstrapEnv(async () => undefined, { error: (m) => err.push(m), exit });
+    expect(err).toEqual([]);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
+  test('process.exit is restored afterwards', async () => {
+    const before = process.exit;
+    await loadBootstrapEnv(async () => undefined, { error: () => undefined, exit: vi.fn() });
+    expect(process.exit).toBe(before);
+  });
+});
