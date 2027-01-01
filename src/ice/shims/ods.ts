@@ -9,7 +9,7 @@
  */
 
 import type { IceShim } from '../types.js';
-import { childrenOf, cleanSpreadsheet, formulaNote, guardText, tagOf, type XmlNode } from './spreadsheet.js';
+import { childrenOf, cleanSpreadsheet, guardText, tagOf, vetSpreadsheet, type XmlNode } from './spreadsheet.js';
 
 const FORMULA_ATTRIBUTES = ['@_table:formula', '@_office:formula'];
 
@@ -56,11 +56,13 @@ export const odsShim: IceShim = {
 
   async clean(input) {
     const original = input.bytes ?? Buffer.from(input.text ?? '', 'latin1');
-    const { bytes, formulas } = await cleanSpreadsheet(
+    return vetSpreadsheet('ods', original, () => cleanSpreadsheet(
       original,
       (path, data) => path === 'content.xml' && /formula=/.test(data.toString('utf8')),
-      cleanTree
-    );
-    return { bytes, removed: formulas > 0 ? [formulaNote('ods-formula', formulas)] : [] };
+      cleanTree,
+      undefined,
+      // An ODS is encrypted member by member, named in its manifest; the parts then hold ciphertext, not XML.
+      (entries) => entries.some(e => e.path === 'META-INF/manifest.xml' && /<(?:[\w.-]+:)?encryption-data[\s>/]/.test(e.bytes.toString('utf8')))
+    ));
   }
 };

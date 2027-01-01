@@ -22,7 +22,10 @@ import { mediaTypeByExtension } from './fileHandling.js';
 import { extractPdfText, type PdfReadSource, type PdfTextLimits } from './pdfText.js';
 import type { IceItem, IceUpload, IceVetResult, RegisteredShim } from './types.js';
 
-/** A file whose format's shim failed while cleaning it: it is not kept, since it could not be checked. */
+/**
+ * A file whose format's shim failed while cleaning it, and could not say it was only unable to check it: it is not
+ * kept. A shim that cannot check a file says so in `warnings` (#2166) and the file is kept as it is.
+ */
 export class IceVetRefused extends Error {
   constructor(readonly file: string, readonly reason: string) {
     super(`"${file}" could not be checked, so it was not kept: ${reason}`);
@@ -76,6 +79,7 @@ export async function vetFile(shims: readonly RegisteredShim[], upload: IceUploa
     bytes: result.removed.length > 0 ? result.bytes : upload.bytes,
     mediaType,
     removed: result.removed,
+    ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
     ...(result.removed.length > 0 ? { cleanedBy: shim.id } : {}),
     ...textLayer
   };

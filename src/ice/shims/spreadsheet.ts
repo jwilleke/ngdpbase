@@ -5,10 +5,14 @@
  * `packZip`. A part that is not changed is copied byte for byte, and a file
  * with no formula is returned as the very bytes given.
  *
- * What could not be checked is not kept: an archive `readZip` refuses or
- * leaves a member out of, and a part that is not well-formed XML or that
- * carries a document type (which can define entities), throws, and vetting
- * refuses the file. The reason reaches the uploader, so it ends with what to do.
+ * What could not be checked is kept as it is, with a warning (jwilleke,
+ * 2027-01-01: ngdpbase advises and does not decide for the people running a
+ * site): a password-protected file, an archive `readZip` refuses or leaves a
+ * member out of, a part that is not well-formed XML or that carries a
+ * document type (which can define entities). {@link CannotCheck} says why and
+ * what to do, and {@link vetSpreadsheet} turns it into a warning on the very
+ * bytes given. Any other error, a fault in the cleaner itself, is not caught:
+ * vetting refuses the file, since nothing is known about it.
  *
  * Text and attribute values are carried as they are written (`processEntities`
  * is off): `&#10;` stays `&#10;`, and the builder writes back what the parser
@@ -16,6 +20,7 @@
  */
 
 import { XMLBuilder, XMLParser, XMLValidator } from 'fast-xml-parser';
+import type { IceCleanResult } from '../types.js';
 import { packZip, readZip, type ZipEntry, type ZipReadLimits } from '../../utils/zipArchive.js';
 import { FORMULA_START, PLAIN_NUMBER } from './csv.js';
 
@@ -79,16 +84,37 @@ export function guardText(value: string): string {
   return FORMULA_START.test(shown) && !PLAIN_NUMBER.test(shown.trim()) ? `'${value}` : value;
 }
 
-/** Refuse with a reason that ends with what the uploader can do. */
-export function refusal(reason: string, action = 'Re-save the file in Excel or LibreOffice and upload it again.'): Error {
-  return new Error(`${reason}. ${action}`);
+const RESAVE = 'To have them checked, re-save the file in Excel or LibreOffice and upload it again.';
+const PASSWORD = 'it is password-protected, so it could not be opened';
+
+/** The first eight bytes of an OLE compound file, which is what Excel makes of a password-protected .xlsx. */
+const OLE_MAGIC = Buffer.from('d0cf11e0a1b11ae1', 'hex');
+
+/**
+ * Something the cleaner cannot check. `reason` says why and `action` what the
+ * uploader can do to have the file checked; the file is kept as it is.
+ */
+export class CannotCheck extends Error {
+  constructor(readonly reason: string, readonly action: string = RESAVE) {
+    super(reason);
+    this.name = 'CannotCheck';
+  }
+}
+
+export function cannotCheck(reason: string, action?: string): CannotCheck {
+  return new CannotCheck(reason, action);
+}
+
+/** The password case, with the one thing to do about it. */
+function passwordProtected(): CannotCheck {
+  return cannotCheck(PASSWORD, 'To have them checked, remove the password in Excel or LibreOffice and upload the file again.');
 }
 
 export function parseXmlPart(path: string, bytes: Buffer): XmlNode[] {
   const source = bytes.toString('utf8');
-  if (/<!DOCTYPE/i.test(source)) throw refusal(`"${path}" has a document type, which can define entities`);
+  if (/<!DOCTYPE/i.test(source)) throw cannotCheck(`"${path}" has a document type, which can define entities`);
   const valid = XMLValidator.validate(source);
-  if (valid !== true) throw refusal(`"${path}" is not well-formed XML (${valid.err.msg})`);
+  if (valid !== true) throw cannotCheck(`"${path}" is not well-formed XML (${valid.err.msg})`);
   return parser.parse(source) as XmlNode[];
 }
 
@@ -104,20 +130,25 @@ export async function cleanSpreadsheet(
   bytes: Buffer,
   wants: (path: string, bytes: Buffer) => boolean,
   clean: (tree: XmlNode[]) => number,
-  finish?: (entries: ZipEntry[]) => ZipEntry[]
+  finish?: (entries: ZipEntry[]) => ZipEntry[],
+  encrypted?: (entries: ZipEntry[]) => boolean
 ): Promise<{ bytes: Buffer; formulas: number }> {
+  if (bytes.subarray(0, OLE_MAGIC.length).equals(OLE_MAGIC)) throw passwordProtected();
   const skipped: Array<{ path: string; size: number }> = [];
   const omitted: string[] = [];
   let entries: ZipEntry[];
   try {
     entries = readZip(bytes, LIMITS, undefined, skipped, 0, omitted);
   } catch (err) {
-    throw refusal(err instanceof Error ? err.message : String(err));
+    const message = (err instanceof Error ? err.message : String(err)).replace(/^zipArchive: /, '');
+    throw /is encrypted$/.test(message) ? passwordProtected() : cannotCheck(`it could not be opened as a spreadsheet (${message})`);
   }
-  if (skipped.length > 0) throw refusal(`${skipped.length} file${skipped.length === 1 ? '' : 's'} inside it are too large to check`, 'Remove it from the file, or save the file without it, and upload it again.');
+  if (encrypted?.(entries)) throw passwordProtected();
+  const big = skipped.length;
+  if (big > 0) throw cannotCheck(`${big} file${big === 1 ? '' : 's'} inside it ${big === 1 ? 'is' : 'are'} too large to check`, 'To have them checked, remove it from the file, or save the file without it, and upload it again.');
   // A directory entry holds no data. Any other member readZip leaves out (macOS litter) would be lost when the archive is written back.
   const lost = omitted.filter(name => !name.endsWith('/'));
-  if (lost.length > 0) throw refusal(`it holds ${lost.length} file${lost.length === 1 ? '' : 's'} that cannot be carried over (${lost.slice(0, 3).join(', ')})`);
+  if (lost.length > 0) throw cannotCheck(`it holds ${lost.length} file${lost.length === 1 ? '' : 's'} that cannot be carried over (${lost.slice(0, 3).join(', ')})`);
   let formulas = 0;
   const out: ZipEntry[] = [];
   for (const entry of entries) {
@@ -140,4 +171,31 @@ export function rebuildXmlPart(entry: ZipEntry, edit: (tree: XmlNode[]) => void)
 
 export function formulaNote(kind: string, formulas: number): { kind: string; detail: string } {
   return { kind, detail: `${formulas} formula${formulas === 1 ? '' : 's'} replaced by their values` };
+}
+
+/**
+ * Run a spreadsheet cleaner for `format` (`xlsx` or `ods`). A file it cannot
+ * check comes back as the very bytes given, with one warning that says, in
+ * plain words, that its formulas were not checked, why, that a formula in it
+ * can still run, and what to do; the same text is recorded with the upload.
+ */
+export async function vetSpreadsheet(
+  format: 'xlsx' | 'ods',
+  original: Buffer,
+  run: () => Promise<{ bytes: Buffer; formulas: number }>
+): Promise<IceCleanResult> {
+  try {
+    const { bytes, formulas } = await run();
+    return { bytes, removed: formulas > 0 ? [formulaNote(`${format}-formula`, formulas)] : [] };
+  } catch (err) {
+    if (!(err instanceof CannotCheck)) throw err;
+    return {
+      bytes: original,
+      removed: [],
+      warnings: [{
+        kind: `${format}-unchecked`,
+        detail: `Its formulas were not checked: ${err.reason}. The file was kept as it is, so a formula in it can still run when it is opened. ${err.action}`
+      }]
+    };
+  }
 }

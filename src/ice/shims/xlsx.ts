@@ -11,7 +11,7 @@
 
 import type { IceShim } from '../types.js';
 import type { ZipEntry } from '../../utils/zipArchive.js';
-import { childrenOf, cleanSpreadsheet, formulaNote, guardText, localName, rebuildXmlPart, tagOf, type XmlNode } from './spreadsheet.js';
+import { childrenOf, cleanSpreadsheet, guardText, localName, rebuildXmlPart, tagOf, vetSpreadsheet, type XmlNode } from './spreadsheet.js';
 
 /** A part that may hold a formula cell: an `<f>` element, whatever its namespace prefix. */
 const MAY_HAVE_FORMULA = /<(?:[\w.-]+:)?f[\s>/]/;
@@ -104,12 +104,11 @@ export const xlsxShim: IceShim = {
 
   async clean(input) {
     const original = input.bytes ?? Buffer.from(input.text ?? '', 'latin1');
-    const { bytes, formulas } = await cleanSpreadsheet(
+    return vetSpreadsheet('xlsx', original, () => cleanSpreadsheet(
       original,
       (path, data) => /^xl\/.+\.xml$/i.test(path) && !/sharedStrings\.xml$/i.test(path) && MAY_HAVE_FORMULA.test(data.toString('utf8')),
       cleanTree,
       withoutCalcChain
-    );
-    return { bytes, removed: formulas > 0 ? [formulaNote('xlsx-formula', formulas)] : [] };
+    ));
   }
 };
