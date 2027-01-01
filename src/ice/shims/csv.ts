@@ -120,10 +120,10 @@ export function preambleSuspicion(columns: readonly string[]): string | null {
 const HTML_IN_CELL = /<!--[\s\S]*?-->|<\/?[A-Za-z!][^>]*>/g;
 
 /** A cell a spreadsheet would run as a formula (CSV injection): it starts with = + - @, a tab or a CR. */
-const FORMULA_START = /^[=+\-@\t\r]/;
+export const FORMULA_START = /^[=+\-@\t\r]/;
 
 /** A plain number, which may start with + or -: data, not a formula. */
-const PLAIN_NUMBER = /^[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?%?$/;
+export const PLAIN_NUMBER = /^[+-]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?%?$/;
 
 /**
  * Clean CSV text before it is kept as a file (#2149): HTML is taken out of

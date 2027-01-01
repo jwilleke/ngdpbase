@@ -1,0 +1,80 @@
+/**
+ * xlsx shim (#2166): cleans an .xlsx before it is kept as a file. A cell that
+ * holds a formula (an `<f>` element) keeps its cached value and loses the
+ * formula: a plain number stays a number, any other value becomes an inline
+ * string, with a leading `'` when it starts with = + - @ (as in a CSV cell),
+ * and a formula with no cached value leaves an empty cell. Other cells and
+ * other parts are copied as they were.
+ *
+ * A vetting shim only (`clean`, no `read`): never picked for an import run.
+ */
+
+import type { IceShim } from '../types.js';
+import { childrenOf, cleanSpreadsheet, formulaNote, guardText, localName, tagOf, type XmlNode } from './spreadsheet.js';
+
+/** A part that may hold a formula cell: an `<f>` element, whatever its namespace prefix. */
+const MAY_HAVE_FORMULA = /<(?:[\w.-]+:)?f[\s>/]/;
+
+function textOf(node: XmlNode | undefined): string {
+  return node ? childrenOf(node).map(k => (typeof k['#text'] === 'string' ? k['#text'] : '')).join('') : '';
+}
+
+function cleanCell(cell: XmlNode, tag: string): boolean {
+  const kids = childrenOf(cell);
+  if (!kids.some(k => localName(tagOf(k) ?? '') === 'f')) return false;
+  const prefix = tag.slice(0, tag.length - 1);
+  const rest = kids.filter(k => localName(tagOf(k) ?? '') !== 'f');
+  const valueNode = rest.find(k => localName(tagOf(k) ?? '') === 'v');
+  const value = textOf(valueNode);
+  const attrs = cell[':@'] ?? {};
+  const type = attrs['@_t'];
+  let next: XmlNode[];
+  if (!valueNode || value === '') {
+    // No cached value: an empty cell, with no type to claim.
+    next = rest.filter(k => k !== valueNode);
+    delete attrs['@_t'];
+  } else if (type === 'b' || type === 'e' || ((type === undefined || type === 'n') && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(value))) {
+    next = rest;
+  } else {
+    const guarded = guardText(value);
+    const padded = guarded !== guarded.trim();
+    next = [
+      ...rest.filter(k => k !== valueNode),
+      { [`${prefix}is`]: [{ [`${prefix}t`]: [{ '#text': guarded }], ...(padded ? { ':@': { '@_xml:space': 'preserve' } } : {}) }] }
+    ];
+    attrs['@_t'] = 'inlineStr';
+  }
+  cell[tag] = next;
+  if (cell[':@'] === undefined && Object.keys(attrs).length > 0) cell[':@'] = attrs;
+  return true;
+}
+
+function cleanTree(nodes: XmlNode[]): number {
+  let count = 0;
+  for (const node of nodes) {
+    const tag = tagOf(node);
+    if (!tag) continue;
+    if (localName(tag) === 'c' && cleanCell(node, tag)) count++;
+    count += cleanTree(childrenOf(node));
+  }
+  return count;
+}
+
+export const xlsxShim: IceShim = {
+  name: 'xlsx',
+  label: 'Excel spreadsheet',
+  direction: 'in',
+  accepts: { extensions: ['.xlsx'], mediaTypes: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'] },
+  produces: 'file',
+  receivers: [],
+
+  async clean(input) {
+    const original = input.bytes ?? Buffer.from(input.text ?? '', 'latin1');
+    const { bytes, formulas } = await cleanSpreadsheet(
+      original,
+      (path, data) => /^xl\/.+\.xml$/i.test(path) && !/sharedStrings\.xml$/i.test(path) && MAY_HAVE_FORMULA.test(data.toString('utf8')),
+      cleanTree
+    );
+    return { bytes, removed: formulas > 0 ? [formulaNote('xlsx-formula', formulas)] : [] };
+  }
+};

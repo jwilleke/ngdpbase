@@ -38,6 +38,8 @@ export type ZipEntry = {
   bytes: Buffer;
   /** Defaults to now. Zip stores 2-second resolution, and nothing before 1980. */
   mtime?: Date;
+  /** Keep the bytes as they are, never deflated: an ODS's `mimetype` entry must be readable as plain bytes (#2166). */
+  stored?: boolean;
 };
 
 const MAX_UINT32 = 0xffffffff;
@@ -111,8 +113,8 @@ export async function packZip(entries: readonly ZipEntry[]): Promise<Buffer> {
       throw new Error(`zipArchive: "${clean}" is too large for a zip without zip64`);
     }
 
-    const deflated = await deflateRaw(entry.bytes);
-    const useDeflate = deflated.length < entry.bytes.length;
+    const deflated = entry.stored ? entry.bytes : await deflateRaw(entry.bytes);
+    const useDeflate = !entry.stored && deflated.length < entry.bytes.length;
     const stored = useDeflate ? deflated : entry.bytes;
     const { time, date } = dosDateTime(entry.mtime ?? new Date());
 
