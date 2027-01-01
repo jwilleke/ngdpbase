@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.59] - 2027-01-01
+
+### Changed
+
+- __#3542__: `/view/app-health` Page file compliance no longer flags more than 3 user-keywords or `system-category: General`. The shared checker (`src/utils/pageCompliance.ts`) drops both rules, so `scripts/check-metadata-compliance.ts` stops reporting them too. A non-array `user-keywords` is still flagged.
+
 ## [5.70.58] - 2027-01-01
 
 ### Added
