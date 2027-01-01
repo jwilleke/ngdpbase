@@ -695,7 +695,7 @@ describe('DatabaseManager backup and staged restore (#1723)', () => {
       database.getHandle<Db>().exec('CREATE TABLE app_notes (body TEXT)');
       await backups.createBackup(CTX, { filename: '2026-01-01-ngdpbase-backup.json.gz.enc' });
       for (const via of [{ viaProxy: { grantId: 'g' } }, { viaToken: { clientId: 'c' } }, { viaShare: { id: 's' } }]) {
-        await expect(backups.startRestore({ ...CTX, ...via } as typeof CTX, '2026-01-01-ngdpbase-backup.json.gz.enc', { keyChange: true })).rejects.toThrow(/cannot be made on behalf of someone else/);
+        await expect(backups.startRestore({ ...CTX, ...via }, '2026-01-01-ngdpbase-backup.json.gz.enc', { keyChange: true })).rejects.toThrow(/cannot be made on behalf of someone else/);
       }
       expect(database.getStagedRestore()).toBeNull();
       process.env.NGDPBASE_DATABASE_KEY_NEXT = NEW_KEY;

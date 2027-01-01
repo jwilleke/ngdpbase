@@ -1145,7 +1145,7 @@ describe('WikiRoutes — coverage batch 7', () => {
 
       test.each(['viaProxy', 'viaToken', 'viaShare'])('a delegated credential (%s) stages nothing', async (kind) => {
         const saved = mockUserContext;
-        mockUserContext = { ...mockUserContext!, [kind]: { grantId: 'g1' } } as typeof mockUserContext;
+        mockUserContext = { ...mockUserContext, [kind]: { grantId: 'g1' } };
         try {
           const res = await post({ backup: 'b.json.gz', confirm: 'ngdpbase' });
           expect(decodeURIComponent(res.headers.location)).toMatch(/error=Nothing was staged: the database key is changed by the admin/);
