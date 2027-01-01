@@ -5,7 +5,7 @@
 import { packZip, readZip, type ZipEntry } from '../../utils/zipArchive';
 import { xlsxShim } from '../shims/xlsx';
 import { odsShim } from '../shims/ods';
-import { IceVetRefused, vetFile } from '../vet';
+import { vetFile } from '../vet';
 import type { RegisteredShim } from '../types';
 
 const SHIMS: RegisteredShim[] = [xlsxShim, odsShim].map((s) => ({ ...s, id: `core.${s.name}`, owner: 'core' }));
@@ -103,43 +103,16 @@ describe('an .xlsx upload (#2166)', () => {
     expect(vetted.bytes).toBe(bytes);
     expect(vetted.removed).toEqual([]);
   });
-
-  test('a truncated zip, a sheet that does not parse and a sheet with a document type are refused', async () => {
-    const good = await xlsx('<c r="A1"><v>1</v></c>');
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: good.subarray(0, good.length - 10) })).rejects.toBeInstanceOf(IceVetRefused);
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: Buffer.from('not a zip at all') })).rejects.toBeInstanceOf(IceVetRefused);
-    const broken = await xlsx('<c r="A1"><f>1</c>');
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: broken })).rejects.toThrow(/could not be checked, so it was not kept/);
-    const doctype = await packZip([text('xl/worksheets/sheet1.xml', '<!DOCTYPE worksheet [<!ENTITY x "y">]><worksheet><sheetData><row><c><f>1</f></c></row></sheetData></worksheet>')]);
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: doctype })).rejects.toBeInstanceOf(IceVetRefused);
-  });
-
-  test('every refusal tells the uploader what to do: re-save the file and upload it again', async () => {
-    const good = await xlsx('<c r="A1"><v>1</v></c>');
-    const litter = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: '__MACOSX/._a', bytes: Buffer.from('x') }]);
-    const broken = await xlsx('<c r="A1"><f>1</c>');
-    const doctype = await packZip([text('xl/worksheets/sheet1.xml', '<!DOCTYPE w [<!ENTITY x "y">]><w><c><f>1</f></c></w>')]);
-    for (const bytes of [good.subarray(0, good.length - 10), Buffer.from('not a zip at all'), litter, broken, doctype]) {
-      await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes })).rejects.toThrow(/Re-save the file in Excel or LibreOffice and upload it again\./);
-    }
-    const big = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: 'xl/media/huge.bin', bytes: Buffer.alloc(60 * 1024 * 1024, 1) }]);
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: big })).rejects.toThrow(/too large to check.*Remove it from the file, or save the file without it, and upload it again\./);
-  });
-
-  test('an archive whose member readZip leaves out is refused, not kept without it', async () => {
-    const big = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: 'xl/media/huge.bin', bytes: Buffer.alloc(60 * 1024 * 1024, 1) }]);
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: big })).rejects.toBeInstanceOf(IceVetRefused);
-  });
 });
 
 describe('what a cleaned archive must not lose or leave stale (#2166)', () => {
   const FORMULA_CELL = '<c r="A1"><f>1+1</f><v>2</v></c>';
 
-  test('an archive with a member readZip would leave out (macOS litter) is refused, so nothing is silently dropped', async () => {
+  test('an archive with a member readZip would leave out (macOS litter) is kept as it is, with a warning, so nothing is silently dropped', async () => {
     const bytes = await xlsx(FORMULA_CELL, [{ path: '__MACOSX/._sheet1.xml', bytes: Buffer.from('litter') }]);
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes })).rejects.toThrow(/could not be checked, so it was not kept: .*__MACOSX/);
-    const plain = await xlsx('<c r="A1"><v>1</v></c>', [{ path: 'xl/.DS_Store', bytes: Buffer.from('litter') }]);
-    await expect(vetFile(SHIMS, { name: 'a.xlsx', bytes: plain })).rejects.toBeInstanceOf(IceVetRefused);
+    const vetted = await vetFile(SHIMS, { name: 'a.xlsx', bytes });
+    expect(vetted.bytes).toBe(bytes);
+    expect(vetted.warnings?.[0].detail).toMatch(/not checked: .*__MACOSX/);
   });
 
   test('a directory entry holds no data: it does not refuse the archive', async () => {
@@ -219,9 +192,85 @@ describe('an .ods upload (#2166)', () => {
     expect(member(out, 'META-INF/manifest.xml')).toBe('<manifest/>');
   });
 
-  test('a file with no formulas comes back as the very bytes given; a truncated one is refused', async () => {
+  test('a file with no formulas comes back as the very bytes given', async () => {
     const bytes = await ods('<table:table-cell office:value-type="float" office:value="9"><text:p>9</text:p></table:table-cell>');
     expect((await vetFile(SHIMS, { name: 'a.ods', bytes })).bytes).toBe(bytes);
-    await expect(vetFile(SHIMS, { name: 'a.ods', bytes: bytes.subarray(0, bytes.length - 10) })).rejects.toBeInstanceOf(IceVetRefused);
+  });
+});
+
+/**
+ * What the cleaner cannot check is kept, with a warning (jwilleke, 2027-01-01, relayed by @guswillecke on
+ * #3527): ngdpbase advises and does not decide for the people running a site. The uploader is told in plain
+ * words that the formulas were not checked and why; the file is the very bytes given.
+ */
+describe('a spreadsheet the cleaner cannot check is kept as it is, with a warning (#2166)', () => {
+  const OLE_HEADER = Buffer.from('d0cf11e0a1b11ae1', 'hex');
+
+  async function warned(name: string, bytes: Buffer) {
+    const vetted = await vetFile(SHIMS, { name, bytes });
+    expect(vetted.bytes).toBe(bytes);
+    expect(vetted.removed).toEqual([]);
+    expect(vetted.cleanedBy).toBeUndefined();
+    expect(vetted.warnings).toHaveLength(1);
+    return vetted.warnings![0];
+  }
+
+  test('a password-protected .xlsx (an OLE file, not a zip) is kept, and the warning says so in plain words', async () => {
+    const warning = await warned('a.xlsx', Buffer.concat([OLE_HEADER, Buffer.alloc(512)]));
+    expect(warning.kind).toBe('xlsx-unchecked');
+    expect(warning.detail).toBe('Its formulas were not checked: it is password-protected, so it could not be opened. '
+      + 'The file was kept as it is, so a formula in it can still run when it is opened. '
+      + 'To have them checked, remove the password in Excel or LibreOffice and upload the file again.');
+  });
+
+  test('a zip with an encrypted member is password-protected too', async () => {
+    const bytes = await xlsx('<c r="A1"><f>1</f><v>1</v></c>');
+    const central = bytes.indexOf(Buffer.from('504b0102', 'hex'));
+    bytes[central + 8] |= 1;
+    expect((await warned('a.xlsx', bytes)).detail).toMatch(/^Its formulas were not checked: it is password-protected, so it could not be opened\./);
+  });
+
+  test('an .ods whose manifest lists encrypted data is password-protected', async () => {
+    const bytes = await packZip([
+      { path: 'mimetype', bytes: Buffer.from(ODS_TYPE), stored: true },
+      text('content.xml', 'not readable: encrypted'),
+      text('META-INF/manifest.xml', '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="content.xml"><manifest:encryption-data manifest:checksum-type="SHA1"/></manifest:file-entry></manifest:manifest>')
+    ]);
+    const warning = await warned('a.ods', bytes);
+    expect(warning.kind).toBe('ods-unchecked');
+    expect(warning.detail).toMatch(/^Its formulas were not checked: it is password-protected, so it could not be opened\./);
+  });
+
+  test('each other case the cleaner cannot check is kept with a warning that says why, that the file is as it was, and what to do', async () => {
+    const good = await xlsx('<c r="A1"><v>1</v></c>');
+    const doctype = await packZip([text('xl/worksheets/sheet1.xml', '<!DOCTYPE w [<!ENTITY x "y">]><w><c><f>1</f></c></w>')]);
+    const litter = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: '__MACOSX/._a', bytes: Buffer.from('x') }]);
+    const cases: Array<[string, Buffer, RegExp]> = [
+      ['a truncated zip', good.subarray(0, good.length - 10), /it could not be opened as a spreadsheet \(not a zip archive\)/],
+      ['text that is not a zip', Buffer.from('not a zip at all'), /it could not be opened as a spreadsheet \(not a zip archive\)/],
+      ['a sheet that does not parse', await xlsx('<c r="A1"><f>1</c>'), /"xl\/worksheets\/sheet1\.xml" is not well-formed XML/],
+      ['a sheet with a document type', doctype, /"xl\/worksheets\/sheet1\.xml" has a document type, which can define entities/],
+      ['a member that cannot be carried over', litter, /it holds 1 file that cannot be carried over \(__MACOSX\/\._a\)/]
+    ];
+    for (const [, bytes, why] of cases) {
+      const { detail } = await warned('a.xlsx', bytes);
+      expect(detail).toMatch(why);
+      expect(detail).toMatch(/^Its formulas were not checked: /);
+      expect(detail).toMatch(/The file was kept as it is, so a formula in it can still run when it is opened\./);
+      expect(detail).toMatch(/To have them checked, re-save the file in Excel or LibreOffice and upload it again\.$/);
+    }
+    const big = await xlsx('<c r="A1"><f>1</f><v>1</v></c>', [{ path: 'xl/media/huge.bin', bytes: Buffer.alloc(60 * 1024 * 1024, 1) }]);
+    expect((await warned('a.xlsx', big)).detail).toMatch(/1 file inside it is too large to check\. The file was kept as it is.*To have them checked, remove it from the file, or save the file without it, and upload it again\.$/);
+  });
+
+  test('a truncated .ods is kept with an ods warning', async () => {
+    const bytes = await ods('<table:table-cell office:value-type="float" office:value="9"><text:p>9</text:p></table:table-cell>');
+    const warning = await warned('a.ods', bytes.subarray(0, bytes.length - 10));
+    expect(warning.kind).toBe('ods-unchecked');
+  });
+
+  test('a file that was checked carries no warning', async () => {
+    const vetted = await vetFile(SHIMS, { name: 'a.xlsx', bytes: await xlsx('<c r="A1"><f>1</f><v>1</v></c>') });
+    expect(vetted.warnings).toBeUndefined();
   });
 });
