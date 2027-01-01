@@ -13,11 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.62] - 2027-01-01
+## [5.70.63] - 2027-01-01
 
 ### Added
 
 - __#3431__: Admin → Backup → __Change the database key__ stages the databases of a stored backup under the new key, through `BackupManager.startRestore` with `keyChange` and `DatabaseManager.changeDatabaseKey`. It needs `config-manage`, the typed site name, and refuses a proxy, token or share context. The new key is read only from `NGDPBASE_DATABASE_KEY_NEXT`, never from the request. The procedure is in `docs/admin/Backups.md`. Refs #3156.
+
+## [5.70.62] - 2027-01-01
+
+### Added
+
+- __#1344__: importing a JSPWiki page converts a Haddock `%%accordion` block (with `%%tab-Name` panes inside `%%accordion`) into the Tabs plugin in accordion mode, and Haddock tabs and pills keep their panes. The accordion renders native `<details>`/`<summary>` panes with no ids (#3309); the summary keeps the browser's open and closed marker; the tabs group id comes from `crypto.randomBytes`, not `Math.random` (CodeQL alert 410). Other Haddock styles are not converted yet.
 
 ## [5.70.61] - 2027-01-01
 
