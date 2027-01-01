@@ -54,7 +54,12 @@ const SHARED_DEFAULT = {
 };
 const POLICIES = [pair('r', 'rd', 'read'), pair('w', 'wr', 'edit'), pair('d', 'dl', 'delete'), VAULT_OWNER, SHARED_DEFAULT];
 
-const user = (username: string, roles: string[]): ActorContext => (markSubject({ username, roles, isAuthenticated: true })) as never;
+/** The stub role store: the roles each account holds, filled by `user` below. Each account name stands for one set of roles. */
+const ROLE_STORE: Record<string, string[]> = {};
+const user = (username: string, roles: string[]): ActorContext => {
+  ROLE_STORE[username] = roles;
+  return (markSubject({ username, roles, isAuthenticated: true })) as never;
+};
 const anonymous = (): ActorContext => (markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false })) as never;
 
 const PLACES: Record<string, string> = {
@@ -71,7 +76,7 @@ const AUDIENCES: Record<string, Record<string, unknown>> = {
 const CALLERS: Record<string, ActorContext> = {
   molly: user('molly', ['rd', 'wr', 'dl', 'vault-owner']),
   'eve (policy roles only)': user('eve', ['rd', 'wr', 'dl']),
-  'eve (read only)': user('eve', ['rd']),
+  'eve (read only)': user('eve-ro', ['rd']),
   anonymous: anonymous()
 };
 const meta = (title: string, extra: Record<string, unknown>) => ({ title, uuid: `u-${title}`, lastModified: '', 'system-category': 'general', ...extra });
@@ -79,11 +84,14 @@ const meta = (title: string, extra: Record<string, unknown>) => ({ title, uuid: 
 function engineOver(policies: unknown[]) {
   const managers: Record<string, unknown> = {
     ConfigurationManager: {
-      getProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : key in shipped ? shipped[key] : def),
+      getProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : key === 'ngdpbase.system.principal' ? 'system' : key in shipped ? shipped[key] : def),
       getUnresolvedProperty: (key: string, def: unknown) => (key === 'ngdpbase.access.policies' ? policies : key in shipped ? shipped[key] : def),
       getResolvedDataPath: () => '/tmp/ngdp-file-walk-test',
       isInitialized: () => true
-    }
+    },
+    // The PDP asks the PIP for the roles an account holds; the stub role store answers.
+    UserManager: { getUser: async (name: string) => (name in ROLE_STORE ? { username: name, isActive: true } : null) },
+    RoleManager: { resolveUserRoles: async (_ctx: unknown, name: string) => ROLE_STORE[name] ?? [] }
   };
   const engine = { getManager: (name: string) => managers[name] ?? null } as never;
   return { engine, managers };
@@ -132,7 +140,7 @@ describe('a file record gets the page walk (#3274)', () => {
   });
 
   test("a file in someone else's vault or outside its audience is refused, one in the caller's own vault is allowed", async () => {
-    const eve = user('eve', ['rd', 'wr', 'dl', 'vault-owner']);
+    const eve = user('eve-vault', ['rd', 'wr', 'dl', 'vault-owner']);
     const molly = CALLERS.molly;
     const mollysVault = formatPrivatePageName('molly', 'default', 'Lease.pdf');
     const metadata = meta('Lease.pdf', { encodingFormat: 'application/pdf' }) as never;
@@ -171,7 +179,7 @@ describe('a file record gets the page walk (#3274)', () => {
   });
 
   test('the door records a refusal of a file as it does a page', async () => {
-    const eve = user('eve', ['rd', 'vault-owner']) as never;
+    const eve = user('eve-vault-ro', ['rd', 'vault-owner']) as never;
     const name = formatPrivatePageName('molly', 'default', 'Lease.pdf');
     const metadata = meta('Lease.pdf', { encodingFormat: 'application/pdf' }) as never;
     expect(await pip.canUserAccessPage(eve, name, 'view', metadata, 'file')).toBe(false);

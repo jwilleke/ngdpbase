@@ -143,12 +143,11 @@ describe('the PDP takes a JobContext and converts it itself (#2022)', () => {
 });
 
 describe('a request\'s subject still passes through unchanged (#2022)', () => {
-  test('its carried roles decide, nothing is resolved, and step-up reads its sign-in', async () => {
-    const { pdp, resolveSubjectNow, stepUpNeeded } = makeEngine();
+  test('its account\'s roles decide, and step-up reads its sign-in', async () => {
+    const { pdp, stepUpNeeded } = makeEngine();
     expect(await pdp.decide(requestSubject(), { action: 'page-read' })).toEqual({ permit: true, applicable: true, reason: 'table_allow', policyIds: [] });
     expect(await pdp.permits(requestSubject({ signIn: { at: 'stale' } } as Partial<PermissionSubject>), 'account-security')).toBe(false);
     expect(await pdp.holds(requestSubject({ signIn: { at: 'stale' } } as Partial<PermissionSubject>), 'account-security')).toBe(true);
-    expect(resolveSubjectNow).not.toHaveBeenCalled();
     expect(stepUpNeeded).toHaveBeenCalledWith('account-security', { at: 'stale' }, ['role-of-jim'], false, undefined, undefined);
   });
 
