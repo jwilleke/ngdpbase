@@ -259,7 +259,7 @@ interface AttachmentManagerType {
 }
 
 interface FileManagerType {
-  placeForKey(ctx: unknown, key: string): Promise<unknown | null>;
+  placeForKey(ctx: unknown, key: string): Promise<unknown>;
   put(
     ctx: unknown,
     place: unknown,

@@ -108,14 +108,14 @@ describe('Explicit upload destination (#3466)', () => {
     };
 
     engine = { getManager: (name: string) => managers[name] ?? null };
-    provider = new BasicAttachmentProvider(engine as never);
+    provider = new BasicAttachmentProvider(engine);
     await provider.initialize();
-    attachments = new AttachmentManager(engine as never);
+    attachments = new AttachmentManager(engine);
     (attachments as unknown as { attachmentProvider: BasicAttachmentProvider }).attachmentProvider = provider;
-    files = new FileManager(engine as never);
+    files = new FileManager(engine);
     managers.AttachmentManager = attachments;
     managers.FileManager = files;
-    imports = new ImportManager(engine as never);
+    imports = new ImportManager(engine);
     managers.ImportManager = Object.assign(imports, { vetFile: coreVetting.vetFile });
   });
 
@@ -133,11 +133,11 @@ describe('Explicit upload destination (#3466)', () => {
     const info = { originalName: 'labs.txt', mimeType: 'text/plain', size: bytes.length };
 
     await expect(
-      attachments.uploadAttachment(bytes, info, editor(), {} as never)
+      attachments.uploadAttachment(bytes, info, editor(), {})
     ).rejects.toThrow(/where|destination|place/i);
 
     await expect(
-      attachments.uploadAttachment(bytes, info, editor(), { pageName: formatPrivatePageName('ed', 'default', 'UnsavedDiary') } as never)
+      attachments.uploadAttachment(bytes, info, editor(), { pageName: formatPrivatePageName('ed', 'default', 'UnsavedDiary') })
     ).rejects.toThrow(/where|destination|place/i);
 
     expect(await poolFileCount()).toBe(0);
@@ -148,7 +148,7 @@ describe('Explicit upload destination (#3466)', () => {
     await expect(
       provider.store(
         bytes,
-        { originalName: 'orphan.txt', mimeType: 'text/plain', size: bytes.length, pageName: 'Main' } as never,
+        { originalName: 'orphan.txt', mimeType: 'text/plain', size: bytes.length, pageName: 'Main' },
         editor()
       )
     ).rejects.toThrow(/where|destination|place/i);
@@ -157,7 +157,7 @@ describe('Explicit upload destination (#3466)', () => {
   });
 
   test('POST /files/upload refuses with 400 and a plain message when no destination is sent, writing nothing to the pool', async () => {
-    const routes = new WikiRoutes(engine as never);
+    const routes = new WikiRoutes(engine);
     const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() };
     const req = {
       params: {}, session: {}, path: '/files/upload', headers: {}, query: {}, get: vi.fn(),
@@ -166,7 +166,7 @@ describe('Explicit upload destination (#3466)', () => {
       file: { buffer: Buffer.from('no place here'), originalname: 'orphan.txt', mimetype: 'text/plain', size: 13 }
     };
 
-    await routes.uploadFile(req as never, res as never);
+    await routes.uploadFile(req, res);
     expect(res.status).toHaveBeenCalledWith(400);
     const body = res.json.mock.calls[0]?.[0] as { success: boolean; error: string };
     expect(body.success).toBe(false);
@@ -176,7 +176,7 @@ describe('Explicit upload destination (#3466)', () => {
   });
 
   test('GET /files/places does not pick a destination from a page and does not fall back to public', async () => {
-    const routes = new WikiRoutes(engine as never);
+    const routes = new WikiRoutes(engine);
     const res = { status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() };
     const req = {
       params: {}, session: {}, path: '/files/places', headers: {}, get: vi.fn(),
@@ -184,7 +184,7 @@ describe('Explicit upload destination (#3466)', () => {
       query: { path: '/edit/vaults/ed/default/SavedDiary', page: 'vaults/ed/default/SavedDiary' }
     };
 
-    await routes.uploadFilePlaces(req as never, res as never);
+    await routes.uploadFilePlaces(req, res);
     const body = res.json.mock.calls[0]?.[0] as {
       success: boolean;
       defaultKey: string | null;

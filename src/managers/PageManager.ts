@@ -4290,7 +4290,9 @@ class PageManager extends BaseManager implements CatalogSource {
     if (options.localizeImages) {
       const attachments = this.engine.getManager<AttachmentManager>('AttachmentManager');
       if (attachments) {
-        const img = await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun, options.filePlace);
+        const img = options.filePlace !== undefined
+          ? await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun, options.filePlace)
+          : await attachments.localizeRemoteImages(text, target.pageName, ctx, dryRun);
         text = img.content;
         warnings.push(...img.warnings);
       }

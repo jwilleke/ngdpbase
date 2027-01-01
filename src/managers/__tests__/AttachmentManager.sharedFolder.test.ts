@@ -24,7 +24,7 @@ import { randomBytes } from 'crypto';
 import AttachmentManager from '../AttachmentManager';
 import { withFilesDoor } from '../../test-support/filesDoor';
 import BasicAttachmentProvider from '../../providers/BasicAttachmentProvider';
-import { formatPrivatePageName, SHARED_FOLDER_OWNER, storeMetaPath } from '../../utils/privateStorePath';
+import { SHARED_FOLDER_OWNER, storeMetaPath } from '../../utils/privateStorePath';
 import { permitsInSharedFolder, setSharedFolderKeySource } from '../../utils/sharedFolderAccess';
 import { isSealedBytes } from '../../utils/privateStoreCrypto';
 import { pdpOver } from '../../test-support/policyDecisionPoint';

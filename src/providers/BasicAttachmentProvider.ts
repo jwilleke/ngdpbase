@@ -2522,7 +2522,7 @@ class BasicAttachmentProvider extends BaseAttachmentProvider implements AssetPro
         file: { bytes: Buffer; info: { originalName: string; mimeType: string; size: number } },
         options?: { description?: string }
       ) => Promise<{ id?: unknown; identifier?: unknown }>;
-    }>('FileManager');
+        }>('FileManager');
     if (!fileManager) throw new Error('[BasicAttachmentProvider] FileManager is not available');
     const meta = await fileManager.put(
       ctx,

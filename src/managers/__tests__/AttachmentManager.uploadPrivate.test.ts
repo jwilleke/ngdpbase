@@ -204,7 +204,7 @@ describe('AttachmentManager.uploadAttachment options.private (#1396)', () => {
     const m = makeManager({ pagesDir, stored, storeStored, pageOwner });
 
     await expect(
-      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { pageName: 'Diary' } as never)
+      m.uploadAttachment(Buffer.from('x'), FILE, CTX, { pageName: 'Diary' })
     ).rejects.toThrow(/where this file goes/i);
     expect(stored).toHaveLength(0);
     expect(storeStored).toHaveLength(0);
