@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.54] - 2027-01-01
+
+### Removed
+
+- __#3478__: six one-off scripts that nothing ran and that sat outside the TypeScript project: `configurationmanage-get-config`, `analyze-test-pages`, `validate-pages`, `performance-test`, `test-mcp-bulk-upload` and `fix-page-index-editor`. Git history keeps them. The two ConfigurationManager guides, `PROJECT-STRUCTURE.md`, `storage-developer-guide.md` and a comment in `baseline-profile.sh` no longer name them, and `NOT_YET_IN_PROJECT` is down to three scripts.
+
 ## [5.70.53] - 2027-01-01
 
 ### Fixed
