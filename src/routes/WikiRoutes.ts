@@ -11422,6 +11422,7 @@ ${panes}
   private async storeDoorRequest(req: Request, res: Response): Promise<{
     username: string;
     handle: string;
+    hadHandle: boolean;
     kind: StoreKind;
     pagesDirectory: string;
     layout: PrivateStoreLayout;
@@ -11445,14 +11446,27 @@ ${panes}
       return null;
     }
     const username = req.userContext.username;
-    const handle = typeof req.userContext.privateStoreHandle === 'string' ? req.userContext.privateStoreHandle : '';
-    if (!handle) {
-      await this.renderError(req, res, 403, 'Password sign-in needed',
-        'A private store is opened from a session signed in with your password. Sign out, sign in with your password, and try again.');
-      return null;
-    }
+    // #3477: a session with no handle (a passkey sign-in) gets a new one; it is kept only once a password is proven.
+    const held = typeof req.userContext.privateStoreHandle === 'string' ? req.userContext.privateStoreHandle : '';
+    const handle = held || newPrivateStoreHandle();
     const pagesDirectory = configManager.getResolvedDataPath('ngdpbase.page.provider.filesystem.storagedir', './data/pages');
-    return { username, handle, kind, pagesDirectory, layout: privateStoreLayoutFromConfig(getProperty) };
+    return { username, handle, hadHandle: !!held, kind, pagesDirectory, layout: privateStoreLayoutFromConfig(getProperty) };
+  }
+
+  /**
+   * The password at the door was right (#3477): a session that had no handle
+   * keeps the one it was given, and a key already on disk is unlocked with the
+   * password, as a password sign-in does. Nothing is kept before this runs.
+   */
+  private async keepHandleAfterPassword(req: Request, door: { username: string; handle: string; hadHandle: boolean; pagesDirectory: string }, password: string): Promise<void> {
+    if (!door.hadHandle) {
+      req.session.privateStoreHandle = door.handle;
+      (req.userContext as { privateStoreHandle?: string }).privateStoreHandle = door.handle;
+      logger.info(`[store-door] ${door.username} opened a key handle at the door with their password (#3477)`);
+    }
+    if (!kekFor(req.userContext) && await userKeysExist({ pagesDirectory: door.pagesDirectory, username: door.username })) {
+      await unlockPrivateStoresWithPassword({ handle: door.handle, username: door.username, password, pagesDirectory: door.pagesDirectory });
+    }
   }
 
   /** Where a store's own pages take over once its door has been walked through. */
@@ -11512,9 +11526,7 @@ ${panes}
       step: 'seal',
       sealReason: state,
       newKey: !hasKey && !keysOnDisk,
-      error: error ?? (keysOnDisk
-        ? 'Your key is not unlocked in this session. Sign out and sign in with your password, then try again.'
-        : undefined)
+      error
     });
   }
 
@@ -11587,40 +11599,44 @@ ${panes}
         return res.redirect(this.storeLanding(kind));
       }
 
-      const kek = kekFor(req.userContext);
-      if (kek) {
-        await this.auditStoreCreate(req, kind, false);
-        const { dek } = await commitStoreCopy({ pagesDirectory, username, kind, kek, layout });
-        if (dek) setUnlockedDek(handle, kind.id, dek);
-        kek.fill(0);
-        return await this.renderStoreDoor(req, res, kind, { step: 'done' });
+      let kek = kekFor(req.userContext);
+      if (!kek) {
+        // #3477: no key in this session (a passkey sign-in, or after a restart): the password opens it here.
+        const password = typeof req.body?.password === 'string' ? req.body.password : '';
+        if (!(await this.verifyPasswordAgain(req, username, password))) {
+          return await this.renderStoreDoor(req, res, kind, { step: 'intro-sealed', needsPassword: true,
+            error: 'That password is not correct.' });
+        }
+        await this.keepHandleAfterPassword(req, door, password);
+        kek = kekFor(req.userContext);
+        if (!kek) {
+          return await this.showNewRecoveryWords(req, res, door, password);
+        }
       }
-      if (await userKeysExist({ pagesDirectory, username, layout })) {
-        // Keys on disk that this session did not unlock: a sign-in problem, not a door one.
-        return await this.renderStoreDoor(req, res, kind, { step: 'intro-sealed', needsPassword: false,
-          error: 'Your key is not unlocked in this session. Sign out and sign in with your password, then try again.' });
-      }
-
-      const password = typeof req.body?.password === 'string' ? req.body.password : '';
-      if (!(await this.verifyPasswordAgain(req, username, password))) {
-        return await this.renderStoreDoor(req, res, kind, { step: 'intro-sealed', needsPassword: true,
-          error: 'That password is not correct.' });
-      }
-      const created = await createUserKeys(password);
-      holdWordsForConfirmation(handle, {
-        username,
-        store: kind.id,
-        kek: created.kek,
-        envelope: created.envelope,
-        mnemonic: created.mnemonic,
-        attempts: confirmAttempts((key, def) => this.engine.getManager('ConfigurationManager').getProperty(key, def))
-      });
-      created.kek.fill(0);
-      return await this.renderStoreDoor(req, res, kind, { step: 'words', words: created.mnemonic.split(' ') });
+      await this.auditStoreCreate(req, kind, false);
+      const { dek } = await commitStoreCopy({ pagesDirectory, username, kind, kek, layout });
+      if (dek) setUnlockedDek(handle, kind.id, dek);
+      kek.fill(0);
+      return await this.renderStoreDoor(req, res, kind, { step: 'done' });
     } catch (err) {
       logger.error('[store-door] could not create the store:', err);
       return this.renderError(req, res, 500, 'Error', 'The private store could not be created. Nothing was saved.');
     }
+  }
+
+  /** A new key made from the password: its words are shown once, and nothing is written until they are confirmed. */
+  private async showNewRecoveryWords(req: Request, res: Response, door: { username: string; handle: string; kind: StoreKind }, password: string): Promise<void> {
+    const created = await createUserKeys(password);
+    holdWordsForConfirmation(door.handle, {
+      username: door.username,
+      store: door.kind.id,
+      kek: created.kek,
+      envelope: created.envelope,
+      mnemonic: created.mnemonic,
+      attempts: confirmAttempts((key, def) => this.engine.getManager('ConfigurationManager').getProperty(key, def))
+    });
+    created.kek.fill(0);
+    return await this.renderStoreDoor(req, res, door.kind, { step: 'words', words: created.mnemonic.split(' ') });
   }
 
   /**
@@ -11650,6 +11666,7 @@ ${panes}
       if (!(await this.verifyPasswordAgain(req, username, password))) {
         return await this.renderSealStep(req, res, door, 'That password is not correct. Nothing was changed.');
       }
+      await this.keepHandleAfterPassword(req, door, password);
       const kek = kekFor(req.userContext);
       if (kek) {
         try {
@@ -11662,21 +11679,7 @@ ${panes}
         }
         return await this.renderStoreDoor(req, res, kind, { step: 'sealed' });
       }
-      if (await userKeysExist({ pagesDirectory, username, layout })) {
-        // Keys on disk that this session did not unlock: a sign-in problem, not a door one.
-        return await this.renderSealStep(req, res, door);
-      }
-      const created = await createUserKeys(password);
-      holdWordsForConfirmation(handle, {
-        username,
-        store: kind.id,
-        kek: created.kek,
-        envelope: created.envelope,
-        mnemonic: created.mnemonic,
-        attempts: confirmAttempts((key, def) => this.engine.getManager('ConfigurationManager').getProperty(key, def))
-      });
-      created.kek.fill(0);
-      return await this.renderStoreDoor(req, res, kind, { step: 'words', words: created.mnemonic.split(' ') });
+      return await this.showNewRecoveryWords(req, res, door, password);
     } catch (err) {
       logger.error('[store-door] could not seal the vault:', err);
       return this.renderError(req, res, 500, 'Error', 'The vault could not be encrypted. Its files were left as they were.');

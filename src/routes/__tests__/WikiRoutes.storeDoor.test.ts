@@ -130,7 +130,7 @@ describe('store door routes (#1414)', () => {
       const ctx = passkey();
       const request = reqWithSession('default', { password: 'right-pw' }, ctx);
       let res = newRes();
-      await routes.storeDoorSeal(request as never, res);
+      await routes.storeDoorSeal(request, res);
       expect(renderedStep(res)).toBe('words');
       expect(typeof request.session.privateStoreHandle).toBe('string');
       expect(ctx.privateStoreHandle).toBe(request.session.privateStoreHandle);
@@ -160,7 +160,7 @@ describe('store door routes (#1414)', () => {
       const ctx = passkey();
       const request = reqWithSession('default', { password: 'wrong' }, ctx);
       const res = newRes();
-      await routes.storeDoorSeal(request as never, res);
+      await routes.storeDoorSeal(request, res);
       expect(renderedStep(res)).toBe('seal');
       expect(request.session.privateStoreHandle).toBeUndefined();
       expect(ctx.privateStoreHandle).toBeUndefined();
@@ -168,7 +168,7 @@ describe('store door routes (#1414)', () => {
       expect(await fs.pathExists(privateUserKeysPath(pagesDir, 'molly'))).toBe(false);
 
       const enter = reqWithSession('vault', { password: 'wrong' }, ctx);
-      await routes.storeDoorEnter(enter as never, newRes());
+      await routes.storeDoorEnter(enter, newRes());
       expect(enter.session.privateStoreHandle).toBeUndefined();
     });
   });
