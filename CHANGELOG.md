@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.54] - 2027-01-01
+
+### Fixed
+
+- __#3477__: encrypting a vault, or creating an encrypted store, from a passkey sign-in no longer ends in a 403 "Password sign-in needed" with a Login button that does nothing. The door and its seal step ask for the account password there; a right password opens the session's key handle (and unlocks a key already on disk), and a wrong one writes nothing and leaves the session without a handle. New recovery words (`/my/vaults/recovery-words`) still need a password sign-in.
+
 ## [5.70.53] - 2027-01-01
 
 ### Fixed
