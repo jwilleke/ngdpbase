@@ -1823,7 +1823,9 @@ table[data-zebra] tbody tr.zebra-hover,
   white-space: normal;
 }
 
-/* #1344: the Tabs plugin's accordion mode uses native <details>/<summary> (#3309). */
+/* #1344: the Tabs plugin's accordion mode uses native <details>/<summary> (#3309).
+   The summary stays display: list-item so the browser draws its own open/closed
+   marker; display: flex would remove it. The marker takes the text colour. */
 .ngdp-accordion {
   margin-bottom: 1rem;
 }
@@ -1838,8 +1840,7 @@ table[data-zebra] tbody tr.zebra-hover,
 }
 
 .ngdp-accordion-item > summary {
-  display: flex;
-  align-items: center;
+  display: list-item;
   min-height: 44px;
   padding: 0.5rem 1rem;
   font-weight: 500;

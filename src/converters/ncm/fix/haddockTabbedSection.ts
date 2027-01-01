@@ -48,7 +48,7 @@ function tabsOpener(name: string): string | null {
 
 export const haddockTabbedSection: FixStep = {
   id: 'haddock-tabbed-section',
-  summary: 'Haddock %%tabbedSection blocks became [{Tabs}] with a [{Tab}] per pane',
+  summary: 'Haddock %%tabbedSection, %%tabs, %%pills and %%accordion blocks became [{Tabs}] (tabs, pills or accordion) with a [{Tab}] per pane',
   apply(body) {
     if (!/%%(?:tab|pills|accordion|leftAccordion|left-accordion|rightAccordion|right-accordion)/i.test(body)) return { content: body, lines: [] };
     const map = buildBlockMap(body);
