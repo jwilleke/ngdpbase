@@ -102,7 +102,8 @@ describe('store door routes (#1414)', () => {
   });
 
   describe('a session with no store handle, such as a passkey sign-in (#3477)', () => {
-    const passkey = () => ({ ...subject, privateStoreHandle: undefined }) as Record<string, unknown>;
+    // As in production: a request's subject is frozen, so the route cannot write a handle onto it.
+    const passkey = () => Object.freeze({ ...subject, privateStoreHandle: undefined }) as Record<string, unknown>;
     const reqWithSession = (kind: string, body: Record<string, unknown>, userContext: Record<string, unknown>) =>
       req(kind, body, userContext) as unknown as { session: Record<string, unknown> };
     const writePlain = async () => {
@@ -133,11 +134,11 @@ describe('store door routes (#1414)', () => {
       await routes.storeDoorSeal(request, res);
       expect(renderedStep(res)).toBe('words');
       expect(typeof request.session.privateStoreHandle).toBe('string');
-      expect(ctx.privateStoreHandle).toBe(request.session.privateStoreHandle);
 
       const words = renderedWords(res);
       res = newRes();
-      await routes.storeDoorConfirm(req('default', { ...typed(words), ...TICK }, ctx), res);
+      // The next request carries the handle the session now holds.
+      await routes.storeDoorConfirm(req('default', { ...typed(words), ...TICK }, { ...ctx, privateStoreHandle: request.session.privateStoreHandle }), res);
       expect(renderedStep(res)).toBe('done');
       expect(isSealedBytes(await fs.readFile(path.join(root, 'u1.md')))).toBe(true);
     });
@@ -163,7 +164,6 @@ describe('store door routes (#1414)', () => {
       await routes.storeDoorSeal(request, res);
       expect(renderedStep(res)).toBe('seal');
       expect(request.session.privateStoreHandle).toBeUndefined();
-      expect(ctx.privateStoreHandle).toBeUndefined();
       expect(await fs.readFile(path.join(root, 'u1.md'), 'utf8')).toBe('secret body');
       expect(await fs.pathExists(privateUserKeysPath(pagesDir, 'molly'))).toBe(false);
 
