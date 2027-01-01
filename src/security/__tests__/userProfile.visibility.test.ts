@@ -18,6 +18,9 @@ import { markSubject } from '../../context/coreMint';
 const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../../', rel), 'utf8')) as Record<string, unknown>;
 const shipped = read('config/app-default-config.json');
 
+/** The stub role store: the roles each account holds. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = { rae: ['reader', 'vault-owner'], ada: ['admin', 'vault-owner'] };
+
 const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
 const reader = markSubject({ username: 'rae', roles: ['reader', 'vault-owner'], isAuthenticated: true });
 const admin = markSubject({ username: 'ada', roles: ['admin', 'vault-owner'], isAuthenticated: true });
@@ -38,6 +41,8 @@ describe('read visibility of user-profile pages (#2996)', () => {
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: () => Promise.resolve() },
       ShareManager: { isEncryptedVault: () => Promise.resolve(false) },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) },
       PageManager: { checkPrivatePageAccess: async () => null }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
