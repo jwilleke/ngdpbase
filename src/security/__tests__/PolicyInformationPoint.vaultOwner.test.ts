@@ -24,7 +24,12 @@ const DIARY = formatPrivatePageName('alice', 'default', 'Diary');
 const vaultMeta = { title: 'Diary', uuid: 'd1', lastModified: '', 'system-category': 'general' };
 const publicMeta = { title: 'Main', uuid: 'm1', lastModified: '', 'system-category': 'general' };
 
-const alice = (roles: string[]) => (markSubject({ username: 'alice', roles, isAuthenticated: true }));
+/** The stub role store: the roles each account holds, as the last `alice` call (or a test) set them. The PIP reads it for every decision. */
+const ROLE_STORE: Record<string, string[]> = {};
+const alice = (roles: string[]) => {
+  ROLE_STORE.alice = roles;
+  return markSubject({ username: 'alice', roles, isAuthenticated: true });
+};
 
 describe('vault pages answer to policy, not to ownership alone (#1539)', () => {
   let pip: PolicyInformationPoint;
@@ -32,7 +37,9 @@ describe('vault pages answer to policy, not to ownership alone (#1539)', () => {
 
   beforeEach(async () => {
     const managers: Record<string, unknown> = {
-      ConfigurationManager: { getProperty: (key: string, def: unknown) => (key in shipped ? shipped[key] : def) },
+      ConfigurationManager: { getProperty: (key: string, def: unknown) => (key === 'ngdpbase.system.principal' ? 'system' : key in shipped ? shipped[key] : def) },
+      UserManager: { getUser: async (name: string) => (name in ROLE_STORE ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: async (_ctx: unknown, name: string) => ROLE_STORE[name] ?? [] },
       // The real container rule, as PageManager applies it.
       PageManager: {
         checkPrivatePageAccess: (ctx: { userContext?: ActorContext }, name: string) => {
@@ -69,6 +76,7 @@ describe('vault pages answer to policy, not to ownership alone (#1539)', () => {
   });
 
   test('ownership still refuses everyone else — an admin holding vault-owner gets nothing in alice’s vault', async () => {
+    ROLE_STORE.bob = ['admin', 'vault-owner'];
     const bob = markSubject({ username: 'bob', roles: ['admin', 'vault-owner'], isAuthenticated: true });
     expect(await decide(bob, 'view')).toBe(false);
     expect(await decide(bob, 'edit')).toBe(false);

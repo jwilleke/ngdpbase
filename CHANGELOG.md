@@ -13,11 +13,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
-## [5.70.55] - 2027-01-01
+## [5.70.57] - 2027-01-01
 
 ### Added
 
 - __#1859__: `npm run files:migration:copy` copies the old attachment pool into file records in the public place, and the operator's own unsealed vaults into the same vaults, next to the originals (slice 5 of #1851). Names and owners come from the plan the dry run reports. A second run copies only what is not yet copied, and a record whose bytes are gone is written again. Another person's vault and a sealed vault are skipped and listed, never written to the public place, and the report says the site is not ready to switch while any is listed. `--dry` plans without writing, `--as <name>` names who runs it. The start and end of a run are audited as `file-migration-copy` by identity `@id`. Copied public records are not search-indexed until the site reindexes.
+
+## [5.70.56] - 2027-01-01
+
+### Removed
+
+- __#3478__: six one-off scripts that nothing ran and that sat outside the TypeScript project: `configurationmanage-get-config`, `analyze-test-pages`, `validate-pages`, `performance-test`, `test-mcp-bulk-upload` and `fix-page-index-editor`. Git history keeps them. The two ConfigurationManager guides, `PROJECT-STRUCTURE.md`, `storage-developer-guide.md` and a comment in `baseline-profile.sh` no longer name them, and `NOT_YET_IN_PROJECT` is down to three scripts.
+
+## [5.70.55] - 2027-01-01
+
+### Added
+
+- __#3495__: the footer, admin dashboard and admin System Information show the build commit beside the version, linked to the commit on GitHub; GET /api/version returns the version and commit.
 
 ## [5.70.54] - 2027-01-01
 

@@ -23,13 +23,28 @@ const mockConfigurationManager = {
     if (key === 'ngdpbase.access.audit') {
       return { enabled: false };
     }
+    if (key === 'ngdpbase.system.principal') {
+      return 'system';
+    }
     return defaultValue;
   })
 };
 
+/** The stub role store: the roles each account holds, as the last `actor` call for that name set them. The PIP reads it for every decision. */
+const ROLE_STORE: Record<string, string[]> = {};
+/** A signed-in subject carrying `roles`, whose account holds the same roles in the stub role store. */
+const actor = (username: string, roles: string[]) => {
+  ROLE_STORE[username] = roles;
+  return markSubject({ username, roles, isAuthenticated: true });
+};
+
 // Mock UserManager
 const mockUserManager = {
-  hasRole: vi.fn()
+  hasRole: vi.fn(),
+  getUser: async (name: string) => (name in ROLE_STORE ? { username: name, isActive: true } : null)
+};
+const mockRoleManager = {
+  resolveUserRoles: async (_ctx: unknown, name: string) => ROLE_STORE[name] ?? []
 };
 
 // Mock engine
@@ -41,6 +56,9 @@ const mockUserManager = {
 let mockPolicyEvaluator: { evaluateAccess: (...args: unknown[]) => unknown } | null = null;
 /** #2097: the identity store the author-lock asks; null in tests that do not need one. */
 let mockIdentities: unknown = null;
+
+/** The PIP under test, registered so the PDP can ask it for roles. */
+let registeredPip: unknown;
 
 const mockEngine = {
   getManager: vi.fn((name) => {
@@ -55,6 +73,12 @@ const mockEngine = {
     }
     if (name === 'PolicyDecisionPoint') {
       return policyDecisionPoint;
+    }
+    if (name === 'RoleManager') {
+      return mockRoleManager;
+    }
+    if (name === 'PolicyInformationPoint') {
+      return registeredPip;
     }
     if (name === 'IdentityManager') {
       return mockIdentities;
@@ -81,6 +105,7 @@ describe('PolicyInformationPoint', () => {
     mockIdentities = null;
 
     policyInformationPoint = new PolicyInformationPoint(mockEngine);
+    registeredPip = policyInformationPoint;
     await policyInformationPoint.initialize();
   });
 
@@ -137,7 +162,7 @@ describe('PolicyInformationPoint', () => {
     test('private: true + admin role (not the owner) → deny', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', private: true, author: 'alice' },
-        userContext: markSubject({ username: 'bob', roles: ['admin'], isAuthenticated: true })
+        userContext: actor('bob', ['admin'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     });
@@ -146,7 +171,7 @@ describe('PolicyInformationPoint', () => {
       grantInVault();
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', private: true, author: 'alice' },
-        userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('alice', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(true);
     });
@@ -154,7 +179,7 @@ describe('PolicyInformationPoint', () => {
     test('private: true + non-creator non-admin → deny', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', private: true, author: 'alice' },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     });
@@ -162,7 +187,7 @@ describe('PolicyInformationPoint', () => {
     test('private: true + audience: [bob] set → bob still denied (Tier 0 wins)', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', private: true, author: 'alice', audience: ['bob'] },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     });
@@ -170,7 +195,7 @@ describe('PolicyInformationPoint', () => {
     test('private: false explicitly → tier 0 does NOT fire (falls through)', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', private: false, author: 'alice' },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       // Without tier-0 trigger, falls through to tier-1/tier-2; for this fixture
       // (no audience, no policies) the result depends on default policy. The
@@ -184,7 +209,7 @@ describe('PolicyInformationPoint', () => {
       // The whole point of Slice A — old pages without `private: true` still gated.
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', 'user-keywords': ['private'], author: 'alice' },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     });
@@ -197,7 +222,7 @@ describe('PolicyInformationPoint', () => {
           private: true, 'user-keywords': ['private'],
           author: 'alice'
         },
-        userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('alice', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(true);
     });
@@ -207,13 +232,13 @@ describe('PolicyInformationPoint', () => {
     test('the owner passes; admin, another user and anonymous are refused and recorded', () => {
       const logSpy = vi.spyOn(policyInformationPoint, 'logAccessDecision');
       expect(policyInformationPoint.canAccessPrivateContainer(
-        markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true }), 'alice', 'attachment:a1', 'view'
+        actor('alice', ['editor']), 'alice', 'attachment:a1', 'view'
       )).toBe(true);
       expect(logSpy).not.toHaveBeenCalled();
 
       for (const who of [
-        markSubject({ username: 'root', roles: ['admin'], isAuthenticated: true }),
-        markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true }),
+        actor('root', ['admin']),
+        actor('bob', ['editor']),
         null
       ]) {
         expect(policyInformationPoint.canAccessPrivateContainer(who, 'alice', 'attachment:a1', 'view')).toBe(false);
@@ -226,7 +251,7 @@ describe('PolicyInformationPoint', () => {
 
     test('a file with no recorded owner is refused', () => {
       expect(policyInformationPoint.canAccessPrivateContainer(
-        markSubject({ username: 'alice', roles: [], isAuthenticated: true }), '', 'attachment:a2', 'view'
+        actor('alice', []), '', 'attachment:a2', 'view'
       )).toBe(false);
     });
   });
@@ -249,7 +274,7 @@ describe('PolicyInformationPoint', () => {
           title: 'Test', uuid: 'x', lastModified: '',
           'author-lock': true, author: 'alice'
         },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(false);
     });
@@ -261,7 +286,7 @@ describe('PolicyInformationPoint', () => {
           title: 'Test', uuid: 'x', lastModified: '',
           'author-lock': true, author: 'alice'
         },
-        userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('alice', ['editor'])
       });
       // alice IS the author — Tier 0.5 doesn't deny her; policy allows.
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(true);
@@ -276,8 +301,8 @@ describe('PolicyInformationPoint', () => {
       const { fakeIdentityManager } = await import('../../test-support/identities');
       mockIdentities = fakeIdentityManager({ alice: 'urn:uuid:alice-1', bob: 'urn:uuid:bob-1' });
       const page = { title: 'Test', uuid: 'x', lastModified: '', 'author-lock': true, author: 'urn:uuid:alice-1' };
-      const alice = makeWikiContext({ pageMetadata: page, userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true }) });
-      const bob = makeWikiContext({ pageMetadata: page, userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true }) });
+      const alice = makeWikiContext({ pageMetadata: page, userContext: actor('alice', ['editor']) });
+      const bob = makeWikiContext({ pageMetadata: page, userContext: actor('bob', ['editor']) });
       expect(await policyInformationPoint.checkPagePermissionWithContext(alice, 'edit')).toBe(true);
       expect(await policyInformationPoint.evaluatePagePermission(bob, 'edit')).toMatchObject({ allowed: false, reason: 'author_lock_deny' });
     });
@@ -288,7 +313,7 @@ describe('PolicyInformationPoint', () => {
       mockIdentities = fakeIdentityManager({ alice: 'urn:uuid:alice-1' });
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', 'author-lock': true, author: 'alice' },
-        userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('alice', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(true);
     });
@@ -299,7 +324,7 @@ describe('PolicyInformationPoint', () => {
       mockIdentities = fakeIdentityManager({ alice: 'urn:uuid:alice-new' });
       const page = { title: 'Test', uuid: 'x', lastModified: '', 'author-lock': true };
       for (const author of ['orphan:alice', 'urn:uuid:alice-old']) {
-        const ctx = makeWikiContext({ pageMetadata: { ...page, author }, userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true }) });
+        const ctx = makeWikiContext({ pageMetadata: { ...page, author }, userContext: actor('alice', ['editor']) });
         expect(await policyInformationPoint.evaluatePagePermission(ctx, 'edit')).toMatchObject({ allowed: false, reason: 'author_lock_deny' });
       }
     });
@@ -311,8 +336,8 @@ describe('PolicyInformationPoint', () => {
       const { fakeIdentityManager } = await import('../../test-support/identities');
       mockIdentities = fakeIdentityManager({ alice: 'urn:uuid:alice-1', bob: 'urn:uuid:bob-1' });
       const page = { title: 'Test', uuid: 'x', lastModified: '', audience: ['urn:uuid:alice-1'] };
-      const alice = makeWikiContext({ pageMetadata: page, userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true }) });
-      const bob = makeWikiContext({ pageMetadata: page, userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true }) });
+      const alice = makeWikiContext({ pageMetadata: page, userContext: actor('alice', ['editor']) });
+      const bob = makeWikiContext({ pageMetadata: page, userContext: actor('bob', ['editor']) });
       expect(await policyInformationPoint.checkPagePermissionWithContext(alice, 'edit')).toBe(true);
       expect(await policyInformationPoint.checkPagePermissionWithContext(bob, 'view')).toBe(false);
       expect(await policyInformationPoint.checkPagePermissionWithContext(bob, 'edit')).toBe(false);
@@ -323,7 +348,7 @@ describe('PolicyInformationPoint', () => {
       mockIdentities = fakeIdentityManager({ alice: 'urn:uuid:alice-new' });
       for (const entry of ['orphan:alice', 'urn:uuid:alice-old']) {
         const page = { title: 'Test', uuid: 'x', lastModified: '', audience: [entry] };
-        const ctx = makeWikiContext({ pageMetadata: page, userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true }) });
+        const ctx = makeWikiContext({ pageMetadata: page, userContext: actor('alice', ['editor']) });
         expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
         expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(false);
       }
@@ -334,7 +359,7 @@ describe('PolicyInformationPoint', () => {
       const { fakeIdentityManager } = await import('../../test-support/identities');
       mockIdentities = fakeIdentityManager({ alice: 'urn:uuid:alice-1' });
       const page = { title: 'Test', uuid: 'x', lastModified: '', audience: ['alice'] };
-      const ctx = makeWikiContext({ pageMetadata: page, userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true }) });
+      const ctx = makeWikiContext({ pageMetadata: page, userContext: actor('alice', ['editor']) });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(true);
     });
 
@@ -351,7 +376,7 @@ describe('PolicyInformationPoint', () => {
           title: 'Test', uuid: 'x', lastModified: '',
           'author-lock': true, author: 'alice'
         },
-        userContext: markSubject({ username: 'bob', roles: ['admin'], isAuthenticated: true })
+        userContext: actor('bob', ['admin'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(true);
     });
@@ -366,7 +391,7 @@ describe('PolicyInformationPoint', () => {
           title: 'Test', uuid: 'x', lastModified: '',
           'author-lock': true, author: 'alice'
         },
-        userContext: markSubject({ username: 'bob', roles: ['admin'], isAuthenticated: true })
+        userContext: actor('bob', ['admin'])
       });
       expect(await policyInformationPoint.evaluatePagePermission(ctx, 'edit')).toMatchObject({ allowed: false, reason: 'author_lock_deny' });
     });
@@ -381,7 +406,7 @@ describe('PolicyInformationPoint', () => {
           title: 'Test', uuid: 'x', lastModified: '',
           'author-lock': true, author: 'alice'
         },
-        userContext: markSubject({ username: 'carol', roles: ['operator'], isAuthenticated: true })
+        userContext: actor('carol', ['operator'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(true);
     });
@@ -394,7 +419,7 @@ describe('PolicyInformationPoint', () => {
           // For view, the legacy audience field controls Tier 1 access.
           audience: ['bob']
         },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       // Author-lock is a write constraint, not a read constraint. View
       // falls straight through to Tier 1; audience matches → allow.
@@ -408,7 +433,7 @@ describe('PolicyInformationPoint', () => {
           private: true,
           'author-lock': true, author: 'alice'
         },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       // Tier 0 denies (private + not creator + not admin). Tier 0.5 would
       // also deny here, but the test fixture proves the precedence: Tier 0
@@ -424,7 +449,7 @@ describe('PolicyInformationPoint', () => {
           private: true,
           'author-lock': true, author: 'alice'
         },
-        userContext: markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('alice', ['editor'])
       });
       // Tier 0 admits alice (owner); Tier 0.5 lets the author through without
       // asking for an override; policy, asked with the vault, allows.
@@ -438,7 +463,7 @@ describe('PolicyInformationPoint', () => {
           title: 'Test', uuid: 'x', lastModified: '',
           author: 'alice'
         },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       // No author-lock field → Tier 0.5 is a no-op; policy allows.
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(true);
@@ -451,7 +476,7 @@ describe('PolicyInformationPoint', () => {
           title: 'Test', uuid: 'x', lastModified: '',
           'author-lock': false, author: 'alice'
         },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(true);
     });
@@ -469,7 +494,7 @@ describe('PolicyInformationPoint', () => {
     // for Slices C/D.
 
     test('returns false when pageName is empty string', async () => {
-      const userContext = markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true });
+      const userContext = actor('alice', ['editor']);
       expect(await policyInformationPoint.canUserAccessPage(userContext, '', 'view')).toBe(false);
     });
 
@@ -477,12 +502,12 @@ describe('PolicyInformationPoint', () => {
       // The default mock engine returns null for getManager('PageManager').
       // Without a PageManager.getPageMetadata helper, we cannot load metadata,
       // so the conservative-on-security default kicks in.
-      const userContext = markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true });
+      const userContext = actor('alice', ['editor']);
       expect(await policyInformationPoint.canUserAccessPage(userContext, 'SomePage', 'view')).toBe(false);
     });
 
     test('returns false when PageManager returns null metadata (page does not exist)', async () => {
-      const userContext = markSubject({ username: 'alice', roles: ['editor'], isAuthenticated: true });
+      const userContext = actor('alice', ['editor']);
       const localEngine = {
         getManager: vi.fn((name: string) => {
           if (name === 'UserManager') return mockUserManager;
@@ -499,7 +524,7 @@ describe('PolicyInformationPoint', () => {
     });
 
     test('runs the evaluator on the target page (Tier 1 audience match → allow)', async () => {
-      const userContext = markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true });
+      const userContext = actor('bob', ['editor']);
       const pageMetadata = {
         title: 'Other', uuid: 'o', lastModified: '',
         audience: ['editor']  // Tier 1 allows view for editor role
@@ -520,7 +545,7 @@ describe('PolicyInformationPoint', () => {
     });
 
     test('runs the evaluator on the target page (Tier 1 audience mismatch → deny)', async () => {
-      const userContext = markSubject({ username: 'bob', roles: ['reader'], isAuthenticated: true });
+      const userContext = actor('bob', ['reader']);
       const pageMetadata = {
         title: 'Restricted', uuid: 'r', lastModified: '',
         audience: ['admin', 'editor']  // bob is neither
@@ -567,7 +592,7 @@ describe('PolicyInformationPoint', () => {
       // helper is unavailable in the test fixture, falls back to the
       // legacy frontmatter-author check (matching the same fallback
       // logic checkPagePermissionWithContext uses for Tier 0).
-      const userContext = markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true });
+      const userContext = actor('bob', ['editor']);
       const pageMetadata = {
         title: 'Secret', uuid: 's', lastModified: '',
         private: true, author: 'alice'
@@ -595,7 +620,7 @@ describe('PolicyInformationPoint', () => {
     test('audience: [editor, admin] + editor role → allow', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', audience: ['editor', 'admin'] },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(true);
     });
@@ -603,7 +628,7 @@ describe('PolicyInformationPoint', () => {
     test('audience: [editor, admin] + reader role → deny', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', audience: ['editor', 'admin'] },
-        userContext: markSubject({ username: 'bob', roles: ['reader'], isAuthenticated: true })
+        userContext: actor('bob', ['reader'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     });
@@ -619,7 +644,7 @@ describe('PolicyInformationPoint', () => {
     test('audience: [editor, alice] + username alice → allow (username match)', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', audience: ['editor', 'alice'] },
-        userContext: markSubject({ username: 'alice', roles: ['reader'], isAuthenticated: true })
+        userContext: actor('alice', ['reader'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(true);
     });
@@ -627,7 +652,7 @@ describe('PolicyInformationPoint', () => {
     test('access.view is no longer read (#2255): the audience decides the view', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', audience: ['editor', 'admin'], access: { view: ['admin'] } },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(true);
     });
@@ -635,7 +660,7 @@ describe('PolicyInformationPoint', () => {
     test('access.edit grants nothing (#2255): with no policy granting edit it is refused; view via audience still works', async () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', audience: ['editor', 'admin'], access: { edit: ['admin'] } },
-        userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true })
+        userContext: actor('bob', ['editor'])
       });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(false);
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(true);
@@ -645,7 +670,7 @@ describe('PolicyInformationPoint', () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '' },
         content: '[{ALLOW view All}]',
-        userContext: markSubject({ username: 'bob', roles: ['reader'], isAuthenticated: true })
+        userContext: actor('bob', ['reader'])
       });
       // No audience → Tier 1 declines; no policy spoke → default deny. The
       // `[{ALLOW view All}]` in the body used to grant here and no longer does
@@ -657,7 +682,7 @@ describe('PolicyInformationPoint', () => {
       const ctx = makeWikiContext({
         pageMetadata: { title: 'Test', uuid: 'x', lastModified: '', audience: ['admin'] },
         content: '[{ALLOW view All}]',
-        userContext: markSubject({ username: 'bob', roles: ['reader'], isAuthenticated: true })
+        userContext: actor('bob', ['reader'])
       });
       // audience restricts to admin, reader is denied — even though content has [{ALLOW view All}]
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
@@ -742,17 +767,17 @@ describe('PolicyInformationPoint', () => {
     // the removal is the behaviour worth pinning — a page granting itself
     // access through its own body is exactly what stopped being possible.
     test('page-body ACL markup no longer grants by role', async () => {
-      const ctx = makeWikiContext({ content: '[{ALLOW view editor}]', userContext: markSubject({ username: 'bob', roles: ['editor'], isAuthenticated: true }) });
+      const ctx = makeWikiContext({ content: '[{ALLOW view editor}]', userContext: actor('bob', ['editor']) });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     });
 
     test('page-body ACL markup no longer grants by username', async () => {
-      const ctx = makeWikiContext({ content: '[{ALLOW edit alice}]', userContext: markSubject({ username: 'alice', roles: ['reader'], isAuthenticated: true }) });
+      const ctx = makeWikiContext({ content: '[{ALLOW edit alice}]', userContext: actor('alice', ['reader']) });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'edit')).toBe(false);
     });
 
     test('default deny when ACL has no match', async () => {
-      const ctx = makeWikiContext({ content: '[{ALLOW view admin}]', userContext: markSubject({ username: 'bob', roles: ['reader'], isAuthenticated: true }) });
+      const ctx = makeWikiContext({ content: '[{ALLOW view admin}]', userContext: actor('bob', ['reader']) });
       expect(await policyInformationPoint.checkPagePermissionWithContext(ctx, 'view')).toBe(false);
     });
 

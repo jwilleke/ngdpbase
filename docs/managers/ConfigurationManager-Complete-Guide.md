@@ -84,21 +84,6 @@ __Example:__
 }
 ```
 
-## How to Test ConfigurationManager
-
-You can test `src/managers/ConfigurationManager.ts` with the test script:
-
-```bash
-node scripts/configurationmanage-get-config.js <key> [--prefix] [--pretty]
-```
-
-Examples:
-
-```bash
-node scripts/configurationmanage-get-config.js ngdpbase.notifications.dir
-node scripts/configurationmanage-get-config.js ngdpbase.notifications --prefix --pretty
-```
-
 ## Property Naming Convention
 
 All properties follow JSPWiki's naming convention:

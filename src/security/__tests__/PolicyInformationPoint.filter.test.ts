@@ -37,12 +37,25 @@ const CREATORS: Record<string, string> = { p4: 'alice', p8: 'alice' };
 
 let issuerHolds: string[] = ['page-read'];
 
+/** The stub role store: the roles each account holds. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = {
+  bob: ['reader', 'Authenticated', 'All'],
+  ed: ['editor', 'Authenticated', 'All'],
+  alice: ['editor', 'Authenticated', 'All'],
+  root: ['admin', 'Authenticated', 'All']
+};
+/** The PIP under test, registered so the PDP can ask it for roles. */
+let registeredPip: unknown;
+
 function makeEngine() {
   const engine = {
     getManager: (name: string): unknown => {
       if (name === 'ConfigurationManager') {
-        return { getProperty: (_k: string, d: unknown) => d, getResolvedDataPath: () => '/tmp/ngdp-acl-filter-test', isInitialized: () => true };
+        return { getProperty: (k: string, d: unknown) => (k === 'ngdpbase.system.principal' ? 'system' : d), getResolvedDataPath: () => '/tmp/ngdp-acl-filter-test', isInitialized: () => true };
       }
+      if (name === 'PolicyInformationPoint') return registeredPip;
+      if (name === 'UserManager') return { getUser: async (u: string) => (u in HELD ? { username: u, isActive: true } : null) };
+      if (name === 'RoleManager') return { resolveUserRoles: async (_ctx: unknown, u: string) => HELD[u] ?? [] };
       if (name === 'PolicyEvaluator') {
         // Shipped shape: anonymous reads everything but Admin*; editors edit; admins everything.
         const decide = (userContext: { roles?: string[] }, pageName: string, action: string) => {
@@ -120,6 +133,7 @@ describe('filterAccessiblePages agrees with canUserAccessPage (#1219)', () => {
   beforeEach(async () => {
     issuerHolds = ['page-read'];
     acl = new PolicyInformationPoint(makeEngine());
+    registeredPip = acl;
     await acl.initialize();
   });
 

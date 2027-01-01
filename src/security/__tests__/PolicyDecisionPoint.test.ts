@@ -163,7 +163,14 @@ describe('#1431 PolicyDecisionPoint', () => {
 describe('the PDP answers what UserManager used to', () => {
   function makeWith(subjectFor: (u: string) => unknown, allowed = true) {
     const evaluateAccess = vi.fn().mockResolvedValue({ allowed, hasDecision: true, policyName: 'p' });
-    const pip = { subjectFor: vi.fn(async (u: string) => subjectFor(u)), resolveSubjectNow: vi.fn() };
+    // The stub role store: jim and bob hold editor. The PDP asks the PIP for a subject's roles, whatever the subject carries.
+    const held: Record<string, string[]> = { jim: ['editor'], bob: ['editor'] };
+    const pip = {
+      subjectFor: vi.fn(async (u: string) => subjectFor(u)),
+      resolveSubjectNow: vi.fn(async (u?: string) => (u
+        ? markSubject({ username: u, roles: held[u] ?? [], isAuthenticated: true })
+        : markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false })))
+    };
     const config = {
       getProperty: (k: string, d: unknown) => (k === 'ngdpbase.access.policies.enabled' ? true
         : k === 'ngdpbase.access.policies'
