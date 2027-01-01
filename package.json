@@ -1,6 +1,6 @@
 {
   "name": "ngdpbase",
-  "version": "5.70.54",
+  "version": "5.70.55",
   "description": "JSPWiki-style wiki with advanced search capabilities",
   "author": "",
   "license": "Apache-2.0",
@@ -54,6 +54,7 @@
     "reconcile:mentions": "tsx scripts/reconcile-attachment-mentions.ts",
     "reconcile:mentions:dry": "tsx scripts/reconcile-attachment-mentions.ts --dry-run",
     "files:migration:dry": "tsx scripts/files-migration-dry-run.ts",
+    "files:migration:copy": "tsx scripts/files-migration-copy.ts",
     "migrate:vocabulary:dry": "tsx scripts/migrate-vocabulary-slice1.ts --dry-run",
     "migrate:user-pages-category": "tsx scripts/migrate-user-pages-category.ts",
     "migrate:user-pages-category:dry": "tsx scripts/migrate-user-pages-category.ts --dry-run",

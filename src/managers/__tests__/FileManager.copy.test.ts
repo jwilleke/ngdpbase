@@ -254,13 +254,13 @@ describe('files migration copy (#1859)', () => {
     expect(next.copied).toBe(0);
   });
 
-  test('the run is audited by identity @id at its start and its end, never by name', async () => {
+  test('the run is audited by the operator at its start and its end, with counts and never a file name', async () => {
     await (await open()).copyLegacyFiles(OPERATOR);
     const events = audit.filter((e) => e.eventType === 'file-migration-copy');
     expect(events.map((e) => (e.metadata as Record<string, unknown>).phase)).toEqual(['start', 'end']);
     for (const e of events) {
-      expect(String(e.user)).toMatch(/^urn:uuid:/);
-      expect(JSON.stringify(e)).not.toMatch(/"jim"/);
+      expect(e.user).toBe('jim');
+      expect(JSON.stringify(e)).not.toMatch(/route|map\.txt|mine|other/);
     }
     expect((events[1].metadata as Record<string, unknown>).copied).toBe(6);
   });
