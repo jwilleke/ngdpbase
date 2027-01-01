@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.53] - 2027-01-01
+
+### Fixed
+
+- __#2383__: the page footer shows the site name and version in bold. The footer page wrapped them in `**` inside an HTML block, where Markdown is not parsed, so the asterisks showed on every page. It now uses `<strong>`.
+
 ## [5.70.52] - 2027-01-01
 
 ### Changed
