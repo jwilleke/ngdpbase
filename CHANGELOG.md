@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.61] - 2027-01-01
+
+### Added
+
+- __#1344__: importing a JSPWiki page converts a Haddock `%%accordion` block (with `%%accordion-Name` panes) into the Tabs plugin in accordion mode, and Haddock tabs and pills keep their panes. The accordion group id comes from `crypto.randomBytes`, not `Math.random` (CodeQL alert 410). Other Haddock styles are later slices.
+
 ## [5.70.59] - 2027-01-01
 
 ### Changed
