@@ -8,6 +8,15 @@ import { FIX_STEPS, runFixes } from '../index.js';
 const apply = (md: string) => haddockTabbedSection.apply(md);
 
 describe('haddock-tabbed-section', () => {
+  it.each([
+    ['accordion', '%%accordion\n%%tab-A\nx\n/%\n/%'],
+    ['pills', '%%pills\n%%tab-A\nx\n/%\n/%'],
+    ['tabs', '%%tabs\n%%tab-A\nx\n/%\n/%']
+  ])('names %s in the import report when that block is converted', (word, md) => {
+    const change = runFixes(md, { steps: ['haddock-tabbed-section'] }).changes[0];
+    expect(change.summary).toMatch(new RegExp(word, 'i'));
+  });
+
   it('turns tab panes into Tab blocks inside a Tabs block', () => {
     const r = apply('Intro\n%%tabbedSection\n%%tab-Usage\nUse it.\n/%\n%%tab-Notes\nA note.\n\nMore.\n/%\n/%\nAfter');
     expect(r.content).toBe("Intro\n[{Tabs}]\n[{Tab name='Usage'}]\nUse it.\n[{/Tab}]\n[{Tab name='Notes'}]\nA note.\n\nMore.\n[{/Tab}]\n[{/Tabs}]\nAfter");
