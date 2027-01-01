@@ -30,6 +30,9 @@ const categories = [...new Set([
   ...policies.flatMap(p => (p.resources ?? []).filter(r => r.type === 'system-category').map(r => r.pattern))
 ])].sort();
 
+/** The stub role store: the roles the caller under test holds, set by `caller`. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = {};
+
 describe('the shipped policies keep a file readable to whoever reads a page there (#3274)', () => {
   let pip: PolicyInformationPoint;
 
@@ -40,7 +43,9 @@ describe('the shipped policies keep a file readable to whoever reads a page ther
         getUnresolvedProperty: (key: string, def: unknown) => (key in shipped ? shipped[key] : def),
         getResolvedDataPath: () => '/tmp/ngdp-file-parity',
         isInitialized: () => true
-      }
+      },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
+      RoleManager: { resolveUserRoles: (_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []) }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
     const evaluator = new PolicyEvaluator(engine);
@@ -53,13 +58,17 @@ describe('the shipped policies keep a file readable to whoever reads a page ther
     managers.PolicyInformationPoint = pip;
   });
 
-  const caller = (role: string): ActorContext => (markSubject({
-    username: 'molly',
-    roles: role === 'anonymous' ? ['anonymous'] : [role, 'Authenticated', 'All'],
-    isAuthenticated: role !== 'anonymous',
-    // The role is the one under test; a person with a vault also holds vault-owner, covered by its own row.
-    signIn: { aal: 2 }
-  })) as never;
+  const caller = (role: string): ActorContext => {
+    const roles = role === 'anonymous' ? ['anonymous'] : [role, 'Authenticated', 'All'];
+    HELD.molly = roles;
+    return markSubject({
+      username: 'molly',
+      roles,
+      isAuthenticated: role !== 'anonymous',
+      // The role is the one under test; a person with a vault also holds vault-owner, covered by its own row.
+      signIn: { aal: 2 }
+    }) as never;
+  };
 
   test('every shipped role reads a file wherever it reads a page: the public space and its own vault', async () => {
     expect(roles.length).toBeGreaterThan(5);

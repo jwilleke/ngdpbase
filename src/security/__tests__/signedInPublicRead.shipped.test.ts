@@ -29,6 +29,9 @@ const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../config
 
 const meta = (extra: Record<string, unknown> = {}) =>
   ({ title: 'P', uuid: 'u1', lastModified: '', 'system-category': 'general', author: 'system', ...extra });
+/** The stub role store: the roles an account holds as its subject was made, set by `hold`. The PDP asks the PIP, which reads them, for every decision. */
+const HELD: Record<string, string[]> = {};
+const hold = (username: string, roles: string[]) => { HELD[username] = roles; };
 const anonymous = markSubject({ username: 'Anonymous', roles: ['anonymous'], isAuthenticated: false });
 
 describe('#2929 a signed-in person keeps public read (shipped policies)', () => {
@@ -43,6 +46,7 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
       ValidationManager: { getDefaultSystemCategory: () => 'general' },
       AuditManager: { logAuditEvent: () => Promise.resolve() },
       ShareManager: { isEncryptedVault: () => Promise.resolve(false) },
+      UserManager: { getUser: (name: string) => Promise.resolve(name in HELD ? { username: name, isActive: true } : null) },
       PageManager: {
         checkPrivatePageAccess: async (ctx: { userContext?: ActorContext }, name: string, adminEntry = 'none') => {
           const parsed = parsePrivatePageName(name);
@@ -53,7 +57,9 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
       }
     };
     const engine = { getManager: (name: string) => managers[name] ?? null } as never;
-    managers.RoleManager = new RoleManager(engine);
+    const roleManager = new RoleManager(engine);
+    vi.spyOn(roleManager, 'resolveUserRoles').mockImplementation((_ctx: unknown, name: string) => Promise.resolve(HELD[name] ?? []));
+    managers.RoleManager = roleManager;
     am = new AuthManager(engine);
     vi.spyOn(am, 'reachableAal').mockReturnValue(2);
     managers.AuthManager = am;
@@ -68,8 +74,11 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
   });
 
   /** The request subject of a password (AAL1) session for an account holding `roles`. */
-  const passwordSession = (username: string, roles: string[]) =>
-    (markSubject({ username, isAuthenticated: true, ...am.subjectRoles(roles, 1) }));
+  const passwordSession = (username: string, roles: string[]) => {
+    const session = markSubject({ username, isAuthenticated: true, ...am.subjectRoles(roles, 1) });
+    hold(username, session.roles);
+    return session;
+  };
 
   const may = (subject: unknown, action: string, pageMetadata: unknown, pageName = 'Grandpa of the Future') =>
     pip.checkPagePermissionWithContext({ pageName, userContext: subject, pageMetadata }, action);
@@ -93,6 +102,7 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
     expect(await may(jim, 'edit', meta())).toBe(false);
     // The same account signed in with a passkey holds them.
     const passkey = markSubject({ username: 'jim', isAuthenticated: true, ...am.subjectRoles(['admin', 'vault-owner'], 2) });
+    hold('jim', passkey.roles);
     expect(await pdp.permits(passkey, 'admin-system')).toBe(true);
   });
 
@@ -112,8 +122,11 @@ describe('#2929 a signed-in person keeps public read (shipped policies)', () => 
   describe('a bearer token at AAL1: an agent token and an OAuth access token', () => {
     const READS = ['page-read', 'asset-read', 'search-page'];
     // As bearerAuth's contextFor builds it: the account's roles at the token's level, its scopes alongside.
-    const tokenActor = (viaToken: Record<string, unknown>) =>
-      (markSubject({ username: 'jim', isAuthenticated: true, roles: am.rolesAtSignIn(['admin', 'vault-owner'], 1).kept, viaToken }));
+    const tokenActor = (viaToken: Record<string, unknown>) => {
+      const roles = am.rolesAtSignIn(['admin', 'vault-owner'], 1).kept;
+      hold('jim', roles);
+      return markSubject({ username: 'jim', isAuthenticated: true, roles, viaToken });
+    };
     const actors = {
       'agent token': () => tokenActor({ id: 't1', name: 'mcp', scopes: [...READS, 'admin-system'] }),
       'OAuth access token': () => tokenActor({ id: 't2', name: 'oauth', clientId: 'c1', audience: 'https://example.test/api', scopes: [...READS, 'admin-system'] })
