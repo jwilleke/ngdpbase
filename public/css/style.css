@@ -1854,21 +1854,3 @@ table[data-zebra] tbody tr.zebra-hover,
 .ngdp-accordion-body {
   padding: 1rem;
 }
-
-/* #1640: Admin > Policies. 44 px tap targets and the "..." menu (AGENTS.md mobile-first rules). */
-.policies-admin-btn {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.policies-menu {
-  border: 1px solid var(--bs-border-color, #dee2e6);
-  border-radius: 0.5rem;
-  min-width: 12rem;
-}
-.policies-dialog {
-  max-width: min(28rem, 92vw);
-  border: 1px solid var(--bs-border-color, #dee2e6);
-  border-radius: 0.5rem;
-}

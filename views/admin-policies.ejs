@@ -1,5 +1,14 @@
 <%- include('header', { pageName: '' }) %>
 
+<style>
+    /* #1640: 44 px tap targets, 16 px text in fields (AGENTS.md mobile-first rules) */
+    .policies-admin-btn { min-height: 44px; font-size: 1rem; display: inline-flex; align-items: center; justify-content: center; }
+    input.policies-admin-btn, #policy-editor .form-control, #policy-editor .form-select { font-size: 1rem; }
+    .policies-menu { border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.5rem; min-width: 12rem; }
+    .policies-dialog { max-width: min(28rem, 92vw); border: 1px solid var(--bs-border-color, #dee2e6); border-radius: 0.5rem; }
+    .policies-menu:popover-open { display: block; }
+</style>
+
 <div class="policies-title-row d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <h1 class="mb-0">Policies</h1>
     <div class="d-flex flex-wrap gap-2">
