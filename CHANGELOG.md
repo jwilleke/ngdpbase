@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.68] - 2027-01-02
+
+### Fixed
+
+- __#3558__: App Health "Page file compliance" no longer lists shipped pages whose `system-category` is `system` or `documentation`; the check itself still covers them (`includeExempt`), and a test runs it over every file in `required-pages/` and expects zero problems. Shipped pages that were not NCM are converted. The shipped `Metrics` page (imported from JSPWiki) is removed: on a site that has no `metrics` page, a browser without admin rights at `/metrics` now gets 403 instead of a redirect to it. The `/metrics` handler moved from `app.ts` to `src/routes/metricsRoute.ts` unchanged, with tests for the 403, redirect, admin and 503 answers.
+
 ## [5.70.67] - 2027-01-01
 
 ### Changed

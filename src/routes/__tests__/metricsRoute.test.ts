@@ -46,7 +46,7 @@ describe('/metrics route (#3558)', () => {
   test('a browser without admin rights gets 403 when the site has no metrics page', async () => {
     const { engine } = makeEngine({ admin: false, metricsPage: null });
     const res = makeRes();
-    await createMetricsHandler(engine as never, metricsManager())(makeReq({}), res);
+    await createMetricsHandler(engine, metricsManager())(makeReq({}), res);
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.send).toHaveBeenCalledWith('Admin access required');
     expect(res.redirect).not.toHaveBeenCalled();
@@ -55,28 +55,28 @@ describe('/metrics route (#3558)', () => {
   test('a failed page lookup still answers 403', async () => {
     const { engine } = makeEngine({ admin: false, pageLookupThrows: true });
     const res = makeRes();
-    await createMetricsHandler(engine as never, metricsManager())(makeReq({}), res);
+    await createMetricsHandler(engine, metricsManager())(makeReq({}), res);
     expect(res.status).toHaveBeenCalledWith(403);
   });
 
   test('a browser without admin rights is redirected to the metrics page when the site has one', async () => {
     const { engine } = makeEngine({ admin: false, metricsPage: { title: 'Site Metrics' } });
     const res = makeRes();
-    await createMetricsHandler(engine as never, metricsManager())(makeReq({}), res);
+    await createMetricsHandler(engine, metricsManager())(makeReq({}), res);
     expect(res.redirect).toHaveBeenCalledWith('/view/Site%20Metrics');
   });
 
   test('an admin gets the raw Prometheus text', async () => {
     const { engine } = makeEngine({ admin: true });
     const res = makeRes();
-    await createMetricsHandler(engine as never, metricsManager())(makeReq({}), res);
+    await createMetricsHandler(engine, metricsManager())(makeReq({}), res);
     expect(res.send).toHaveBeenCalledWith('# prometheus');
   });
 
   test('a non-browser client gets 503 when metrics are not enabled', async () => {
     const { engine } = makeEngine({ admin: false });
     const res = makeRes();
-    await createMetricsHandler(engine as never, metricsManager(false))(makeReq({ html: false }), res);
+    await createMetricsHandler(engine, metricsManager(false))(makeReq({ html: false }), res);
     expect(res.status).toHaveBeenCalledWith(503);
   });
 });

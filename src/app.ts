@@ -59,7 +59,6 @@ import { throttlePerCopyWarning } from './utils/LoginThrottle.js';
 import { sweepOrphanedKeys } from './utils/privateStoreUnlock.js';
 import { bindJobVaultPassAudit } from './utils/jobVaultPassAudit.js';
 import { endSession, type SessionEndReason } from './utils/sessionEnd.js';
-import type PageManager from './managers/PageManager.js';
 import type BackgroundJobManager from './managers/BackgroundJobManager.js';
 import type { StrongerSignInWays } from './managers/AuthManager.js';
 import { OIDC_INTERACTION_PREFIX, OIDC_MOUNT, type OidcManager } from './managers/OidcManager.js';
