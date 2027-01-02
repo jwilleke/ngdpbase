@@ -4284,6 +4284,11 @@ ${panes}
           validationErrors: err.validationErrors
         });
       }
+      // #3566: the vault is not set up; say so and link the page that does it.
+      if (err instanceof SealedVaultRefusedError) {
+        logger.warn(`createPageFromTemplate refused: vault '${err.store}' is not set up (${err.reason})`);
+        return await this.renderError(req, res, 409, 'Vault Not Set Up', err.message, { fixUrl: err.fixUrl, fixLabel: 'Set up this vault' });
+      }
       logger.error('Error creating page from template:', err);
       res.status(500).send('Error creating page');
     }
@@ -5056,7 +5061,9 @@ ${panes}
       // #1834: an encrypted vault that is not open (or not sealed) refuses the
       // write rather than storing it in the clear; say so, and what to do.
       if (err instanceof SealedVaultRefusedError) {
-        return await fail(409, 'Vault Not Open', `${errorMessage} Nothing was saved.`);
+        return wantsJson
+          ? await fail(409, 'Vault Not Set Up', errorMessage)
+          : await this.renderError(req, res, 409, 'Vault Not Set Up', errorMessage, { fixUrl: err.fixUrl, fixLabel: 'Set up this vault' });
       }
 
       return await fail(500, 'Error Saving Page', `Failed to save page: ${errorMessage}`);

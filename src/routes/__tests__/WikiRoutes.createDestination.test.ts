@@ -8,6 +8,7 @@
  */
 
 import WikiRoutes from '../WikiRoutes';
+import { SealedVaultRefusedError } from '../../utils/privateStoreMeta';
 
 const READER = { username: 'molly', roles: ['reader'], isAuthenticated: true };
 
@@ -233,5 +234,21 @@ describe('POST /create with a destination (#3076)', () => {
     await routes.createPageFromTemplate(postReq('somewhere-else'), r);
     expect(pageManager.savePage).not.toHaveBeenCalled();
     expect(r.status).toHaveBeenCalledWith(400);
+  });
+});
+
+describe('POST /create into an encrypted vault that is not set up (#3566)', () => {
+  test('answers 409 with a plain sentence and a link to the setup page, and saves nothing', async () => {
+    const { routes, pageManager } = makeEngine({ global: ['page-create'], inVault: ['page-create'] });
+    pageManager.savePage.mockRejectedValueOnce(new SealedVaultRefusedError('molly', 'default', 'unopened'));
+    const r = res();
+    await routes.createPageFromTemplate(postReq('vault'), r);
+    const [, , status, , message, extra] = (routes as unknown as { renderError: { mock: { calls: unknown[][] } } }).renderError.mock.calls[0] as [unknown, unknown, number, string, string, { fixUrl: string }];
+    expect(status).toBe(409);
+    expect(message).toContain('not set up yet');
+    expect(message).toContain('/stores/default');
+    expect(message).not.toMatch(/#\d/);
+    expect(extra.fixUrl).toBe('/stores/default');
+    expect(r.send).not.toHaveBeenCalledWith('Error creating page');
   });
 });

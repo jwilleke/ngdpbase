@@ -115,14 +115,17 @@ export function readVaultSealStateSync(
  */
 export class SealedVaultRefusedError extends Error {
   readonly code = 'sealed-vault-refused';
+  /** The page that sets the vault up, for a caller that links to it. */
+  readonly fixUrl: string;
   constructor(
     readonly owner: string,
     readonly store: string,
     readonly reason: 'unopened' | 'mismatch'
   ) {
     super(reason === 'unopened'
-      ? `Vault '${store}' is encrypted and has not been opened yet: open it at /stores/${store} first.`
-      : `Vault '${store}' should be encrypted, and it is not yet, so it stays closed: its owner encrypts it at /stores/${store}.`);
+      ? `This vault is encrypted and is not set up yet, so nothing can be read from or saved to it until then. Set it up at /stores/${store}.`
+      : `This vault should be encrypted and is not yet, so it stays closed. Its owner encrypts it at /stores/${store}.`);
+    this.fixUrl = `/stores/${store}`;
     this.name = 'SealedVaultRefusedError';
   }
 }

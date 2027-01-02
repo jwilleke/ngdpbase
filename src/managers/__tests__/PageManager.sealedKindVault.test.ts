@@ -138,7 +138,7 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
   });
 
   test('the refusal tells the owner to open the vault', async () => {
-    await expect(manager.savePage(LABS, 'x', { uuid: UUID }, MOLLY)).rejects.toThrow(/has not been opened yet: open it at \/stores\/phr/);
+    await expect(manager.savePage(LABS, 'x', { uuid: UUID }, MOLLY)).rejects.toThrow(/not set up yet.*\/stores\/phr/);
   });
 
   test('a sealed store with the DEK in session: ciphertext on disk', async () => {
@@ -199,11 +199,12 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     expect(status.reason).not.toMatch(/move or remove/i);
     expect(status.fixUrl).toBe('/admin/stores');
     expect(notifications).toHaveLength(1);
-    expect(String(notifications[0].message)).toContain('the owner encrypts it from /stores/');
+    expect(String(notifications[0].message)).toContain('/admin/stores');
     expect(String(notifications[0].message)).not.toMatch(/move or remove/i);
     expect(notifications[0]).toMatchObject({ level: 'error' });
-    expect(String(notifications[0].message)).toContain('molly/phr (files but no store.json)');
-    expect(String(notifications[0].message)).toContain('bob/phr (store.json not sealed)');
+    expect(String(notifications[0].message)).toContain('molly/phr');
+    expect(String(notifications[0].message)).toContain('bob/phr');
+    expect(String(notifications[0].message)).not.toMatch(/#\d/);
     expect(String(notifications[0].message)).not.toContain('carol');
     expect(String(notifications[0].message)).not.toContain('dave');
 
@@ -240,9 +241,9 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     expect(status.fixUrl).toBeUndefined();
     expect(status.reason).not.toContain('molly');
     expect(notifications).toHaveLength(1);
-    expect(String(notifications[0].message)).toContain('molly/phr (2 file(s) in attachments, versions)');
+    expect(String(notifications[0].message)).toContain('molly/phr (2 files in attachments, versions)');
     expect(String(notifications[0].message)).not.toContain('notes');
-    expect(String(notifications[0].message)).toContain('#1836');
+    expect(String(notifications[0].message)).not.toMatch(/#\d/);
     expect(await fs.readFile(path.join(history, 'content.md'), 'utf8')).toBe(before);
     expect(await fs.pathExists(path.join(root, 'attachments', 'scan.pdf'))).toBe(true);
   });

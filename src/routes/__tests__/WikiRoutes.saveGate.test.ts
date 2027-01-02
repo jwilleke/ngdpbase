@@ -184,6 +184,6 @@ describe('savePage asks the editor’s doors (#1542)', () => {
     const r = res();
     await new WikiRoutes(engine).savePage({ ...req(CONTRIBUTOR), headers: { accept: 'application/json' } }, r);
     expect(r.status).toHaveBeenCalledWith(409);
-    expect(r.json).toHaveBeenCalledWith({ ok: false, error: expect.stringMatching(/open it at \/stores\/phr first\. Nothing was saved\./) });
+    expect(r.json).toHaveBeenCalledWith({ ok: false, error: expect.stringMatching(/not set up yet.*\/stores\/phr/) });
   });
 });

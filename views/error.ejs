@@ -36,6 +36,10 @@
             <p class="card-text"><%= messageText %></p>
           <% } %>
 
+          <% if (typeof fixUrl !== 'undefined' && fixUrl) { %>
+            <p><a href="<%= fixUrl %>" class="btn btn-primary"><%= (typeof fixLabel !== 'undefined' && fixLabel) || 'Fix this' %></a></p>
+          <% } %>
+
           <% if (typeof details !== 'undefined' && details) { %>
             <p class="text-muted"><%= details %></p>
           <% } %>
