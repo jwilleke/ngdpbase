@@ -223,6 +223,7 @@ import { renderFootnoteListHtml } from '../plugins/FootnotesPlugin.js';
 import { renderCommentListHtml } from '../plugins/CommentsPlugin.js';
 import WikiContext from '../context/WikiContext.js';
 import { grantablePermissions, permissionLabel } from '../utils/permissionCatalog.js';
+import { POLICIES_KEY as ACCESS_POLICIES_KEY, policiesForPermission, policyFromForm, policyRows, planPolicyChange, type PolicyChange, type PolicyConfigReader } from '../utils/policyAdmin.js';
 import { PERMISSION_DEFINITIONS_KEY, permissionRows, planPermissionChange, type PermissionConfigReader, type PermissionSettingsChange } from '../utils/permissionSettings.js';
 import type PageManagerClass from '../managers/PageManager.js';
 import { FINISH_LAST_UPDATE } from '../utils/addonInstaller.js';
@@ -15726,6 +15727,104 @@ ${panes}
   }
 
   /**
+   * GET /admin/policies — the access policies in force, disabled ones
+   * included, with where each comes from (#1640). Read-only for the same
+   * callers as /admin/roles; a change is POST /admin/policies, which needs
+   * config-manage. `?permission=<name>` lists the policies that name a
+   * permission; `?edit=<id>` fills the form with one policy.
+   */
+  async adminPolicies(req: Request, res: Response) {
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+      if (
+        !currentUser ||
+        !(await this.hasAdminViewAccess(wikiContext) || await wikiContext.hasPermission('admin-roles'))
+      ) {
+        return await this.renderError(req, res, 403, 'Access Denied', 'You do not have permission to view policies');
+      }
+      const commonData = await this.getCommonTemplateData(req);
+      const config = this.engine.getManager('ConfigurationManager') as unknown as PolicyConfigReader;
+      const rows = policyRows(config);
+      const permission = typeof req.query.permission === 'string' ? req.query.permission.trim() : '';
+      const editId = typeof req.query.edit === 'string' ? req.query.edit : '';
+      const stored = (config.getProperty(ACCESS_POLICIES_KEY, []) as unknown[]).find((p) => (p as { id?: unknown } | null)?.id === editId);
+      const editing = editId ? rows.find((r) => r.id === editId) ?? null : null;
+      return res.render('admin-policies', {
+        ...commonData,
+        title: 'Policies',
+        policies: rows,
+        permission,
+        permissionPolicies: permission ? policiesForPermission(config, permission) : [],
+        editing,
+        editingJson: stored && editing ? stored : null,
+        canEdit: await wikiContext.holdsPermission('config-manage'),
+        successMessage: req.query.success || null,
+        errorMessage: req.query.error || null,
+        csrfToken: req.session.csrfToken
+      });
+    } catch (err: unknown) {
+      logger.error('Error loading admin policies:', err);
+      return res.status(500).send('Error loading policies');
+    }
+  }
+
+  /**
+   * POST /admin/policies — add, edit, disable, enable, remove or reset one
+   * policy (#1640). The same gate as POST /admin/configuration: config-manage,
+   * after the step-up prompt. Only the site's own entries of
+   * `ngdpbase.access.policies` are written, through
+   * ConfigurationManager.setProperty, so each change is a config-change
+   * record; a change the policy validator refuses is refused with the reason.
+   */
+  async adminUpdatePolicy(req: Request, res: Response) {
+    const back = (params: string) => res.redirect(`/admin/policies?${params}`);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const action = typeof body.action === 'string' ? body.action : '';
+    const id = typeof body.id === 'string' ? body.id : '';
+    const refuse = (reason: string) => {
+      logger.warn(`[policy-admin] refused action=${action} id=${id}: ${reason}`);
+      return back(`error=${encodeURIComponent(reason)}`);
+    };
+    try {
+      const wikiContext = this.createWikiContext(req);
+      const currentUser = wikiContext.userContext;
+      if (!(await this.freshEnough(wikiContext, 'config-manage', req, res, 'page'))) return;
+      if (!currentUser || !(await wikiContext.hasPermission('config-manage'))) {
+        logger.warn(`[policy-admin] denied action=${action} id=${id}: no config-manage`);
+        return await this.renderError(req, res, 403, 'Access Denied', "This account cannot make that change: it requires the 'config-manage' permission");
+      }
+      const config = this.engine.getManager('ConfigurationManager') as unknown as PolicyConfigReader & {
+        setProperty(key: string, value: unknown, ctx: ActorContext): Promise<void>;
+      };
+      let change: PolicyChange;
+      if (action === 'add' || action === 'edit') {
+        const existing = action === 'edit'
+          ? (config.getProperty(ACCESS_POLICIES_KEY, []) as unknown[]).find((p) => (p as { id?: unknown } | null)?.id === id) as Record<string, unknown> | undefined
+          : undefined;
+        const form = policyFromForm(body, existing);
+        if (!form.ok) return refuse(form.reason);
+        change = { action, policy: form.policy };
+      } else if (action === 'disable' || action === 'enable' || action === 'remove' || action === 'reset') {
+        change = { action, id };
+      } else {
+        return refuse('Unknown policy action.');
+      }
+      const validator = this.engine.getManager('PolicyValidator') as unknown as { policyProblems(policies: unknown): string[] } | null;
+      const plan = planPolicyChange(config, validator ?? { policyProblems: () => [] }, change);
+      if (!plan.ok) return refuse(plan.reason);
+      const anchor = `#${encodeURIComponent(id)}`;
+      if (!plan.changed) return back(`success=${encodeURIComponent(`No change to '${id}'.`)}${anchor}`);
+      await config.setProperty(ACCESS_POLICIES_KEY, plan.custom, currentUser);
+      logger.info(`[policy-admin] applied action=${action} id=${id} actor=${currentUser.username ?? 'unknown'}`);
+      return back(`success=${encodeURIComponent(`Saved '${id}' (${action}).`)}${anchor}`);
+    } catch (err: unknown) {
+      logger.error(`[policy-admin] failed action=${action} id=${id}:`, err);
+      return back(`error=${encodeURIComponent('Failed to update the policy')}`);
+    }
+  }
+
+  /**
    * Admin roles management
    */
   async adminRoles(req: Request, res: Response) {
@@ -22404,6 +22503,8 @@ ${panes}
     // #1639: every permission with its audit and step-up settings.
     app.get('/admin/permissions', (req: Request, res: Response) => void this.adminPermissions(req, res));
     app.post('/admin/permissions', (req: Request, res: Response) => void this.adminUpdatePermission(req, res));
+    app.get('/admin/policies', (req: Request, res: Response) => void this.adminPolicies(req, res));
+    app.post('/admin/policies', (req: Request, res: Response) => void this.adminUpdatePolicy(req, res));
     app.get('/admin/settings', (req: Request, res: Response) => this.adminSettings(req, res));
     app.post('/admin/settings/theme', (req: Request, res: Response) => this.adminUpdateTheme(req, res));
     app.post('/admin/settings/general', (req: Request, res: Response) => this.adminUpdateGeneralSettings(req, res));

@@ -9,6 +9,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { JSDOM } from 'jsdom';
 import WikiRoutes from '../WikiRoutes';
+import logger from '../../utils/logger';
 import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +76,7 @@ describe('#1640 GET /admin/policies', () => {
     const { routes } = makeRoutes(['admin-read'], ['admin-read'], [{ ...SHIPPED[1], enabled: false }]);
     const res = createMockRes();
     await routes.adminPolicies(createMockReq(), res);
-    const call = res.render.mock.calls.find((c) => c[0] === 'admin-policies')!;
+    const call = res.render.mock.calls.find((c) => c[0] === 'admin-policies');
     expect(call).toBeDefined();
     expect((call[1] as { canEdit: boolean }).canEdit).toBe(false);
     const doc = new JSDOM(await view(call[1])).window.document;
@@ -88,7 +89,7 @@ describe('#1640 GET /admin/policies', () => {
     const { routes } = makeRoutes(['admin-read']);
     const res = createMockRes();
     await routes.adminPolicies(createMockReq({}, { permission: 'page-edit' }), res);
-    const locals = res.render.mock.calls.find((c) => c[0] === 'admin-policies')![1] as { permissionPolicies: Array<{ id: string }> };
+    const locals = res.render.mock.calls.find((c) => c[0] === 'admin-policies')[1] as { permissionPolicies: Array<{ id: string }> };
     expect(locals.permissionPolicies.map((p) => p.id)).toEqual(['admin-full']);
   });
 
@@ -164,5 +165,15 @@ describe('#1640 POST /admin/policies', () => {
     const res = createMockRes();
     await routes.adminUpdatePolicy(createMockReq({ action: 'disable', id: 'reader' }), res);
     expect(configManager.setProperty).not.toHaveBeenCalled();
+  });
+
+  test('each path logs: applied on success, refused on a refusal', async () => {
+    const info = vi.spyOn(logger, 'info').mockImplementation(() => logger);
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => logger);
+    const { routes } = makeRoutes(['config-manage']);
+    await routes.adminUpdatePolicy(createMockReq({ action: 'disable', id: 'reader' }), createMockRes());
+    expect(info).toHaveBeenCalledWith('[policy-admin] applied action=disable id=reader actor=admin');
+    await routes.adminUpdatePolicy(createMockReq({ action: 'remove', id: 'reader' }), createMockRes());
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[policy-admin] refused action=remove id=reader'));
   });
 });

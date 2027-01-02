@@ -9,9 +9,9 @@ import PolicyValidator from '../../managers/PolicyValidator';
 
 const SHIPPED = [
   { id: 'admin-full', name: 'Administrators', effect: 'allow', subjects: [{ type: 'role', value: 'admin' }], resources: [{ type: 'page', pattern: '*' }], actions: ['page-read', 'page-edit'] },
-  { id: 'reader', name: 'Readers', effect: 'allow', subjects: [{ type: 'role', value: 'reader' }], actions: ['page-read'] }
+  { id: 'reader', name: 'Readers', effect: 'allow', subjects: [{ type: 'role', value: 'reader' }], resources: [{ type: 'page', pattern: '*' }], actions: ['page-read'] }
 ];
-const ADDON = [{ id: 'addon-rule', name: 'Add-on', effect: 'allow', subjects: [{ type: 'authenticated' }], actions: ['page-read'] }];
+const ADDON = [{ id: 'addon-rule', name: 'Add-on', effect: 'allow', subjects: [{ type: 'authenticated' }], resources: [{ type: 'page', pattern: '*' }], actions: ['page-read'] }];
 const PERMS = { 'page-read': { description: 'Read' }, 'page-edit': { description: 'Edit' } };
 const ROLES = { admin: { name: 'admin' }, reader: { name: 'reader' }, editor: { name: 'editor' } };
 
@@ -26,13 +26,14 @@ function reader(custom: unknown[] | null = null): PolicyConfigReader {
   };
 }
 
-function validator(config: PolicyConfigReader) {
-  return new PolicyValidator({ getManager: () => ({ getProperty: config.getProperty }) } as never);
-}
-const plan = (custom: unknown[] | null, change: Parameters<typeof planPolicyChange>[2]) => {
-  const c = reader(custom);
-  return planPolicyChange(c, { policyProblems: (l: unknown) => validator(c).policyProblems(l) }, change);
-};
+let validator: PolicyValidator;
+beforeAll(async () => {
+  const cm = { getProperty: (k: string, d: unknown) => reader().getProperty(k, d), getUnresolvedProperty: (_k: string, d: unknown) => d };
+  validator = new PolicyValidator({ getManager: (n: string) => (n === 'ConfigurationManager' ? cm : null) });
+  await validator.initialize();
+});
+const plan = (custom: unknown[] | null, change: Parameters<typeof planPolicyChange>[2]) =>
+  planPolicyChange(reader(custom), { policyProblems: (l: unknown) => validator.policyProblems(l) }, change);
 
 describe('#1640 policy rows', () => {
   test('source, customised and disabled', () => {
@@ -74,12 +75,12 @@ describe('#1640 planning a change', () => {
   });
 
   test('add a custom policy', () => {
-    const p = { id: 'editors-deny', effect: 'deny', subjects: [{ type: 'role', value: 'editor' }], actions: ['page-edit'] };
+    const p = { id: 'editors-deny', name: 'Editors denied', effect: 'deny', subjects: [{ type: 'role', value: 'editor' }], resources: [{ type: 'page', pattern: '*' }], actions: ['page-edit'] };
     expect(plan(null, { action: 'add', policy: p })).toEqual({ ok: true, changed: true, custom: [p] });
   });
 
   test('add refuses a duplicate id, a bad id, an unknown role and an unknown permission', () => {
-    const base = { effect: 'allow', subjects: [{ type: 'role', value: 'editor' }], actions: ['page-read'] };
+    const base = { name: 'X', effect: 'allow', resources: [{ type: 'page', pattern: '*' }], subjects: [{ type: 'role', value: 'editor' }], actions: ['page-read'] };
     expect(plan(null, { action: 'add', policy: { ...base, id: 'reader' } })).toMatchObject({ ok: false, reason: expect.stringContaining('already') });
     expect(plan(null, { action: 'add', policy: { ...base, id: 'Bad Id!' } })).toMatchObject({ ok: false, reason: expect.stringContaining('id') });
     expect(plan(null, { action: 'add', policy: { ...base, id: 'x', subjects: [{ type: 'role', value: 'ghost' }] } })).toMatchObject({ ok: false, reason: expect.stringContaining("'ghost'") });
@@ -98,7 +99,7 @@ describe('#1640 planning a change', () => {
   });
 
   test('remove is for custom-only policies; a shipped one is refused with the reason', () => {
-    const mine = { id: 'mine', effect: 'allow', subjects: [{ type: 'authenticated' }], actions: ['page-read'] };
+    const mine = { id: 'mine', name: 'Mine', effect: 'allow', resources: [{ type: 'page', pattern: '*' }], subjects: [{ type: 'authenticated' }], actions: ['page-read'] };
     expect(plan([mine], { action: 'remove', id: 'mine' })).toEqual({ ok: true, changed: true, custom: undefined });
     expect(plan(null, { action: 'remove', id: 'reader' })).toMatchObject({ ok: false, reason: expect.stringContaining('Disable') });
   });
@@ -120,13 +121,14 @@ describe('#1640 policy form', () => {
   });
 
   test('refuses bad effect, bad JSON condition and no actions', () => {
-    expect(policyFromForm({ id: 'a', effect: 'maybe', subjects: 'anyone', actions: 'page-read' })).toMatchObject({ ok: false });
-    expect(policyFromForm({ id: 'a', effect: 'allow', subjects: 'anyone', actions: 'page-read', condition: '{nope' })).toMatchObject({ ok: false });
-    expect(policyFromForm({ id: 'a', effect: 'allow', subjects: 'anyone', actions: '' })).toMatchObject({ ok: false });
+    expect(policyFromForm({ id: 'a', effect: 'maybe', subjects: 'anyone', resources: 'page:*', actions: 'page-read' })).toMatchObject({ ok: false });
+    expect(policyFromForm({ id: 'a', effect: 'allow', subjects: 'anyone', resources: 'page:*', actions: 'page-read', condition: '{nope' })).toMatchObject({ ok: false });
+    expect(policyFromForm({ id: 'a', effect: 'allow', subjects: 'anyone', resources: 'page:*', actions: '' })).toMatchObject({ ok: false });
+    expect(policyFromForm({ id: 'a', effect: 'allow', subjects: 'anyone', actions: 'page-read' })).toMatchObject({ ok: false, reason: expect.stringContaining('resource') });
   });
 
   test('an edit keeps fields the form does not show', () => {
-    const r = policyFromForm({ id: 'a', effect: 'allow', subjects: 'anyone', actions: 'page-read' }, { id: 'a', effect: 'allow', extra: 1 });
+    const r = policyFromForm({ id: 'a', effect: 'allow', subjects: 'anyone', resources: 'page:*', actions: 'page-read' }, { id: 'a', effect: 'allow', extra: 1 });
     expect(r).toMatchObject({ ok: true, policy: { extra: 1 } });
   });
 });

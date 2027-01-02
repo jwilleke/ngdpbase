@@ -78,6 +78,7 @@
   "POST /admin/notifications/dismiss-selected",
   "POST /admin/organizations",
   "POST /admin/permissions",
+  "POST /admin/policies",
   "POST /admin/reindex",
   "POST /admin/required-pages/keep",
   "POST /admin/required-pages/sync",

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- __#1640__: Admin → Policies (`/admin/policies`) lists the access policies in force with their source (shipped, add-on, custom), effect, subjects, resources, permissions and condition, disabled ones marked, and a "who can do X" view (`?permission=<name>`). A holder of `config-manage` (after step-up) adds, edits, disables, enables, removes and resets policies there, written to the custom layer through `ConfigurationManager.setProperty` (a `config-change` record) and checked by `PolicyValidator` first, with the reason shown when refused. A built-in policy is disabled, never deleted; "Reset to built-in" drops the site's copy.
+
 ### Planned
 
 - Future enhancements
