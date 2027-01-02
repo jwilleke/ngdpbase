@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.69] - 2027-01-02
+
+### Fixed
+
+- __#3566__: the messages for an encrypted vault that is not set up say in plain words what to do and link to the page that does it, with no issue numbers. The refusal reads "The journal vault is encrypted and is not set up yet, so nothing was saved. Set it up at /stores/journal." and the error carries the link as `fixUrl`. Saving a page, `POST /create` (was 500 "Error creating page") and `GET /api/journal/new` (was 500 with the old text) answer 409 with the sentence and the link; the error page shows the link as a button. The administrators' notification "Encrypted vaults hold unencrypted files" names what to do and links `/admin/stores`; the log line keeps the issue numbers. Part of #3463.
+
 ## [5.70.68] - 2027-01-02
 
 ### Fixed

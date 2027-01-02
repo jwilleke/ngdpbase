@@ -114,7 +114,7 @@ import { jobGrants, roleGrants, type RoleGrants } from '../utils/roleGrants.js';
 import type { Policy } from '../types/Policy.js';
 import type { JournalAuthorCounter } from '../types/Journal.js';
 import { storeFileIO } from '../utils/privateStoreFiles.js';
-import { readVaultSealState, SealedVaultRefusedError } from '../utils/privateStoreMeta.js';
+import { readVaultSealState, SealedVaultRefusedError, sealedVaultActions } from '../utils/privateStoreMeta.js';
 import type { MediaItem } from '../providers/BaseMediaProvider.js';
 import { ContactSubmissionLog, type SubmissionEntry, type MailResult } from '../utils/ContactSubmissionLog.js';
 import { pipeline } from 'stream';
@@ -4284,6 +4284,14 @@ ${panes}
           validationErrors: err.validationErrors
         });
       }
+      // #3566: an encrypted vault that is not set up is the person's next step, not a server fault.
+      if (err instanceof SealedVaultRefusedError) {
+        const wantsJson = (req.headers.accept ?? '').includes('application/json');
+        logger.info(`createPageFromTemplate refused: ${err.owner}'s ${err.store} vault is not ready`);
+        return wantsJson
+          ? res.status(409).json({ ok: false, error: err.message, fixUrl: err.fixUrl })
+          : await this.renderError(req, res, 409, 'Vault Not Set Up', err.message, { actions: sealedVaultActions(err) });
+      }
       logger.error('Error creating page from template:', err);
       res.status(500).send('Error creating page');
     }
@@ -5056,7 +5064,10 @@ ${panes}
       // #1834: an encrypted vault that is not open (or not sealed) refuses the
       // write rather than storing it in the clear; say so, and what to do.
       if (err instanceof SealedVaultRefusedError) {
-        return await fail(409, 'Vault Not Open', `${errorMessage} Nothing was saved.`);
+        // #3566: the sentence says what to do; the link goes with it.
+        return wantsJson
+          ? res.status(409).json({ ok: false, error: errorMessage, fixUrl: err.fixUrl })
+          : await this.renderError(req, res, 409, 'Vault Not Set Up', errorMessage, { actions: sealedVaultActions(err) });
       }
 
       return await fail(500, 'Error Saving Page', `Failed to save page: ${errorMessage}`);

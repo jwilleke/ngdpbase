@@ -908,17 +908,24 @@ class PageManager extends BaseManager implements CatalogSource {
         return;
       }
       const reasons: string[] = [];
+      // #3566: what the administrators read says what to do and links to the page that does it; the issue numbers stay in the log line.
+      const said: string[] = [];
       if (found.length > 0) {
         const detail = found
           .map((v) => `${v.owner}/${v.vault} (${v.state === 'unopened' ? 'files but no store.json' : 'store.json not sealed'})`)
           .join(', ');
         reasons.push(`${found.length} vault(s) of an encrypted system-category hold files that are not encrypted, so they stay closed: ${detail}. Their files were left as they are; the owner encrypts it from /stores/<vault>, with the Encrypt button beside it on My private pages (#1834, #3089)`);
+        const sayDetail = found
+          .map((v) => `${v.owner}/${v.vault} (${v.state === 'unopened' ? 'files, but the vault is not set up' : 'the vault is marked as not encrypted'})`)
+          .join(', ');
+        said.push(`${found.length} vault(s) of an encrypted system-category hold files that are not encrypted, so they stay closed: ${sayDetail}. Their files were left as they are. Each owner encrypts their vault from My private pages, or from its page under /stores. Every vault is listed at /admin/stores`);
       }
       if (mixed.length > 0) {
         const detail = mixed
           .map((v) => `${v.owner}/${v.vault} (${v.files} file(s) in ${v.areas.join(', ')})`)
           .join(', ');
         reasons.push(`${mixed.length} encrypted vault(s) hold files that are not encrypted: ${detail}. They were left as they are; an administrator decides what to do with them (#1836)`);
+        said.push(`${mixed.length} encrypted vault(s) hold files that are not encrypted: ${detail}. They were left as they are, and the vault still works. An administrator moves or removes those files on the server. Every vault is listed at /admin/stores`);
       }
       const reason = reasons.join('. ');
       logger.error(`📄 ${reason}`);
@@ -933,7 +940,7 @@ class PageManager extends BaseManager implements CatalogSource {
       if (found.length > 0 ? this.markDegraded(plain, undefined, opts) : this.markNeedsAttention(plain)) {
         try {
           await this.engine.getManager<NotificationManager>('NotificationManager')?.notifyAdmins({
-            level: 'error', title: 'Encrypted vaults hold unencrypted files', message: `${reason}.`
+            level: 'error', title: 'Encrypted vaults hold unencrypted files', message: `${said.join('. ')}.`
           });
         } catch (err) {
           logger.warn('📄 Could not post the unsealed-vault notification:', err);

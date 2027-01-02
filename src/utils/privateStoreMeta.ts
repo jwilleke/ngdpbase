@@ -115,16 +115,33 @@ export function readVaultSealStateSync(
  */
 export class SealedVaultRefusedError extends Error {
   readonly code = 'sealed-vault-refused';
+  /** The page that sets the vault up or encrypts it: the link for whoever reads the message (#3566). */
+  readonly fixUrl: string;
   constructor(
     readonly owner: string,
     readonly store: string,
     readonly reason: 'unopened' | 'mismatch'
   ) {
+    // #3566: what a person reads says what to do and where, in plain words; the issue numbers are in the log line.
+    const fixUrl = `/stores/${store}`;
     super(reason === 'unopened'
-      ? `Vault '${store}' is encrypted and has not been opened yet: open it at /stores/${store} first.`
-      : `Vault '${store}' should be encrypted, and it is not yet, so it stays closed: its owner encrypts it at /stores/${store}.`);
+      ? `The ${store} vault is encrypted and is not set up yet, so nothing was saved. Set it up at ${fixUrl}.`
+      : `The ${store} vault should be encrypted and is not yet, so it stays closed and nothing was saved. Its owner encrypts it at ${fixUrl}.`);
     this.name = 'SealedVaultRefusedError';
+    this.fixUrl = fixUrl;
   }
+}
+
+/**
+ * The button the error page shows for a refused vault: the link to the page
+ * that sets it up, or encrypts it (#3566).
+ */
+export function sealedVaultActions(err: SealedVaultRefusedError): Array<{ url: string; label: string; class: string }> {
+  return [{
+    url: err.fixUrl,
+    label: err.reason === 'unopened' ? `Set up the ${err.store} vault` : `Encrypt the ${err.store} vault`,
+    class: 'btn-primary'
+  }];
 }
 
 /**
