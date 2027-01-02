@@ -25,3 +25,25 @@ export const UNUSABLE_FOLDER_REASON =
 /** A new database key was staged, but the server still holds the old one (#2078). */
 export const KEY_CHANGE_WAITING_FOR_KEY =
   "A new database key was staged for the databases, but the server still has the old key, so the databases were not changed and the site is running as before. Set the new key in the server's settings (outside this page) and restart the site.";
+
+/**
+ * What administrators read when vaults of an encrypted category hold files
+ * that are not encrypted (#3566). Names each vault and links the page that
+ * lists them; the log line keeps the issue numbers.
+ */
+export function unsealedVaultsAdminMessage(
+  found: { owner: string; vault: string; state: string }[],
+  mixed: { owner: string; vault: string; files: number; areas: string[] }[]
+): string {
+  const parts: string[] = [];
+  if (found.length > 0) {
+    const names = found.map((v) => `${v.owner}/${v.vault}`).join(', ');
+    parts.push(`${found.length === 1 ? 'A private vault' : `${found.length} private vaults`} (${names}) ${found.length === 1 ? 'is' : 'are'} marked as encrypted but ${found.length === 1 ? 'holds' : 'hold'} files that are not, so ${found.length === 1 ? 'it stays' : 'they stay'} closed and the files were left as they are. Each owner can encrypt their vault from the My private pages page.`);
+  }
+  if (mixed.length > 0) {
+    const names = mixed.map((v) => `${v.owner}/${v.vault} (${v.files} file${v.files === 1 ? '' : 's'} in ${v.areas.join(', ')})`).join(', ');
+    parts.push(`${mixed.length === 1 ? 'An encrypted vault holds' : `${mixed.length} encrypted vaults hold`} files that are not encrypted: ${names}. They were left as they are, and the vault still works. An administrator decides what to do with them.`);
+  }
+  parts.push('See every vault at /admin/stores.');
+  return parts.join(' ');
+}

@@ -19,7 +19,7 @@ describe('SealedVaultRefusedError (#3566)', () => {
 
   test('unopened: says the vault is not set up and nothing was saved', () => {
     const err = new SealedVaultRefusedError('molly', 'journal', 'unopened');
-    expect(err.message).toBe("This vault is encrypted and is not set up yet, so nothing can be read from or saved to it until then. Set it up at /stores/journal.");
+    expect(err.message).toBe('This vault is encrypted and is not set up yet, so nothing can be read from or saved to it until then. Set it up at /stores/journal.');
   });
 });
 

@@ -71,6 +71,7 @@ import { PRIVATE_LINK_MIGRATION, recordStoreMigration, storeMigrationDone } from
 import { PAGE_DATA_TOPIC } from '../cache/CacheDependencies.js';
 import { rewriteLegacyVaultUrls, VAULT_URL_MIGRATION } from '../utils/vaultUrlRewrite.js';
 import { forgetUnsealedReadReport, storeFileIO } from '../utils/privateStoreFiles.js';
+import { unsealedVaultsAdminMessage } from '../utils/plainAttention.js';
 import { findPlaintextInSealedVaults, findUnsealedVaults, sweepSealLeftovers } from '../utils/privateStoreDoor.js';
 import { normaliseTitle, titleBreaksRule, TITLE_RULE_MESSAGE } from '../utils/pageTitleRule.js';
 import { buildStoreTakeout, type Takeout } from '../utils/privateStoreExport.js';
@@ -933,7 +934,7 @@ class PageManager extends BaseManager implements CatalogSource {
       if (found.length > 0 ? this.markDegraded(plain, undefined, opts) : this.markNeedsAttention(plain)) {
         try {
           await this.engine.getManager<NotificationManager>('NotificationManager')?.notifyAdmins({
-            level: 'error', title: 'Encrypted vaults hold unencrypted files', message: `${reason}.`
+            level: 'error', title: 'Encrypted vaults hold unencrypted files', message: unsealedVaultsAdminMessage(found, mixed)
           });
         } catch (err) {
           logger.warn('📄 Could not post the unsealed-vault notification:', err);

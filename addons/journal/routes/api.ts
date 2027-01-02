@@ -40,6 +40,11 @@ export default function apiRoutes(engine: WikiEngine, config: Record<string, unk
       sendApiError(res, err);
       return;
     }
+    // #3566: an encrypted vault that is not set up is the person's next step, not a server fault.
+    if (err instanceof Error && (err as { code?: unknown }).code === 'sealed-vault-refused') {
+      res.status(409).json({ error: err.message, fixUrl: (err as { fixUrl?: unknown }).fixUrl });
+      return;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     res.status(500).json({ error: msg });
   }
