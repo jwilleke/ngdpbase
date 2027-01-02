@@ -177,3 +177,85 @@ describe('#1640 POST /admin/policies', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('[policy-admin] refused action=remove id=reader'));
   });
 });
+
+describe('#1640 policies screen layout (ui-design-review at 4da198c)', () => {
+  const MANY = Array.from({ length: 12 }, (_, i) => `perm-${i + 1}`);
+  const render = async (custom: unknown[] | null = null, query: Record<string, unknown> = {}) => {
+    const { routes } = makeRoutes(['admin-read', 'config-manage'], ['admin-read', 'config-manage'], custom);
+    const res = createMockRes();
+    await routes.adminPolicies(createMockReq({}, query), res);
+    const locals = res.render.mock.calls.find((c) => c[0] === 'admin-policies')[1];
+    return { locals: locals as Record<string, unknown>, doc: new JSDOM(await view(locals)).window.document };
+  };
+  const wide = { ...SHIPPED[0], actions: MANY };
+
+  test('the route passes the permission names for the filter list', async () => {
+    const { locals } = await render();
+    expect(locals.permissionNames).toEqual(['page-edit', 'page-read']);
+  });
+
+  test('the filter input suggests permission names and the button is named Filter', async () => {
+    const { doc } = await render();
+    const options = [...doc.querySelectorAll('datalist#permission-names option')].map((o) => o.getAttribute('value'));
+    expect(options).toEqual(['page-edit', 'page-read']);
+    const input = doc.querySelector('#who-can-permission')!;
+    expect(input.getAttribute('list')).toBe('permission-names');
+    expect(input.getAttribute('autocapitalize')).toBe('off');
+    expect(input.getAttribute('spellcheck')).toBe('false');
+    expect((doc.querySelector('[data-testid="who-can"] input[type="submit"]') as HTMLInputElement).value).toBe('Filter');
+  });
+
+  test('a filled Add policy button sits in the title row and links to the form', async () => {
+    const { doc } = await render();
+    const add = doc.querySelector('.policies-title-row a.btn-primary')!;
+    expect(add.textContent!.trim()).toBe('Add policy');
+    expect(add.getAttribute('href')).toBe('#policy-editor');
+  });
+
+  test('each card has one Edit button; the other actions are in a popover menu', async () => {
+    const { doc } = await render([{ ...SHIPPED[1], enabled: false, name: 'Readers changed' }]);
+    const card = doc.querySelector('[data-policy="reader"]')!;
+    expect(card.querySelectorAll('.card-footer > a.btn, .card-footer > form > a.btn')).toHaveLength(1);
+    const menu = card.querySelector('[popover]')!;
+    expect(menu).not.toBeNull();
+    const labels = [...menu.querySelectorAll('button')].map((b) => b.textContent!.trim());
+    expect(labels).toEqual(['Enable', 'Reset to built-in']);
+    expect(menu.innerHTML).not.toContain('btn-outline-warning');
+  });
+
+  test('Remove and Reset to built-in ask for confirmation in a dialog that names the policy', async () => {
+    const { doc } = await render([{ id: 'mine', name: 'Mine', effect: 'allow', subjects: [{ type: 'anyone' }], resources: [ALL], actions: ['page-read'] }, { ...SHIPPED[1], name: 'Readers changed' }]);
+    const mine = doc.querySelector('[data-policy="mine"]')!;
+    const dialog = mine.querySelector('dialog')!;
+    expect(dialog.textContent).toContain('Remove policy mine');
+    expect(dialog.querySelector('button[name="action"][value="remove"]')).not.toBeNull();
+    expect(mine.querySelector('[popover] button[name="action"][value="remove"]')).toBeNull();
+    const reader = doc.querySelector('[data-policy="reader"]')!;
+    expect(reader.querySelector('dialog')!.textContent).toContain('Reset policy reader');
+    expect(reader.querySelector('dialog button[name="action"][value="reset"]')).not.toBeNull();
+  });
+
+  test('Disabled is the first badge and a disabled card keeps normal text colour', async () => {
+    const { doc } = await render([{ ...SHIPPED[1], enabled: false }]);
+    const card = doc.querySelector('[data-policy="reader"]')!;
+    expect(card.querySelector('.badge')!.textContent!.trim()).toBe('Disabled');
+    expect(card.querySelector('.card-body')!.className).not.toContain('text-muted');
+  });
+
+  test('a long permission list shows the first 8 and the rest behind a details element', async () => {
+    const { doc } = await render([wide]);
+    const card = doc.querySelector('[data-policy="admin-full"]')!;
+    const details = card.querySelector('details')!;
+    expect(details.querySelector('summary')!.textContent).toBe('All 12 permissions');
+    expect(card.querySelector('[data-testid="permissions-head"]')!.textContent).toBe('perm-1, perm-2, perm-3, perm-4, perm-5, perm-6, perm-7, perm-8');
+    expect(details.textContent).toContain('perm-12');
+  });
+
+  test('the long info alert is one line with the details behind a disclosure', async () => {
+    const { doc } = await render();
+    expect(doc.querySelector('.alert-info')).toBeNull();
+    expect(doc.querySelector('details.policies-help summary')!.textContent).toContain('How policies work');
+    expect(doc.querySelector('details.policies-help a[href="/admin/permissions"]')).not.toBeNull();
+    expect(doc.querySelector('details.policies-help a[href="/admin/roles"]')).not.toBeNull();
+  });
+});
