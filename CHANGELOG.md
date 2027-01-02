@@ -9,10 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- __#1640__: Admin → Policies (`/admin/policies`) lists the access policies in force with their source (shipped, add-on, custom), effect, subjects, resources, permissions and condition, disabled ones marked, and a "who can do X" view (`?permission=<name>`). A holder of `config-manage` (after step-up) adds, edits, disables, enables, removes and resets policies there, written to the custom layer through `ConfigurationManager.setProperty` (a `config-change` record) and checked by `PolicyValidator` first, with the reason shown when refused. A built-in policy is disabled, never deleted; "Reset to built-in" drops the site's copy.
-
 ### Planned
 
 - Future enhancements
@@ -22,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - __#3558__: App Health "Page file compliance" no longer lists shipped pages whose `system-category` is `system` or `documentation`; the check itself is unchanged and still covers them (the list filters with `isExemptCategory`), and a test runs it over every file in `required-pages/` and expects zero problems. Shipped pages that were not NCM are converted. The shipped `Metrics` page (imported from JSPWiki) is removed: on a site that has no `metrics` page, a browser without admin rights at `/metrics` now gets 403 instead of a redirect to it. The `/metrics` handler moved from `app.ts` to `src/routes/metricsRoute.ts` unchanged, with tests for the 403, redirect, admin and 503 answers.
+
+## [5.70.69] - 2027-01-02
+
+### Added
+
+- __#1640__: Admin → Policies (`/admin/policies`) lists the access policies in force with their source (shipped, add-on, custom), effect, subjects, resources, permissions and condition, disabled ones marked, and a "who can do X" view (`?permission=<name>`). A holder of `config-manage` (after step-up) adds, edits, disables, enables, removes and resets policies there, written to the custom layer through `ConfigurationManager.setProperty` (a `config-change` record) and checked by `PolicyValidator` first, with the reason shown when refused. A built-in policy is disabled, never deleted; "Reset to built-in" drops the site's copy.
 
 ## [5.70.67] - 2027-01-01
 
