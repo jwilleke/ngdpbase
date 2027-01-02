@@ -274,6 +274,8 @@ config/
 
 ## Admin Interface Design
 
+> This section records the original design. No separate policy management screen was added. Administrators see the result of the policies at `/admin/roles` and edit them at `/admin/configuration`; see the [policy administration guide](../admin/policy-management-guide.md#accessing-policy-management).
+
 ### Policy Management Dashboard
 
 - __Policy List__: View all policies (in configuration order) with status

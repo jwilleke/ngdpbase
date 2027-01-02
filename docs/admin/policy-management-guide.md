@@ -7,136 +7,96 @@ ngdpbase's Policy-Based Access Control (PBAC) system provides flexible, JSON-bas
 ### Key Features
 
 - __JSON Schema Validation__: Ensures policy integrity and prevents configuration errors
-- __Flexible Subject Matching__: Support for users, roles, groups, attributes, and authentication status
+- __Subject Matching__: Support for roles, scheduled jobs, signed-in users, and everyone
 - __Conditions__: one XACML `condition` per policy (the plural `conditions` array is not enforced; see below)
 - __Deny Overrides__: Any matching deny wins, whatever the order
-- __Performance Caching__: Optimized for repeated evaluations
+- __Immediate Changes__: Saved policy changes take effect without a restart
 - __Audit Integration__: Full logging of policy decisions
 
 ## Accessing Policy Management
 
-### Web Interface
+### Seeing What Roles Can Do
 
-1. Log in to ngdpbase as an administrator
-2. Navigate to `/admin/policies` or click "Policy Management" from the admin dashboard
-3. The policy management interface will display:
-   - Policy statistics overview
-   - List of existing policies
-   - Create/Edit/Delete controls
+1. Sign in to ngdpbase.
+2. Open `/admin/roles` (Roles on the admin dashboard, `/admin`). This page is read-only. Its __Security Policy Summary__ shows which permissions each role has, and a separate table shows what scheduled jobs can do and which policies grant or refuse it.
 
-### API Access
+To see the policies themselves, open `/admin/configuration#config-ngdpbase.access.policies`. The __Current Configuration__ tab shows `ngdpbase.access.policies` with the shipped policies, those from enabled add-ons, and the site's own changes combined.
 
-The policy system also provides RESTful API endpoints:
+### Editing Policies
 
-```http
-GET    /admin/policies          # List all policies
-POST   /admin/policies          # Create new policy
-GET    /admin/policies/:id      # Get specific policy
-PUT    /admin/policies/:id      # Update policy
-DELETE /admin/policies/:id      # Delete policy
-```
+Edit policies in the configuration admin, `/admin/configuration` (Configuration on the admin dashboard). Saving requires the `config-manage` permission and may ask you to sign in again.
+
+1. Open `/admin/configuration`.
+2. If you already have a custom policy list, open the __Custom Overrides__ tab, edit the JSON list for `ngdpbase.access.policies`, and click __Save__. Keep the entries in that list that you still want.
+3. If you do not, open the __Add Property__ tab. Enter `ngdpbase.access.policies` as the __Property Name__ and a JSON list containing your policies as the __Property Value__, then click __Add Property__.
+4. Check the saved result on the __Current Configuration__ tab, then check `/admin/roles`.
+
+Saved changes go into ConfigurationManager's custom layer, `app-custom-config.json`, and take effect at once, without a restart. Each change is recorded as `config-change` in the audit log (`/admin/audit`).
+
+A custom policy replaces the shipped or add-on policy with the same `id`; a policy with a new `id` is added. Shipped policies that your custom list does not name stay in force. Add-ons can also supply policies when they are enabled.
+
+Do not save an empty list (`[]`), and do not turn off `ngdpbase.access.policies.enabled`. Either one removes the policies in force.
+
+There is no separate policy management screen or policy REST API in ngdpbase. Policies are read from configuration by `PolicyDecisionPoint`.
 
 ## Understanding Policy Components
 
 ### Policy Structure
 
-Every policy consists of the following components:
+This guide describes how to manage policies. The full description of the policy format is in [Access policies](../access-policies.md#a-policy-as-the-code-reads-it-today).
 
 ```json
 {
   "id": "unique-policy-identifier",
   "name": "Human-readable policy name",
   "description": "Detailed description of the policy",
-  "effect": "allow|deny",
-  "subjects": [...],
-  "resources": [...],
-  "actions": [...],
-  "conditions": [...],
-  "metadata": {...}
+  "effect": "allow",
+  "subjects": [{ "type": "role", "value": "reader" }],
+  "resources": [{ "type": "page", "pattern": "*" }],
+  "actions": ["page-read"],
+  "enabled": true
 }
 ```
+
+Every saved policy needs `id`, `name`, `effect`, `subjects`, `resources` and `actions`. The `effect` is `allow` or `deny`. `description`, `enabled`, `condition` and `metadata` are optional.
 
 ### Subjects (Who)
 
 Subjects define who the policy applies to. Supported types:
 
-- __user__: Specific username (`"value": "john.doe"`)
-- __role__: Users with specific role (`"value": "editor"`)
-- __group__: Users in specific group (`"value": "marketing"`)
-- __attribute__: Users with specific attribute (`"key": "department", "value": "IT"`)
-- __authenticated__: Any authenticated user
-- __anonymous__: Non-authenticated users
-- __admin__: Users with admin privileges
+- __role__: Users with a specific role (`{ "type": "role", "value": "editor" }`). Visitors who are not signed in have the `anonymous` role.
+- __job__: A scheduled job that holds its own permissions (`{ "type": "job", "value": "<job id>" }`).
+- __authenticated__: Any signed-in user (`{ "type": "authenticated" }`).
+- __anyone__: Every caller (`{ "type": "anyone" }`). Use this with care.
 
 ### Resources (What)
 
-Resources define what the policy applies to. Supported types:
+Resources define what the policy applies to. Each has a `type` and a `pattern`:
 
-- __page__: Wiki pages (`"pattern": "*"`, `"pattern": "Admin*"`)
-- __attachment__: File attachments (`"pattern": "*.pdf"`)
-- __category__: Pages in specific category (`"value": "System"`)
-- __tag__: Pages with specific tag (`"value": "confidential"`)
-- __resource-type__: Specific resource types (`"value": "page"`)
-- __path__: URL path patterns (`"pattern": "/api/*"`)
+- __page__: Wiki pages by name (`{ "type": "page", "pattern": "Admin*" }`).
+- __system-category__: Pages in a system category (`{ "type": "system-category", "pattern": "general" }`).
+- __vault__: Pages or files in a vault, by vault id.
+- __shared-folder__: A shared folder (`{ "type": "shared-folder", "pattern": "shared/<name>" }`).
 
 ### Actions (How)
 
-Actions define what operations are allowed/denied:
+Actions are permission names such as `page-read`, `page-edit`, `page-create`, `page-delete`, `asset-upload` and `asset-read`. See the full list under Permissions (`/admin/permissions`) or in `ngdpbase.permissions.definitions`. `*` means every permission.
 
-- __view__: Read/view content
-- __edit__: Modify content
-- __delete__: Remove content
-- __create__: Create new content
-- __upload__: Upload files
-- __download__: Download files
-- __admin__: Administrative operations
+Grant `page-edit`, `page-delete` and `page-rename` on `system-category` resources, not on `page`.
 
 ### Conditions (When)
 
-> __The plural `conditions` array is not enforced__ ([#2334](https://github.com/jwilleke/ngdpbase/issues/2334)): nothing reads it, so a rule written there limits no access. It is reported at start-up and on save, not refused. Use the single `condition` ([Access policies](../access-policies.md#conditions)). The types listed here and the examples with a `conditions` array show that older shape only; `time-range`, `ip-range` and `session-attribute` have no equivalent yet.
+A policy can have one optional `condition`. See [Conditions in Access policies](../access-policies.md#conditions) for the syntax.
 
-The older `conditions` entry types were:
-
-- __time-range__: Time-based restrictions
-- __ip-range__: IP address restrictions
-- __user-attribute__: User attribute checks
-- __context-attribute__: Request context checks
-- __environment__: Environment-specific rules
-- __session-attribute__: Session-based conditions
+> __The plural `conditions` array is not enforced__ ([#2334](https://github.com/jwilleke/ngdpbase/issues/2334)): nothing reads it, so a rule written there limits no access. It is reported at start-up and on save, not refused. Use the single `condition`. There is no equivalent for the older `time-range`, `ip-range` and `session-attribute` entries, although a condition can use the site's `is-business-hours` schedule.
 
 ## Creating Policies
 
-### Using the Web Interface
+1. Write the policy as JSON with a new, unique `id`.
+2. Add it to the JSON list you save for `ngdpbase.access.policies` in `/admin/configuration`, as described under [Editing Policies](#editing-policies).
+3. Save. If the policy is not valid, nothing is saved and the message says what to fix.
 
-1. Click "Create Policy" button
-2. Fill in basic information:
-   - __Policy Name__: Descriptive name
-   - __Effect__: Allow or Deny
-   - __Description__: Optional details
-
-3. Define __Subjects__ (Who):
-   - Click "Add Subject"
-   - Choose subject type
-   - Enter value/pattern
-
-4. Define __Resources__ (What):
-   - Click "Add Resource"
-   - Choose resource type
-   - Enter value/pattern
-
-5. Select __Actions__ (How):
-   - Check applicable actions
-
-6. Add __Conditions__ (When - optional):
-   - Click "Add Condition"
-   - Choose condition type
-   - Configure parameters
-
-7. Click "Create Policy"
-
-### Using JSON (Advanced)
-
-For complex policies, you can edit the JSON directly:
+For example, this policy allows editors to edit general pages only during business hours:
 
 ```json
 {
@@ -152,121 +112,178 @@ For complex policies, you can edit the JSON directly:
   ],
   "resources": [
     {
-      "type": "page",
-      "pattern": "*"
+      "type": "system-category",
+      "pattern": "general"
     }
   ],
-  "actions": ["edit"],
-  "conditions": [
-    {
-      "type": "time-range",
-      "startTime": "09:00",
-      "endTime": "17:00"
-    }
-  ]
+  "actions": [
+    "page-edit"
+  ],
+  "condition": {
+    "boolean-equal": [
+      {
+        "attributeid": "environment:is-business-hours",
+        "datatype": "boolean"
+      },
+      {
+        "value": true,
+        "datatype": "boolean"
+      }
+    ]
+  }
 }
 ```
+
+Another policy may already allow editing. An allow cannot take access away; to restrict existing access, use a deny policy as in the examples below.
 
 ## Common Policy Examples
 
 ### 1. Role-Based Access
 
-__Allow editors to edit all pages:__
+__Allow readers to read all pages:__
 
 ```json
 {
-  "id": "editor-full-edit",
-  "name": "Editor Full Edit Access",
+  "id": "reader-read-pages",
+  "name": "Reader Page Access",
   "effect": "allow",
-  "subjects": [{"type": "role", "value": "editor"}],
-  "resources": [{"type": "page", "pattern": "*"}],
-  "actions": ["view", "edit", "create"]
+  "subjects": [
+    {
+      "type": "role",
+      "value": "reader"
+    }
+  ],
+  "resources": [
+    {
+      "type": "page",
+      "pattern": "*"
+    }
+  ],
+  "actions": [
+    "page-read"
+  ]
 }
 ```
 
 ### 2. Time-Based Restrictions
 
-__Restrict admin access to business hours:__
+__Stop administrators from editing or deleting pages outside business hours:__
 
 ```json
 {
   "id": "admin-business-hours",
   "name": "Admin Business Hours Only",
   "effect": "deny",
-  "subjects": [{"type": "role", "value": "admin"}],
-  "resources": [{"type": "page", "pattern": "*"}],
-  "actions": ["edit", "delete"],
-  "conditions": [
+  "subjects": [
     {
-      "type": "time-range",
-      "startTime": "18:00",
-      "endTime": "08:00"
+      "type": "role",
+      "value": "admin"
     }
-  ]
+  ],
+  "resources": [
+    {
+      "type": "page",
+      "pattern": "*"
+    }
+  ],
+  "actions": [
+    "page-edit",
+    "page-delete"
+  ],
+  "condition": {
+    "boolean-equal": [
+      {
+        "attributeid": "environment:is-business-hours",
+        "datatype": "boolean"
+      },
+      {
+        "value": false,
+        "datatype": "boolean"
+      }
+    ]
+  }
 }
 ```
 
-### 3. IP-Based Security
+### 3. Restricting Anonymous Visitors
 
-__Restrict sensitive content to internal network:__
+__Stop visitors who are not signed in from reading pages whose names start with Confidential:__
 
 ```json
 {
-  "id": "internal-network-only",
-  "name": "Internal Network Only",
+  "id": "confidential-pages-no-anonymous",
+  "name": "Confidential Pages Need Sign-in",
   "effect": "deny",
-  "subjects": [{"type": "anonymous"}],
-  "resources": [{"type": "category", "value": "Confidential"}],
-  "actions": ["view"],
-  "conditions": [
+  "subjects": [
     {
-      "type": "ip-range",
-      "ranges": ["192.168.0.0/16", "10.0.0.0/8"]
+      "type": "role",
+      "value": "anonymous"
     }
+  ],
+  "resources": [
+    {
+      "type": "page",
+      "pattern": "Confidential*"
+    }
+  ],
+  "actions": [
+    "page-read"
   ]
 }
 ```
 
-### 4. Department-Based Access
+### 4. Category-Based Access
 
-__Allow IT department full access to system pages:__
+__Allow contributors to edit general pages:__
 
 ```json
 {
-  "id": "it-system-access",
-  "name": "IT System Access",
+  "id": "contributor-general-edit",
+  "name": "Contributor Access to General Pages",
   "effect": "allow",
   "subjects": [
     {
-      "type": "attribute",
-      "key": "department",
-      "value": "IT"
+      "type": "role",
+      "value": "contributor"
     }
   ],
-  "resources": [{"type": "category", "value": "System"}],
-  "actions": ["view", "edit", "delete", "admin"]
+  "resources": [
+    {
+      "type": "system-category",
+      "pattern": "general"
+    }
+  ],
+  "actions": [
+    "page-edit"
+  ]
 }
 ```
 
-### 5. Emergency Access Override
+### 5. Temporary Access
 
-__Allow emergency access during critical situations (this only applies while no deny policy matches):__
+__Allow a role named `emergency` to read all pages (this only applies while no deny policy matches). Set `"enabled": false` when the access is no longer needed:__
 
 ```json
 {
   "id": "emergency-access",
-  "name": "Emergency Access Override",
+  "name": "Emergency Read Access",
   "effect": "allow",
-  "subjects": [{"type": "role", "value": "emergency"}],
-  "resources": [{"type": "page", "pattern": "*"}],
-  "actions": ["view", "edit", "delete"],
-  "conditions": [
+  "subjects": [
     {
-      "type": "context-attribute",
-      "key": "emergencyMode",
-      "value": true
+      "type": "role",
+      "value": "emergency"
     }
-  ]
+  ],
+  "resources": [
+    {
+      "type": "page",
+      "pattern": "*"
+    }
+  ],
+  "actions": [
+    "page-read"
+  ],
+  "enabled": true
 }
 ```
 
@@ -289,60 +306,44 @@ An allow cannot override a deny. To let someone through, narrow the deny's subje
 
 ### Viewing Policies
 
-- __Dashboard__: Overview of all policies with statistics
-- __List View__: Detailed list with quick actions
-- __JSON View__: Raw policy structure for advanced users
+- Open `/admin/roles` to see the permissions each role and scheduled job has.
+- Open `/admin/configuration#config-ngdpbase.access.policies` to see the policies in force as JSON.
+- In `/admin/configuration`, __Custom Overrides__ shows only the site's own policy entries, and __Default Values__ shows the shipped policies (read-only).
 
 ### Editing Policies
 
-1. Click the "Edit" button next to any policy
-2. Modify the policy structure
-3. Save changes (validation runs automatically)
-4. Review conflicts and warnings
+1. Open `/admin/configuration`.
+2. If the policy is already in the __Custom Overrides__ list for `ngdpbase.access.policies`, change it there and click __Save__.
+3. Otherwise, copy the policy from the __Current Configuration__ tab into the custom list, keeping its `id`, and make your changes. The whole custom entry replaces the shipped or add-on entry, so include every field you want to keep.
+4. Save, and fix any errors or warnings shown.
 
-### Deleting Policies
+### Turning Off or Deleting Policies
 
-1. Click the "Delete" button
-2. Confirm deletion
-3. System validates no critical dependencies
+- __Turn off a policy:__ Set `"enabled": false` on a copy of the whole policy in your custom list and save. This works for shipped, add-on and custom policies.
+- __Delete a policy you added yourself:__ Remove that policy from your custom list and save the rest of the list.
+- Removing a shipped or add-on policy from your custom list does not delete it. The shipped or add-on version comes back into force. Turn it off instead.
+
+If the policy you want to delete is the only one in your custom list, turn it off with `"enabled": false`. Do not save an empty list.
 
 ### Policy Validation
 
-The system automatically validates policies for:
+When you save `ngdpbase.access.policies`, the configuration admin checks:
 
-- __Schema Compliance__: JSON structure correctness
-- __Business Logic__: Duplicate entries, invalid combinations
-- __Semantic Issues__: Logical inconsistencies
-- __Conflicts__: Overlapping policies with different effects
+- __Schema Compliance__: Required fields and the types of subjects and resources
+- __Actions__: Each action is a defined permission, or `*`
+- __Conditions__: The `condition` uses supported functions and declared attributes
+
+If any of these fail, the policies are not saved and the message names the problems. These checks on save do not look for overlapping allow and deny policies.
 
 ## Monitoring and Auditing
 
-### Policy Statistics
-
-The dashboard shows:
-
-- Total number of policies
-- Allow vs Deny policy counts
-- Cache performance metrics
-
 ### Audit Logs
 
-Policy decisions are logged with:
-
-- User information
-- Resource accessed
-- Action attempted
-- Policy that granted/denied access
-- Timestamp and context
+Changes to policies are recorded as `config-change`. Review them at `/admin/audit`. Access decisions are also recorded there, according to each permission's audit settings.
 
 ### Performance Monitoring
 
-Monitor:
-
-- Policy evaluation times
-- Cache hit rates
-- Most frequently evaluated policies
-- Policy conflicts and warnings
+`PolicyDecisionPoint` reads the policies from configuration when it makes a decision and does not keep a copy between decisions.
 
 ## Troubleshooting
 
@@ -355,9 +356,10 @@ __Symptoms__: Expected access behavior not occurring
 __Solutions__:
 
 1. Look for a matching deny policy (a deny wins whatever the order)
-2. Verify subject/resource/action matching
-3. Review condition requirements
-4. Check for syntax errors in JSON
+2. Check `ngdpbase.access.policies` on the __Current Configuration__ tab of `/admin/configuration` to confirm your change was saved
+3. Check that the policy is not turned off with `"enabled": false`
+4. Verify subject, resource and action matching
+5. Review the `condition`; the older plural `conditions` array is ignored
 
 #### Unexpected Access Denied
 
@@ -367,19 +369,8 @@ __Solutions__:
 
 1. Look for a matching deny policy
 2. Check condition evaluation
-3. Verify user attributes/roles
-4. Review audit logs for decision details
-
-#### Performance Issues
-
-__Symptoms__: Slow page loads, high CPU usage
-
-__Solutions__:
-
-1. Review cache hit rates
-2. Optimize policy conditions
-3. Reduce number of policies
-4. Check for inefficient patterns
+3. Verify user roles and check `/admin/roles`
+4. Review the audit log at `/admin/audit` for decision details
 
 #### Validation Errors
 
@@ -387,38 +378,14 @@ __Symptoms__: Policies can't be saved due to validation errors
 
 __Solutions__:
 
-1. Review error messages carefully
-2. Check JSON syntax
+1. Review the error messages carefully
+2. Check JSON syntax, and make sure the value is a list of policies
 3. Verify required fields are present
-4. Ensure values match expected formats
+4. Compare the policy with [Access policies](../access-policies.md#a-policy-as-the-code-reads-it-today)
 
-### Debug Tools
+### Testing Policies
 
-#### Policy Testing
-
-Use the web interface to test policies:
-
-1. Create test scenarios
-2. Simulate user contexts
-3. Verify expected outcomes
-
-#### Audit Log Analysis
-
-Review audit logs for:
-
-- Policy decision patterns
-- Common access issues
-- Performance bottlenecks
-- Security incidents
-
-#### Cache Statistics
-
-Monitor cache performance:
-
-- Hit/miss ratios
-- Cache size vs max size
-- Evaluation times
-- Memory usage
+Try policy changes on a test site before applying them to a site people use. After saving, check `/admin/roles` and try the action as a user with the affected role. The audit log at `/admin/audit` shows recorded decisions.
 
 ## Best Practices
 
@@ -456,37 +423,16 @@ Monitor cache performance:
 
 ### Custom Conditions
 
-For complex requirements, you can implement custom condition types:
-
-```javascript
-// Example custom condition implementation
-{
-  "type": "custom",
-  "name": "department-budget-check",
-  "parameters": {
-    "department": "IT",
-    "budgetLimit": 50000
-  }
-}
-```
+You can declare additional attributes for a `condition` to read. See [Access policies](../access-policies.md#conditions). The older `conditions` array is not enforced.
 
 ### Policy Templates
 
-Create reusable policy templates for common scenarios:
+You can write reusable policy templates for common scenarios and copy them into your policy list when needed:
 
 - __Read-Only Access__: Basic viewing permissions
-- __Contributor Access__: View + edit permissions
-- __Moderator Access__: Contributor + delete permissions
+- __Contributor Access__: View and edit permissions
+- __Moderator Access__: Contributor and delete permissions
 - __Admin Access__: Full permissions
-
-### Integration with External Systems
-
-The policy system can integrate with:
-
-- LDAP/Active Directory for user attributes
-- External authorization services
-- Custom user attribute providers
-- Third-party security systems
 
 ## Support and Resources
 
@@ -501,13 +447,11 @@ The policy system can integrate with:
 
 Key configuration files:
 
-- `config/app-default-config.json`: Policy storage (key: `ngdpbase.access.policies`)
-- `config/policy-schemas.json`: Schema definitions
-- ~~`config/access-policies.json`~~: __DEPRECATED__ - Policies now in app-default-config.json
-
-### API Reference
-
-Complete API documentation available at `/admin/policies/api-docs`
+- `config/app-default-config.json`: Shipped policies (key: `ngdpbase.access.policies`)
+- `app-custom-config.json`: The site's own policies and overrides, written by the configuration admin. Edit these through `/admin/configuration`.
+- `config/default-config.json` in each add-on: Policies supplied by that add-on when it is enabled
+- `src/managers/PolicyValidator.ts`: The schema used to validate policies
+- ~~`config/access-policies.json`~~: __DEPRECATED__ - Policies are now in app-default-config.json
 
 ---
 
