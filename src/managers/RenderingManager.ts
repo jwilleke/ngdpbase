@@ -23,7 +23,7 @@ import logger from '../utils/logger.js';
 // Footnotes are handled in the WikiDocument DOM pipeline (MarkupParser Steps 3.5/3.6/4)
 import { createMarkdownConverter, type MarkdownConverter } from '../rendering/markdownConverter.js';
 import { HTML_POLICY_KEY } from '../rendering/htmlPolicy.js';
-import { LinkParser, insideMarkdownLinkText, markdownLinkTextRanges } from '../parsers/LinkParser.js';
+import { INTERWIKI_PATTERN, LINK_URL_PATTERNS, LinkParser, insideMarkdownLinkText, markdownLinkTextRanges, wikiLinkPattern } from '../parsers/LinkParser.js';
 import PageNameMatcher from '../utils/PageNameMatcher.js';
 import { formatPrivatePageName, mayContainPrivateLink, parsePrivateLinkTarget, parsePrivatePageName } from '../utils/privateStorePath.js';
 import { WikiEngine } from '../types/WikiEngine.js';
@@ -1134,6 +1134,7 @@ class RenderingManager extends BaseManager {
       );
 
       // Process link graph synchronously after all content is loaded
+      const pageNameSet = new Set(pageNames);
       for (const { pageName, pageData } of pageDataArray) {
         if (!pageData) {
           continue; // Skip if page can't be loaded
@@ -1144,50 +1145,13 @@ class RenderingManager extends BaseManager {
           newLinkGraph[pageName] = [];
         }
 
-        // Find markdown links
-        const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
-        let match;
-        while ((match = linkRegex.exec(content)) !== null) {
-          const linkedPage = match[2];
-          // Skip external URLs and absolute paths — only internal wiki page links matter
-          if (!linkedPage || linkedPage.includes('://') || linkedPage.startsWith('/')) continue;
+        // #3544: the same reader the save path uses, so the two cannot drift.
+        for (const linkedPage of this.linkedPagesIn(content, undefined, pageNameSet)) {
           if (!newLinkGraph[linkedPage]) {
             newLinkGraph[linkedPage] = [];
           }
           if (!newLinkGraph[linkedPage].includes(pageName)) {
             newLinkGraph[linkedPage].push(pageName);
-          }
-        }
-
-        // Find wiki-style links including extended pipe syntax
-        // Include parentheses () in character class for page names like "Shang Dynasty (1600 BCE-1046 BCE)"
-        // Negative lookahead (?!\() skips [text](url) markdown links — their bracket text is not a wiki link
-        const simpleLinkRegex = /\[([a-zA-Z0-9\s_.()-]+)(?:\|([a-zA-Z0-9\s_().  :?=&-]+))?(?:\|([^|\]]+))?\](?!\()/g;
-        const markdownLinkText = markdownLinkTextRanges(content);
-        while ((match = simpleLinkRegex.exec(content)) !== null) {
-          // #1708: brackets inside a Markdown link's text are not a link.
-          if (insideMarkdownLinkText(markdownLinkText, match.index)) continue;
-          // For pipe syntax [DisplayText|Target|Parameters], use the target; otherwise use the display text
-          let linkedPage = match[2] || match[1];
-
-          // Only add to link graph if it's a wiki page (not external URLs or special pages)
-          // Skip blank/whitespace targets — e.g. task-list checkboxes [ ] match the wiki-link regex
-          if (linkedPage.trim() !== '' && !linkedPage.includes('://') && !linkedPage.startsWith('/') && linkedPage.toLowerCase() !== 'search') {
-            // Use pageNameMatcher to resolve plurals/variants to actual page names
-            // This ensures [Plugins] links to "Plugin" page and appears in its referring pages
-            if (this.pageNameMatcher) {
-              const matchedPage = this.pageNameMatcher.findMatch(linkedPage, pageNames);
-              if (matchedPage) {
-                linkedPage = matchedPage;
-              }
-            }
-
-            if (!newLinkGraph[linkedPage]) {
-              newLinkGraph[linkedPage] = [];
-            }
-            if (!newLinkGraph[linkedPage].includes(pageName)) {
-              newLinkGraph[linkedPage].push(pageName);
-            }
           }
         }
       }
@@ -1341,11 +1305,13 @@ class RenderingManager extends BaseManager {
    *
    * @param {string} content - Page content
    * @param {string} [owner] - Whose stores a `[store/Title]` link resolves in (#2642): the owner of the page the content is on
+   * @param {ReadonlySet<string>} [pageNameSet] - The known page names as a set, when the caller reads many pages (the full rebuild)
    * @returns {Array<string>} Linked page names, in order of appearance, possibly repeated
    */
-  private linkedPagesIn(content: string, owner?: string): string[] {
+  private linkedPagesIn(content: string, owner?: string, pageNameSet?: ReadonlySet<string>): string[] {
     const linked: string[] = [];
     const pageNames = this.cachedPageNames || [];
+    const known = pageNameSet ?? new Set(pageNames);
 
     // Find markdown links
     const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
@@ -1363,32 +1329,56 @@ class RenderingManager extends BaseManager {
       linked.push(linkedPage);
     }
 
-    // Find wiki-style links
-    // Negative lookahead (?!\() skips [text](url) markdown links — their bracket text is not a wiki link
-    const simpleLinkRegex = /\[([a-zA-Z0-9\s_.()-]+)(?:\|([a-zA-Z0-9\s_().:?=&-]+))?(?:\|([^|\]]+))?\](?!\()/g;
-    while ((match = simpleLinkRegex.exec(content)) !== null) {
-      let linkedPage = match[2] || match[1];
+    // #3544: wiki links are read with the parser's own pattern, so a name the
+    // renderer links to (a comma in it, say) is a link here too.
+    const markdownLinkText = markdownLinkTextRanges(content);
+    const wikiLinks = wikiLinkPattern();
+    while ((match = wikiLinks.exec(content)) !== null) {
+      // #1708: brackets inside a Markdown link's text are not a link.
+      if (insideMarkdownLinkText(markdownLinkText, match.index)) continue;
+      // A plugin `[{ATTACH}]` or a footnote marker `[^1]` is not a page link, and
+      // a pipe inside a plugin's arguments must not be read as a target.
+      if (/^\s*[{^]/.test(match[1] ?? '')) continue;
 
-      // Skip blank/whitespace targets — e.g. task-list checkboxes [ ] match the wiki-link regex
-      if (linkedPage.trim() !== '' && !linkedPage.includes('://') && !linkedPage.startsWith('/') && linkedPage.toLowerCase() !== 'search') {
-        // Resolve plurals/variants
-        if (this.pageNameMatcher && pageNames.length > 0) {
-          const matchedPage = this.pageNameMatcher.findMatch(linkedPage, pageNames);
-          if (matchedPage) {
-            linkedPage = matchedPage;
-          }
+      // `[Title]` is the target; `[Text|Title]` and `[Text|Title|attributes]` name it second.
+      // A section fragment (`Title#slug`) is not part of the page name (LinkParser.generateInternalLink).
+      const written = (match[2] || match[1] || '').trim();
+      const hash = written.indexOf('#');
+      const target = (hash === -1 ? written : written.slice(0, hash)).trim();
+      // Blank (a task checkbox `[ ]`) or a bare `#anchor`.
+      if (target === '') continue;
+
+      // A page of exactly this name is the link's target whatever the name looks like.
+      if (!known.has(target)) {
+        // Not a page: a URL, `mailto:`, a path or an InterWiki reference (the parser's own tests).
+        if (
+          target.includes('://') ||
+          LINK_URL_PATTERNS.external.test(target) ||
+          LINK_URL_PATTERNS.email.test(target) ||
+          LINK_URL_PATTERNS.absolute.test(target) ||
+          INTERWIKI_PATTERN.test(target) ||
+          target.toLowerCase() === 'search'
+        ) continue;
+
+        // #2642: `[store/Title]` names a page in the owner's own store. It is never a
+        // shared page, so the shared graph leaves it out; a private page's own reader
+        // (it has an owner) records it under its private name.
+        const privateTarget = parsePrivateLinkTarget(target);
+        if (privateTarget) {
+          if (owner) linked.push(formatPrivatePageName(owner, privateTarget.store, privateTarget.title));
+          continue;
         }
-        linked.push(linkedPage);
       }
-    }
 
-    // #2642: `[store/Title]` names a page in the owner's own store; the slash keeps it out of the regex above
-    if (owner && mayContainPrivateLink(content)) {
-      const storeLinkRegex = /\[(?:[^|\]\n]*\|)?([^|\]\n]+)\](?!\()/g;
-      while ((match = storeLinkRegex.exec(content)) !== null) {
-        const target = parsePrivateLinkTarget(match[1]);
-        if (target) linked.push(formatPrivatePageName(owner, target.store, target.title));
+      let linkedPage = target;
+      // Resolve plurals/variants
+      if (this.pageNameMatcher && pageNames.length > 0) {
+        const matchedPage = this.pageNameMatcher.findMatch(linkedPage, pageNames);
+        if (matchedPage) {
+          linkedPage = matchedPage;
+        }
       }
+      linked.push(linkedPage);
     }
     return linked;
   }

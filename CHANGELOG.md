@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Future enhancements
 
+## [5.70.69] - 2027-01-02
+
+### Fixed
+
+- __#3544__: Referring Pages and App Health now see wiki links with commas in the name, such as `[2,582,024 BCE]` and `[9701 BCE|9,701 BCE]`. The link graph read links with its own copy of the link pattern, which left out the comma; it now uses the parser's `wikiLinkPattern()`, and one function reads the links for both the full rebuild and a save. The graph skips what is not a shared page: `[{ATTACH}]` plugins, `[^1]` footnote markers, `mailto:`, bare `#anchors`, InterWiki references and `[store/Title]` vault links (a private page still records its own). A target is trimmed and loses its `#section`. Links an escaped bracket, a task marker or a `[!NOTE]` marker used to count now do not. The graph is rebuilt at start, so the restart after this release picks up the comma links with no migration.
+
 ## [5.70.68] - 2027-01-02
 
 ### Fixed
