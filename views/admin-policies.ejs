@@ -9,9 +9,8 @@
 
 <%# #1640: the access policies in force. A change is written to the custom
     configuration through ConfigurationManager, so it is recorded as
-    config-change and needs config-manage. Each row's button belongs to that
-    row's form through the HTML form attribute, because a form cannot wrap
-    table cells. %>
+    config-change and needs config-manage. Each policy is a card, not a table
+    row, so its buttons stay on a narrow screen. %>
 <div class="alert alert-info">
     <p class="mb-0">
         Policies decide who may do what. Changes are saved to <code>app-custom-config.json</code>, recorded in the
@@ -29,15 +28,11 @@
     <div class="alert alert-danger" role="alert"><%= errorMessage %></div>
 <% } %>
 
-<form method="GET" action="/admin/policies" class="row g-2 mb-3" data-testid="who-can">
-    <div class="col-auto">
-        <label class="visually-hidden" for="who-can-permission">Permission</label>
-        <input type="text" id="who-can-permission" name="permission" class="form-control form-control-sm" placeholder="Who can do… (e.g. page-edit)" value="<%= permission %>">
-    </div>
-    <div class="col-auto">
-        <input type="submit" class="btn btn-sm btn-outline-primary" value="Show policies">
-        <% if (permission) { %><a href="/admin/policies" class="btn btn-sm btn-link">Clear</a><% } %>
-    </div>
+<form method="GET" action="/admin/policies" class="d-flex flex-wrap gap-2 mb-3" data-testid="who-can">
+    <label class="visually-hidden" for="who-can-permission">Permission</label>
+    <input type="text" id="who-can-permission" name="permission" class="form-control flex-grow-1 w-auto" placeholder="Who can… (e.g. page-edit)" value="<%= permission %>">
+    <input type="submit" class="btn btn-outline-primary" value="Show policies">
+    <% if (permission) { %><a href="/admin/policies" class="btn btn-link">Clear</a><% } %>
 </form>
 
 <% if (permission) { %>
@@ -59,56 +54,46 @@
 </div>
 <% } %>
 
-<div class="table-responsive">
-    <table class="table table-sm align-middle" data-testid="admin-policies">
-        <thead>
-            <tr>
-                <th>Policy</th>
-                <th>Source</th>
-                <th>Effect</th>
-                <th>Subjects</th>
-                <th>Resources</th>
-                <th>Permissions</th>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody>
-            <% policies.forEach(function (p) { %>
-            <% const formId = 'policy-form-' + p.id; %>
-            <tr id="<%= p.id %>" data-policy="<%= p.id %>"<%- p.disabled ? ' class="text-muted"' : '' %>>
-                <td>
-                    <code><%= p.id %></code>
-                    <% if (p.disabled) { %><span class="badge bg-secondary ms-1">Disabled</span><% } %>
-                    <div><%= p.name %></div>
-                    <div class="small text-muted"><%= p.description %></div>
-                    <% if (p.condition) { %><div class="small">Condition: <code><%= p.condition %></code></div><% } %>
-                </td>
-                <td>
-                    <span class="badge <%= p.source === 'shipped' ? 'bg-primary' : p.source === 'add-on' ? 'bg-info' : 'bg-secondary' %>"><%= p.source %></span>
-                    <% if (p.customised) { %><span class="badge bg-warning text-dark ms-1" title="The site's configuration replaces the built-in policy">customised</span><% } %>
-                </td>
-                <td><%= p.effect %></td>
-                <td class="small"><%= p.subjects.join(', ') %></td>
-                <td class="small"><%= p.resources.length ? p.resources.join(', ') : 'everything' %></td>
-                <td class="small"><%= p.actions.join(', ') %></td>
-                <td class="text-nowrap">
-                    <form method="POST" action="/admin/policies" id="<%= formId %>">
-                        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                        <input type="hidden" name="id" value="<%= p.id %>">
-                    </form>
-                    <a href="/admin/policies?edit=<%= encodeURIComponent(p.id) %>#policy-editor" class="btn btn-sm btn-outline-secondary">Edit</a>
-                    <button type="submit" form="<%= formId %>" name="action" value="<%= p.disabled ? 'enable' : 'disable' %>" class="btn btn-sm btn-outline-warning"<%- lockedUnless('config-manage') %>><%= p.disabled ? 'Enable' : 'Disable' %></button>
-                    <% if (p.customised) { %>
-                        <button type="submit" form="<%= formId %>" name="action" value="reset" class="btn btn-sm btn-outline-secondary"<%- lockedUnless('config-manage') %>>Reset to built-in</button>
-                    <% } %>
-                    <% if (p.removable) { %>
-                        <button type="submit" form="<%= formId %>" name="action" value="remove" class="btn btn-sm btn-outline-danger"<%- lockedUnless('config-manage') %>>Remove</button>
-                    <% } %>
-                </td>
-            </tr>
-            <% }); %>
-        </tbody>
-    </table>
+<div class="vstack gap-3" data-testid="admin-policies">
+    <% policies.forEach(function (p) { %>
+    <% const formId = 'policy-form-' + p.id; %>
+    <div class="card<%= p.disabled ? ' border-secondary' : '' %>" id="<%= p.id %>" data-policy="<%= p.id %>">
+        <div class="card-body<%= p.disabled ? ' text-muted' : '' %>">
+            <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                <code class="me-1"><%= p.id %></code>
+                <span class="badge <%= p.source === 'shipped' ? 'bg-primary' : p.source === 'add-on' ? 'bg-info' : 'bg-secondary' %>"><%= p.source %></span>
+                <% if (p.customised) { %><span class="badge bg-warning text-dark" title="The site's configuration replaces the built-in policy">customised</span><% } %>
+                <span class="badge <%= p.effect === 'deny' ? 'bg-danger' : 'bg-success' %>"><%= p.effect %></span>
+                <% if (p.disabled) { %><span class="badge bg-secondary">Disabled</span><% } %>
+            </div>
+            <h2 class="h6 mb-1"><%= p.name %></h2>
+            <p class="small text-muted mb-2"><%= p.description %></p>
+            <% if (p.condition) { %><p class="small mb-2">Condition: <code><%= p.condition %></code></p><% } %>
+            <dl class="row small mb-0">
+                <dt class="col-sm-2">Subjects</dt>
+                <dd class="col-sm-10"><%= p.subjects.join(', ') %></dd>
+                <dt class="col-sm-2">Resources</dt>
+                <dd class="col-sm-10"><%= p.resources.length ? p.resources.join(', ') : 'everything' %></dd>
+                <dt class="col-sm-2">Permissions</dt>
+                <dd class="col-sm-10 mb-0"><%= p.actions.join(', ') %></dd>
+            </dl>
+        </div>
+        <div class="card-footer">
+            <form method="POST" action="/admin/policies" id="<%= formId %>" class="d-flex flex-wrap gap-2">
+                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                <input type="hidden" name="id" value="<%= p.id %>">
+                <a href="/admin/policies?edit=<%= encodeURIComponent(p.id) %>#policy-editor" class="btn btn-outline-secondary">Edit</a>
+                <button type="submit" name="action" value="<%= p.disabled ? 'enable' : 'disable' %>" class="btn btn-outline-warning"<%- lockedUnless('config-manage') %>><%= p.disabled ? 'Enable' : 'Disable' %></button>
+                <% if (p.customised) { %>
+                    <button type="submit" name="action" value="reset" class="btn btn-outline-secondary"<%- lockedUnless('config-manage') %>>Reset to built-in</button>
+                <% } %>
+                <% if (p.removable) { %>
+                    <button type="submit" name="action" value="remove" class="btn btn-outline-danger"<%- lockedUnless('config-manage') %>>Remove</button>
+                <% } %>
+            </form>
+        </div>
+    </div>
+    <% }); %>
 </div>
 
 <%
@@ -128,7 +113,7 @@
                 </div>
                 <div class="col-md-4">
                     <label class="form-label" for="policy-name">Name</label>
-                    <input type="text" class="form-control" id="policy-name" name="name" value="<%= e.name || '' %>">
+                    <input type="text" class="form-control" id="policy-name" name="name" value="<%= e.name || '' %>" required>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label" for="policy-effect">Effect</label>
