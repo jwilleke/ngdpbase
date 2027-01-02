@@ -1,0 +1,59 @@
+<%
+    const e = editingJson || {};
+    const lineList = function (list, fn) { return (Array.isArray(list) ? list : []).map(fn).join('\n'); };
+%>
+<div class="card mt-4" id="policy-editor">
+    <div class="card-header"><%= editing ? 'Edit policy ' + editing.id : 'Add a policy' %></div>
+    <div class="card-body">
+        <form method="POST" action="/admin/policies" data-testid="policy-form">
+            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+            <input type="hidden" name="action" value="<%= editing ? 'edit' : 'add' %>">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label" for="policy-id">Id</label>
+                    <input type="text" class="form-control" id="policy-id" name="id" value="<%= editing ? editing.id : '' %>"<%- editing ? ' readonly' : '' %> required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="policy-name">Name</label>
+                    <input type="text" class="form-control" id="policy-name" name="name" value="<%= e.name || '' %>" required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="policy-effect">Effect</label>
+                    <select class="form-select" id="policy-effect" name="effect">
+                        <option value="allow" <%= e.effect !== 'deny' ? 'selected' : '' %>>allow</option>
+                        <option value="deny" <%= e.effect === 'deny' ? 'selected' : '' %>>deny</option>
+                    </select>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="policy-description">Description</label>
+                    <input type="text" class="form-control" id="policy-description" name="description" value="<%= e.description || '' %>">
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="policy-subjects">Subjects (one per line)</label>
+                    <textarea class="form-control" id="policy-subjects" name="subjects" rows="4" required><%= lineList(e.subjects, function (s) { return s.value ? s.type + ':' + s.value : s.type; }) %></textarea>
+                    <div class="form-text">role:editor, job:name, authenticated or anyone.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="policy-resources">Resources (one per line)</label>
+                    <textarea class="form-control" id="policy-resources" name="resources" rows="4" required><%= lineList(e.resources, function (r) { return r.type + ':' + r.pattern; }) %></textarea>
+                    <div class="form-text">type:pattern, for example page:* or page:Secret*.</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label" for="policy-actions">Permissions (one per line)</label>
+                    <textarea class="form-control" id="policy-actions" name="actions" rows="4" required><%= lineList(e.actions, String) %></textarea>
+                    <div class="form-text">Permission names, or * for all.</div>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="policy-condition">Condition (JSON, optional)</label>
+                    <textarea class="form-control font-monospace" id="policy-condition" name="condition" rows="2"><%= e.condition ? JSON.stringify(e.condition) : '' %></textarea>
+                </div>
+            </div>
+            <div class="mt-3">
+                <button type="submit" class="btn btn-primary"<%- lockedUnless('config-manage') %>>
+                    <i class="fas fa-save me-1" aria-hidden="true"></i><%= editing ? 'Save policy' : 'Add policy' %>
+                </button>
+                <% if (editing) { %><a href="/admin/policies" class="btn btn-link">Cancel</a><% } %>
+            </div>
+        </form>
+    </div>
+</div>

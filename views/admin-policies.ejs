@@ -1,25 +1,28 @@
 <%- include('header', { pageName: '' }) %>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <h1>Policies</h1>
-    <a href="/admin" class="btn btn-outline-secondary">
-        <i class="fas fa-arrow-left"></i> Back to Dashboard
-    </a>
+<div class="policies-title-row d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h1 class="mb-0">Policies</h1>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="#policy-editor" class="btn btn-primary policies-admin-btn">Add policy</a>
+        <a href="/admin" class="btn btn-outline-secondary policies-admin-btn">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Dashboard
+        </a>
+    </div>
 </div>
 
 <%# #1640: the access policies in force. A change is written to the custom
     configuration through ConfigurationManager, so it is recorded as
     config-change and needs config-manage. Each policy is a card, not a table
     row, so its buttons stay on a narrow screen. %>
-<div class="alert alert-info">
-    <p class="mb-0">
-        Policies decide who may do what. Changes are saved to <code>app-custom-config.json</code>, recorded in the
-        audit log, and take effect at once. A built-in policy (shipped or from an add-on) is never deleted: you
-        <strong>disable</strong> it, or change it and <strong>reset</strong> it to the built-in one later. A policy
-        you add yourself can be removed. Each permission's audit and step-up settings are on
-        <a href="/admin/permissions">Permissions</a>; what each role is given is on <a href="/admin/roles">Roles</a>.
+<details class="policies-help mb-3">
+    <summary>Changes take effect at once and are audited. How policies work</summary>
+    <p class="small mt-2 mb-0">
+        Policies decide who may do what. A built-in policy (shipped or from an add-on) is never deleted: disable it,
+        or change it and reset it to the built-in one later. A policy you add yourself can be removed. Each
+        permission's audit and step-up settings are on <a href="/admin/permissions">Permissions</a>; what each role
+        is given is on <a href="/admin/roles">Roles</a>.
     </p>
-</div>
+</details>
 
 <% if (successMessage) { %>
     <div class="alert alert-success" role="status"><%= successMessage %></div>
@@ -30,9 +33,12 @@
 
 <form method="GET" action="/admin/policies" class="d-flex flex-wrap gap-2 mb-3" data-testid="who-can">
     <label class="visually-hidden" for="who-can-permission">Permission</label>
-    <input type="text" id="who-can-permission" name="permission" class="form-control flex-grow-1 w-auto" placeholder="Who can… (e.g. page-edit)" value="<%= permission %>">
-    <input type="submit" class="btn btn-outline-primary" value="Show policies">
-    <% if (permission) { %><a href="/admin/policies" class="btn btn-link">Clear</a><% } %>
+    <input type="text" id="who-can-permission" name="permission" class="form-control flex-grow-1 w-auto policies-admin-btn" list="permission-names" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Who can… (e.g. page-edit)" value="<%= permission %>">
+    <datalist id="permission-names">
+        <% (permissionNames || []).forEach(function (n) { %><option value="<%= n %>"></option><% }); %>
+    </datalist>
+    <input type="submit" class="btn btn-outline-primary policies-admin-btn" value="Filter">
+    <% if (permission) { %><a href="/admin/policies" class="btn btn-link policies-admin-btn">Clear</a><% } %>
 </form>
 
 <% if (permission) { %>
@@ -54,17 +60,19 @@
 </div>
 <% } %>
 
+<% if (editing) { %><%- include('admin-policy-editor') %><% } %>
+
 <div class="vstack gap-3" data-testid="admin-policies">
     <% policies.forEach(function (p) { %>
     <% const formId = 'policy-form-' + p.id; %>
     <div class="card<%= p.disabled ? ' border-secondary' : '' %>" id="<%= p.id %>" data-policy="<%= p.id %>">
-        <div class="card-body<%= p.disabled ? ' text-muted' : '' %>">
+        <div class="card-body">
             <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                <% if (p.disabled) { %><span class="badge bg-secondary">Disabled</span><% } %>
                 <code class="me-1"><%= p.id %></code>
-                <span class="badge <%= p.source === 'shipped' ? 'bg-primary' : p.source === 'add-on' ? 'bg-info' : 'bg-secondary' %>"><%= p.source %></span>
+                <span class="badge <%= p.source === 'shipped' ? 'bg-primary' : p.source === 'add-on' ? 'bg-info text-dark' : 'bg-secondary' %>"><%= p.source %></span>
                 <% if (p.customised) { %><span class="badge bg-warning text-dark" title="The site's configuration replaces the built-in policy">customised</span><% } %>
                 <span class="badge <%= p.effect === 'deny' ? 'bg-danger' : 'bg-success' %>"><%= p.effect %></span>
-                <% if (p.disabled) { %><span class="badge bg-secondary">Disabled</span><% } %>
             </div>
             <h2 class="h6 mb-1"><%= p.name %></h2>
             <p class="small text-muted mb-2"><%= p.description %></p>
@@ -75,85 +83,60 @@
                 <dt class="col-sm-2">Resources</dt>
                 <dd class="col-sm-10"><%= p.resources.length ? p.resources.join(', ') : 'everything' %></dd>
                 <dt class="col-sm-2">Permissions</dt>
-                <dd class="col-sm-10 mb-0"><%= p.actions.join(', ') %></dd>
+                <dd class="col-sm-10 mb-0">
+                    <% if (p.actions.length > 8) { %>
+                        <span data-testid="permissions-head"><%= p.actions.slice(0, 8).join(', ') %></span>
+                        <details class="mt-1"><summary>All <%= p.actions.length %> permissions</summary><%= p.actions.join(', ') %></details>
+                    <% } else { %><%= p.actions.join(', ') %><% } %>
+                </dd>
             </dl>
         </div>
-        <div class="card-footer">
-            <form method="POST" action="/admin/policies" id="<%= formId %>" class="d-flex flex-wrap gap-2">
-                <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-                <input type="hidden" name="id" value="<%= p.id %>">
-                <a href="/admin/policies?edit=<%= encodeURIComponent(p.id) %>#policy-editor" class="btn btn-outline-secondary">Edit</a>
-                <button type="submit" name="action" value="<%= p.disabled ? 'enable' : 'disable' %>" class="btn btn-outline-warning"<%- lockedUnless('config-manage') %>><%= p.disabled ? 'Enable' : 'Disable' %></button>
-                <% if (p.customised) { %>
-                    <button type="submit" name="action" value="reset" class="btn btn-outline-secondary"<%- lockedUnless('config-manage') %>>Reset to built-in</button>
-                <% } %>
-                <% if (p.removable) { %>
-                    <button type="submit" name="action" value="remove" class="btn btn-outline-danger"<%- lockedUnless('config-manage') %>>Remove</button>
-                <% } %>
-            </form>
+        <div class="card-footer d-flex flex-wrap gap-2 align-items-center">
+            <a href="/admin/policies?edit=<%= encodeURIComponent(p.id) %>#policy-editor" class="btn btn-outline-secondary policies-admin-btn">Edit</a>
+            <button type="button" class="btn btn-outline-secondary policies-admin-btn" popovertarget="menu-<%= p.id %>" aria-label="More actions for <%= p.id %>">&hellip;</button>
+            <div popover id="menu-<%= p.id %>" class="policies-menu p-2">
+                <form method="POST" action="/admin/policies" id="<%= formId %>" class="d-grid gap-2">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="id" value="<%= p.id %>">
+                    <button type="submit" name="action" value="<%= p.disabled ? 'enable' : 'disable' %>" class="btn btn-outline-secondary policies-admin-btn"<%- lockedUnless('config-manage') %>><%= p.disabled ? 'Enable' : 'Disable' %></button>
+                    <% if (p.customised) { %>
+                        <button type="button" class="btn btn-outline-secondary policies-admin-btn" data-open-dialog="confirm-reset-<%= p.id %>">Reset to built-in</button>
+                    <% } %>
+                    <% if (p.removable) { %>
+                        <button type="button" class="btn btn-outline-danger policies-admin-btn" data-open-dialog="confirm-remove-<%= p.id %>">Remove</button>
+                    <% } %>
+                </form>
+            </div>
+            <% [['reset', p.customised, 'Reset policy ' + p.id + ' to the built-in one?', 'Your changes to it are discarded and the built-in policy applies again.', 'Reset to built-in'], ['remove', p.removable, 'Remove policy ' + p.id + '?', 'The policy is deleted from the site configuration. This cannot be undone from this screen.', 'Remove']].forEach(function (d) { if (!d[1]) return; %>
+            <dialog id="confirm-<%= d[0] %>-<%= p.id %>" class="policies-dialog">
+                <form method="POST" action="/admin/policies">
+                    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+                    <input type="hidden" name="id" value="<%= p.id %>">
+                    <h3 class="h6"><%= d[2] %></h3>
+                    <p class="small"><%= d[3] %></p>
+                    <div class="d-flex flex-wrap gap-2 justify-content-end">
+                        <button type="submit" formmethod="dialog" class="btn btn-outline-secondary policies-admin-btn">Cancel</button>
+                        <button type="submit" name="action" value="<%= d[0] %>" class="btn <%= d[0] === 'remove' ? 'btn-danger' : 'btn-primary' %> policies-admin-btn"<%- lockedUnless('config-manage') %>><%= d[4] %></button>
+                    </div>
+                </form>
+            </dialog>
+            <% }); %>
         </div>
     </div>
     <% }); %>
 </div>
 
-<%
-    const e = editingJson || {};
-    const lineList = function (list, fn) { return (Array.isArray(list) ? list : []).map(fn).join('\n'); };
-%>
-<div class="card mt-4" id="policy-editor">
-    <div class="card-header"><%= editing ? 'Edit policy ' + editing.id : 'Add a policy' %></div>
-    <div class="card-body">
-        <form method="POST" action="/admin/policies" data-testid="policy-form">
-            <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-            <input type="hidden" name="action" value="<%= editing ? 'edit' : 'add' %>">
-            <div class="row g-3">
-                <div class="col-md-4">
-                    <label class="form-label" for="policy-id">Id</label>
-                    <input type="text" class="form-control" id="policy-id" name="id" value="<%= editing ? editing.id : '' %>"<%- editing ? ' readonly' : '' %> required>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="policy-name">Name</label>
-                    <input type="text" class="form-control" id="policy-name" name="name" value="<%= e.name || '' %>" required>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="policy-effect">Effect</label>
-                    <select class="form-select" id="policy-effect" name="effect">
-                        <option value="allow" <%= e.effect !== 'deny' ? 'selected' : '' %>>allow</option>
-                        <option value="deny" <%= e.effect === 'deny' ? 'selected' : '' %>>deny</option>
-                    </select>
-                </div>
-                <div class="col-12">
-                    <label class="form-label" for="policy-description">Description</label>
-                    <input type="text" class="form-control" id="policy-description" name="description" value="<%= e.description || '' %>">
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="policy-subjects">Subjects (one per line)</label>
-                    <textarea class="form-control" id="policy-subjects" name="subjects" rows="4" required><%= lineList(e.subjects, function (s) { return s.value ? s.type + ':' + s.value : s.type; }) %></textarea>
-                    <div class="form-text">role:editor, job:name, authenticated or anyone.</div>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="policy-resources">Resources (one per line)</label>
-                    <textarea class="form-control" id="policy-resources" name="resources" rows="4" required><%= lineList(e.resources, function (r) { return r.type + ':' + r.pattern; }) %></textarea>
-                    <div class="form-text">type:pattern, for example page:* or page:Secret*.</div>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label" for="policy-actions">Permissions (one per line)</label>
-                    <textarea class="form-control" id="policy-actions" name="actions" rows="4" required><%= lineList(e.actions, String) %></textarea>
-                    <div class="form-text">Permission names, or * for all.</div>
-                </div>
-                <div class="col-12">
-                    <label class="form-label" for="policy-condition">Condition (JSON, optional)</label>
-                    <textarea class="form-control font-monospace" id="policy-condition" name="condition" rows="2"><%= e.condition ? JSON.stringify(e.condition) : '' %></textarea>
-                </div>
-            </div>
-            <div class="mt-3">
-                <button type="submit" class="btn btn-primary"<%- lockedUnless('config-manage') %>>
-                    <i class="fas fa-save me-1" aria-hidden="true"></i><%= editing ? 'Save policy' : 'Add policy' %>
-                </button>
-                <% if (editing) { %><a href="/admin/policies" class="btn btn-link">Cancel</a><% } %>
-            </div>
-        </form>
-    </div>
-</div>
+<% if (!editing) { %><%- include('admin-policy-editor') %><% } %>
+
+<script>
+    document.querySelectorAll('[data-open-dialog]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var d = document.getElementById(b.getAttribute('data-open-dialog'));
+            var m = b.closest('[popover]');
+            if (m && m.hidePopover) m.hidePopover();
+            if (d && d.showModal) d.showModal();
+        });
+    });
+</script>
 
 <%- include('footer') %>
