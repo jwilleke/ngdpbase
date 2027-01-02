@@ -137,8 +137,8 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     expect(await fs.pathExists(storeMetaPath(pagesDir, 'molly', 'phr'))).toBe(false);
   });
 
-  test('the refusal tells the owner to open the vault', async () => {
-    await expect(manager.savePage(LABS, 'x', { uuid: UUID }, MOLLY)).rejects.toThrow(/has not been opened yet: open it at \/stores\/phr/);
+  test('the refusal tells the owner to set the vault up', async () => {
+    await expect(manager.savePage(LABS, 'x', { uuid: UUID }, MOLLY)).rejects.toThrow(/is not set up yet, so nothing was saved\. Set it up at \/stores\/phr\./);
   });
 
   test('a sealed store with the DEK in session: ciphertext on disk', async () => {
@@ -206,8 +206,8 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     expect(String(notifications[0].message)).not.toMatch(/[<>]/);
     expect(String(notifications[0].message)).not.toMatch(/move or remove/i);
     expect(notifications[0]).toMatchObject({ level: 'error' });
-    expect(String(notifications[0].message)).toContain('molly/phr (files but no store.json)');
-    expect(String(notifications[0].message)).toContain('bob/phr (store.json not sealed)');
+    expect(String(notifications[0].message)).toContain('molly/phr (files, but the vault is not set up)');
+    expect(String(notifications[0].message)).toContain('bob/phr (the vault is marked as not encrypted)');
     expect(String(notifications[0].message)).not.toContain('carol');
     expect(String(notifications[0].message)).not.toContain('dave');
 
