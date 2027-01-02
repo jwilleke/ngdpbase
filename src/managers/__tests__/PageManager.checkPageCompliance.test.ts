@@ -141,6 +141,35 @@ describe('PageManager.checkPageCompliance: system and documentation pages (#3558
     expect(results!.map((r) => r.pageName)).toEqual(['GeneralPage']);
   });
 
+  it('the shared check still flags a system page with legacy syntax', () => {
+    const uuid = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const results = checkPageFilesCompliance(
+      [
+        {
+          fileName: `${uuid}.md`,
+          rawContent: `---\ntitle: SysLegacy\nuuid: ${uuid}\nsystem-category: system\n---\n!!! Legacy heading\n`,
+          directory: 'required-pages'
+        },
+        {
+          fileName: 'WrongName.md',
+          rawContent: `---\ntitle: DocBadName\nuuid: ${uuid.replace(/e/g, 'f')}\nsystem-category: Documentation\n---\nClean.\n`,
+          directory: 'required-pages'
+        }
+      ],
+      {
+        checkNcm: (raw) => {
+          const pm = makePmFor(path.join(tmpDir, 'pages'), path.join(tmpDir, 'required-pages'));
+          const fixed = pm.normalizePageContent(parsePageFrontmatter(raw).content);
+          return { changed: fixed.changes.length > 0, fixes: fixed.changes };
+        }
+      }
+    );
+    expect(results[0].compliant).toBe(false);
+    expect(results[0].issues.map((i) => i.code)).toContain('ncm-syntax');
+    expect(results[1].compliant).toBe(false);
+    expect(results[1].issues.map((i) => i.code)).toContain('filename-uuid-mismatch');
+  });
+
   it('finds zero problems in the shipped required-pages files, exempt categories included', async () => {
     const reqDir = path.resolve(__dirname, '../../../required-pages');
     const pm = makePmFor(path.join(tmpDir, 'pages'), reqDir);
@@ -153,7 +182,6 @@ describe('PageManager.checkPageCompliance: system and documentation pages (#3558
         relativePath: `required-pages/${fileName}`
       }));
     const results = checkPageFilesCompliance(inputs, {
-      includeExempt: true,
       checkNcm: (raw) => {
         const fixed = pm.normalizePageContent(parsePageFrontmatter(raw).content);
         return { changed: fixed.changes.length > 0, fixes: fixed.changes };
