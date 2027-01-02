@@ -8,6 +8,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import PageManager from '../PageManager';
+import { checkPageFilesCompliance } from '../../utils/pageCompliance';
+import { parsePageFrontmatter } from '../../utils/pageFrontmatter';
 
 const UUID_GOOD = '11111111-1111-4111-8111-111111111111';
 const UUID_BAD = '22222222-2222-4222-8222-222222222222';
@@ -87,5 +89,107 @@ describe('PageManager.checkPageCompliance (#1494)', () => {
     // Verify report-only: files on disk are byte-for-byte unchanged.
     expect(fs.readFileSync(badPath, 'utf8')).toBe(badContent);
     expect(fs.readFileSync(privAdminPath, 'utf8')).toBe(privAdminContent);
+  });
+});
+
+describe('PageManager.checkPageCompliance: system and documentation pages (#3558)', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdp-compliance-3558-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function makePmFor(pagesDir: string, reqDir: string) {
+    const engine = {
+      getManager: (name: string) => {
+        if (name === 'PolicyDecisionPoint') {
+          return { permits: async (_who: unknown, perm: string) => perm === 'admin-system' };
+        }
+        if (name === 'ConfigurationManager') {
+          return {
+            getResolvedDataPath: () => pagesDir,
+            getProperty: () => reqDir
+          };
+        }
+        return null;
+      }
+    };
+    return new PageManager(engine);
+  }
+
+  const ADMIN = { username: 'admin', authenticated: true, roles: ['admin'] };
+
+  it('does not list system or documentation pages, still lists general ones', async () => {
+    const reqDir = path.join(tmpDir, 'required-pages');
+    fs.mkdirSync(reqDir, { recursive: true });
+    const page = (uuid: string, title: string, cat: string) =>
+      fs.writeFileSync(
+        path.join(reqDir, `${uuid}.md`),
+        `---\ntitle: ${title}\nuuid: ${uuid}\nsystem-category: ${cat}\n---\n!!! Legacy heading\n`
+      );
+    page('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'SysPage', 'system');
+    page('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'DocPage', 'documentation');
+    page('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'CapDocPage', 'Documentation');
+    page('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'GeneralPage', 'general');
+
+    const pm = makePmFor(path.join(tmpDir, 'pages'), reqDir);
+    const results = await pm.checkPageCompliance(ADMIN);
+    expect(results!.map((r) => r.pageName)).toEqual(['GeneralPage']);
+  });
+
+  it('the shared check still flags a system page with legacy syntax', () => {
+    const uuid = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    const results = checkPageFilesCompliance(
+      [
+        {
+          fileName: `${uuid}.md`,
+          rawContent: `---\ntitle: SysLegacy\nuuid: ${uuid}\nsystem-category: system\n---\n!!! Legacy heading\n`,
+          directory: 'required-pages'
+        },
+        {
+          fileName: 'WrongName.md',
+          rawContent: `---\ntitle: DocBadName\nuuid: ${uuid.replace(/e/g, 'f')}\nsystem-category: Documentation\n---\nClean.\n`,
+          directory: 'required-pages'
+        }
+      ],
+      {
+        checkNcm: (raw) => {
+          const pm = makePmFor(path.join(tmpDir, 'pages'), path.join(tmpDir, 'required-pages'));
+          const fixed = pm.normalizePageContent(parsePageFrontmatter(raw).content);
+          return { changed: fixed.changes.length > 0, fixes: fixed.changes };
+        }
+      }
+    );
+    expect(results[0].compliant).toBe(false);
+    expect(results[0].issues.map((i) => i.code)).toContain('ncm-syntax');
+    expect(results[1].compliant).toBe(false);
+    expect(results[1].issues.map((i) => i.code)).toContain('filename-uuid-mismatch');
+  });
+
+  it('finds zero problems in the shipped required-pages files, exempt categories included', async () => {
+    const reqDir = path.resolve(__dirname, '../../../required-pages');
+    const pm = makePmFor(path.join(tmpDir, 'pages'), reqDir);
+    const inputs = fs.readdirSync(reqDir)
+      .filter((f) => f.endsWith('.md'))
+      .map((fileName) => ({
+        fileName,
+        rawContent: fs.readFileSync(path.join(reqDir, fileName), 'utf8'),
+        directory: 'required-pages',
+        relativePath: `required-pages/${fileName}`
+      }));
+    const results = checkPageFilesCompliance(inputs, {
+      checkNcm: (raw) => {
+        const fixed = pm.normalizePageContent(parsePageFrontmatter(raw).content);
+        return { changed: fixed.changes.length > 0, fixes: fixed.changes };
+      }
+    });
+    const summary = results
+      .filter((r) => !r.compliant)
+      .map((r) => `${r.relativePath}: ${r.issues.map((i) => i.code).join(',')}`);
+    expect(summary).toEqual([]);
   });
 });

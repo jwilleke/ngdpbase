@@ -107,10 +107,6 @@ const EXPECTATIONS: Record<string, Expectation[]> = {
       check: (html) => expect(html).toContain('<div class="size-20 bg-silver">Two classes, written with a dot.</div>')
     },
     {
-      name: 'a bare %% closer is tolerated (#1346)',
-      check: (html) => expect(html).toContain('<div class="information">Closed the JSPWiki way.</div>')
-    },
-    {
       // Inline CSS is off in this engine: a span with no style, never the markup as text (#1484).
       name: 'inline CSS with no space after the parentheses',
       check: (html) => expect(html).toMatch(/Some <span[^>]*>styled<\/span> text\./)
@@ -184,6 +180,13 @@ describe('test pages (#1355)', () => {
 
   afterAll(async () => {
     await parser.shutdown();
+  });
+
+  // A shipped page is NCM and closes blocks with /% only (#3558), so the bare
+  // %% closer (#1346) is pinned here on inline markup, not on a page.
+  test('a bare %% closer is tolerated (#1346)', async () => {
+    const html = await parser.parse('%%information\nClosed the JSPWiki way.\n%%\n', { pageName: 'Bare closer' });
+    expect(html).toContain('<div class="information">Closed the JSPWiki way.</div>');
   });
 
   test('there are test pages, and every one has expectations', () => {

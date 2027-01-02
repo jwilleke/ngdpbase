@@ -82,6 +82,17 @@ export function parseRawFrontmatter(content: string): ParsedFrontmatter {
   }
 }
 
+/**
+ * `system` and `documentation` pages ship with the product. The check covers them; only the
+ * App Health list hides them, by filtering with this helper (#3558).
+ */
+const EXEMPT_SYSTEM_CATEGORIES = ['system', 'documentation'];
+
+export function isExemptCategory(data: Record<string, unknown>): boolean {
+  const cat = data['system-category'];
+  return typeof cat === 'string' && EXEMPT_SYSTEM_CATEGORIES.includes(cat.trim().toLowerCase());
+}
+
 function isPrivateMetadata(data: Record<string, unknown>): boolean {
   if (data.private === true) return true;
   if (typeof data.private === 'string' && data.private.trim().toLowerCase() === 'true') return true;

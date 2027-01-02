@@ -7,7 +7,7 @@ import type RoleManager from './RoleManager.js';
 import fse from 'fs-extra';
 import matter from 'gray-matter';
 import { parsePageFrontmatter, privateAsBoolean } from '../utils/pageFrontmatter.js';
-import { checkPageFilesCompliance, parseRawFrontmatter, type PageComplianceInput, type PageComplianceResult } from '../utils/pageCompliance.js';
+import { checkPageFilesCompliance, isExemptCategory, parseRawFrontmatter, type PageComplianceInput, type PageComplianceResult } from '../utils/pageCompliance.js';
 import { addonAudienceSlugs, audiencePrincipals } from '../utils/frontmatterAccess.js';
 import { shippedPageState, keptInputs, pageSourceHash, REQUIRED_SOURCE_HASH_KEY, REQUIRED_SOURCE_RELEASE_KEY, releaseText, ADDON_SOURCE_RELEASE_KEY, KEPT_EDITED_KEY, KEPT_SHIPPED_HASH_KEY, KEPT_WORKING_PARTS_KEY } from '../utils/addonPageSync.js';
 import { workingParts } from '../utils/pluginCalls.js';
@@ -4301,8 +4301,18 @@ class PageManager extends BaseManager implements CatalogSource {
       }
     });
 
+    // App Health hides shipped system and documentation pages; the check itself still covers them (#3558).
+    const exemptPaths = new Set(
+      inputs
+        .filter((input) => {
+          const parsed = parseRawFrontmatter(input.rawContent);
+          return parsed.ok && isExemptCategory(parsed.data);
+        })
+        .map((input) => input.relativePath ?? input.fileName)
+    );
+
     return results
-      .filter((r) => !r.compliant)
+      .filter((r) => !r.compliant && !exemptPaths.has(r.relativePath))
       .sort((a, b) => a.pageName.localeCompare(b.pageName));
   }
 
