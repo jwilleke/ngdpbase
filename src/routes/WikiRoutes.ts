@@ -15755,6 +15755,7 @@ ${panes}
         title: 'Policies',
         policies: rows,
         permission,
+        permissionNames: Object.keys((config.getProperty('ngdpbase.permissions.definitions', {}) ?? {}) as Record<string, unknown>).sort(),
         permissionPolicies: permission ? policiesForPermission(config, permission) : [],
         editing,
         editingJson: stored && editing ? stored : null,
