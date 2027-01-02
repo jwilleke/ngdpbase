@@ -1,0 +1,168 @@
+/**
+ * #1640 — Admin → Policies: the policies in force with their source, and
+ * add, edit, disable, enable, remove and reset written to the custom layer
+ * through ConfigurationManager.setProperty. Viewing uses the /admin/roles
+ * door; a change needs config-manage after the step-up prompt.
+ */
+import ejs from 'ejs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { JSDOM } from 'jsdom';
+import WikiRoutes from '../WikiRoutes';
+import { TEST_PLUGIN_MANAGER } from '../../test-support/plugins';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const VIEWS = path.join(__dirname, '../../../views');
+const K = 'ngdpbase.access.policies';
+
+const admin = { username: 'admin', isAuthenticated: true, roles: ['admin'] };
+const ALL = { type: 'page', pattern: '*' };
+const SHIPPED = [
+  { id: 'admin-full', name: 'Administrators', effect: 'allow', subjects: [{ type: 'role', value: 'admin' }], resources: [ALL], actions: ['page-read', 'page-edit'] },
+  { id: 'reader', name: 'Readers', effect: 'allow', subjects: [{ type: 'role', value: 'reader' }], resources: [ALL], actions: ['page-read'] }
+];
+
+const createMockReq = (body: Record<string, unknown> = {}, query: Record<string, unknown> = {}) => ({
+  params: {}, query, body, session: { csrfToken: 'tok' }, path: '/admin/policies', originalUrl: '/admin/policies',
+  protocol: 'http', get: vi.fn().mockReturnValue('localhost:3000'), xhr: false, headers: {}, userContext: admin
+});
+const createMockRes = () => ({
+  status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis(),
+  redirect: vi.fn().mockReturnThis(), render: vi.fn().mockReturnThis(), setHeader: vi.fn().mockReturnThis(), set: vi.fn().mockReturnThis()
+});
+
+function makeRoutes(granted: string[], held: string[] = granted, custom: unknown[] | null = null) {
+  const live = custom ? [...SHIPPED.filter((s) => !custom.some((c) => (c as { id: string }).id === s.id)), ...custom] : SHIPPED;
+  const configManager = {
+    getProperty: vi.fn((key: string, def: unknown) => (key === K ? live : key === 'ngdpbase.roles.definitions' ? { admin: { name: 'admin' }, reader: { name: 'reader' } } : key === 'ngdpbase.permissions.definitions' ? { 'page-read': {}, 'page-edit': {} } : def)),
+    getDefaultProperty: vi.fn((key: string, def: unknown) => (key === K ? SHIPPED : def)),
+    getDeclaredProperty: vi.fn((key: string, def: unknown) => (key === K ? SHIPPED : def)),
+    getCustomProperty: vi.fn((key: string) => (key === K ? custom : null)),
+    setProperty: vi.fn().mockResolvedValue(undefined)
+  };
+  const problems = vi.fn((_l: unknown): string[] => []);
+  const engine = {
+    getManager: vi.fn((name: string) => {
+      if (name === 'PluginManager') return TEST_PLUGIN_MANAGER;
+      if (name === 'ConfigurationManager') return configManager;
+      if (name === 'PolicyValidator') return { policyProblems: problems };
+      return null;
+    })
+  };
+  const routes = new WikiRoutes(engine);
+  vi.spyOn(routes, 'getCommonTemplateData').mockResolvedValue({});
+  const fresh = vi.spyOn(routes as unknown as { freshEnough: () => Promise<boolean> }, 'freshEnough').mockResolvedValue(true);
+  vi.spyOn(routes as unknown as { createWikiContext: () => unknown }, 'createWikiContext').mockImplementation(() => ({
+    userContext: admin,
+    hasPermission: (p: string) => Promise.resolve(granted.includes(p)),
+    holdsPermission: (p: string) => Promise.resolve(held.includes(p))
+  }));
+  vi.spyOn(routes as unknown as { renderError: (...a: unknown[]) => unknown }, 'renderError').mockImplementation((_req, res, status) => {
+    (res as { status: (s: unknown) => void }).status(status);
+    return undefined;
+  });
+  return { routes, configManager, fresh, problems };
+}
+
+const view = (locals: unknown) => ejs.renderFile(path.join(VIEWS, 'admin-policies.ejs'), {
+  pageName: '', csrfToken: 'tok', jsonForScript: (v: unknown) => JSON.stringify(v), pageUrl: (n: string) => '/view/' + n, lockedUnless: () => '', ...(locals as object)
+});
+
+beforeEach(() => vi.clearAllMocks());
+
+describe('#1640 GET /admin/policies', () => {
+  test('lists the policies for a read-only admin, disabled ones marked', async () => {
+    const { routes } = makeRoutes(['admin-read'], ['admin-read'], [{ ...SHIPPED[1], enabled: false }]);
+    const res = createMockRes();
+    await routes.adminPolicies(createMockReq(), res);
+    const call = res.render.mock.calls.find((c) => c[0] === 'admin-policies')!;
+    expect(call).toBeDefined();
+    expect((call[1] as { canEdit: boolean }).canEdit).toBe(false);
+    const doc = new JSDOM(await view(call[1])).window.document;
+    expect(doc.querySelectorAll('[data-policy]')).toHaveLength(2);
+    expect(doc.querySelector('[data-policy="reader"]')!.textContent).toContain('Disabled');
+    expect(doc.querySelector('[data-policy="admin-full"]')!.textContent).toContain('shipped');
+  });
+
+  test('who can do X lists the policies naming the permission', async () => {
+    const { routes } = makeRoutes(['admin-read']);
+    const res = createMockRes();
+    await routes.adminPolicies(createMockReq({}, { permission: 'page-edit' }), res);
+    const locals = res.render.mock.calls.find((c) => c[0] === 'admin-policies')![1] as { permissionPolicies: Array<{ id: string }> };
+    expect(locals.permissionPolicies.map((p) => p.id)).toEqual(['admin-full']);
+  });
+
+  test('a caller without admin view access is refused', async () => {
+    const { routes } = makeRoutes([]);
+    const res = createMockRes();
+    await routes.adminPolicies(createMockReq(), res);
+    expect(res.render.mock.calls.find((c) => c[0] === 'admin-policies')).toBeUndefined();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+});
+
+describe('#1640 POST /admin/policies', () => {
+  test('disabling a shipped policy writes a copy with enabled false through setProperty', async () => {
+    const { routes, configManager, fresh } = makeRoutes(['config-manage']);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'disable', id: 'reader' }), res);
+    expect(fresh).toHaveBeenCalledWith(expect.anything(), 'config-manage', expect.anything(), expect.anything(), 'page');
+    expect(configManager.setProperty).toHaveBeenCalledWith(K, [{ ...SHIPPED[1], enabled: false }], admin);
+    expect(res.redirect.mock.calls[0][0]).toContain('success=');
+  });
+
+  test('enabling it again clears the key when nothing else is left', async () => {
+    const { routes, configManager } = makeRoutes(['config-manage'], ['config-manage'], [{ ...SHIPPED[1], enabled: false }]);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'enable', id: 'reader' }), res);
+    expect(configManager.setProperty).toHaveBeenCalledWith(K, undefined, admin);
+  });
+
+  test('add writes a new custom policy', async () => {
+    const { routes, configManager } = makeRoutes(['config-manage']);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'add', id: 'mine', name: 'Mine', effect: 'allow', subjects: 'role:reader', resources: 'page:*', actions: 'page-edit' }), res);
+    expect(configManager.setProperty).toHaveBeenCalledWith(K, [{ id: 'mine', name: 'Mine', effect: 'allow', subjects: [{ type: 'role', value: 'reader' }], resources: [ALL], actions: ['page-edit'] }], admin);
+  });
+
+  test('a validator problem refuses the write with the reason', async () => {
+    const { routes, configManager, problems } = makeRoutes(['config-manage']);
+    problems.mockReturnValue(["'mine': action 'page-fly' is not a defined permission"]);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'add', id: 'mine', effect: 'allow', subjects: 'anyone', resources: 'page:*', actions: 'page-fly' }), res);
+    expect(configManager.setProperty).not.toHaveBeenCalled();
+    expect(decodeURIComponent(res.redirect.mock.calls[0][0])).toContain("'page-fly'");
+  });
+
+  test('removing a shipped policy is refused', async () => {
+    const { routes, configManager } = makeRoutes(['config-manage']);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'remove', id: 'reader' }), res);
+    expect(configManager.setProperty).not.toHaveBeenCalled();
+    expect(decodeURIComponent(res.redirect.mock.calls[0][0])).toContain('Disable');
+  });
+
+  test('an unknown action is refused', async () => {
+    const { routes, configManager } = makeRoutes(['config-manage']);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'explode', id: 'reader' }), res);
+    expect(configManager.setProperty).not.toHaveBeenCalled();
+    expect(res.redirect.mock.calls[0][0]).toContain('error=');
+  });
+
+  test('a caller without config-manage is refused and nothing is written', async () => {
+    const { routes, configManager } = makeRoutes(['admin-read']);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'disable', id: 'reader' }), res);
+    expect(configManager.setProperty).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  test('a stale step-up stops the write', async () => {
+    const { routes, configManager, fresh } = makeRoutes(['config-manage']);
+    fresh.mockResolvedValue(false);
+    const res = createMockRes();
+    await routes.adminUpdatePolicy(createMockReq({ action: 'disable', id: 'reader' }), res);
+    expect(configManager.setProperty).not.toHaveBeenCalled();
+  });
+});
