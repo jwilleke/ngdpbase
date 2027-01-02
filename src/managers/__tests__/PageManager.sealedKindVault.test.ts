@@ -199,7 +199,11 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     expect(status.reason).not.toMatch(/move or remove/i);
     expect(status.fixUrl).toBe('/admin/stores');
     expect(notifications).toHaveLength(1);
-    expect(String(notifications[0].message)).toContain('the owner encrypts it from /stores/');
+    // Plain words and the page that does it; the issue numbers stay in the log.
+    expect(String(notifications[0].message)).toContain('Each owner encrypts their vault from My private pages, or from its page under /stores.');
+    expect(String(notifications[0].message)).toContain('/admin/stores');
+    expect(String(notifications[0].message)).not.toMatch(/#\d+/);
+    expect(String(notifications[0].message)).not.toMatch(/[<>]/);
     expect(String(notifications[0].message)).not.toMatch(/move or remove/i);
     expect(notifications[0]).toMatchObject({ level: 'error' });
     expect(String(notifications[0].message)).toContain('molly/phr (files but no store.json)');
@@ -242,7 +246,8 @@ describe('a sealed kind\'s vault is never written in the clear (#1834)', () => {
     expect(notifications).toHaveLength(1);
     expect(String(notifications[0].message)).toContain('molly/phr (2 file(s) in attachments, versions)');
     expect(String(notifications[0].message)).not.toContain('notes');
-    expect(String(notifications[0].message)).toContain('#1836');
+    expect(String(notifications[0].message)).not.toMatch(/#\d+/);
+    expect(String(notifications[0].message)).toContain('/admin/stores');
     expect(await fs.readFile(path.join(history, 'content.md'), 'utf8')).toBe(before);
     expect(await fs.pathExists(path.join(root, 'attachments', 'scan.pdf'))).toBe(true);
   });

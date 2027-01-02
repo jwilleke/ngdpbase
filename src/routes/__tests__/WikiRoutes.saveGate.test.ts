@@ -178,12 +178,16 @@ describe('savePage asks the editor’s doors (#1542)', () => {
     });
   });
 
-  test('a save refused because the encrypted vault is not open answers 409 with what to do, not 500 (#1834)', async () => {
+  test('a save refused because the encrypted vault is not open answers 409 with what to do and a link, not 500 (#1834)', async () => {
     const { engine, pageManager } = makeEngine({ existing: false, granted: ['page-read', 'page-create', 'page-edit'], pageAllows: true });
     pageManager.savePage.mockRejectedValueOnce(new SealedVaultRefusedError('jim', 'phr', 'unopened'));
     const r = res();
     await new WikiRoutes(engine).savePage({ ...req(CONTRIBUTOR), headers: { accept: 'application/json' } }, r);
     expect(r.status).toHaveBeenCalledWith(409);
-    expect(r.json).toHaveBeenCalledWith({ ok: false, error: expect.stringMatching(/open it at \/stores\/phr first\. Nothing was saved\./) });
+    expect(r.json).toHaveBeenCalledWith({
+      ok: false,
+      error: 'The phr vault is encrypted and is not set up yet, so nothing was saved. Set it up at /stores/phr.',
+      fixUrl: '/stores/phr'
+    });
   });
 });

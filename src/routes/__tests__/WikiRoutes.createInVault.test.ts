@@ -9,6 +9,7 @@
  */
 
 import WikiRoutes from '../WikiRoutes';
+import { SealedVaultRefusedError } from '../../utils/privateStoreMeta';
 
 const READER = { username: 'molly', roles: ['reader', 'vault-owner'], isAuthenticated: true };
 
@@ -83,5 +84,30 @@ describe('creating a page in your own vault (#1539)', () => {
     await routes.createPageFromTemplate(postReq(false), r);
     expect(pageManager.savePage).not.toHaveBeenCalled();
     expect(r.status).toHaveBeenCalledWith(403);
+  });
+});
+
+describe('creating a page in a vault that is not set up', () => {
+  const sentence = 'The general vault is encrypted and is not set up yet, so nothing was saved. Set it up at /stores/general.';
+
+  test('POST /create answers 409 with the plain sentence and a link, not 500', async () => {
+    const { routes, pageManager } = makeEngine(['page-read'], ['page-create']);
+    pageManager.savePage.mockRejectedValueOnce(new SealedVaultRefusedError('molly', 'general', 'unopened'));
+    const r = res();
+    await routes.createPageFromTemplate({ ...postReq(true), headers: { accept: 'application/json' } }, r);
+    expect(r.status).toHaveBeenCalledWith(409);
+    expect(r.json).toHaveBeenCalledWith({ ok: false, error: sentence, fixUrl: '/stores/general' });
+    expect(r.send).not.toHaveBeenCalledWith('Error creating page');
+  });
+
+  test('the page form shows the sentence and the link to set the vault up', async () => {
+    const { routes, pageManager } = makeEngine(['page-read'], ['page-create']);
+    pageManager.savePage.mockRejectedValueOnce(new SealedVaultRefusedError('molly', 'general', 'unopened'));
+    const shown = vi.spyOn(routes as never, 'renderError') as unknown as ReturnType<typeof vi.fn>;
+    const r = res();
+    await routes.createPageFromTemplate(postReq(true), r);
+    expect(shown).toHaveBeenCalledWith(expect.anything(), r, 409, expect.any(String), sentence, {
+      actions: [expect.objectContaining({ url: '/stores/general', label: expect.stringMatching(/set up/i) })]
+    });
   });
 });
