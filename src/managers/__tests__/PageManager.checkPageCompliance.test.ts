@@ -89,3 +89,61 @@ describe('PageManager.checkPageCompliance (#1494)', () => {
     expect(fs.readFileSync(privAdminPath, 'utf8')).toBe(privAdminContent);
   });
 });
+
+describe('PageManager.checkPageCompliance: system and documentation pages (#3558)', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ngdp-compliance-3558-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function makePmFor(pagesDir: string, reqDir: string) {
+    const engine = {
+      getManager: (name: string) => {
+        if (name === 'PolicyDecisionPoint') {
+          return { permits: async (_who: unknown, perm: string) => perm === 'admin-system' };
+        }
+        if (name === 'ConfigurationManager') {
+          return {
+            getResolvedDataPath: () => pagesDir,
+            getProperty: () => reqDir
+          };
+        }
+        return null;
+      }
+    };
+    return new PageManager(engine);
+  }
+
+  const ADMIN = { username: 'admin', authenticated: true, roles: ['admin'] };
+
+  it('does not list system or documentation pages, still lists general ones', async () => {
+    const reqDir = path.join(tmpDir, 'required-pages');
+    fs.mkdirSync(reqDir, { recursive: true });
+    const page = (uuid: string, title: string, cat: string) =>
+      fs.writeFileSync(
+        path.join(reqDir, `${uuid}.md`),
+        `---\ntitle: ${title}\nuuid: ${uuid}\nsystem-category: ${cat}\n---\n!!! Legacy heading\n`
+      );
+    page('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'SysPage', 'system');
+    page('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'DocPage', 'documentation');
+    page('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'CapDocPage', 'Documentation');
+    page('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'GeneralPage', 'general');
+
+    const pm = makePmFor(path.join(tmpDir, 'pages'), reqDir);
+    const results = await pm.checkPageCompliance(ADMIN);
+    expect(results!.map((r) => r.pageName)).toEqual(['GeneralPage']);
+  });
+
+  it('finds zero problems in the shipped required-pages directory', async () => {
+    const reqDir = path.resolve(__dirname, '../../../required-pages');
+    const pm = makePmFor(path.join(tmpDir, 'pages'), reqDir);
+    const results = await pm.checkPageCompliance(ADMIN);
+    const summary = results!.map((r) => `${r.relativePath}: ${r.issues.map((i) => i.code).join(',')}`);
+    expect(summary).toEqual([]);
+  });
+});
