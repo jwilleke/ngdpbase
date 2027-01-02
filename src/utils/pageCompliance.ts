@@ -51,6 +51,8 @@ export interface PageComplianceOptions {
   validSystemCategories?: readonly string[];
   /** Optional report-only NCM dry-run callback (e.g. PageManager.convertPageToNcm). */
   checkNcm?: (raw: string) => NcmComplianceCheckResult;
+  /** Check `system` and `documentation` pages too; the shipped-pages test sets it (#3558). */
+  includeExempt?: boolean;
 }
 
 export const REQUIRED_METADATA_FIELDS = ['title', 'uuid', 'system-category'] as const;
@@ -80,6 +82,14 @@ export function parseRawFrontmatter(content: string): ParsedFrontmatter {
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, missing: false, error: `YAML parsing error: ${message}` };
   }
+}
+
+/** `system` and `documentation` pages ship with the product and are not checked (#3558). */
+const EXEMPT_SYSTEM_CATEGORIES = ['system', 'documentation'];
+
+function isExemptCategory(data: Record<string, unknown>): boolean {
+  const cat = data['system-category'];
+  return typeof cat === 'string' && EXEMPT_SYSTEM_CATEGORIES.includes(cat.trim().toLowerCase());
 }
 
 function isPrivateMetadata(data: Record<string, unknown>): boolean {
@@ -138,6 +148,21 @@ export function checkPageFileCompliance(
   const pageName = titleVal || fallbackPageName(input.fileName);
   const isPrivate = input.isPrivate === true || isPrivateMetadata(metadata);
   const owner = input.owner ?? (typeof metadata.author === 'string' ? metadata.author : undefined);
+
+  if (!options.includeExempt && isExemptCategory(metadata)) {
+    return {
+      fileName: input.fileName,
+      relativePath,
+      directory: input.directory,
+      pageName,
+      uuid: uuidVal || undefined,
+      compliant: true,
+      convertible: titleVal.length > 0,
+      isPrivate,
+      owner,
+      issues
+    };
+  }
 
   for (const field of REQUIRED_METADATA_FIELDS) {
     const val = metadata[field];

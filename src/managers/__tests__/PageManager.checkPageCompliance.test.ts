@@ -8,6 +8,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import PageManager from '../PageManager';
+import { checkPageFilesCompliance } from '../../utils/pageCompliance';
+import { parsePageFrontmatter } from '../../utils/pageFrontmatter';
 
 const UUID_GOOD = '11111111-1111-4111-8111-111111111111';
 const UUID_BAD = '22222222-2222-4222-8222-222222222222';
@@ -139,11 +141,27 @@ describe('PageManager.checkPageCompliance: system and documentation pages (#3558
     expect(results!.map((r) => r.pageName)).toEqual(['GeneralPage']);
   });
 
-  it('finds zero problems in the shipped required-pages directory', async () => {
+  it('finds zero problems in the shipped required-pages files, exempt categories included', async () => {
     const reqDir = path.resolve(__dirname, '../../../required-pages');
     const pm = makePmFor(path.join(tmpDir, 'pages'), reqDir);
-    const results = await pm.checkPageCompliance(ADMIN);
-    const summary = results!.map((r) => `${r.relativePath}: ${r.issues.map((i) => i.code).join(',')}`);
+    const inputs = fs.readdirSync(reqDir)
+      .filter((f) => f.endsWith('.md'))
+      .map((fileName) => ({
+        fileName,
+        rawContent: fs.readFileSync(path.join(reqDir, fileName), 'utf8'),
+        directory: 'required-pages',
+        relativePath: `required-pages/${fileName}`
+      }));
+    const results = checkPageFilesCompliance(inputs, {
+      includeExempt: true,
+      checkNcm: (raw) => {
+        const fixed = pm.normalizePageContent(parsePageFrontmatter(raw).content);
+        return { changed: fixed.changes.length > 0, fixes: fixed.changes };
+      }
+    });
+    const summary = results
+      .filter((r) => !r.compliant)
+      .map((r) => `${r.relativePath}: ${r.issues.map((i) => i.code).join(',')}`);
     expect(summary).toEqual([]);
   });
 });
