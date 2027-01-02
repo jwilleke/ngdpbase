@@ -630,10 +630,12 @@ __When to Clear:__
 
 ## Usage Patterns
 
+> Administrators view the result of the policies at `/admin/roles` and edit `ngdpbase.access.policies` at `/admin/configuration`, which checks the policies with `PolicyValidator.policyProblems()` before saving. There is no separate policy editor.
+
 ### Pattern 1: Validate Before Saving
 
 ```javascript
-// In Admin UI - Policy Editor
+// Illustrative example; policies are edited at /admin/configuration
 async function savePolicyFromUI(policyData) {
   const policyValidator = engine.getManager('PolicyValidator');
 

@@ -384,7 +384,7 @@ Four older documents describe policies. They overlap, and some describe more tha
 |---|---|---|
 | [admin/policy-schema-documentation.md](admin/policy-schema-documentation.md) | A JSON schema for policies, and examples | Fold the parts the code honours into this page; drop the rest; then retire it |
 | [design/policy-based-access-control-design.md](design/policy-based-access-control-design.md) | The original design, 2026-08 | Mark it historical and point here; keep it as the record of intent |
-| [admin/policy-management-guide.md](admin/policy-management-guide.md) | How an admin manages policies in the web interface and API | Keep it as the how-to for operators; replace its description of the policy format with a link here |
+| [admin/policy-management-guide.md](admin/policy-management-guide.md) | How an admin views policies at `/admin/roles` and edits them at `/admin/configuration` | Keep it as the how-to for operators; replace its description of the policy format with a link here |
 | [architecture/Access-Control.md](architecture/Access-Control.md) | Which method to call from code, and the evaluation engines | Keep it for code use; its policy semantics point here |
 
 Until each is done, those documents may still describe things that do not exist; this page is the one to trust.
