@@ -24,7 +24,11 @@ function engineWith(pages: Pages) {
     getManager: vi.fn((name: string) => {
       if (name === 'PageManager') return pageManager;
       if (name === 'ConfigurationManager') {
-        return { getProperty: vi.fn((_k: string, d: unknown) => d), getBaseURL: () => 'http://localhost:3000' };
+        // The shipped default for camel-case-links is on; a name written without punctuation finds its page.
+        return {
+          getProperty: vi.fn((key: string, d: unknown) => (key === 'ngdpbase.translator-reader.camel-case-links' ? true : d)),
+          getBaseURL: () => 'http://localhost:3000'
+        };
       }
       return null;
     }),
