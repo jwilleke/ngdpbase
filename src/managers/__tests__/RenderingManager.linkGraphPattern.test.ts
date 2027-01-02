@@ -10,6 +10,9 @@
 
 import RenderingManager from '../RenderingManager';
 
+// The global setup swaps in a simple matcher; the comma-free spelling needs the real one.
+vi.unmock('../../utils/PageNameMatcher');
+
 type Pages = Record<string, string>;
 type Graph = Record<string, string[]>;
 
