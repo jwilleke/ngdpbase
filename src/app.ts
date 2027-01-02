@@ -12,10 +12,10 @@
 // environment before any other module's top-level code runs. See that file's
 // header for why containers need it and how precedence works.
 import { sessionSecretOrigin } from './bootstrap-env.js';
-import { ANONYMOUS_SUBJECT } from './managers/UserManager.js';
 import { AUDIT_EVENT } from './utils/auditEventNames.js';
 import { recordSystemAction, systemContext } from './context/bootActions.js';
 import { subjectMayDo } from './utils/subjectMayDo.js';
+import { createMetricsHandler } from './routes/metricsRoute.js';
 
 import path from 'path';
 import express, { Request, Response, NextFunction } from 'express';
@@ -1216,41 +1216,7 @@ void (async (): Promise<void> => {
   //
   // Distinction: `/metrics` is always the Prometheus endpoint.
   //              The wiki Metrics page lives at `/view/Metrics` — a completely separate URL.
-  app.get('/metrics', async (req: Request, res: Response): Promise<void> => {
-    // #1198: policy, not a role name.
-    const isAdmin = await subjectMayDo(engine, req.userContext, 'admin-system');
-    const ip = req.ip ?? '';
-    const isLocalhost = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-    // Prometheus sends Accept headers that don't include text/html
-    const wantsBrowserPage = !!req.accepts('html');
-
-    const serveRaw = isAdmin || isLocalhost || !wantsBrowserPage;
-
-    if (serveRaw) {
-      if (!metricsManager?.isEnabled()) {
-        res.status(503).send('Metrics not enabled'); return;
-      }
-      const metricsHandler = metricsManager.getMetricsHandler();
-      if (!metricsHandler) {
-        res.status(503).send('Metrics handler unavailable'); return;
-      }
-      metricsHandler(req, res);
-      return;
-    }
-
-    // Browser request from non-admin: redirect to wiki Metrics page if one exists
-    try {
-      const pageManager = engine.getManager<PageManager>('PageManager');
-      if (pageManager) {
-        const metricsPage = await pageManager.getPageBySlug('metrics', req.userContext ?? ANONYMOUS_SUBJECT);
-        if (metricsPage?.title) {
-          res.redirect(`/view/${encodeURIComponent(metricsPage.title)}`);
-          return;
-        }
-      }
-    } catch { /* fall through to 403 */ }
-    res.status(403).send('Admin access required');
-  });
+  app.get('/metrics', createMetricsHandler(engine, metricsManager));
 
   const wikiRoutes = new WikiRoutes(engine);
   // #1749: add-on views get core's template data through the engine — one path.
